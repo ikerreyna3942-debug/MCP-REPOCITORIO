@@ -2874,8 +2874,8 @@
         const confKey = cleanStr(confKeyEl ? confKeyEl.value : '');
         const prevTempKey = (pendingAuthContext && pendingAuthContext.inputKey) ? pendingAuthContext.inputKey : '';
 
-        if (newKey.length < 8) {
-            showAuthBanner('authNewKeyMsg', 'La nueva contraseña debe tener mínimo 8 caracteres.', 'err');
+        if (newKey.length < 4) {
+            showAuthBanner('authNewKeyMsg', 'La nueva contraseña debe tener mínimo 4 caracteres.', 'err');
             return;
         }
         if (newKey !== confKey) {

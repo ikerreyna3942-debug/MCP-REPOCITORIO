@@ -892,7 +892,7 @@
         const confKey = cleanStr(ckEl ? ckEl.value : '');
         const setMsg = (m) => { if (alertEl) { alertEl.textContent = m; alertEl.classList.remove('hidden'); } };
 
-        if (newKey.length < 8) { setMsg('La nueva contraseña debe tener mínimo 8 caracteres.'); return; }
+        if (newKey.length < 4) { setMsg('La nueva contraseña debe tener mínimo 4 caracteres.'); return; }
         if (newKey !== confKey) { setMsg('Las contraseñas no coinciden.'); return; }
         if (pend.currentKey && newKey === pend.currentKey) { setMsg('Elige una contraseña diferente a la temporal.'); return; }
 

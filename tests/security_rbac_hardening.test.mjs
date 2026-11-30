@@ -705,18 +705,18 @@ test('SEC-10: Password hashing defaults ON with iterated sha256i$, verifies lega
   assert.equal(rt.env.context.keysEqualNormalized_('WrongLegacy!', legacyStored), false);
   assert.equal(rt.env.context.keysEqualNormalized_('PlainOld1!', 'PlainOld1!'), true);
 
-  // 3) Short password (< 8 chars) rejected in inv_update_key
+  // 3) Short password (< 4 chars) rejected in inv_update_key
   const anaTok = rt.login('ana.playa@grupoanipa.com', 'AnaPlaya2026!');
   const tooShort = rt.post({
     action: 'inv_update_key',
     email: 'ana.playa@grupoanipa.com',
     currentKey: 'AnaPlaya2026!',
-    newKey: 'abc123',
+    newKey: 'abc',
     authToken: anaTok
   });
-  assert.equal(tooShort.ok, false, 'inv_update_key must reject passwords shorter than 8 chars');
+  assert.equal(tooShort.ok, false, 'inv_update_key must reject passwords shorter than 4 chars');
 
-  // 4) Valid password update stores iterated hash by default (when HASH_USER_PASSWORDS is unset)
+  // 4) Valid password update stores readable password as-is in private auth workbook by default
   const updOk = rt.post({
     action: 'inv_update_key',
     email: 'ana.playa@grupoanipa.com',
@@ -727,8 +727,7 @@ test('SEC-10: Password hashing defaults ON with iterated sha256i$, verifies lega
   assert.equal(updOk.ok, true);
   const shUsers = rt.ssInv.getSheetByName('CUENTAS ADMINISTRATIVAS');
   const storedAnaKey = String(shUsers.getRange(6, 7).getValue() || '');
-  assert.match(storedAnaKey, /^sha256i\$\d+\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/, 'Updated key must be stored as iterated sha256i$ hash by default');
-  assert.notEqual(storedAnaKey, 'AnaSuperClave2026!');
+  assert.equal(storedAnaKey, 'AnaSuperClave2026!', 'Updated key must be stored as-is (readable) in private auth workbook');
 
   // And login with the new password works cleanly!
   const relogin = rt.post({
@@ -737,7 +736,7 @@ test('SEC-10: Password hashing defaults ON with iterated sha256i$, verifies lega
     accessKey: 'AnaSuperClave2026!',
     deviceId: 'dev_ana_relogin'
   });
-  assert.equal(relogin.ok, true, 'Login must succeed against iterated sha256i$ stored hash');
+  assert.equal(relogin.ok, true, 'Login must succeed against readable stored password');
 });
 
 test('SEC-11: seguimiento-app.js tightens isKevinReyna() & master list, GAS binds non-admin erpStore on demand/suggestions, and quote print template coerces fields', () => {

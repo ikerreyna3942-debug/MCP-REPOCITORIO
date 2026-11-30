@@ -12806,8 +12806,8 @@
         const confKey = cleanStr(confKeyEl ? confKeyEl.value : '');
         const prevTempKey = (pendingAuthContext && pendingAuthContext.inputKey) ? pendingAuthContext.inputKey : '';
 
-        if (newKey.length < 8) {
-            showAuthBanner('authNewKeyMsg', 'La nueva contraseña debe tener mínimo 8 caracteres.', 'err');
+        if (newKey.length < 4) {
+            showAuthBanner('authNewKeyMsg', 'La nueva contraseña debe tener mínimo 4 caracteres.', 'err');
             return;
         }
         if (newKey !== confKey) {
@@ -20439,8 +20439,8 @@
             setSettingsStatusBox('settingsPassStatus', 'Ingresa tu contraseña actual.', 'err');
             return;
         }
-        if (newPass.length < 8) {
-            setSettingsStatusBox('settingsPassStatus', 'La nueva contraseña debe tener al menos 8 caracteres.', 'err');
+        if (newPass.length < 4) {
+            setSettingsStatusBox('settingsPassStatus', 'La nueva contraseña debe tener al menos 4 caracteres.', 'err');
             return;
         }
         if (newPass !== confPass) {

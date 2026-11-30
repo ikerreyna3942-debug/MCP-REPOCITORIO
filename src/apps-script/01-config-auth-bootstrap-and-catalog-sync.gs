@@ -220,14 +220,14 @@ function activarLibroAuthPrivado(targetAuthSheetId) {
   }
   const props = PropertiesService.getScriptProperties();
   props.setProperty('AUTH_SPREADSHEET_ID', authId);
-  props.setProperty('HASH_USER_PASSWORDS', '1');
+  try { props.deleteProperty('HASH_USER_PASSWORDS'); } catch (eDelH) {}
   invalidateBranchUsersCache_();
   return {
     ok: true,
     authSpreadsheetId: authId,
     adminRows: Math.max(0, shAdmin.getLastRow() - 2),
     guestRows: shInv ? Math.max(0, shInv.getLastRow() - 2) : 0,
-    hashEnabled: true
+    hashEnabled: false
   };
 }
 

@@ -986,8 +986,8 @@ function handleInvUpdateKey_(body) {
   if (!email || !newKey) {
     return { ok: false, error: 'Datos incompletos para actualizar la contraseña.' };
   }
-  if (newKey.length < 8) {
-    return { ok: false, error: 'La nueva contraseña debe tener al menos 8 caracteres.' };
+  if (newKey.length < 4) {
+    return { ok: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' };
   }
   if (!checkLoginThrottle_(email)) {
     return { ok: false };
@@ -1048,7 +1048,7 @@ function handleInvUpdateKey_(body) {
   }
   clearLoginFailures_(email);
 
-  const hashEnabled = getProp_('HASH_USER_PASSWORDS') !== '0';
+  const hashEnabled = getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH';
   const storedKeyVal = hashEnabled ? hashUserPassword_(newKey) : newKey;
   bumpKeyEpochForEmail_(email);
 

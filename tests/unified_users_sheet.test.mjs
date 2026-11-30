@@ -324,8 +324,7 @@ test('GAS Unified CUENTAS ADMINISTRATIVAS (ZERO legacy store tabs): admins, sing
   assert.equal(mariaUpd.ok, true);
   assert.equal(mariaUpd.updatedRows, 1);
   assert.equal(sheetsData['CUENTAS ADMINISTRATIVAS'][5][5], '', 'Col F tempKey must be cleared');
-  assert.match(String(sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), /^sha256i\$\d+\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/, 'Col G defKey must be stored hashed (SEC-10)');
-  assert.notEqual(sheetsData['CUENTAS ADMINISTRATIVAS'][5][6], 'MariaNueva2026!');
+  assert.equal(String(sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), 'MariaNueva2026!', 'Col G defKey must be stored readable as-is in private auth workbook');
   for (const expectedTab of ['CUENTAS ADMINISTRATIVAS', 'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS']) {
     assert.ok(mariaUpd.tokensByTab[expectedTab], `tokensByTab must include refreshed token for ${expectedTab}`);
   }
@@ -431,7 +430,7 @@ test('GAS Unified CUENTAS ADMINISTRATIVAS (ZERO legacy store tabs): admins, sing
   for (const legacyTab of ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS']) {
     assert.equal(sheetsMap.has(legacyTab), false, `Setup safeguard must NOT recreate deleted tab ${legacyTab}`);
   }
-  assert.match(String(sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), /^sha256i\$\d+\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/, 'Setup safeguard must preserve hashed passwords');
+  assert.equal(String(sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), 'MariaNueva2026!', 'Setup safeguard must preserve stored passwords');
   assert.equal(ctx.keysEqualNormalized_('MariaNueva2026!', sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), true, 'Setup safeguard must preserve Maria password validity');
 });
 
@@ -546,23 +545,22 @@ test('Single private auth workbook (CREATA_AUTH_PRIVADO_NO_COMPARTIR) default ro
     action: 'inv_update_key',
     email: 'paula.bri@creatamuebles.com',
     currentKey: '',
-    newKey: 'PaulaFirme2026!',
+    newKey: 'Paula26',
     sheetTab: 'PROYECTOS',
     authToken: paulaLogin1.user.authToken
   });
-  assert.equal(updRes.ok, true, 'First-time temp-key upgrade must succeed with valid HMAC token even if currentKey is empty');
+  assert.equal(updRes.ok, true, 'First-time temp-key upgrade must succeed with 4+ char password and valid HMAC token');
   assert.ok(updRes.tokensByTab && updRes.tokensByTab.PROYECTOS, 'Update must mint renewed token for PROYECTOS');
 
-  // Verify Col F cleared & Col G saved strictly in CREATA_AUTH_PRIVADO_NO_COMPARTIR
+  // Verify Col F cleared & Col G saved readable as-is strictly in CREATA_AUTH_PRIVADO_NO_COMPARTIR
   const privSheet = privateAuthBook.getSheetByName('CUENTAS ADMINISTRATIVAS');
   assert.equal(privSheet.getRange(4, 6).getValue(), '', 'Col F (temp key) must be cleared in private auth workbook');
-  assert.match(String(privSheet.getRange(4, 7).getValue()), /^sha256i\$\d+\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/, 'Col G (definitive key) must be stored hashed in private auth workbook (SEC-10)');
-  assert.notEqual(privSheet.getRange(4, 7).getValue(), 'PaulaFirme2026!');
+  assert.equal(String(privSheet.getRange(4, 7).getValue()), 'Paula26', 'Col G (definitive key) must be stored readable as-is in private auth workbook');
 
   // 3) Old temp key now fails, new definitive password logs in cleanly with mustChangeKey=false
   const oldKeyAttempt = post({ action: 'inv_login', email: 'paula.bri@creatamuebles.com', accessKey: '123', deviceId: 'dev_paula_1' });
   assert.equal(oldKeyAttempt.ok, false, 'Old temp key must be rejected after password update');
-  const newKeyLogin = post({ action: 'inv_login', email: 'paula.bri@creatamuebles.com', accessKey: 'PaulaFirme2026!', deviceId: 'dev_paula_1' });
+  const newKeyLogin = post({ action: 'inv_login', email: 'paula.bri@creatamuebles.com', accessKey: 'Paula26', deviceId: 'dev_paula_1' });
   assert.equal(newKeyLogin.ok, true, 'New personal password must log in cleanly');
   assert.equal(newKeyLogin.user.mustChangeKey, false);
 
@@ -613,7 +611,7 @@ test('Single private auth workbook (CREATA_AUTH_PRIVADO_NO_COMPARTIR) default ro
   assert.equal(publicBook.getSheetByName('INVITADOS'), null, 'Public workbook must stay free of INVITADOS');
 
   // 7) Putting a Contraseña Temporal in Col F EVEN WHEN Col G still has an existing password respects Col F,
-  //    forces mustChangeKey=true, clears Col F, and writes the new password into Col G of CREATA_AUTH_PRIVADO_NO_COMPARTIR!
+  //    forces mustChangeKey=true, clears Col F, and writes the new readable password as-is into Col G!
   privSheet.getRange(3, 6).setValue('tempReset99'); // Kevin row (Row 3) already has Kevin2026! in Col G
   env.context.invalidateBranchUsersCache_();
   const tempResetLogin = post({ action: 'inv_login', email: 'kevin.reyna@grupoanipa.com', accessKey: 'tempReset99', deviceId: 'dev_kev_reset' });
@@ -624,13 +622,13 @@ test('Single private auth workbook (CREATA_AUTH_PRIVADO_NO_COMPARTIR) default ro
     action: 'inv_update_key',
     email: 'kevin.reyna@grupoanipa.com',
     currentKey: '',
-    newKey: 'KevinRenovada2026!',
+    newKey: 'kevin3942',
     sheetTab: 'CUENTAS ADMINISTRATIVAS',
     authToken: tempResetLogin.user.authToken
   });
   assert.equal(tempResetSave.ok, true, 'Saving new personal password after temp reset must succeed');
   assert.equal(privSheet.getRange(3, 6).getValue(), '', 'Col F temp password must be cleared after saving new password');
-  assert.match(String(privSheet.getRange(3, 7).getValue()), /^sha256i\$/, 'Col G must record new password hash in private auth workbook');
+  assert.equal(String(privSheet.getRange(3, 7).getValue()), 'kevin3942', 'Col G must record readable password as-is in private auth workbook');
 });
 
 

@@ -816,8 +816,8 @@
             setSettingsStatusBox('settingsPassStatus', 'Ingresa tu contraseña actual.', 'err');
             return;
         }
-        if (newPass.length < 8) {
-            setSettingsStatusBox('settingsPassStatus', 'La nueva contraseña debe tener al menos 8 caracteres.', 'err');
+        if (newPass.length < 4) {
+            setSettingsStatusBox('settingsPassStatus', 'La nueva contraseña debe tener al menos 4 caracteres.', 'err');
             return;
         }
         if (newPass !== confPass) {
