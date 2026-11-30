@@ -1765,6 +1765,26 @@
 
             const resolvedName = cleanStr(usr.nombre) || (resolvedEmail === OWNER_EMAIL ? OWNER_DISPLAY_NAME : resolvedEmail);
             const resolvedTab = cleanStr(usr.sheetTab) || 'CUENTAS ADMINISTRATIVAS';
+
+            if (usr.mustChangeKey) {
+                window._fotosPendingKeyUpgrade = {
+                    correo: resolvedEmail,
+                    nombre: resolvedName,
+                    sheetTab: resolvedTab,
+                    perms: perms || undefined,
+                    currentKey: typedKey,
+                    authToken: issuedToken
+                };
+                if (pwdInp) pwdInp.value = '';
+                const loginForm = document.getElementById('ownerLoginForm');
+                const newKeyForm = document.getElementById('ownerNewKeyForm');
+                if (loginForm) loginForm.classList.add('hidden');
+                if (newKeyForm) newKeyForm.classList.remove('hidden');
+                const nkInp = document.getElementById('ownerNewKeyInput');
+                if (nkInp) setTimeout(() => nkInp.focus(), 60);
+                return;
+            }
+
             state.authToken = issuedToken;
             state.accessKey = '';
             state.activeEmail = resolvedEmail;
@@ -1798,6 +1818,69 @@
                 submitBtn.disabled = false;
                 submitBtn.textContent = 'Entrar';
             }
+        }
+    };
+
+    window.submitOwnerFotosNewKey = async function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        const pend = window._fotosPendingKeyUpgrade;
+        if (!pend) return;
+        const nkEl = document.getElementById('ownerNewKeyInput');
+        const ckEl = document.getElementById('ownerConfirmKeyInput');
+        const msgEl = document.getElementById('ownerNewKeyMsg');
+        const saveBtn = document.getElementById('btnOwnerSaveNewKey');
+        const newKey = cleanStr(nkEl ? nkEl.value : '');
+        const confKey = cleanStr(ckEl ? ckEl.value : '');
+        const setMsg = (m) => { if (msgEl) { msgEl.textContent = m; msgEl.classList.remove('hidden'); } };
+
+        if (newKey.length < 8) { setMsg('La nueva contraseña debe tener mínimo 8 caracteres.'); return; }
+        if (newKey !== confKey) { setMsg('Las contraseñas no coinciden.'); return; }
+        if (pend.currentKey && newKey === pend.currentKey) { setMsg('Elige una contraseña diferente a la temporal.'); return; }
+
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Guardando...'; }
+        try {
+            const res = await callWebAppPost('inv_update_key', {
+                email: pend.correo,
+                currentKey: pend.currentKey || '',
+                newKey: newKey,
+                sheetTab: pend.sheetTab,
+                authToken: pend.authToken || ''
+            }, 20000);
+            if (!res || !res.ok) {
+                setMsg((res && res.error) || 'No se pudo guardar la nueva contraseña. Intenta de nuevo.');
+                return;
+            }
+            const finalTok = cleanStr(res.authToken || pend.authToken);
+            state.authToken = finalTok;
+            state.accessKey = '';
+            state.activeEmail = pend.correo;
+            state.activeDisplayName = pend.nombre;
+            state.activeSheetTab = pend.sheetTab;
+            const payload = JSON.stringify({
+                correo: pend.correo,
+                nombre: pend.nombre,
+                sheetTab: pend.sheetTab,
+                isAdmin: true,
+                adminPermissions: pend.perms,
+                authToken: finalTok,
+                verifiedAt: Date.now()
+            });
+            try {
+                localStorage.setItem(FOTOS_SESSION_KEY, payload);
+                localStorage.setItem(PANEL_SESSION_KEY, payload);
+                localStorage.setItem(HIST_SESSION_KEY, payload);
+            } catch (e) {}
+            window._fotosPendingKeyUpgrade = null;
+            if (nkEl) nkEl.value = '';
+            if (ckEl) ckEl.value = '';
+            const loginForm = document.getElementById('ownerLoginForm');
+            const newKeyForm = document.getElementById('ownerNewKeyForm');
+            if (newKeyForm) newKeyForm.classList.add('hidden');
+            if (loginForm) loginForm.classList.remove('hidden');
+            unlockFotosPortal();
+            syncFotosBackNav('unlock');
+        } finally {
+            if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Guardar nueva contraseña'; }
         }
     };
 

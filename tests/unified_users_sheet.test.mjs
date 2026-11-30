@@ -513,7 +513,8 @@ test('Single private auth workbook (CREATA_AUTH_PRIVADO_NO_COMPARTIR) default ro
     ],
     INVITADOS: [
       ['INVITADOS'],
-      ['NO', 'INVITADOS (SOLO VER)', 'Nombre', 'Puesto', 'Correo', 'CLAVE TEMPORAL', 'CLAVE DEFINITIVA', 'DISPOSITIVOS PERMITIDOS', 'LUGARES ACTIVOS', 'DISPOSITIVOS AUTORIZADOS']
+      ['NO', 'INVITADOS (SOLO VER)', 'Nombre', 'Puesto', 'Correo', 'CLAVE TEMPORAL', 'CLAVE DEFINITIVA', 'DISPOSITIVOS PERMITIDOS', 'LUGARES ACTIVOS', 'DISPOSITIVOS AUTORIZADOS'],
+      ['1', '', 'JOAQUIN VELAZQUEZ', 'JEFE DE ALMACEN', 'joaquin.velazquez@creatamuebles.com', 'juaquin123', '', '2', '', '']
     ]
   });
 
@@ -595,6 +596,41 @@ test('Single private auth workbook (CREATA_AUTH_PRIVADO_NO_COMPARTIR) default ro
   const kevinDir = post({ action: 'inv_my_directory', authToken: kevinLogin.user.authToken });
   assert.equal(kevinDir.ok, true);
   assert.equal(kevinDir.users.length, 2);
+
+  // 6) Guest login, device revocation, and crearVerificarHojaAdministrativos target ONLY privateAuthBook
+  const guestLogin1 = post({ action: 'inv_login', email: 'joaquin.velazquez@creatamuebles.com', accessKey: 'juaquin123', deviceId: 'dev_jq_1', deviceLabel: 'Android' });
+  assert.equal(guestLogin1.ok, true);
+  const guestLogin2 = post({ action: 'inv_login', email: 'joaquin.velazquez@creatamuebles.com', accessKey: 'juaquin123', deviceId: 'dev_jq_2', deviceLabel: 'PC' });
+  assert.equal(guestLogin2.ok, true);
+  const privGuestSh = privateAuthBook.getSheetByName('INVITADOS');
+  assert.equal(privGuestSh.getRange(3, 9).getValue(), '2 / 2');
+  const revRes = env.context.revokeGuestDevicesInSheetAndProps_(publicBook, guestLogin2.user, 'dev_jq_1', 'dev_jq_2');
+  assert.equal(revRes.removedDevices.length, 1);
+  assert.equal(privGuestSh.getRange(3, 9).getValue(), '1 / 2', 'Revoking guest device must update INVITADOS in private auth workbook');
+
+  env.context.crearVerificarHojaAdministrativos();
+  assert.equal(publicBook.getSheetByName('CUENTAS ADMINISTRATIVAS'), null, 'crearVerificarHojaAdministrativos must NOT create tab in public workbook');
+  assert.equal(publicBook.getSheetByName('INVITADOS'), null, 'Public workbook must stay free of INVITADOS');
+
+  // 7) Putting a Contraseña Temporal in Col F EVEN WHEN Col G still has an existing password respects Col F,
+  //    forces mustChangeKey=true, clears Col F, and writes the new password into Col G of CREATA_AUTH_PRIVADO_NO_COMPARTIR!
+  privSheet.getRange(3, 6).setValue('tempReset99'); // Kevin row (Row 3) already has Kevin2026! in Col G
+  env.context.invalidateBranchUsersCache_();
+  const tempResetLogin = post({ action: 'inv_login', email: 'kevin.reyna@grupoanipa.com', accessKey: 'tempReset99', deviceId: 'dev_kev_reset' });
+  assert.equal(tempResetLogin.ok, true, 'Must accept Contraseña Temporal in Col F even when Col G was not manually cleared');
+  assert.equal(tempResetLogin.user.mustChangeKey, true, 'Must force new password creation when logging in with Contraseña Temporal');
+
+  const tempResetSave = post({
+    action: 'inv_update_key',
+    email: 'kevin.reyna@grupoanipa.com',
+    currentKey: '',
+    newKey: 'KevinRenovada2026!',
+    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+    authToken: tempResetLogin.user.authToken
+  });
+  assert.equal(tempResetSave.ok, true, 'Saving new personal password after temp reset must succeed');
+  assert.equal(privSheet.getRange(3, 6).getValue(), '', 'Col F temp password must be cleared after saving new password');
+  assert.match(String(privSheet.getRange(3, 7).getValue()), /^sha256i\$/, 'Col G must record new password hash in private auth workbook');
 });
 
 

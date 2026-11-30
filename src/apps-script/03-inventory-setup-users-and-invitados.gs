@@ -795,7 +795,7 @@ function ensureCuentasAdministrativasSheet_(ss) {
 }
 
 function crearVerificarHojaAdministrativos() {
-  const ss = getSpreadsheet_();
+  const ss = getAuthSpreadsheet_(getSpreadsheet_());
   const sh = ensureCuentasAdministrativasSheet_(ss);
   return { ok: true, sheetName: sh.getName() };
 }
@@ -1259,7 +1259,7 @@ function checkAndRegisterGuestDevice_(ss, guestUser, rawDeviceId, rawDeviceLabel
 function readGuestDevicesSnapshot_(ss, guestUser) {
   const email = String((guestUser && guestUser.correo) || '').trim().toLowerCase();
   let maxAllowedPlaces = Math.max(1, Math.min(50, Number(guestUser && guestUser.guestMaxPlaces) || MAX_GUEST_PLACES_PER_EMAIL_));
-  const book = ss || getSpreadsheet_();
+  const book = getAuthSpreadsheet_(ss);
   const sh = findInvitadosSheet_(book);
   const props = PropertiesService.getScriptProperties();
   const propKey = getGuestPropKeyForEmail_(email);

@@ -2949,7 +2949,7 @@ function ensureCuentasAdministrativasSheet_(ss) {
 }
 
 function crearVerificarHojaAdministrativos() {
-  const ss = getSpreadsheet_();
+  const ss = getAuthSpreadsheet_(getSpreadsheet_());
   const sh = ensureCuentasAdministrativasSheet_(ss);
   return { ok: true, sheetName: sh.getName() };
 }
@@ -3413,7 +3413,7 @@ function checkAndRegisterGuestDevice_(ss, guestUser, rawDeviceId, rawDeviceLabel
 function readGuestDevicesSnapshot_(ss, guestUser) {
   const email = String((guestUser && guestUser.correo) || '').trim().toLowerCase();
   let maxAllowedPlaces = Math.max(1, Math.min(50, Number(guestUser && guestUser.guestMaxPlaces) || MAX_GUEST_PLACES_PER_EMAIL_));
-  const book = ss || getSpreadsheet_();
+  const book = getAuthSpreadsheet_(ss);
   const sh = findInvitadosSheet_(book);
   const props = PropertiesService.getScriptProperties();
   const propKey = getGuestPropKeyForEmail_(email);
@@ -4423,11 +4423,11 @@ function handleInvLogin_(body) {
       return true;
     }
     if (!inputKey) return false;
-    if (u.defKey) {
-      return matchesInputKey(u.defKey);
+    if (u.tempKey && matchesInputKey(u.tempKey)) {
+      return true;
     }
-    if (u.tempKey) {
-      return matchesInputKey(u.tempKey);
+    if (u.defKey && matchesInputKey(u.defKey)) {
+      return true;
     }
     return false;
   });
@@ -4474,8 +4474,9 @@ function handleInvLogin_(body) {
   const candidateMatches = hasValidNonGuestMatch
     ? emailMatches.filter((u) => !isGuestReadOnlyUser_(u))
     : validMatches;
-  const matchedViaDefKey = validMatches.some((u) => !!u.defKey && matchesInputKey(u.defKey));
-  const hasAnyDefKeyForEmail = candidateMatches.some((u) => !!u.defKey);
+  const matchedViaTempKey = candidateMatches.some((u) => !!u.tempKey && matchesInputKey(u.tempKey));
+  const matchedViaDefKey = !matchedViaTempKey && candidateMatches.some((u) => !!u.defKey && matchesInputKey(u.defKey));
+  const hasAnyCleanDefKeyForEmail = candidateMatches.some((u) => !u.tempKey && !!u.defKey);
 
   // Si la cuenta que inicia sesión pertenece a INVITADOS, verificar y registrar el límite de dispositivos configurado en Columna H
   const checkedMatches = [];
@@ -4502,7 +4503,7 @@ function handleInvLogin_(body) {
 
   // Emitir tokens firmados para todas las ubicaciones autorizadas de este correo
   const authorizedLocs = checkedMatches.map((u) => {
-    const usedTemp = !matchedViaDefKey && !hasAnyDefKeyForEmail && !u.defKey && ((!!u.tempKey && matchesInputKey(u.tempKey)) || (u.isGuest && u.noPasswordRequired));
+    const usedTemp = matchedViaTempKey || (!matchedViaDefKey && !hasAnyCleanDefKeyForEmail && !u.defKey && (!!u.tempKey || (u.isGuest && u.noPasswordRequired)));
     const sanitized = sanitizeUserForClient_(u, true);
     sanitized.mustChangeKey = usedTemp;
     if (sanitized.isManager && !sanitized.isAdmin && !sanitized.isGuest) {
@@ -4623,8 +4624,8 @@ function handleInvUpdateKey_(body) {
       const defKey = cleanSheetKeyCell_(vals[i][6]);
       if (currentKey && (keysEqualNormalized_(currentKey, tempKey) || keysEqualNormalized_(currentKey, defKey))) {
         anyAuthorized = true;
-      } else if (tokenMatchesEmail && !defKey && (!!tempKey || cfg.isGuest)) {
-        // Permite completar el cambio obligatorio de contraseña temporal con token HMAC válido incluso si el teléfono recargó la vista
+      } else if (tokenMatchesEmail && (!!tempKey || (!defKey && cfg.isGuest))) {
+        // Permite completar el cambio obligatorio de contraseña temporal con token HMAC válido incluso si el teléfono recargó la vista o Col G tenía clave anterior
         anyAuthorized = true;
       }
       const extraTabs = [];

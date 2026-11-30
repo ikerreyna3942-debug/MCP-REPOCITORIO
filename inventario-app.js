@@ -12002,7 +12002,7 @@
     }
 
     function syncMultiStoreLocationsForActiveSession(liveUsers) {
-        if (!activeAdvisorSession || isGuestSession(activeAdvisorSession) || !Array.isArray(liveUsers) || !liveUsers.length) return;
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession(activeAdvisorSession) || !Array.isArray(liveUsers) || !liveUsers.length) return;
         const sessEmail = String(activeAdvisorSession.correo || '').trim().toLowerCase();
         if (!sessEmail) return;
         const matchedLocs = liveUsers.filter(u => u && !u.isGuest && String(u.correo || '').trim().toLowerCase() === sessEmail);
@@ -12686,7 +12686,24 @@
                         ? cloudRes.allLocationsForEmail.slice()
                         : (cloudRes.user ? [cloudRes.user] : []));
 
+                const anyMustChangeKey = mergedLocations.some(u => u && u.mustChangeKey);
+
                 if ((cloudRes.chooseBranch || mergedLocations.length > 1) && mergedLocations.length > 1 && !preferredTab) {
+                    if (anyMustChangeKey) {
+                        pendingAuthContext = {
+                            email: email,
+                            inputKey: inputKey,
+                            locations: mergedLocations,
+                            switchingFromActive: false,
+                            chooseBranchAfterKeyChange: true
+                        };
+                        finalizeLocationChoice(
+                            mergedLocations[0],
+                            mergedLocations,
+                            cloudRes.nextOrderCode || ''
+                        );
+                        return;
+                    }
                     pendingAuthContext = {
                         email: email,
                         inputKey: inputKey,
@@ -12857,10 +12874,30 @@
                 );
             }
             saveAdvisorSession(activeAdvisorSession);
+            const mustChooseBranchNext = !!(
+                pendingAuthContext &&
+                pendingAuthContext.chooseBranchAfterKeyChange &&
+                Array.isArray(activeAdvisorSession.allLocations) &&
+                activeAdvisorSession.allLocations.length > 1
+            );
             pendingAuthContext = null;
 
             const keyInp = document.getElementById('authKeyInput');
             if (keyInp) keyInp.value = '';
+
+            if (mustChooseBranchNext) {
+                pendingAuthContext = {
+                    email: activeAdvisorSession.correo,
+                    inputKey: '',
+                    locations: activeAdvisorSession.allLocations,
+                    switchingFromActive: false
+                };
+                renderBranchChoicesStep(
+                    activeAdvisorSession.allLocations,
+                    '¡Contraseña guardada! Selecciona a qué tienda o bodega vas a cotizar:'
+                );
+                return;
+            }
 
             const modal = document.getElementById('authModal');
             if (modal) modal.classList.remove('open');

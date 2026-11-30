@@ -836,6 +836,24 @@
             }
 
             const tok = cleanStr((cloudRes && (cloudRes.authToken || user.authToken)) || '');
+            if (user.mustChangeKey) {
+                window._hubPendingKeyUpgrade = {
+                    correo: resolvedEmail,
+                    nombre: cleanStr(user.nombre) || (isOwner ? OWNER_DISPLAY_NAME : resolvedEmail),
+                    perms: perms || undefined,
+                    currentKey: typedKey,
+                    authToken: tok
+                };
+                if (pwdInp) pwdInp.value = '';
+                const loginForm = document.getElementById('hubLoginForm');
+                const newKeyForm = document.getElementById('hubNewKeyForm');
+                if (loginForm) loginForm.classList.add('hidden');
+                if (newKeyForm) newKeyForm.classList.remove('hidden');
+                const nkInp = document.getElementById('hubNewKeyInput');
+                if (nkInp) setTimeout(() => nkInp.focus(), 60);
+                return;
+            }
+
             const payload = JSON.stringify({
                 correo: resolvedEmail,
                 nombre: cleanStr(user.nombre) || (isOwner ? OWNER_DISPLAY_NAME : resolvedEmail),
@@ -859,6 +877,63 @@
             unlockHub(true);
         } finally {
             if (btn) { btn.disabled = false; btn.textContent = 'Entrar'; }
+        }
+    };
+
+    window.submitHubNewPersonalKey = async function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        const pend = window._hubPendingKeyUpgrade;
+        if (!pend) return;
+        const nkEl = document.getElementById('hubNewKeyInput');
+        const ckEl = document.getElementById('hubConfirmKeyInput');
+        const alertEl = document.getElementById('hubNewKeyAlert');
+        const saveBtn = document.getElementById('btnHubSaveNewKey');
+        const newKey = cleanStr(nkEl ? nkEl.value : '');
+        const confKey = cleanStr(ckEl ? ckEl.value : '');
+        const setMsg = (m) => { if (alertEl) { alertEl.textContent = m; alertEl.classList.remove('hidden'); } };
+
+        if (newKey.length < 8) { setMsg('La nueva contraseña debe tener mínimo 8 caracteres.'); return; }
+        if (newKey !== confKey) { setMsg('Las contraseñas no coinciden.'); return; }
+        if (pend.currentKey && newKey === pend.currentKey) { setMsg('Elige una contraseña diferente a la temporal.'); return; }
+
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Guardando...'; }
+        try {
+            const res = await callPanelWebAppPost('inv_update_key', {
+                email: pend.correo,
+                currentKey: pend.currentKey || '',
+                newKey: newKey,
+                sheetTab: 'CUENTAS ADMINISTRATIVAS',
+                authToken: pend.authToken || ''
+            }, 20000);
+            if (!res || !res.ok) {
+                setMsg((res && res.error) || 'No se pudo guardar la nueva contraseña. Intenta de nuevo.');
+                return;
+            }
+            const finalTok = cleanStr(res.authToken || pend.authToken);
+            const payload = JSON.stringify({
+                correo: pend.correo,
+                nombre: pend.nombre,
+                sheetTab: 'CUENTAS ADMINISTRATIVAS',
+                isAdmin: true,
+                adminPermissions: pend.perms,
+                authToken: finalTok,
+                verifiedAt: Date.now()
+            });
+            try {
+                localStorage.setItem(PANEL_SESSION_KEY, payload);
+                localStorage.setItem(FOTOS_SESSION_KEY, payload);
+                localStorage.setItem(HIST_SESSION_KEY, payload);
+            } catch (e) {}
+            window._hubPendingKeyUpgrade = null;
+            if (nkEl) nkEl.value = '';
+            if (ckEl) ckEl.value = '';
+            const loginForm = document.getElementById('hubLoginForm');
+            const newKeyForm = document.getElementById('hubNewKeyForm');
+            if (newKeyForm) newKeyForm.classList.add('hidden');
+            if (loginForm) loginForm.classList.remove('hidden');
+            unlockHub(true);
+        } finally {
+            if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Guardar nueva contraseña'; }
         }
     };
 
