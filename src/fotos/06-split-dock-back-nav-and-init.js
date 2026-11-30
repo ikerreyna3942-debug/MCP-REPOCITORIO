@@ -9,7 +9,7 @@
     let _fotosSplitTarget = 'cotizador';
 
     function getFotosSplitTargetUrl(target) {
-        return target === 'prompts' ? 'https://buena-espero.onrender.com/?embed=true&embed_options=dark_theme' : './inventario.html?embed=1';
+        return target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './inventario.html?embed=1';
     }
 
     function loadFotosSplitPrefs() {
@@ -549,15 +549,11 @@
         initFotosBackNav();
 
         // Sincronización en vivo con el Cotizador, pestañas hermanas y puente de portapapeles con Prompts IA (P1-20 / P1-28)
-        const PROMPTS_EMBED_ORIGINS = [
-            'https://buena-espero.onrender.com',
-            'https://app-1-3y7y.onrender.com'
-        ];
         window.addEventListener('message', async (ev) => {
             if (!ev) return;
             const curOrigin = (window.location && window.location.origin) || '';
             const isSameOrigin = (ev.origin === curOrigin) || (!ev.origin && window.location && window.location.protocol === 'file:');
-            const isPromptsOrigin = PROMPTS_EMBED_ORIGINS.indexOf(ev.origin) !== -1;
+            const isPromptsOrigin = ev.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(ev.origin || '');
             if (!isSameOrigin && !isPromptsOrigin) return;
             const data = ev.data;
             if (!data || typeof data !== 'object') return;

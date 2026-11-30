@@ -264,9 +264,10 @@ test('Official Prompts IA consolidated to https://buena-espero.onrender.com/ (de
   const invJs = readRepoFile('inventario-app.js');
   const fotosJs = readRepoFile('fotos-productos-app.js');
   const panelJs = readRepoFile('panel-app.js');
-  assert.match(invJs, /target\s*===\s*'prompts'\s*\?\s*'https:\/\/buena-espero\.onrender\.com\/\?embed=true(?:&embed_options=dark_theme)?'/);
-  assert.match(fotosJs, /target\s*===\s*'prompts'\s*\?\s*'https:\/\/buena-espero\.onrender\.com\/\?embed=true(?:&embed_options=dark_theme)?'/);
-  assert.match(panelJs, /id:\s*'prompts'[\s\S]*?https:\/\/buena-espero\.onrender\.com\/\?embed=true(?:&embed_options=dark_theme)?/);
+  const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
+  assert.ok(invJs.includes("target === 'prompts' ? '" + PROMPTS_GAS_URL + "'"));
+  assert.ok(fotosJs.includes("target === 'prompts' ? '" + PROMPTS_GAS_URL + "'"));
+  assert.ok(panelJs.includes("id: 'prompts'") && panelJs.includes(PROMPTS_GAS_URL));
 });
 
 test('Project B Backend: prompts_materials_list scans TELAS + FOTOS TELAS + MADERAS strictly read-only with cache, and prompts_fetch_image_b64 blocks Project A files', () => {
@@ -343,8 +344,8 @@ test('Ecosystem Safety & Cleanup: orphaned historial-styles.css deleted, advisor
   assert.match(invJs, /it\.pr\s*=\s*formatPrice\(/);
   // CreataLiveAlerts restricted to authorized admin
   assert.match(invJs, /if\s*\(!\(typeof isFotosAppOwner === 'function' && isFotosAppOwner\(\)\)\)\s*return;/);
-  // Split target for Prompts points to official Buena Espero Render app
-  assert.match(invJs, /target\s*===\s*'prompts'\s*\?\s*'https:\/\/buena-espero\.onrender\.com\/\?embed=true(?:&embed_options=dark_theme)?'/);
+  // Split target for Prompts points to official Prompts IA Google Apps Script app
+  assert.ok(invJs.includes("target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec'"));
   // Logout clears creata_seg_* keys to prevent shared-device bleed
   assert.match(invJs, /creata_seg_/);
   // Historial skips admin-only CSV for non-admin advisors

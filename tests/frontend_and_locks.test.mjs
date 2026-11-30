@@ -205,10 +205,10 @@ test('Panel Suite (Copy Photo Image Bridge): CREATA_PROMPTS_COPY_IMAGE writes bi
   assert.equal(writtenClipboardItems.length, 0);
   assert.equal(replies.length, 0);
 
-  // 2) Trusted official Render origin writes binary image/png Blob and replies ok: true
+  // 2) Trusted official Google Apps Script origin writes binary image/png Blob and replies ok: true
   for (const fn of msgListeners) {
     await fn({
-      origin: 'https://buena-espero.onrender.com',
+      origin: 'https://script.google.com',
       data: { type: 'CREATA_PROMPTS_COPY_IMAGE', requestId: 'ok1', dataUri: 'data:image/png;base64,iVBORw0KGgo=' },
       source: { postMessage: (m, o) => replies.push({ m, o }) }
     });
@@ -218,6 +218,6 @@ test('Panel Suite (Copy Photo Image Bridge): CREATA_PROMPTS_COPY_IMAGE writes bi
   assert.equal(writtenClipboardItems[0][0].map['image/png'].type, 'image/png');
   assert.deepEqual(JSON.parse(JSON.stringify(replies[0])), {
     m: { type: 'CREATA_PROMPTS_COPY_IMAGE_RESULT', requestId: 'ok1', ok: true },
-    o: 'https://buena-espero.onrender.com'
+    o: 'https://script.google.com'
   });
 });

@@ -286,7 +286,7 @@ test('Panel Suite runtime: Kevin-only 3-en-1 workspace (+ Agregar Top/Bottom/Lef
   assert.equal(sandbox.getSuiteLayoutState().top, 'prompts');
   assert.equal(sandbox.getSuiteLayoutState().bottom, 'cotizador');
   assert.equal(els.get('suiteWorkspace').classList.contains('is-horizontal'), true);
-  assert.equal(els.get('suiteSlotTop').children[0].src, 'https://buena-espero.onrender.com/?embed=true&embed_options=dark_theme');
+  assert.equal(els.get('suiteSlotTop').children[0].src, 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec');
 
   // Close right slot -> Prompts takes full screen
   sandbox.removeSuiteSlot('right');
@@ -329,15 +329,15 @@ test('Cotizador & Subir Fotos: Kevin-only FAB Prompts/Panel buttons and split-sc
   assert.match(invJs, /window\.setInvSplitTarget = function \(target\)\s*\{\s*if \(!isFotosAppOwner\(\)\)/);
   assert.match(invJs, /window\.openPromptsFromCotizador = function \(\)\s*\{\s*if \(!isEffectiveAdminSession\(\) \|\| !hasAdminPerm\('promptsIa'\)\) return;/);
   assert.match(invJs, /window\.openPanelFromCotizador = function \(\)\s*\{\s*if \(!isEffectiveAdminSession\(\) \|\| !hasAdminPerm\('panelSuite'\)\) return;/);
-  assert.match(invJs, /https:\/\/buena-espero\.onrender\.com\//);
+  assert.ok(invJs.includes('https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec'));
   assert.match(invJs, /\.\/panel\.html/);
 
-  // Subir Fotos HTML + JS streamlined header & split switcher (Prompts routes to official Buena Espero Render)
+  // Subir Fotos HTML + JS streamlined header & split switcher (Prompts routes to official Google Apps Script Web App)
   assert.match(fotosHtml, /id="btnSplitWithCotizador"/);
   assert.match(fotosHtml, /id="btnFotosSplitTargetCotizador"[^>]*setFotosSplitTarget\('cotizador'\)/);
   assert.match(fotosHtml, /id="btnFotosSplitTargetPrompts"[^>]*setFotosSplitTarget\('prompts'\)/);
   assert.match(fotosJs, /window\.setFotosSplitTarget = function \(target\)/);
-  assert.match(fotosJs, /target === 'prompts' \? 'https:\/\/buena-espero\.onrender\.com\/\?embed=true(?:&embed_options=dark_theme)?' : '\.\/inventario\.html\?embed=1'/);
+  assert.ok(fotosJs.includes("target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './inventario.html?embed=1'"));
 });
 
 test('Split-screen responsive adaptation: modals stay inside split pane, header/grid adapt, resizer wraps, and dark thin chip scrollbars', () => {

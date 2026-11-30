@@ -137,7 +137,7 @@ test('Cotizador, Historial & Panel fixes: no password self-lockout, ev.key guard
 
   const guestMatches = histJs.match(/presenceFilter === 'GUESTS'/g) || [];
   assert.ok(guestMatches.length >= 2, 'historial-app.js must allow GUESTS in both presenceFilter whitelists');
-  assert.match(panelJs, /https:\/\/app-1-3y7y\.onrender\.com/);
+  assert.match(panelJs, /https:\/\/script\.google\.com/);
 });
 
 test('Fotos SW & App fixes: opaque lh3.googleusercontent.com images cache properly, rollback on visual error, 80-batch repair cap', async () => {
@@ -713,11 +713,12 @@ test('Turn 8 — Deprecated prompts.html & suite/ removed; Cotizador, Fotos, and
     assert.ok(!src.includes('./suite/'), `${label} must have zero dead links to ./suite/`);
   }
 
-  assert.ok(invJs.includes('https://buena-espero.onrender.com/?embed=true'));
-  assert.ok(invJs.includes("window.open('https://buena-espero.onrender.com/'"));
+  const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
+  assert.ok(invJs.includes(PROMPTS_GAS_URL));
+  assert.ok(invJs.includes("window.open(promptsUrl"));
   assert.ok(invJs.includes("window.open('./panel.html'"));
-  assert.ok(fotosJs.includes('https://buena-espero.onrender.com/?embed=true'));
-  assert.ok(panelJs.includes('https://buena-espero.onrender.com/?embed=true'));
+  assert.ok(fotosJs.includes(PROMPTS_GAS_URL));
+  assert.ok(panelJs.includes(PROMPTS_GAS_URL));
   assert.ok(panelJs.includes('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/panel.html'));
 });
 

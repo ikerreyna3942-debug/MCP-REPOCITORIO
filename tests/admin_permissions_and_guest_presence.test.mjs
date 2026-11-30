@@ -392,7 +392,8 @@ test('Official Prompts routing: prompts.html & suite/ removed, launchers point t
   const promptsGs = fs.readFileSync('AppsScript_Prompts_Odoo.gs', 'utf8');
 
   assert.ok(!/=s2054/.test(promptsGs), 'AppsScript_Prompts_Odoo.gs must use =s2048 instead of =s2054');
-  assert.ok(invJs.includes("https://buena-espero.onrender.com/?embed=true"), 'Cotizador split prompts must target Buena Espero Render');
-  assert.ok(fotosJs.includes("https://buena-espero.onrender.com/?embed=true"), 'Fotos split prompts must target Buena Espero Render');
-  assert.ok(panelJs.includes("https://buena-espero.onrender.com/?embed=true"), 'Panel Suite prompts must target Buena Espero Render');
+  const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
+  assert.ok(invJs.includes(PROMPTS_GAS_URL), 'Cotizador split prompts must target official Prompts IA Apps Script URL');
+  assert.ok(fotosJs.includes(PROMPTS_GAS_URL), 'Fotos split prompts must target official Prompts IA Apps Script URL');
+  assert.ok(panelJs.includes(PROMPTS_GAS_URL), 'Panel Suite prompts must target official Prompts IA Apps Script URL');
 });

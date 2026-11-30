@@ -18653,7 +18653,7 @@
     let _invSplitTarget = 'fotos';
 
     function getInvSplitTargetUrl(target) {
-        return target === 'prompts' ? 'https://buena-espero.onrender.com/?embed=true&embed_options=dark_theme' : './fotos-productos.html?embed=1';
+        return target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './fotos-productos.html?embed=1';
     }
 
     function loadInvSplitPrefs() {
@@ -18795,8 +18795,9 @@
 
     window.openPromptsFromCotizador = function () {
         if (!isEffectiveAdminSession() || !hasAdminPerm('promptsIa')) return;
-        const opened = window.open('https://buena-espero.onrender.com/', '_blank', 'noopener');
-        if (!opened) window.location.href = 'https://buena-espero.onrender.com/';
+        const promptsUrl = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
+        const opened = window.open(promptsUrl, '_blank', 'noopener');
+        if (!opened) window.location.href = promptsUrl;
     };
 
     window.openPanelFromCotizador = function () {
@@ -19471,13 +19472,11 @@
         }
 
         // P1-20 / P1-28: Validar ev.origin en postMessage + puente de portapapeles PNG para Prompts IA embebido
-        const PROMPTS_EMBED_ORIGIN_INV = 'https://buena-espero.onrender.com';
-        const PROMPTS_EMBED_ORIGIN_ALT = 'https://app-1-3y7y.onrender.com';
         window.addEventListener('message', async function (ev) {
             if (!ev) return;
             const curOrigin = (window.location && window.location.origin) || '';
             const isSameOrigin = (ev.origin === curOrigin) || (!ev.origin && window.location && window.location.protocol === 'file:');
-            const isPromptsOrigin = ev.origin === PROMPTS_EMBED_ORIGIN_INV || ev.origin === PROMPTS_EMBED_ORIGIN_ALT;
+            const isPromptsOrigin = ev.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(ev.origin || '');
             if (!isSameOrigin && !isPromptsOrigin) return;
             const data = ev.data;
             if (!data || typeof data !== 'object') return;

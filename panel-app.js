@@ -19,7 +19,7 @@
     const SUITE_APPS = [
         { id: 'cotizador', icon: '📋', title: 'Cotizador',      url: './inventario.html?embed=1',      openModule: 'inventario' },
         { id: 'fotos',     icon: '📷', title: 'Carga de Fotos', url: './fotos-productos.html?embed=1' },
-        { id: 'prompts',   icon: '✨', title: 'Prompts IA',     url: 'https://buena-espero.onrender.com/?embed=true&embed_options=dark_theme', wakeUrl: 'https://buena-espero.onrender.com/' }
+        { id: 'prompts',   icon: '✨', title: 'Prompts IA',     url: 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec', wakeUrl: 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' }
     ];
     const SUITE_APPS_BY_ID = {};
     SUITE_APPS.forEach((a) => { SUITE_APPS_BY_ID[a.id] = a; });
@@ -897,8 +897,8 @@
 
     async function handleSuiteCopyImageMessage(ev) {
         const origin = ev && ev.origin;
-        const isAllowedOrigin = origin === 'https://buena-espero.onrender.com' ||
-            origin === 'https://app-1-3y7y.onrender.com' ||
+        const isAllowedOrigin = origin === 'https://script.google.com' ||
+            /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(origin || '') ||
             (typeof location !== 'undefined' && location.origin && origin === location.origin);
         if (!isAllowedOrigin) return;
         const data = ev.data;
