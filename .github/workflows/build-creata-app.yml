@@ -1,0 +1,166 @@
+name: Build CREATA App (Android, Windows, macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app-creata*'
+      - 'native-app/**'
+      - '.github/workflows/build-creata-app.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Add Android platform & sync Capacitor
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android permissions and app icon
+        run: |
+          python3 -c '
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text(encoding="utf-8")
+          perms = [
+              "<uses-permission android:name=\"android.permission.CAMERA\" />",
+              "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />",
+              "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />",
+          ]
+          anchor = "<uses-permission android:name=\"android.permission.INTERNET\" />"
+          for p in perms:
+              if p not in txt and anchor in txt:
+                  txt = txt.replace(anchor, anchor + "\n    " + p, 1)
+          manifest.write_text(txt, encoding="utf-8")
+          '
+          for dir in android/app/src/main/res/mipmap-*; do
+            if [ -d "$dir" ]; then
+              cp build-assets/icon.png "$dir/ic_launcher.png" || true
+              cp build-assets/icon.png "$dir/ic_launcher_round.png" || true
+              cp build-assets/icon.png "$dir/ic_launcher_foreground.png" || true
+            fi
+          done
+
+      - name: Build Android APK
+        working-directory: native-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Copy APK artifact
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/CREATA-App-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CREATA-App-Android
+          path: native-app/dist/CREATA-App-Android.apk
+          retention-days: 30
+
+  build-windows:
+    name: Windows EXE
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native-app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows installer & portable EXE
+        run: npx electron-builder --win --publish never
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CREATA-App-Windows
+          path: native-app/dist/*.exe
+          retention-days: 30
+
+  build-macos:
+    name: macOS DMG
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: native-app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build macOS DMG (unsigned, zero-cost)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac --publish never
+
+      - name: Upload macOS DMG artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CREATA-App-macOS
+          path: native-app/dist/*.dmg
+          retention-days: 30
+
+  publish-release:
+    name: Publish Downloadable Release
+    needs: [build-android, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="creata-app-latest"
+          gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" release-files/* \
+            -R "${{ github.repository }}" \
+            --title "CREATA App — Instaladores (Android, Windows, macOS)" \
+            --notes "Instaladores compilados automáticamente a costo \$0 para CREATA App (Cotización, Seguimiento, Subida de Fotos e Historial en vivo). Para iPhone/iPad abre https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html en Safari y selecciona 'Agregar a pantalla de inicio'."

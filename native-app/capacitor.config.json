@@ -1,0 +1,27 @@
+{
+  "appId": "com.creata.muebles.app",
+  "appName": "CREATA App",
+  "webDir": "www",
+  "server": {
+    "url": "https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html",
+    "cleartext": false,
+    "allowNavigation": [
+      "ikerreyna3942-debug.github.io",
+      "script.google.com",
+      "script.googleusercontent.com",
+      "docs.google.com",
+      "drive.google.com",
+      "lh3.googleusercontent.com",
+      "accounts.google.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  }
+}

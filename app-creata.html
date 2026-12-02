@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <meta name="description" content="CREATA App: Cotización, Seguimiento, Subida de Fotos e Historial en vivo.">
+    <meta name="theme-color" content="#11161D">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="CREATA App">
+    <meta name="application-name" content="CREATA App">
+    <title>CREATA App</title>
+    <link rel="manifest" href="./app-creata-manifest.json?v=1">
+    <link rel="icon" type="image/png" sizes="192x192" href="./inventario-icon-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="./inventario-icon-512.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://script.google.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./app-creata-styles.css?v=1">
+</head>
+<body>
+    <!-- PANTALLA DE ACCESO (PILOTO: DUEÑO + 1 ASESOR AUTORIZADO) -->
+    <section id="appGateBackdrop" class="gate-backdrop" aria-label="Inicio de sesión CREATA App">
+        <div class="gate-card">
+            <div class="gate-head">
+                <img data-creata-logo alt="CREATA" width="96" height="33" decoding="async" fetchpriority="high" class="gate-logo">
+                <h1>CREATA App</h1>
+                <p class="gate-subtitle">Cotización · Seguimiento · Fotos · Historial</p>
+            </div>
+
+            <div class="role-quick-row" aria-label="Accesos autorizados piloto">
+                <button type="button" class="role-chip active" data-quick-email="kevin.reyna@grupoanipa.com" onclick="selectPilotAccount('kevin.reyna@grupoanipa.com')">
+                    👑 Dueño (Kevin)
+                </button>
+                <button type="button" class="role-chip" data-quick-email="preci3942@gmail.com" onclick="selectPilotAccount('preci3942@gmail.com')">
+                    🧑‍💼 Asesor (Irvin K.)
+                </button>
+            </div>
+
+            <form id="appLoginForm" class="gate-form" onsubmit="submitCreataAppLogin(event)">
+                <div id="appGateAlert" class="gate-alert hidden" role="alert"></div>
+
+                <label class="field-label" for="appLoginEmail">Correo autorizado</label>
+                <input
+                    id="appLoginEmail"
+                    type="email"
+                    class="text-input"
+                    value="kevin.reyna@grupoanipa.com"
+                    placeholder="correo@ejemplo.com"
+                    autocomplete="username"
+                    required
+                >
+
+                <label class="field-label" for="appLoginPassword">Contraseña</label>
+                <div class="input-wrap">
+                    <input
+                        id="appLoginPassword"
+                        type="password"
+                        class="text-input"
+                        placeholder="Ingresa tu contraseña"
+                        autocomplete="current-password"
+                        required
+                    >
+                    <button id="btnToggleAppPwd" type="button" class="pwd-toggle" onclick="toggleCreataAppPwd()">Ver</button>
+                </div>
+
+                <button id="btnAppLoginSubmit" type="submit" class="btn-gold">Entrar</button>
+            </form>
+
+            <!-- SELECCIÓN DE TIENDA (SI EL ASESOR TIENE MÁS DE UNA SUCURSAL) -->
+            <div id="appBranchStep" class="gate-form hidden">
+                <div id="appBranchMsg" class="gate-info">Selecciona la tienda para cotizar:</div>
+                <div id="appBranchList" class="branch-list"></div>
+                <button type="button" class="btn-ghost" onclick="cancelCreataBranchStep()">← Volver</button>
+            </div>
+
+            <!-- CAMBIO DE CONTRASEÑA TEMPORAL -->
+            <form id="appNewKeyForm" class="gate-form hidden" onsubmit="submitCreataAppNewKey(event)">
+                <div id="appNewKeyAlert" class="gate-alert">Primer ingreso con contraseña temporal. Crea tu nueva contraseña personal (mínimo 4 caracteres).</div>
+                <input id="appNewKeyInput" type="password" minlength="4" class="text-input" placeholder="Nueva contraseña (mín. 4 caracteres)" autocomplete="new-password" required>
+                <input id="appConfirmKeyInput" type="password" minlength="4" class="text-input" placeholder="Confirmar nueva contraseña" autocomplete="new-password" required>
+                <button id="btnAppSaveNewKey" type="submit" class="btn-gold">Guardar nueva contraseña</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- SHELL PRINCIPAL 4 EN 1 -->
+    <div id="appMainShell" class="app-shell hidden">
+        <header class="app-topbar" aria-label="Barra superior CREATA App">
+            <div class="topbar-brand">
+                <img data-creata-logo alt="CREATA" width="72" height="25" class="topbar-logo">
+                <span id="appRoleBadge" class="role-badge"></span>
+            </div>
+
+            <nav id="desktopNavTabs" class="desktop-nav" aria-label="Módulos principales"></nav>
+
+            <div class="topbar-actions">
+                <button id="btnAppInstallPwa" type="button" class="icon-btn hidden" title="Instalar app" onclick="triggerCreataAppInstall()">📲 Instalar</button>
+                <button type="button" class="icon-btn" title="Recargar módulo actual" onclick="reloadActiveCreataModule()">🔄</button>
+                <button type="button" class="icon-btn icon-btn-danger" title="Cerrar sesión" onclick="logoutCreataApp()">Salir</button>
+            </div>
+        </header>
+
+        <main id="appWorkspace" class="app-workspace" aria-label="Área de trabajo"></main>
+
+        <!-- BARRA INFERIOR MÓVIL (ANDROID / IPHONE) -->
+        <nav id="mobileNavTabs" class="mobile-nav" aria-label="Navegación móvil"></nav>
+    </div>
+
+    <script src="./creata-logo.js?v=1"></script>
+    <script src="./app-creata.js?v=1"></script>
+</body>
+</html>

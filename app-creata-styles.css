@@ -1,0 +1,451 @@
+:root {
+    --bg: #11161D;
+    --surface: #18202A;
+    --surface-2: #222B38;
+    --border: rgba(255, 255, 255, 0.11);
+    --gold: #C49B5F;
+    --gold-dark: #A38251;
+    --gold-soft: rgba(196, 155, 95, 0.18);
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+    --danger: #FCA5A5;
+    --danger-bg: rgba(239, 68, 68, 0.14);
+    --topbar-h: 48px;
+    --mobilenav-h: 58px;
+    --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* =========================================================
+   LOGIN GATE
+   ========================================================= */
+.gate-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+    background: radial-gradient(circle at 20% 0%, #1F2A38 0%, #0E1319 72%);
+    overflow-y: auto;
+}
+
+.gate-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--surface);
+    border: 1px solid rgba(196, 155, 95, 0.36);
+    border-radius: 18px;
+    padding: 24px 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.gate-head {
+    text-align: center;
+    margin-bottom: 16px;
+}
+
+.gate-logo {
+    display: block;
+    margin: 0 auto 10px;
+    object-fit: contain;
+}
+
+.gate-head h1 {
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--text);
+}
+
+.gate-subtitle {
+    margin-top: 4px;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.role-quick-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.role-chip {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    border-radius: 10px;
+    padding: 9px 8px;
+    font-family: var(--font);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.role-chip:hover {
+    border-color: rgba(196, 155, 95, 0.55);
+    color: var(--text);
+}
+
+.role-chip.active {
+    background: var(--gold-soft);
+    border-color: var(--gold);
+    color: #FDE6B8;
+}
+
+.gate-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.field-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: -4px;
+}
+
+.text-input {
+    width: 100%;
+    height: 44px;
+    padding: 0 13px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #10161E;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 0.92rem;
+    outline: none;
+    transition: border-color 0.16s ease;
+}
+
+.text-input:focus {
+    border-color: var(--gold);
+}
+
+.input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.input-wrap .text-input {
+    padding-right: 68px;
+}
+
+.pwd-toggle {
+    position: absolute;
+    right: 8px;
+    border: none;
+    background: transparent;
+    color: var(--gold);
+    font-family: var(--font);
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 6px 8px;
+    cursor: pointer;
+}
+
+.btn-gold {
+    margin-top: 4px;
+    height: 44px;
+    border: none;
+    border-radius: 11px;
+    background: linear-gradient(135deg, var(--gold) 0%, var(--gold-dark) 100%);
+    color: #11161D;
+    font-family: var(--font);
+    font-size: 0.94rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: opacity 0.16s ease, transform 0.1s ease;
+}
+
+.btn-gold:active {
+    transform: scale(0.99);
+}
+
+.btn-gold:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.btn-ghost {
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.gate-alert {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--danger-bg);
+    border: 1px solid rgba(252, 165, 165, 0.35);
+    color: var(--danger);
+    font-size: 0.8rem;
+    line-height: 1.38;
+}
+
+.gate-info {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--gold-soft);
+    border: 1px solid rgba(196, 155, 95, 0.4);
+    color: #FDE6B8;
+    font-size: 0.82rem;
+    line-height: 1.38;
+}
+
+.branch-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.branch-btn {
+    width: 100%;
+    text-align: left;
+    padding: 11px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.branch-btn:hover {
+    border-color: var(--gold);
+    background: rgba(196, 155, 95, 0.12);
+}
+
+/* =========================================================
+   APP SHELL (DESKTOP + MOBILE)
+   ========================================================= */
+.app-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    background: var(--bg);
+}
+
+.app-topbar {
+    flex: 0 0 auto;
+    min-height: calc(var(--topbar-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 12px 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.topbar-logo {
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.role-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #FDE6B8;
+    background: var(--gold-soft);
+    border: 1px solid rgba(196, 155, 95, 0.35);
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 190px;
+}
+
+.desktop-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.nav-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-family: var(--font);
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+}
+
+.nav-tab:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.nav-tab.active {
+    background: var(--gold-soft);
+    border-color: rgba(196, 155, 95, 0.5);
+    color: #FDE6B8;
+}
+
+.topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.icon-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 8px;
+    height: 32px;
+    padding: 0 10px;
+    font-family: var(--font);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.icon-btn:hover {
+    border-color: var(--gold);
+}
+
+.icon-btn-danger {
+    color: var(--danger);
+    border-color: rgba(252, 165, 165, 0.25);
+}
+
+.app-workspace {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    background: #0D1117;
+}
+
+.module-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+}
+
+.module-frame.hidden {
+    display: none !important;
+}
+
+/* =========================================================
+   MOBILE BOTTOM TAB BAR
+   ========================================================= */
+.mobile-nav {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .desktop-nav {
+        display: none;
+    }
+
+    .role-badge {
+        max-width: 135px;
+        font-size: 0.68rem;
+    }
+
+    .mobile-nav {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-around;
+        min-height: calc(var(--mobilenav-h) + env(safe-area-inset-bottom));
+        padding: 4px 6px env(safe-area-inset-bottom);
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        gap: 4px;
+    }
+
+    .mobile-tab {
+        flex: 1 1 0;
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        border-radius: 10px;
+        padding: 5px 4px;
+        font-family: var(--font);
+        font-size: 0.68rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        line-height: 1.1;
+    }
+
+    .mobile-tab .tab-icon {
+        font-size: 1.15rem;
+    }
+
+    .mobile-tab.active {
+        background: var(--gold-soft);
+        color: #FDE6B8;
+    }
+}
