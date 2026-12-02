@@ -59,7 +59,7 @@ jobs:
                   txt = txt.replace(anchor, anchor + "\n    " + p, 1)
           manifest.write_text(txt, encoding="utf-8")
           '
-          for dir in android/app/src/main/res/mipmap-*; do
+          for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
             if [ -d "$dir" ]; then
               cp build-assets/icon.png "$dir/ic_launcher.png" || true
               cp build-assets/icon.png "$dir/ic_launcher_round.png" || true
