@@ -14,8 +14,8 @@ test('Alta de Fotos informative info editor & Back button contracts', () => {
   const backNavJs = fs.readFileSync(path.join(ROOT, 'creata-back-nav.js'), 'utf8');
   const gasCode = fs.readFileSync(path.join(ROOT, 'AppsScript_Creata_Drive_Sheets.gs'), 'utf8');
 
-  // 1) Alta de Fotos UI: Regresar button + informative editor fields (excluding SKU, name, dates, stock)
-  assert.ok(fotosHtml.includes('id="btnFotosHeaderBack"'), 'fotos-productos.html must include ← Regresar button');
+  // 1) Alta de Fotos UI: NO extra Regresar button in header + informative editor fields (excluding SKU, name, dates, stock)
+  assert.ok(!fotosHtml.includes('id="btnFotosHeaderBack"'), 'fotos-productos.html must NOT add an extra Regresar header button');
   assert.ok(fotosHtml.includes('id="skuInfoEditBox"'), 'fotos-productos.html must include informative editor box');
   for (const id of [
     'editInfoTela',
