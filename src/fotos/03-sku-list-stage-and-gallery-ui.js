@@ -774,15 +774,19 @@
     }
 
     window.setGalleryMode = function (mode) {
-        const nextMode = mode === 'LOADED' ? 'LOADED' : (mode === 'ARCHIVED' ? 'ARCHIVED' : 'INBOX');
+        const nextMode = mode === 'LOADED'
+            ? 'LOADED'
+            : (mode === 'ARCHIVED' ? 'ARCHIVED' : (mode === 'UNLOADED' ? 'UNLOADED' : 'INBOX'));
         state.galleryMode = nextMode;
         state.galleryRenderLimit = 240;
         const tabInbox = document.getElementById('tabGalleryInbox');
         const tabLoaded = document.getElementById('tabGalleryLoaded');
         const tabArchived = document.getElementById('tabGalleryArchived');
+        const tabUnloaded = document.getElementById('tabGalleryUnloaded');
         if (tabInbox) tabInbox.classList.toggle('active', state.galleryMode === 'INBOX');
         if (tabLoaded) tabLoaded.classList.toggle('active', state.galleryMode === 'LOADED');
         if (tabArchived) tabArchived.classList.toggle('active', state.galleryMode === 'ARCHIVED');
+        if (tabUnloaded) tabUnloaded.classList.toggle('active', state.galleryMode === 'UNLOADED');
         renderInboxGallery();
         saveFotosUiCheckpointNow();
         if (state.galleryMode !== 'INBOX') {
@@ -1060,9 +1064,12 @@
         const inboxBadge = document.getElementById('inboxHeaderBadge');
         const loadedBadge = document.getElementById('loadedHeaderBadge');
         const archivedBadge = document.getElementById('archivedHeaderBadge');
+        const unloadedBadge = document.getElementById('unloadedHeaderBadge');
         if (!container) return;
 
         const loadedAll = getLoadedPhotosList();
+        const loadedLinked = loadedAll.filter((it) => !it.unlinkedInDrive);
+        const unloadedAll = loadedAll.filter((it) => !!it.unlinkedInDrive);
         const archivedAll = getArchivedPhotosList();
         const q = normalizeSearchText(state.inboxSearchQuery);
 
@@ -1071,8 +1078,12 @@
             : state.inboxFiles;
 
         const visibleLoaded = q
-            ? loadedAll.filter((it) => (it._searchNorm || '').indexOf(q) !== -1)
-            : loadedAll;
+            ? loadedLinked.filter((it) => (it._searchNorm || '').indexOf(q) !== -1)
+            : loadedLinked;
+
+        const visibleUnloaded = q
+            ? unloadedAll.filter((it) => (it._searchNorm || '').indexOf(q) !== -1)
+            : unloadedAll;
 
         const visibleArchived = q
             ? archivedAll.filter((it) => (it._searchNorm || '').indexOf(q) !== -1)
@@ -1081,6 +1092,7 @@
         if (inboxBadge) inboxBadge.textContent = String(visibleInbox.length);
         if (loadedBadge) loadedBadge.textContent = String(visibleLoaded.length);
         if (archivedBadge) archivedBadge.textContent = String(visibleArchived.length);
+        if (unloadedBadge) unloadedBadge.textContent = String(visibleUnloaded.length);
 
         const activePhoto = getActiveSelectedPhotoObject();
         const activeId = activePhoto ? activePhoto.id : '';
@@ -1129,12 +1141,14 @@
             return;
         }
 
-        if (state.galleryMode === 'LOADED') {
-            if (!visibleLoaded.length) {
-                container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">—</div>';
+        if (state.galleryMode === 'LOADED' || state.galleryMode === 'UNLOADED') {
+            const targetList = state.galleryMode === 'UNLOADED' ? visibleUnloaded : visibleLoaded;
+            if (!targetList.length) {
+                container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">' +
+                    (state.galleryMode === 'UNLOADED' ? 'Todas las fotos de Drive están cargadas en la app' : '—') + '</div>';
                 return;
             }
-            const sliceLoaded = visibleLoaded.slice(0, renderLimit);
+            const sliceLoaded = targetList.slice(0, renderLimit);
             const parts = new Array(sliceLoaded.length);
             for (let i = 0; i < sliceLoaded.length; i++) {
                 const item = sliceLoaded[i];
@@ -1178,10 +1192,10 @@
                         '</div>' +
                     '</div>';
             }
-            if (visibleLoaded.length > sliceLoaded.length) {
+            if (targetList.length > sliceLoaded.length) {
                 parts.push(
                     '<button type="button" class="gallery-load-more-btn" data-fotos-act="load-more-gallery">Mostrar más (' +
-                        (visibleLoaded.length - sliceLoaded.length) + ' restantes de ' + visibleLoaded.length +
+                        (targetList.length - sliceLoaded.length) + ' restantes de ' + targetList.length +
                     ')</button>'
                 );
             }

@@ -363,6 +363,9 @@
                                         <input type="text" id="visualRenameInput" class="search-input" placeholder="Modificar nombre..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSelectedVisualTargetName();}">
                                         <button type="button" id="btnSaveVisualRename" class="hdr-btn is-accent" onclick="saveSelectedVisualTargetName()">Guardar</button>
                                     </div>
+                                    <div id="visualWoodProvidersRow" class="visual-rename-row hidden">
+                                        <input type="text" id="visualWoodProvidersInput" class="search-input" placeholder="Proveedores asignados (ej. BARSA, REVICA)..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSelectedVisualTargetName();}">
+                                    </div>
                                 </div>
 
                                 <div id="visualSinglePreviewCard" class="photo-stage-card visual-single-preview-card is-drop-ready">
@@ -420,6 +423,10 @@
                                 <button type="button" id="tabGalleryArchived" class="gallery-tab-btn" onclick="setGalleryMode('ARCHIVED')">
                                     <span>Archivadas</span>
                                     <span id="archivedHeaderBadge" class="panel-badge">0</span>
+                                </button>
+                                <button type="button" id="tabGalleryUnloaded" class="gallery-tab-btn" onclick="setGalleryMode('UNLOADED')">
+                                    <span>No cargadas</span>
+                                    <span id="unloadedHeaderBadge" class="panel-badge">0</span>
                                 </button>
                             </div>
                         </div>

@@ -417,14 +417,47 @@
             .trim();
     }
 
+    const WOOD_PROVIDER_PHRASES_RE_FOTOS = /\b(?:LUX\s+FACTOR[IY]|MOBEL\s+INN|CASA\s+AURA|LUIS\s+PEDRO|MR\s+FURNITURE|BLOQUEART|VANGARDI|CHAVOYA|SKANOR|REVICA|ARTEX|BARSA|KASAM|ARTC|ATX|YOI|LUX)\b/gi;
+
+    function splitWoodNameAndProvidersFotos(rawName) {
+        const raw = cleanStr(rawName);
+        if (!raw) return { displayName: '', providers: [], providersText: '' };
+        if (raw.indexOf('||') !== -1) {
+            const parts = raw.split('||');
+            const cleanDisp = cleanStr(parts[0]).toUpperCase();
+            const provList = cleanStr(parts.slice(1).join(','))
+                .split(/[,;/|]+/)
+                .map((p) => cleanStr(p).toUpperCase())
+                .filter(Boolean);
+            const uniqProvs = Array.from(new Set(provList));
+            return {
+                displayName: cleanDisp || cleanStr(raw.replace(/\|\|/g, ' ')).toUpperCase(),
+                providers: uniqProvs,
+                providersText: uniqProvs.join(', ')
+            };
+        }
+        const foundProvs = [];
+        const stripped = raw.replace(WOOD_PROVIDER_PHRASES_RE_FOTOS, (m) => {
+            const up = cleanStr(m).toUpperCase();
+            if (up && foundProvs.indexOf(up) === -1) foundProvs.push(up);
+            return ' ';
+        }).replace(/\s+/g, ' ').trim().toUpperCase();
+        return {
+            displayName: stripped || raw.toUpperCase(),
+            providers: foundProvs,
+            providersText: foundProvs.join(', ')
+        };
+    }
+
     function findMatchingUploadedWoodForProduct(prod) {
         if (!prod) return null;
         if (prod._woodSwatchKey) {
             const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
             if (explicitWoodUrl) {
                 const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[prod._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_FOTOS[prod._woodSwatchKey];
-                const lbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5)).toUpperCase();
-                return { overrideKey: prod._woodSwatchKey, label: lbl, url: explicitWoodUrl };
+                const rawLbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5));
+                const parsedLbl = splitWoodNameAndProvidersFotos(rawLbl);
+                return { overrideKey: prod._woodSwatchKey, label: parsedLbl.displayName || rawLbl.toUpperCase(), url: explicitWoodUrl };
             }
         }
         const catTok = plainVisToken(prod.categoria || '');
@@ -458,19 +491,28 @@
             if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return;
             const rawUrl = cleanStr(ovr.note);
             if (!rawUrl || (!/^https?:\/\//i.test(rawUrl) && !/^data:image\//i.test(rawUrl))) return;
-            const label = cleanStr(ovr.name || k.slice(5)).toUpperCase();
-            const normName = normalizeWoodCanonicalTextFotos(label);
-            const tokens = normName.split(/\s+/).filter((w) => w.length >= 2);
-            if (!normName || !tokens.length) return;
+            const rawName = cleanStr(ovr.name || k.slice(5));
+            const parsed = splitWoodNameAndProvidersFotos(rawName);
+            const cleanLabel = parsed.displayName || rawName.toUpperCase();
+            const normFinish = normalizeWoodCanonicalTextFotos(cleanLabel);
+            const finishTokens = normFinish.split(/\s+/).filter((w) => w.length >= 2);
+            const provTokenSet = new Set();
+            parsed.providers.forEach((pr) => {
+                expandWoodProviderAliasesFotos(pr).forEach((al) => provTokenSet.add(al));
+            });
+            const allTokens = Array.from(new Set(finishTokens.concat(Array.from(provTokenSet))));
+            if (!normFinish || !finishTokens.length) return;
             seenKeys.add(k);
             woodEntries.push({
                 overrideKey: k,
-                label: label,
+                label: cleanLabel,
+                providers: parsed.providers,
                 url: rawUrl,
-                normName: normName,
-                tokens: tokens,
-                tokenSet: new Set(tokens),
-                sortedSig: tokens.slice().sort().join(' '),
+                normName: normFinish,
+                tokens: finishTokens,
+                tokenSet: new Set(allTokens),
+                providerTokenSet: provTokenSet,
+                sortedSig: finishTokens.slice().sort().join(' '),
                 isDefault: !!isDefault
             });
         };
@@ -1137,7 +1179,7 @@
         renderVisualTargetsList();
     };
 
-    function getVisualTargetDisplayNameInFotos(item, isSwatch) {
+    function getVisualTargetRawNameInFotos(item, isSwatch) {
         if (!item) return '';
         const ovKey = String(item.overrideKey || '').trim().toUpperCase();
         const ov = (ovKey && visualState && visualState.overridesMap) ? visualState.overridesMap[ovKey] : null;
@@ -1147,6 +1189,23 @@
         return isSwatch
             ? (item.label || item.fabricKey || item.woodKey || '')
             : (item.title || item.groupKey || '');
+    }
+
+    function getVisualTargetDisplayNameInFotos(item, isSwatch) {
+        const raw = getVisualTargetRawNameInFotos(item, isSwatch);
+        if (!item) return '';
+        const ovKey = String(item.overrideKey || '').trim().toUpperCase();
+        if (item.kind === 'wood' || ovKey.indexOf('VWOD:') === 0) {
+            const parsed = splitWoodNameAndProvidersFotos(raw);
+            return parsed.displayName || raw;
+        }
+        return raw;
+    }
+
+    function getVisualWoodProvidersTextInFotos(item) {
+        if (!item) return '';
+        const raw = getVisualTargetRawNameInFotos(item, true);
+        return splitWoodNameAndProvidersFotos(raw).providersText || '';
     }
 
     function renderVisualTargetsList() {
@@ -1166,8 +1225,10 @@
             if (visualState.filterMode === 'NO_PHOTO' && hasPhoto) return false;
             if (qNorm) {
                 const dispName = getVisualTargetDisplayNameInFotos(item, isSwatch);
+                const provTxt = isWood ? getVisualWoodProvidersTextInFotos(item) : '';
                 const hay = normalizeSearchText(
                     dispName + ' ' +
+                    provTxt + ' ' +
                     (item.title || item.label || '') + ' ' +
                     (item.subCat || item.colorHint || '') + ' ' +
                     (Array.isArray(item.sampleModels) ? item.sampleModels.join(' ') : '')
@@ -1195,9 +1256,12 @@
             const thumbSrc = photoUrl ? resolveVisualThumbSrcInFotos(photoUrl, 160) : '';
             const fid = extractDriveFileId(photoUrl);
             const title = getVisualTargetDisplayNameInFotos(item, isSwatch);
-            const sub = isSwatch
-                ? ((item.colorHint ? (item.colorHint + ' · ') : '') + (item.moduleCount ? (item.moduleCount + ' pzas') : (isWood ? 'Drive Maderas' : '0 pzas')))
-                : ((item.subCat ? (item.subCat + ' · ') : '') + item.itemCount + ' pzas');
+            const provTxt = isWood ? getVisualWoodProvidersTextInFotos(item) : '';
+            const sub = isWood
+                ? (provTxt ? ('Prov: ' + provTxt) : 'Todos los proveedores')
+                : (isSwatch
+                    ? ((item.colorHint ? (item.colorHint + ' · ') : '') + (item.moduleCount ? (item.moduleCount + ' pzas') : '0 pzas'))
+                    : ((item.subCat ? (item.subCat + ' · ') : '') + item.itemCount + ' pzas'));
 
             const thumbInner = thumbSrc
                 ? ('<img width="44" height="44" src="' + escapeHtml(thumbSrc) + '" alt="' + escapeHtml(title) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-drive-id="' + escapeHtml(fid) + '" onerror="handlePhotoImgError(this)">')
@@ -1252,6 +1316,8 @@
         const subEl = document.getElementById('visualStageSub');
         const renameRow = document.getElementById('visualRenameRow');
         const renameInp = document.getElementById('visualRenameInput');
+        const provRow = document.getElementById('visualWoodProvidersRow');
+        const provInp = document.getElementById('visualWoodProvidersInput');
         const badgeEl = document.getElementById('visualPreviewBadge');
         const curCanvas = document.getElementById('visualCurPhotoCanvas');
         const delBtn = document.getElementById('visualCurDeleteBtn');
@@ -1269,6 +1335,8 @@
             if (subEl) subEl.textContent = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Solo inicio');
             if (renameRow) renameRow.classList.add('hidden');
             if (renameInp) renameInp.value = '';
+            if (provRow) provRow.classList.add('hidden');
+            if (provInp) provInp.value = '';
             if (badgeEl) badgeEl.textContent = 'Foto';
             if (curCanvas) {
                 curCanvas.onclick = null;
@@ -1283,6 +1351,7 @@
 
         if (clearBtn) clearBtn.classList.remove('hidden');
         const label = getVisualTargetDisplayNameInFotos(target, isSwatch);
+        const provTxt = isWood ? getVisualWoodProvidersTextInFotos(target) : '';
         const curUrl = getVisualOverridePhotoUrlInFotos(target.overrideKey);
         const curThumb = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 700) : '';
         const curFid = extractDriveFileId(curUrl);
@@ -1295,17 +1364,25 @@
             const allowRename = isWood || isCover;
             renameRow.classList.toggle('hidden', !allowRename);
             if (allowRename) {
-                renameInp.placeholder = isWood ? 'Modificar nombre de madera...' : 'Modificar nombre de portada...';
+                renameInp.placeholder = isWood ? 'Nombre de madera (sin proveedor)...' : 'Modificar nombre de portada...';
                 if (document.activeElement !== renameInp) {
                     renameInp.value = label;
                 }
             }
         }
+        if (provRow && provInp) {
+            provRow.classList.toggle('hidden', !isWood);
+            if (isWood && document.activeElement !== provInp) {
+                provInp.value = provTxt;
+            }
+        }
         if (subEl) {
-            if (isSwatch) {
+            if (isWood) {
+                subEl.textContent = provTxt ? ('Proveedores asignados: ' + provTxt) : 'Aplica a todos los proveedores';
+            } else if (isSwatch) {
                 subEl.textContent = target.moduleCount
                     ? (target.moduleCount + ' pzas · ' + target.modelCount + (target.modelCount === 1 ? ' modelo' : ' modelos'))
-                    : (isWood ? 'Catálogo Maderas Drive' : '0 pzas');
+                    : '0 pzas';
             } else {
                 subEl.textContent = (target.subCat ? (target.subCat + ' · ') : '') + target.itemCount + ' pzas';
             }
@@ -2062,23 +2139,31 @@
         }
         const ovKey = String(target.overrideKey).trim().toUpperCase();
         const isWood = mode === 'WOOD';
-        const nextName = isWood ? rawName.toUpperCase() : rawName;
+        const provInp = document.getElementById('visualWoodProvidersInput');
+        const rawProvs = isWood ? cleanStr(provInp ? provInp.value : '') : '';
+        const provList = rawProvs
+            ? Array.from(new Set(rawProvs.split(/[,;/|]+/).map((p) => cleanStr(p).toUpperCase()).filter(Boolean)))
+            : [];
+        const cleanDispName = isWood ? rawName.replace(/\|\|/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() : rawName;
+        const storedName = (isWood && provList.length)
+            ? (cleanDispName + ' || ' + provList.join(', ')).slice(0, 140)
+            : cleanDispName;
         const categoryTag = isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER';
         const curUrl = getVisualOverridePhotoUrlInFotos(ovKey) || '';
 
         if (isWood) {
-            target.label = nextName;
-            target.woodKey = nextName;
+            target.label = cleanDispName;
+            target.woodKey = cleanDispName;
         } else {
-            target.title = nextName;
+            target.title = cleanDispName;
         }
-        target.searchText = plainVisToken(nextName + ' ' + ovKey);
-        target.searchBlob = plainVisToken(nextName + ' ' + ovKey);
+        target.searchText = plainVisToken(cleanDispName + ' ' + provList.join(' ') + ' ' + ovKey);
+        target.searchBlob = plainVisToken(cleanDispName + ' ' + provList.join(' ') + ' ' + ovKey);
 
         const nextOverride = {
             sku: ovKey,
             status: 'VISIBLE',
-            name: nextName,
+            name: storedName,
             category: categoryTag,
             price: null,
             note: curUrl,
@@ -2092,13 +2177,13 @@
         renderVisualTargetStage();
 
         visualState.busy = true;
-        showVisualStageFeedback('⏳ Guardando nombre...', true);
+        showVisualStageFeedback('⏳ Guardando...', true);
         try {
             const auth = buildOwnerAuthPayload();
             const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
                 sku: ovKey,
                 op: 'SAVE',
-                name: nextName,
+                name: storedName,
                 category: categoryTag,
                 note: curUrl
             }), 18000);

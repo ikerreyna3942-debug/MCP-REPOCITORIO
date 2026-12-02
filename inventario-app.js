@@ -3387,6 +3387,38 @@
             .trim();
     }
 
+    const WOOD_PROVIDER_PHRASES_RE_CATALOG = /\b(?:LUX\s+FACTOR[IY]|MOBEL\s+INN|CASA\s+AURA|LUIS\s+PEDRO|MR\s+FURNITURE|BLOQUEART|VANGARDI|CHAVOYA|SKANOR|REVICA|ARTEX|BARSA|KASAM|ARTC|ATX|YOI|LUX)\b/gi;
+
+    function splitWoodNameAndProvidersCatalog(rawName) {
+        const raw = cleanStr(rawName);
+        if (!raw) return { displayName: '', providers: [], providersText: '' };
+        if (raw.indexOf('||') !== -1) {
+            const parts = raw.split('||');
+            const cleanDisp = cleanStr(parts[0]).toUpperCase();
+            const provList = cleanStr(parts.slice(1).join(','))
+                .split(/[,;/|]+/)
+                .map((p) => cleanStr(p).toUpperCase())
+                .filter(Boolean);
+            const uniqProvs = Array.from(new Set(provList));
+            return {
+                displayName: cleanDisp || cleanStr(raw.replace(/\|\|/g, ' ')).toUpperCase(),
+                providers: uniqProvs,
+                providersText: uniqProvs.join(', ')
+            };
+        }
+        const foundProvs = [];
+        const stripped = raw.replace(WOOD_PROVIDER_PHRASES_RE_CATALOG, (m) => {
+            const up = cleanStr(m).toUpperCase();
+            if (up && foundProvs.indexOf(up) === -1) foundProvs.push(up);
+            return ' ';
+        }).replace(/\s+/g, ' ').trim().toUpperCase();
+        return {
+            displayName: stripped || raw.toUpperCase(),
+            providers: foundProvs,
+            providersText: foundProvs.join(', ')
+        };
+    }
+
     function getUploadedWoodSwatchEntries() {
         if (_vwodIndexMapRef === invProductOverridesMap && _vwodIndexEntries.length > 0) {
             return _vwodIndexEntries;
@@ -3420,16 +3452,25 @@
             const url = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
             if (!url) return;
             const rawLabel = cleanStr(ovr.name) || k.slice(5);
-            const normName = normalizeWoodCanonicalText(rawLabel);
+            const parsed = splitWoodNameAndProvidersCatalog(rawLabel);
+            const cleanLabel = parsed.displayName || rawLabel.toUpperCase();
+            const normName = normalizeWoodCanonicalText(cleanLabel);
             const tokens = normName.split(/\s+/).filter(t => t.length >= 2);
             if (!normName || !tokens.length) return;
+            const provTokenSet = new Set();
+            parsed.providers.forEach((pr) => {
+                expandWoodProviderAliases(pr).forEach((al) => provTokenSet.add(al));
+            });
+            const allTokens = Array.from(new Set(tokens.concat(Array.from(provTokenSet))));
             const coreTokens = tokens.filter(t => !WOOD_FILLER_TOKENS.has(t));
             entries.push({
                 overrideKey: k,
-                label: rawLabel.toUpperCase(),
+                label: cleanLabel,
+                providers: parsed.providers,
                 normName: normName,
                 tokens: tokens,
-                tokenSet: new Set(tokens),
+                tokenSet: new Set(allTokens),
+                providerTokenSet: provTokenSet,
                 coreTokens: coreTokens.length ? coreTokens : tokens,
                 sortedSig: tokens.slice().sort().join(' '),
                 url: url,
@@ -3463,9 +3504,11 @@
             const dUrl = getVisualOverridePhotoUrl(dKey);
             if (dUrl) {
                 const ovr = (invProductOverridesMap && invProductOverridesMap[dKey]) || DEFAULT_WOOD_SWATCHES_CATALOG[dKey];
+                const rawLbl = cleanStr(ovr && ovr.name) || normCand;
+                const parsedLbl = splitWoodNameAndProvidersCatalog(rawLbl);
                 return {
                     overrideKey: dKey,
-                    label: cleanStr(ovr && ovr.name) ? cleanStr(ovr.name).toUpperCase() : normCand,
+                    label: parsedLbl.displayName || rawLbl.toUpperCase(),
                     url: dUrl
                 };
             }
@@ -3566,8 +3609,9 @@
             const explicitWoodUrl = getVisualOverridePhotoUrl(it._woodSwatchKey);
             if (explicitWoodUrl) {
                 const ovr = (invProductOverridesMap && invProductOverridesMap[it._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_CATALOG[it._woodSwatchKey];
-                const lbl = cleanStr(it.md || (ovr && ovr.name) || it._woodSwatchKey.slice(5)).toUpperCase();
-                return { overrideKey: it._woodSwatchKey, label: lbl, url: explicitWoodUrl };
+                const rawLbl = cleanStr(it.md || (ovr && ovr.name) || it._woodSwatchKey.slice(5));
+                const parsedLbl = splitWoodNameAndProvidersCatalog(rawLbl);
+                return { overrideKey: it._woodSwatchKey, label: parsedLbl.displayName || rawLbl.toUpperCase(), url: explicitWoodUrl };
             }
         }
         const catNorm = plainModelToken(cleanStr(it._cat || it.c));
