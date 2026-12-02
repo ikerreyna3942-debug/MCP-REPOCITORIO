@@ -1959,6 +1959,7 @@
             }
         } else if (isMainCatSeparated) {
             const subList = SUBCATEGORIES_BY_MAIN[activeCategory] || [];
+            const isAllRecamarasGrouped = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'ALL');
             const isExplicitGroupedSub = activeSubCategory !== 'ALL' && GROUPED_SUBCATEGORIES.has(activeSubCategory);
             const hasAnyGroupedSub = activeSubCategory === 'ALL' && subList.some(sub => GROUPED_SUBCATEGORIES.has(sub));
 
@@ -1966,13 +1967,13 @@
                 filteredGroups = [];
             } else if (isExactSkuHit && singleBySkuMap.has(exactSkuUpper)) {
                 filteredGroups = [singleBySkuMap.get(exactSkuUpper)];
-            } else if (isExplicitGroupedSub || hasAnyGroupedSub) {
+            } else if (isAllRecamarasGrouped || isExplicitGroupedSub || hasAnyGroupedSub) {
                 const catPool = [];
                 for (let i = 0; i < allGroups.length; i++) {
                     const grp = allGroups[i];
                     const matchedItems = grp.items.filter(it =>
                         itemMatchesActiveFilter(it, activeCategory, activeSubCategory) &&
-                        (isExplicitGroupedSub || GROUPED_SUBCATEGORIES.has(it._cat))
+                        (isAllRecamarasGrouped || isExplicitGroupedSub || GROUPED_SUBCATEGORIES.has(it._cat))
                     );
                     if (matchedItems.length > 0) {
                         const viewGrp = buildFilteredGroupView(grp, matchedItems);
@@ -1982,7 +1983,7 @@
                         }
                     }
                 }
-                if (hasAnyGroupedSub) {
+                if (hasAnyGroupedSub && !isAllRecamarasGrouped) {
                     for (let i = 0; i < allSingleGroups.length; i++) {
                         const sg = allSingleGroups[i];
                         const it0 = sg.items[0];
@@ -2375,13 +2376,16 @@
             }
             if (Array.isArray(g.items)) {
                 const groupedCatsInGroup = new Set();
+                let hasAnyRecamarasItem = false;
                 for (let j = 0; j < g.items.length; j++) {
                     const it = g.items[j];
+                    const isRecMain = it._main === 'RECÁMARAS';
+                    if (isRecMain) hasAnyRecamarasItem = true;
                     const isGroupedSub = !!(it._cat && GROUPED_SUBCATEGORIES.has(it._cat));
                     if (isGroupedSub) {
                         groupedCatsInGroup.add(it._cat);
                     } else {
-                        if (it._main) {
+                        if (it._main && !isRecMain) {
                             mainCounts.set(it._main, (mainCounts.get(it._main) || 0) + 1);
                         }
                         if (SUBCATEGORIES_BY_MAIN[activeCategory] && it._cat && MAIN_OF_SUB[it._cat] === activeCategory) {
@@ -2395,8 +2399,12 @@
                         }
                     }
                 }
+                if (hasAnyRecamarasItem) {
+                    mainCounts.set('RECÁMARAS', (mainCounts.get('RECÁMARAS') || 0) + 1);
+                }
                 if (groupedCatsInGroup.size > 0) {
                     const countedMains = new Set();
+                    if (hasAnyRecamarasItem) countedMains.add('RECÁMARAS');
                     groupedCatsInGroup.forEach(catName => {
                         const mCat = MAIN_OF_SUB[catName];
                         if (mCat && !countedMains.has(mCat)) {

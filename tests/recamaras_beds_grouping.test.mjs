@@ -240,9 +240,9 @@ test('Unified bed model grouping, strict Exterior Title HOLD (Tipo + Modelo ONLY
     assert.equal(grp.items.length, expectedCount);
   }
 
-  // STRICT EXTERIOR TITLE RULE: every multi-SKU bed grouped card displays Tipo + Modelo ONLY (zero size, fabric, wood, or '·')
+  // STRICT EXTERIOR TITLE RULE: every multi-SKU grouped Recámaras card displays Tipo + Modelo ONLY (zero size, fabric, wood, or '·')
   const multiBedCards = recGroups.filter(g => g.items.length > 1 && api.BED_GROUPABLE_TYPE_KEYS.has(g.typeKey));
-  assert.equal(multiBedCards.length, 16);
+  assert.equal(multiBedCards.length, 41);
   for (const g of multiBedCards) {
     assert.ok(!g.displayTitle.includes('·'), `Grouped bed title "${g.displayTitle}" must NOT contain "·"`);
     assert.ok(!/\b(KING|QUEEN|MATRIMONIAL|INDIVIDUAL|KS|QS|MAT|MTR|IND|PAROTA|ENCINO|LACA|BELLOTA|TACUBA|ATENEA|LOVEME|GLOSS|BOLTON|REFLECT)\b/i.test(g.displayTitle),
@@ -281,7 +281,7 @@ test('Strict 1:1 pill-to-card count parity across TODO RECÁMARAS, all 7 subcate
   const todoRecCards = api.getFilteredGroups().length;
   const mTodoRec = subBarHtml.match(/TODO RECÁMARAS \((\d+)\)/);
   assert.ok(mTodoRec);
-  assert.equal(todoRecCards, 141);
+  assert.equal(todoRecCards, 102);
   assert.equal(Number(mTodoRec[1]), todoRecCards, 'TODO RECÁMARAS pill must match card count 1:1');
 
   const expectedSubs = [

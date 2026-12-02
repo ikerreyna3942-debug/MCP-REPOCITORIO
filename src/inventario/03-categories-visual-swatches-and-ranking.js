@@ -95,7 +95,15 @@
         'CAMA_CONJUNTO',
         'CAMA',
         'BASE_CAMA',
-        'CABECERA'
+        'CABECERA',
+        'COLCHON',
+        'LITERA',
+        'CUNA',
+        'BURO',
+        'COMODA',
+        'TOCADOR',
+        'CAJONERA',
+        'PIE_CAMA'
     ]);
 
     function resolveItemModuleBucket(it) {
