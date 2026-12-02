@@ -485,6 +485,31 @@ function registrarCotizacionAppEnSeguimiento_(ssInv, info) {
       }
     }
 
+    // Si se está editando una cotización existente, eliminar las partidas quitadas del folio antes de actualizar
+    let removedCount = 0;
+    if (info && info.replaceFolioPartidas === true && shCot.getLastRow() >= 2) {
+      const keepPartidasMap = {};
+      for (let kp = 0; kp < info.partidas.length; kp++) {
+        const kPt = info.partidas[kp] || {};
+        const kSku = String(kPt.Clave || kPt.sku || '').trim().toUpperCase();
+        if (kSku) keepPartidasMap[(folio + '_' + kSku).toUpperCase()] = true;
+      }
+      const prevLastR = shCot.getLastRow();
+      const colAB = shCot.getRange(2, 1, prevLastR - 1, 2).getValues();
+      const rowsToDelete = [];
+      for (let rIdx = 0; rIdx < colAB.length; rIdx++) {
+        const rowIdP = String(colAB[rIdx][0] || '').trim().toUpperCase();
+        const rowFol = String(colAB[rIdx][1] || '').trim().toUpperCase();
+        if (rowFol === folio && !keepPartidasMap[rowIdP]) {
+          rowsToDelete.push(rIdx + 2);
+        }
+      }
+      for (let dIdx = rowsToDelete.length - 1; dIdx >= 0; dIdx--) {
+        shCot.deleteRow(rowsToDelete[dIdx]);
+        removedCount++;
+      }
+    }
+
     // Verificar partidas existentes para no duplicar ID_Partida
     const existingRowByPartida = {};
     const lastR = shCot.getLastRow();
@@ -580,16 +605,16 @@ function registrarCotizacionAppEnSeguimiento_(ssInv, info) {
       }
       shCot.getRange(startRow, 1, newRows.length, 27).setValues(newRows);
     }
-    if (newRows.length > 0 || updatedCount > 0) {
+    if (newRows.length > 0 || updatedCount > 0 || removedCount > 0) {
       recordSegDeltaChange_('QUOTE', {
         folio: folio,
         branch: sucSeg,
         advisorEmail: advisorEmail,
         advisorName: advisorName,
-        data: { count: newRows.length + updatedCount, clientName: clientName }
+        data: { count: newRows.length + updatedCount, removed: removedCount, clientName: clientName }
       });
     }
-    return (newRows.length > 0 || updatedCount > 0);
+    return (newRows.length > 0 || updatedCount > 0 || removedCount > 0);
   } catch (eRegSeg) {
     Logger.log('Aviso registrarCotizacionAppEnSeguimiento_: ' + eRegSeg);
     return false;

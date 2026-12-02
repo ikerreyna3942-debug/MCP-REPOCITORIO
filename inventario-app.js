@@ -10748,7 +10748,9 @@
             erpClientAddress: '',
             deliveryDateIso: getDefaultDeliveryIsoDate(),
             notes: '',
-            extraDiscount: 0
+            extraDiscount: 0,
+            editingQuoteId: '',
+            editingFolio: ''
         };
     }
 
@@ -13320,20 +13322,57 @@
                         '<div class="text-[11px] font-black" style="color:#A38251;">' + escapeHtml(q.total || '') + '</div>' +
                         '<div class="text-[11px] font-semibold opacity-70" style="color:#252C32;">' + escapeHtml(q.createdAt || '') + '</div>' +
                     '</div>' +
-                    '<button type="button" data-erp-pdf-btn="1" ' +
-                        'data-q-id="' + escapeHtml(qidVal) + '" ' +
-                        'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
-                        'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
-                        'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
-                        'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
-                        'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider transition hover:opacity-90" ' +
-                        'style="background:#252C32; color:#FFFFFF;" ' +
-                        'title="Descargar PDF de cotización">' +
-                        '⬇ Descargar PDF' +
-                    '</button>' +
+                    '<div class="flex flex-wrap items-center justify-end gap-1.5">' +
+                        '<button type="button" data-edit-quote-btn="1" ' +
+                            'data-q-id="' + escapeHtml(qidVal) + '" ' +
+                            'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
+                            'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
+                            'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
+                            'data-q-phone="' + escapeHtml(cleanStr(q.clientPhone)) + '" ' +
+                            'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
+                            'data-q-skus="' + escapeHtml(cleanStr(q.skusSummary)) + '" ' +
+                            'data-q-notes="' + escapeHtml(cleanStr(q.notes)) + '" ' +
+                            'data-q-delivery="' + escapeHtml(cleanStr(q.deliveryDate)) + '" ' +
+                            'data-q-extra="' + escapeHtml(cleanStr(q.extraDiscount)) + '" ' +
+                            'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider border transition hover:opacity-90" ' +
+                            'style="border-color:#A38251; background:#FFFFFF; color:#252C32;" ' +
+                            'title="Editar partidas de esta cotización">' +
+                            'Editar' +
+                        '</button>' +
+                        '<button type="button" data-erp-pdf-btn="1" ' +
+                            'data-q-id="' + escapeHtml(qidVal) + '" ' +
+                            'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
+                            'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
+                            'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
+                            'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
+                            'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider transition hover:opacity-90" ' +
+                            'style="background:#252C32; color:#FFFFFF;" ' +
+                            'title="Descargar PDF de cotización">' +
+                            '⬇ Descargar PDF' +
+                        '</button>' +
+                    '</div>' +
                 '</div>' +
             '</div>';
         }).join('');
+
+        listEl.querySelectorAll('button[data-edit-quote-btn]').forEach(btn => {
+            btn.addEventListener('click', function () {
+                if (typeof window.editGeneratedQuoteFromPdfList === 'function') {
+                    window.editGeneratedQuoteFromPdfList({
+                        quoteId: btn.getAttribute('data-q-id') || '',
+                        folio: btn.getAttribute('data-q-folio') || '',
+                        erpUserId: btn.getAttribute('data-q-uid') || '',
+                        clientName: btn.getAttribute('data-q-client') || '',
+                        clientPhone: btn.getAttribute('data-q-phone') || '',
+                        erpStore: btn.getAttribute('data-q-store') || '',
+                        skusSummary: btn.getAttribute('data-q-skus') || '',
+                        notes: btn.getAttribute('data-q-notes') || '',
+                        deliveryDate: btn.getAttribute('data-q-delivery') || '',
+                        extraDiscount: btn.getAttribute('data-q-extra') || ''
+                    }, btn);
+                }
+            });
+        });
 
         listEl.querySelectorAll('button[data-erp-pdf-btn]').forEach(btn => {
             btn.addEventListener('click', function () {
@@ -13398,10 +13437,15 @@
                 erpAdvisor: cleanStr(r[9]),
                 erpUserId: cleanStr(r[10]),
                 clientName: cleanStr(r[11]),
+                clientPhone: cleanStr(r[12]),
+                clientMode: cleanStr(r[13]),
+                deliveryDate: cleanStr(r[15]),
                 itemsCount: cleanStr(r[16]),
                 skusSummary: cleanStr(r[17]),
+                extraDiscount: cleanStr(r[20]),
                 total: cleanStr(r[21]),
-                status: cleanStr(r[22])
+                status: cleanStr(r[22]),
+                notes: cleanStr(r[23])
             });
         }
         const limit = activeAdvisorSession.isAdmin ? 30 : (isManagerSessionUser(activeAdvisorSession) ? 25 : 15);
@@ -13708,8 +13752,12 @@
             ? (cleanStr(quoteDraftMeta.erpAdvisorId) || extractErpIdFromLabel(effectiveAdvisorLabel) || (sess && sess.erpAdvisorId) || '')
             : ((sess && sess.erpAdvisorId) || extractErpIdFromLabel(effectiveAdvisorLabel) || '');
 
+        const editingFolActive = cleanStr(quoteDraftMeta.editingFolio);
+
         if (titleEl) {
-            if (isAdmin) {
+            if (editingFolActive) {
+                titleEl.textContent = 'Editar Cotización · ' + editingFolActive;
+            } else if (isAdmin) {
                 titleEl.textContent = 'Cotización · Admin';
             } else {
                 titleEl.textContent = isProy
@@ -13722,7 +13770,7 @@
             if (sess) {
                 hdrInfo.textContent = (sess.nombre || sess.correo) + ' · ' +
                     (isAdmin ? ('ADMIN · ' + effectiveStore) : (isProy ? 'PROYECTO' : (sess.branchLabel || sess.sheetTab))) +
-                    ' · Folio: ' + folioEstimate;
+                    ' · ' + (editingFolActive ? ('Editando Folio: ' + editingFolActive) : ('Folio: ' + folioEstimate));
             } else {
                 hdrInfo.textContent = '';
             }
@@ -13737,7 +13785,7 @@
         }
 
         if (nextOrderBadge) {
-            nextOrderBadge.textContent = 'Folio: ' + folioEstimate;
+            nextOrderBadge.textContent = editingFolActive ? ('Editando: ' + editingFolActive) : ('Folio: ' + folioEstimate);
         }
 
         if (idBadge) {
@@ -13951,8 +13999,9 @@
         if (!d || d.completed) return false;
         const hasItems = d.cart && Object.keys(d.cart).length > 0;
         const m = d.meta || {};
+        const isEditingExisting = !!(cleanStr(m.editingQuoteId) || cleanStr(m.editingFolio));
         const hasClient = !!(cleanStr(m.clientName) || cleanStr(m.clientPhone) || cleanStr(m.clientEmail) || cleanStr(m.notes) || Number(m.erpClientId) > 0 || Number(m.erpLeadId) > 0);
-        return !hasItems && !hasClient;
+        return !hasItems && !hasClient && !isEditingExisting;
     }
 
     function isQuoteDraftStillValid(d, nowTs) {
@@ -14287,10 +14336,13 @@
         const html = quoteDrafts.map((d, idx) => {
             const isAct = d.id === activeQuoteDraftId;
             const qtySum = Object.values(d.cart || {}).reduce((s, r) => s + (Number(r && r.qty) || 0), 0);
+            const editFol = cleanStr(d.meta && d.meta.editingFolio);
             const cliShort = cleanStr(d.meta && d.meta.clientName);
-            const titleTxt = cliShort
-                ? (cliShort.length > 18 ? (cliShort.slice(0, 18) + '…') : cliShort)
-                : ('Cotización ' + (idx + 1));
+            const titleTxt = editFol
+                ? ('✏️ ' + editFol)
+                : (cliShort
+                    ? (cliShort.length > 18 ? (cliShort.slice(0, 18) + '…') : cliShort)
+                    : ('Cotización ' + (idx + 1)));
             const statusPart = d.completed
                 ? ('✓ ' + ((d.submittedMeta && d.submittedMeta.folio) ? d.submittedMeta.folio : 'Emitida'))
                 : ((qtySum > 0 ? (qtySum + 'pz ') : '') + '⏱' + formatRemainingDraftTime(d.expiresAt).replace(/\s+/g, ''));
@@ -15180,12 +15232,17 @@
             ? (cleanStr(quoteDraftMeta.erpAdvisorId) || extractErpIdFromLabel(erpAdvisorLabel) || (sess && sess.erpAdvisorId) || '')
             : ((sess && sess.erpAdvisorId) || extractErpIdFromLabel(erpAdvisorLabel) || '');
 
-        const activeFolio = (lastSubmittedQuoteMeta && lastSubmittedQuoteMeta.folio)
+        const editingQuoteId = cleanStr(quoteDraftMeta.editingQuoteId);
+        const editingFolio = cleanStr(quoteDraftMeta.editingFolio);
+        const activeFolio = editingFolio
+            || (lastSubmittedQuoteMeta && lastSubmittedQuoteMeta.folio)
             || (lastSubmittedQuoteMeta && lastSubmittedQuoteMeta.orderCode)
             || getEstimatedStoreFolio(erpStore, prefix);
 
         return {
             sendToErp: !!sendToErp,
+            editingQuoteId: editingQuoteId,
+            editingFolio: editingFolio,
             authToken: sess ? (sess.authToken || '') : '',
             sheetTab: sess ? (sess.sheetTab || '') : '',
             advisorEmail: sess ? sess.correo : '',
@@ -15517,6 +15574,7 @@
                 payload: lastAcceptedQuoteSnapshot.payload,
                 submittedMeta: lastAcceptedQuoteSnapshot.submittedMeta || null,
                 isQueued: !!lastAcceptedQuoteSnapshot.isQueued,
+                clientPhone: cleanStr(lastAcceptedQuoteSnapshot.clientPhone || (lastAcceptedQuoteSnapshot.payload && lastAcceptedQuoteSnapshot.payload.clientPhone)),
                 pdfFileName: cleanStr(lastAcceptedQuoteSnapshot.pdfFileName),
                 pdfDriveUrl: cleanStr(lastAcceptedQuoteSnapshot.pdfDriveUrl),
                 pdfDownloadUrl: cleanStr(lastAcceptedQuoteSnapshot.pdfDownloadUrl)
@@ -15647,6 +15705,12 @@
                         }
                         if (cleanStr(res.pdfDownloadUrl)) {
                             lastAcceptedQuoteSnapshot.pdfDownloadUrl = cleanStr(res.pdfDownloadUrl);
+                        }
+                        if (cleanStr(res.clientPhone)) {
+                            lastAcceptedQuoteSnapshot.clientPhone = cleanStr(res.clientPhone);
+                            if (lastAcceptedQuoteSnapshot.payload && !cleanStr(lastAcceptedQuoteSnapshot.payload.clientPhone)) {
+                                lastAcceptedQuoteSnapshot.payload.clientPhone = cleanStr(res.clientPhone);
+                            }
                         }
                         persistAcceptedQuoteModalCheckpoint();
                     }
@@ -15935,13 +15999,12 @@
         if (payload && typeof payload === 'object') {
             payload.clientPhone = phone10;
         }
+        if (lastAcceptedQuoteSnapshot) {
+            lastAcceptedQuoteSnapshot.clientPhone = phone10;
+        }
         quoteDraftMeta.clientPhone = phone10;
         const phoneInp = document.getElementById('quoteClientPhoneInput');
         if (phoneInp && phoneInp.value !== phone10) phoneInp.value = phone10;
-        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
-        if (modalPhoneInp && document.activeElement !== modalPhoneInp) {
-            modalPhoneInp.value = phone10;
-        }
         try {
             const jsonMeta = JSON.stringify(quoteDraftMeta);
             localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
@@ -15968,21 +16031,127 @@
         persistAcceptedQuoteModalCheckpoint();
     }
 
-    window.syncAcceptedQuotePhoneInput = function (rawVal) {
-        const cleaned = cleanStr(rawVal);
-        const phone10 = extractClientPhone10Digits(cleaned);
-        if (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload) {
-            lastAcceptedQuoteSnapshot.payload.clientPhone = phone10 || cleaned;
+    function normalizeClientLookupName(rawName) {
+        return String(rawName || '')
+            .replace(/^PROYECTO\s*-\s*/i, '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+    }
+
+    function resolveRegisteredClientPhoneSync(payload, metaObj, snap) {
+        const directCandidates = [
+            payload && payload.clientPhone,
+            snap && snap.clientPhone,
+            quoteDraftMeta && quoteDraftMeta.clientPhone,
+            (typeof document !== 'undefined' && document.getElementById('quoteClientPhoneInput'))
+                ? document.getElementById('quoteClientPhoneInput').value
+                : ''
+        ];
+        for (let i = 0; i < directCandidates.length; i++) {
+            const p10 = extractClientPhone10Digits(directCandidates[i]);
+            if (p10) return p10;
         }
-        quoteDraftMeta.clientPhone = phone10 || cleaned;
-        const phoneInp = document.getElementById('quoteClientPhoneInput');
-        if (phoneInp) phoneInp.value = phone10 || cleaned;
-        if (phone10) {
-            const metaObj = (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.submittedMeta) || lastSubmittedQuoteMeta || {};
-            const folioTxt = cleanStr(metaObj.folio || metaObj.orderCode || (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload && lastAcceptedQuoteSnapshot.payload.orderCode));
-            persistAcceptedQuoteClientPhone(phone10, lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload, folioTxt);
+
+        const folioUp = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)).toUpperCase();
+        const qidClean = cleanStr(metaObj && metaObj.quoteId);
+        const targetCliId = Number(payload && payload.erpClientId) || Number(quoteDraftMeta && quoteDraftMeta.erpClientId) || 0;
+        const targetLeadId = Number(payload && payload.erpLeadId) || Number(quoteDraftMeta && quoteDraftMeta.erpLeadId) || 0;
+        const targetNameNorm = normalizeClientLookupName(payload && payload.clientName);
+
+        if (folioUp) {
+            try {
+                const segPhones = JSON.parse(localStorage.getItem('creata_seg_phones_v1') || '{}');
+                const segPh = extractClientPhone10Digits(segPhones[folioUp] || segPhones[cleanStr((metaObj && metaObj.folio) || '')]);
+                if (segPh) return segPh;
+            } catch (eSegP) {}
         }
-    };
+
+        if (Array.isArray(lastErpClientSearchResults) && lastErpClientSearchResults.length > 0) {
+            for (let c = 0; c < lastErpClientSearchResults.length; c++) {
+                const cli = lastErpClientSearchResults[c] || {};
+                const ph = extractClientPhone10Digits(cli.celular || cli.telefono);
+                if (!ph) continue;
+                if (targetCliId > 0 && Number(cli.idCliente) === targetCliId) return ph;
+                if (targetLeadId > 0 && Number(cli.idLead) === targetLeadId) return ph;
+                const cliNorm = normalizeClientLookupName(cli.nombre || cli.nombreCompleto);
+                if (targetNameNorm && cliNorm && cliNorm === targetNameNorm) return ph;
+            }
+        }
+
+        if (Array.isArray(myRecentQuotesList) && myRecentQuotesList.length > 0) {
+            for (let q = 0; q < myRecentQuotesList.length; q++) {
+                const row = myRecentQuotesList[q] || {};
+                const ph = extractClientPhone10Digits(row.clientPhone || row.telefono);
+                if (!ph) continue;
+                if (qidClean && cleanStr(row.quoteId) === qidClean) return ph;
+                const rFol = cleanStr(row.folio || row.orderCode).toUpperCase();
+                if (folioUp && rFol === folioUp) return ph;
+                const rName = normalizeClientLookupName(row.clientName || row.cliente);
+                if (targetNameNorm && rName && rName === targetNameNorm) return ph;
+            }
+        }
+
+        try {
+            const bridgeList = JSON.parse(localStorage.getItem('creata_live_app_quotes_bridge_v1') || '[]');
+            if (Array.isArray(bridgeList)) {
+                for (let b = 0; b < bridgeList.length; b++) {
+                    const br = bridgeList[b] || {};
+                    const ph = extractClientPhone10Digits(br.clientPhone || br.telefono);
+                    if (!ph) continue;
+                    if (folioUp && cleanStr(br.folio).toUpperCase() === folioUp) return ph;
+                    const brName = normalizeClientLookupName(br.clientName);
+                    if (targetNameNorm && brName && brName === targetNameNorm) return ph;
+                }
+            }
+        } catch (eBrP) {}
+
+        return '';
+    }
+
+    async function resolveRegisteredClientPhoneAsync(payload, metaObj, snap) {
+        const syncFound = resolveRegisteredClientPhoneSync(payload, metaObj, snap);
+        if (syncFound) return syncFound;
+        if (!activeAdvisorSession || !activeAdvisorSession.authToken) return '';
+
+        const rawName = cleanStr(payload && payload.clientName).replace(/^PROYECTO\s*-\s*/i, '').trim();
+        if (rawName.length < 2 || /^(?:CLIENTE|PROSPECTO EN TIENDA|PROYECTO CREATA|POR DEFINIR)$/i.test(rawName)) {
+            return '';
+        }
+
+        try {
+            const res = await callInvWebAppPost('inv_search_erp_clients', {
+                authToken: activeAdvisorSession.authToken || '',
+                sheetTab: activeAdvisorSession.sheetTab || '',
+                advisorEmail: activeAdvisorSession.correo || '',
+                query: rawName
+            }, 15000, true);
+            if (res && res.ok && Array.isArray(res.clients) && res.clients.length > 0) {
+                const targetCliId = Number(payload && payload.erpClientId) || 0;
+                const targetLeadId = Number(payload && payload.erpLeadId) || 0;
+                const targetNorm = normalizeClientLookupName(rawName);
+                for (let i = 0; i < res.clients.length; i++) {
+                    const c = res.clients[i] || {};
+                    const ph = extractClientPhone10Digits(c.celular || c.telefono);
+                    if (!ph) continue;
+                    if (targetCliId > 0 && Number(c.idCliente) === targetCliId) return ph;
+                    if (targetLeadId > 0 && Number(c.idLead) === targetLeadId) return ph;
+                    const cNorm = normalizeClientLookupName(c.nombre || c.nombreCompleto);
+                    if (cNorm && (cNorm === targetNorm || cNorm.indexOf(targetNorm) >= 0 || targetNorm.indexOf(cNorm) >= 0)) {
+                        return ph;
+                    }
+                }
+                for (let j = 0; j < res.clients.length; j++) {
+                    const phFallback = extractClientPhone10Digits(res.clients[j] && (res.clients[j].celular || res.clients[j].telefono));
+                    if (phFallback) return phFallback;
+                }
+            }
+        } catch (eSearchPh) {}
+
+        return '';
+    }
 
     function openWhatsAppUrlSafe(waUrl) {
         if (!waUrl || typeof window === 'undefined') return false;
@@ -16068,118 +16237,101 @@
         const advName = cleanStr((payload.erpAdvisorLabel || payload.advisorName || '')).split('|')[0].trim() || 'Asesor CREATA';
         const storeName = cleanStr(payload.erpStore) || 'CREATA Muebles';
 
-        const modalEl = document.getElementById('quoteAcceptedModal');
-        const modalOpen = !!(modalEl && modalEl.classList.contains('open'));
-        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
-
-        let phone10 = extractClientPhone10Digits(
-            (modalPhoneInp && modalPhoneInp.value) || payload.clientPhone || quoteDraftMeta.clientPhone
-        );
-        if (!phone10) {
-            if (modalPhoneInp) {
-                if (!modalOpen && modalEl) {
-                    openQuoteAcceptedModal(payload, metaObj, { isQueued: !!snap.isQueued });
-                }
-                setAcceptedModalPdfStatus('warn', '⚠️ Ingresa los 10 dígitos de WhatsApp del cliente arriba y toca Enviar.');
-                try { modalPhoneInp.focus(); } catch (eFoc) {}
-                return false;
-            }
-            const prompted = typeof window.prompt === 'function'
-                ? window.prompt('WhatsApp del cliente (10 dígitos):', cleanStr(payload.clientPhone || quoteDraftMeta.clientPhone))
-                : null;
-            if (prompted === null) return false;
-            phone10 = extractClientPhone10Digits(prompted);
-            if (!phone10) {
-                setAcceptedModalPdfStatus('warn', '⚠️ Ingresa 10 dígitos válidos.');
-                return false;
-            }
-        }
-        persistAcceptedQuoteClientPhone(phone10, payload, folioTxt);
-
         const activeBtn = btnEl || document.getElementById('btnSendAcceptedQuoteWhatsApp');
         const prevBtnHtml = activeBtn ? activeBtn.innerHTML : '';
 
         let pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         const hasErpRef = !snap.isQueued && !!(qidTxt || (folioTxt && !/^(En proceso|PENDIENTE)$/i.test(folioTxt)));
+        const needsAsyncPdfFetch = hasErpRef && (!cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) || (!pdfFileObj && !snap.pdfBase64));
+        let phone10 = resolveRegisteredClientPhoneSync(payload, metaObj, snap);
+        const needsAsyncPhoneLookup = !phone10;
 
-        // Verificar que el PDF oficial esté listo para adjuntar antes de abrir WhatsApp
-        if ((!pdfFileObj && !snap.pdfBase64) && hasErpRef) {
-            if (activeBtn) {
-                activeBtn.disabled = true;
-                activeBtn.innerHTML = '⏳ Adjuntando PDF...';
-            }
-            setAcceptedModalPdfStatus('warn', '⏳ Verificando y adjuntando PDF oficial de la cotización...');
+        // Pre-abrir pestaña síncronamente durante el clic si habrá espera de red para evitar bloqueo de popups en navegadores
+        let pendingWaWin = null;
+        if ((needsAsyncPdfFetch || needsAsyncPhoneLookup) && !isIosMobileDevice() && typeof window !== 'undefined' && typeof window.open === 'function') {
             try {
-                await window.downloadOriginalErpQuotePdf({
-                    quoteId: qidTxt,
-                    folio: folioTxt,
-                    erpUserId: uidTxt,
-                    clientName: cliName,
-                    erpStore: storeName,
-                    createShareLink: true,
-                    autoTriggered: true,
-                    skipBrowserDownload: true
-                });
-            } catch (eWaitPdf) {}
-            if (activeBtn) {
+                pendingWaWin = window.open('about:blank', '_blank');
+                if (pendingWaWin) {
+                    try { pendingWaWin.opener = null; } catch (eOp) {}
+                    try {
+                        if (pendingWaWin.document) {
+                            pendingWaWin.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Enviando cotización por WhatsApp...</title></head><body style="font-family:sans-serif;padding:24px;color:#252C32;font-size:13px;">Preparando PDF de cotización y abriendo WhatsApp del cliente...</body></html>');
+                            pendingWaWin.document.close();
+                        }
+                    } catch (eDoc) {}
+                }
+            } catch (ePreWin) {
+                pendingWaWin = null;
+            }
+        }
+
+        if (activeBtn && (needsAsyncPdfFetch || needsAsyncPhoneLookup)) {
+            activeBtn.disabled = true;
+            activeBtn.innerHTML = '⏳ Enviando PDF...';
+        }
+
+        try {
+            if (needsAsyncPdfFetch) {
+                setAcceptedModalPdfStatus('warn', '⏳ Adjuntando PDF oficial de la cotización...');
+                try {
+                    await window.downloadOriginalErpQuotePdf({
+                        quoteId: qidTxt,
+                        folio: folioTxt,
+                        erpUserId: uidTxt,
+                        clientName: cliName,
+                        erpStore: storeName,
+                        createShareLink: true,
+                        autoTriggered: true,
+                        skipBrowserDownload: true
+                    });
+                } catch (eWaitPdf) {}
+                snap = lastAcceptedQuoteSnapshot || snap;
+                pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
+            }
+
+            if (!phone10) {
+                phone10 = await resolveRegisteredClientPhoneAsync(payload, metaObj, snap);
+            }
+        } finally {
+            if (activeBtn && (needsAsyncPdfFetch || needsAsyncPhoneLookup)) {
                 activeBtn.disabled = false;
                 activeBtn.innerHTML = prevBtnHtml;
             }
-            snap = lastAcceptedQuoteSnapshot || snap;
-            pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         }
 
-        const pdfShareUrl = cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) ||
-            buildShareableQuoteDocumentUrl(payload, metaObj, cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl));
-        const waText = 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')\n📄 PDF adjunto: ' + pdfShareUrl;
-        const waUrl = 'https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(waText);
-
-        const isTouchMobile = (typeof window !== 'undefined') && (window.innerWidth < 1024) && ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
-        let sharedViaNative = false;
-        let userAbortedShare = false;
-
-        if (isTouchMobile && pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
-            let canShareFiles = false;
-            try {
-                canShareFiles = !!navigator.canShare({ files: [pdfFileObj] });
-            } catch (eCan) {
-                canShareFiles = false;
+        if (!phone10) {
+            if (pendingWaWin && typeof pendingWaWin.close === 'function') {
+                try { pendingWaWin.close(); } catch (eCloseWin) {}
             }
-            if (canShareFiles) {
-                try {
-                    const shareWithMeta = {
-                        files: [pdfFileObj],
-                        title: snap.pdfFileName || ('Cotización ' + folioTxt),
-                        text: 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')'
-                    };
-                    let allowMeta = false;
-                    try { allowMeta = !!navigator.canShare(shareWithMeta); } catch (eM) { allowMeta = false; }
-                    await navigator.share(allowMeta ? shareWithMeta : { files: [pdfFileObj] });
-                    sharedViaNative = true;
-                } catch (eShare) {
-                    if (eShare && eShare.name === 'AbortError') {
-                        userAbortedShare = true;
-                    }
-                    sharedViaNative = false;
-                }
-            }
-        }
-
-        if (userAbortedShare) {
             setAcceptedModalPdfStatus(
                 'warn',
-                'Envío pausado · <a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">💬 Abrir WhatsApp directo (' + escapeHtml(phone10) + ')</a>'
+                '⚠️ El cliente <strong>' + escapeHtml(cliName) + '</strong> no tiene un número de WhatsApp registrado (10 dígitos) en su ficha.'
             );
             return false;
         }
 
-        if (!sharedViaNative) {
-            if (!isTouchMobile && snap.pdfBase64 && !snap.autoDownloadedForWa) {
-                try {
-                    triggerBase64PdfBrowserDownload(snap.pdfBase64, snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName));
-                    snap.autoDownloadedForWa = true;
-                } catch (eAutoDl) {}
+        persistAcceptedQuoteClientPhone(phone10, payload, folioTxt);
+
+        const pdfShareUrl = cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) ||
+            buildShareableQuoteDocumentUrl(payload, metaObj, cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl));
+        const waText = 'Hola ' + cliName + ', te compartimos tu cotización *' + folioTxt + '* de *CREATA Muebles*.\n📄 PDF de cotización: ' + pdfShareUrl;
+        const waUrl = 'https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(waText);
+
+        const isTouchMobile = (typeof window !== 'undefined') && (window.innerWidth < 1024) && ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
+        if (!isTouchMobile && snap.pdfBase64 && !snap.autoDownloadedForWa) {
+            try {
+                triggerBase64PdfBrowserDownload(snap.pdfBase64, snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName));
+                snap.autoDownloadedForWa = true;
+            } catch (eAutoDl) {}
+        }
+
+        if (pendingWaWin && !pendingWaWin.closed) {
+            try {
+                pendingWaWin.location.replace(waUrl);
+            } catch (eRep) {
+                try { pendingWaWin.location.href = waUrl; } catch (eHref) { openWhatsAppUrlSafe(waUrl); }
             }
+        } else {
             openWhatsAppUrlSafe(waUrl);
         }
 
@@ -16190,9 +16342,7 @@
 
         setAcceptedModalPdfStatus(
             'ok',
-            sharedViaNative
-                ? ('✓ PDF adjuntado para <strong>' + escapeHtml(cliName) + '</strong>' + waDirectLinkHtml)
-                : ('✓ WhatsApp abierto con PDF adjunto para <strong>' + escapeHtml(cliName) + '</strong> (' + escapeHtml(phone10) + ')' + attachBtnHtml + waDirectLinkHtml)
+            '✓ WhatsApp abierto al número registrado (' + escapeHtml(phone10) + ') con PDF adjunto para <strong>' + escapeHtml(cliName) + '</strong>' + attachBtnHtml + waDirectLinkHtml
         );
 
         const nowD = new Date();
@@ -16234,11 +16384,16 @@
         const formalFileName = buildFormalQuotePdfFileName(folioTxt || ('ID-' + qidTxt), payload && payload.clientName);
         const prevSnap = lastAcceptedQuoteSnapshot;
         const prevFolio = prevSnap ? cleanStr((prevSnap.submittedMeta && (prevSnap.submittedMeta.folio || prevSnap.submittedMeta.orderCode)) || (prevSnap.payload && prevSnap.payload.orderCode)) : '';
-        const samePrevQuote = !!(prevSnap && folioTxt && prevFolio && prevFolio === folioTxt);
+        const samePrevQuote = !!(!o.forceRefreshPdf && prevSnap && folioTxt && prevFolio && prevFolio === folioTxt);
+        const knownPhone = resolveRegisteredClientPhoneSync(payload, metaObj, samePrevQuote ? prevSnap : null);
+        if (knownPhone && payload && !cleanStr(payload.clientPhone)) {
+            payload.clientPhone = knownPhone;
+        }
         lastAcceptedQuoteSnapshot = {
             payload: payload,
             submittedMeta: metaObj ? Object.assign({}, metaObj) : null,
             isQueued: !!o.isQueued,
+            clientPhone: knownPhone || cleanStr(payload && payload.clientPhone),
             pdfBase64: (o.pdfBase64 || (samePrevQuote && prevSnap.pdfBase64)) || '',
             pdfFileName: formalFileName,
             pdfBlob: samePrevQuote ? (prevSnap.pdfBlob || null) : null,
@@ -16253,13 +16408,7 @@
         const titleEl = document.getElementById('quoteAcceptedTitle');
         const sumEl = document.getElementById('quoteAcceptedSummary');
         const pdfBtn = document.getElementById('btnDownloadErpPdfModal');
-        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
         if (!modalEl || !sumEl) return;
-
-        if (modalPhoneInp) {
-            const initialPhone = cleanStr((payload && payload.clientPhone) || quoteDraftMeta.clientPhone);
-            modalPhoneInp.value = extractClientPhone10Digits(initialPhone) || initialPhone;
-        }
 
         const hasErpRef = !o.isQueued && !!(qidTxt || folioTxt);
         if (lastAcceptedQuoteSnapshot.pdfBase64) {
@@ -16282,13 +16431,14 @@
         sumEl.style.borderColor = o.isQueued ? '#F5D59B' : '#B5E4CC';
         sumEl.style.color = o.isQueued ? '#8E5409' : '#146342';
 
+        const displayPhone = cleanStr(lastAcceptedQuoteSnapshot.clientPhone || (payload && payload.clientPhone));
         sumEl.innerHTML =
             '<div class="font-extrabold uppercase">' +
-                (o.isQueued ? '⏳ Cotización en cola' : '✓ Cotización creada') +
+                (o.isQueued ? '⏳ Cotización en cola' : (o.isUpdated ? '✓ Cotización actualizada' : '✓ Cotización creada')) +
             '</div>' +
             (folioTxt ? ('<div>Folio: <strong class="text-[11px] font-extrabold">' + escapeHtml(folioTxt) + '</strong></div>') : '') +
             '<div>Cliente: <strong>' + escapeHtml((payload && payload.clientName) || 'Por definir') + '</strong>' +
-                (payload && payload.clientPhone ? (' · Tel: <strong>' + escapeHtml(payload.clientPhone) + '</strong>') : '') +
+                (displayPhone ? (' · Tel: <strong>' + escapeHtml(displayPhone) + '</strong>') : '') +
             '</div>' +
             '<div>Asesor: <strong>' + escapeHtml((payload && (payload.erpAdvisorLabel || payload.advisorName)) || '') + '</strong></div>' +
             '<div>Sucursal: <strong>' + escapeHtml((payload && payload.erpStore) || '') + '</strong> · Piezas: <strong>' + totalQty + '</strong> · Total: <strong>' + escapeHtml(formatPrice(bd && bd.totalWithIva) || '$0.00') + '</strong></div>';
@@ -16331,6 +16481,288 @@
         } else {
             window.printQuoteTemplate();
         }
+    };
+
+    function parseDeliveryDateToIsoClient(rawStr) {
+        const s = cleanStr(rawStr);
+        if (!s) return getDefaultDeliveryIsoDate();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        if (m) {
+            return m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+        }
+        return getDefaultDeliveryIsoDate();
+    }
+
+    function buildFallbackQuoteEditDataClient(opts) {
+        const o = opts || {};
+        const folClean = cleanStr(o.folio).toUpperCase();
+        const maxPct = getMaxDiscountPct();
+        const items = [];
+        const seen = {};
+
+        try {
+            const bridgeList = JSON.parse(localStorage.getItem('creata_live_app_quotes_bridge_v1') || '[]');
+            if (folClean && Array.isArray(bridgeList)) {
+                const hit = bridgeList.find(x => x && cleanStr(x.folio).toUpperCase() === folClean);
+                if (hit && Array.isArray(hit.items) && hit.items.length > 0) {
+                    hit.items.forEach(pt => {
+                        const sku = cleanStr(pt && pt.sku).toUpperCase();
+                        if (!sku || seen[sku]) return;
+                        seen[sku] = true;
+                        const liveIt = bySkuMap.get(sku);
+                        const listNum = liveIt ? parsePriceNum(formatPrice(liveIt.pr)) : 0;
+                        const quotedNum = Number(pt.price || 0) || 0;
+                        const unitList = listNum > 0 ? listNum : quotedNum;
+                        let discPct = 0;
+                        if (unitList > 0 && quotedNum > 0 && quotedNum < unitList - 0.01) {
+                            discPct = Math.round(((unitList - quotedNum) / unitList) * 10000) / 100;
+                        }
+                        discPct = Math.max(0, Math.min(maxPct, discPct));
+                        items.push({
+                            sku: sku,
+                            name: cleanStr((liveIt && liveIt.n) || pt.name || sku),
+                            qty: Math.max(1, Math.round(Number(pt.qty) || 1)),
+                            unitList: unitList,
+                            discountPct: discPct
+                        });
+                    });
+                }
+            }
+        } catch (eBrEdit) {}
+
+        if (!items.length && cleanStr(o.skusSummary)) {
+            const parts = String(o.skusSummary).split(',');
+            for (let i = 0; i < parts.length; i++) {
+                const rawSeg = cleanStr(parts[i]);
+                if (!rawSeg) continue;
+                const m = rawSeg.match(/^(.+?)\s+x(\d+)$/i);
+                const sku = cleanStr(m ? m[1] : rawSeg).toUpperCase();
+                const qty = m ? Math.max(1, parseInt(m[2], 10) || 1) : 1;
+                if (!sku || seen[sku]) continue;
+                seen[sku] = true;
+                const liveIt = bySkuMap.get(sku);
+                const unitList = liveIt ? parsePriceNum(formatPrice(liveIt.pr)) : 0;
+                items.push({
+                    sku: sku,
+                    name: cleanStr((liveIt && liveIt.n) || sku),
+                    qty: qty,
+                    unitList: unitList,
+                    discountPct: 0
+                });
+            }
+        }
+
+        if (!items.length) return null;
+        return {
+            quoteId: cleanStr(o.quoteId),
+            folio: cleanStr(o.folio),
+            erpStore: cleanStr(o.erpStore),
+            erpUserId: cleanStr(o.erpUserId),
+            clientName: cleanStr(o.clientName).replace(/^PROYECTO\s*-\s*/i, '').trim(),
+            clientPhone: extractClientPhone10Digits(o.clientPhone),
+            erpClientId: 0,
+            erpLeadId: 0,
+            deliveryDate: cleanStr(o.deliveryDate),
+            extraDiscount: Math.max(0, parseFloat(String(o.extraDiscount || '0').replace(/[^0-9.-]/g, '')) || 0),
+            notes: cleanStr(o.notes).replace(/^\[[^\]]+\]\s*/, '').trim(),
+            items: items
+        };
+    }
+
+    window.cancelEditingQuoteDraft = function () {
+        const curDraft = getActiveQuoteDraft();
+        if (curDraft && curDraft.id) {
+            window.discardQuoteDraft(curDraft.id);
+        } else {
+            purgeCompletedAndActivateBlankDraft();
+        }
+    };
+
+    window.editGeneratedQuoteFromPdfList = async function (opts, triggerBtn) {
+        const o = opts || {};
+        if (isGuestSession()) return false;
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            openAuthModalForStartup();
+            return false;
+        }
+        if (typeof hasEffectivePerm === 'function' && !hasEffectivePerm('cotizador')) {
+            alert('Tu cuenta tiene desactivado el permiso de Cotizador.');
+            return false;
+        }
+
+        const qidClean = cleanStr(o.quoteId);
+        const folioClean = (!/^(EN PROCESO|PENDIENTE)$/i.test(cleanStr(o.folio)) && !/^ID-\d+$/i.test(cleanStr(o.folio)))
+            ? cleanStr(o.folio)
+            : '';
+        if (!qidClean && !folioClean) return false;
+
+        const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
+        if (triggerBtn) {
+            triggerBtn.disabled = true;
+            triggerBtn.innerHTML = '⏳ Cargando...';
+        }
+
+        let quoteData = null;
+        try {
+            const res = await callInvWebAppPost('inv_my_quotes', {
+                subAction: 'get_quote_for_edit',
+                authToken: activeAdvisorSession.authToken || '',
+                sheetTab: activeAdvisorSession.sheetTab || '',
+                advisorEmail: activeAdvisorSession.correo || '',
+                quoteId: qidClean,
+                folio: folioClean,
+                erpUserId: cleanStr(o.erpUserId || activeAdvisorSession.erpAdvisorId),
+                clientName: cleanStr(o.clientName),
+                erpStore: cleanStr(o.erpStore || activeAdvisorSession.erpStore),
+                skusSummary: cleanStr(o.skusSummary),
+                clientPhone: cleanStr(o.clientPhone)
+            }, 35000);
+
+            if (res && res.authRequired) {
+                promptSessionReauth(
+                    res.error || 'Confirma tu contraseña para editar esta cotización.',
+                    null
+                );
+                return false;
+            }
+            if (res && res.forbidden) {
+                alert(res.error || 'No tienes permiso para editar esta cotización.');
+                return false;
+            }
+            if (res && res.ok && res.quote && Array.isArray(res.quote.items) && res.quote.items.length > 0) {
+                quoteData = res.quote;
+            } else {
+                quoteData = buildFallbackQuoteEditDataClient(o);
+                if (!quoteData && res && res.error) {
+                    alert(res.error);
+                    return false;
+                }
+            }
+        } catch (eLoadEdit) {
+            quoteData = buildFallbackQuoteEditDataClient(o);
+        } finally {
+            if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.innerHTML = prevHtml;
+            }
+        }
+
+        if (!quoteData || !Array.isArray(quoteData.items) || !quoteData.items.length) {
+            alert('No se pudieron recuperar las partidas de esta cotización para editar.');
+            return false;
+        }
+
+        const maxPct = getMaxDiscountPct();
+        const newCart = {};
+        let clampedAnyDisc = false;
+        for (let i = 0; i < quoteData.items.length; i++) {
+            const it = quoteData.items[i] || {};
+            const key = cleanStr(it.sku).toUpperCase();
+            if (!key) continue;
+            const liveIt = bySkuMap.get(key);
+            const rawUnit = (liveIt && parsePriceNum(formatPrice(liveIt.pr)) > 0)
+                ? parsePriceNum(formatPrice(liveIt.pr))
+                : (Number(it.unitList) || 0);
+            const reqDisc = Math.max(0, Number(it.discountPct) || 0);
+            if (reqDisc > maxPct + 0.001) clampedAnyDisc = true;
+            const safeDisc = Math.max(0, Math.min(maxPct, reqDisc));
+            newCart[key] = {
+                sku: (liveIt && liveIt.s) || key,
+                name: cleanStr((liveIt && liveIt.n) || it.name || key),
+                price: formatPrice(rawUnit) || '$0.00',
+                qty: Math.max(1, Math.round(Number(it.qty) || 1)),
+                discountPct: safeDisc
+            };
+        }
+
+        if (!Object.keys(newCart).length) {
+            alert('Esta cotización no contiene productos válidos para editar.');
+            return false;
+        }
+
+        const targetFolio = cleanStr(quoteData.folio || folioClean);
+        const targetQid = cleanStr(quoteData.quoteId || qidClean);
+        const editMeta = createBlankQuoteMeta();
+        editMeta.editingQuoteId = targetQid;
+        editMeta.editingFolio = targetFolio;
+        editMeta.erpStore = isEffectiveAdminSession()
+            ? (cleanStr(quoteData.erpStore || o.erpStore) || cleanStr(activeAdvisorSession.erpStore))
+            : (isKevinAdvisorPreviewActive() ? getKevinAdvisorPreviewStore() : cleanStr(activeAdvisorSession.erpStore));
+        editMeta.erpAdvisorId = isEffectiveAdminSession()
+            ? (cleanStr(quoteData.erpUserId || o.erpUserId) || cleanStr(activeAdvisorSession.erpAdvisorId))
+            : cleanStr(activeAdvisorSession.erpAdvisorId);
+        editMeta.erpAdvisorLabel = cleanStr(activeAdvisorSession.erpAdvisorLabel);
+        editMeta.clientName = cleanStr(quoteData.clientName || o.clientName).replace(/^PROYECTO\s*-\s*/i, '').trim();
+        editMeta.clientPhone = extractClientPhone10Digits(quoteData.clientPhone || o.clientPhone) || cleanStr(quoteData.clientPhone || o.clientPhone);
+        editMeta.erpClientId = Number(quoteData.erpClientId) || 0;
+        editMeta.erpLeadId = Number(quoteData.erpLeadId) || 0;
+        editMeta.erpClientSource = editMeta.erpClientId > 0 ? 'CLIENTE' : (editMeta.erpLeadId > 0 ? 'LEAD' : '');
+        editMeta.deliveryDateIso = parseDeliveryDateToIsoClient(quoteData.deliveryDate || o.deliveryDate);
+        editMeta.notes = cleanStr(quoteData.notes || o.notes).replace(/^\[[^\]]+\]\s*/, '').trim();
+        editMeta.extraDiscount = Math.max(0, Number(quoteData.extraDiscount) || 0);
+
+        pruneExpiredQuoteDrafts(false);
+        quoteDrafts = quoteDrafts.filter(d => d && !d.completed);
+        let targetDraft = quoteDrafts.find(d => d && d.meta && (
+            (targetQid && cleanStr(d.meta.editingQuoteId) === targetQid) ||
+            (targetFolio && cleanStr(d.meta.editingFolio).toUpperCase() === targetFolio.toUpperCase())
+        ));
+
+        if (targetDraft) {
+            targetDraft.cart = cloneCartMap(newCart);
+            targetDraft.meta = Object.assign(createBlankQuoteMeta(), editMeta);
+            targetDraft.completed = false;
+            targetDraft.submittedMeta = null;
+            targetDraft.updatedAt = Date.now();
+        } else {
+            const curAct = getActiveQuoteDraft();
+            if (curAct && isDraftUntouchedBlank(curAct)) {
+                curAct.cart = cloneCartMap(newCart);
+                curAct.meta = Object.assign(createBlankQuoteMeta(), editMeta);
+                curAct.completed = false;
+                curAct.submittedMeta = null;
+                curAct.updatedAt = Date.now();
+                targetDraft = curAct;
+            } else {
+                if (!isActiveQuoteCompleted()) {
+                    syncActiveQuoteDraftStorage();
+                }
+                targetDraft = buildFreshDraftObject(newCart, editMeta);
+                quoteDrafts.push(targetDraft);
+            }
+        }
+
+        loadActiveDraftIntoMemory(targetDraft);
+        saveCart();
+        syncAllCartControlsUI();
+
+        if (typeof window.closeQuoteGeneratedPdfsModal === 'function') {
+            window.closeQuoteGeneratedPdfsModal();
+        }
+        const cartModalEl = document.getElementById('cartModal');
+        if (cartModalEl && !cartModalEl.classList.contains('open')) {
+            cartModalEl.classList.add('open');
+            notifyInvBackStatePush('cart_modal');
+        }
+
+        populateQuoteAdvisorControls(true);
+        renderQuoteDraftsBar();
+        renderCartItems();
+        applyQuoteCompletedLockUI();
+
+        const discNoteHtml = clampedAnyDisc
+            ? ('<div style="margin-top:2px;">Los descuentos de las partidas se ajustaron al tope autorizado de tu cuenta (<strong>' + maxPct + '%</strong>).</div>')
+            : '';
+        renderQuoteStatusBanner(
+            'ok',
+            '<div class="font-extrabold uppercase">✏️ Editando cotización ' + escapeHtml(targetFolio || ('ID ' + targetQid)) + '</div>' +
+            '<div>Puedes cambiar cantidades, ajustar descuentos (máx. <strong>' + maxPct + '%</strong>), quitar partidas o cerrar esta ventana para agregar más productos del catálogo/escáner y pulsar <strong>Crear Cotización</strong> para guardar los cambios. ' +
+                '<button type="button" onclick="cancelEditingQuoteDraft()" class="underline font-extrabold">Cancelar edición</button>' +
+            '</div>' +
+            discNoteHtml
+        );
+        return true;
     };
 
     function renderQuoteStatusBanner(tone, htmlContent) {
@@ -16474,22 +16906,44 @@
                     return;
                 }
 
+                const isEditingExisting = !!(cleanStr(payload.editingQuoteId) || cleanStr(payload.editingFolio));
+
                 const prependNewlyGeneratedQuotePdfToView = function (metaObj) {
                     if (!metaObj) return;
                     const qidClean = cleanStr(metaObj.quoteId);
                     const folClean = cleanStr(metaObj.folio || metaObj.orderCode);
                     if (!qidClean && (!folClean || /^[A-Z]+-\d+$/i.test(folClean))) return;
                     newlyGeneratedQuoteHighlightKey = (qidClean ? ('ID:' + qidClean) : '') || (folClean ? ('F:' + folClean) : '');
-                    const alreadyPresent = Array.isArray(myRecentQuotesList) && myRecentQuotesList.some(existing => {
-                        if (!existing) return false;
-                        if (qidClean && cleanStr(existing.quoteId) === qidClean) return true;
-                        if (folClean && (cleanStr(existing.folio) === folClean || cleanStr(existing.orderCode) === folClean)) return true;
-                        return false;
-                    });
-                    if (!alreadyPresent) {
-                        const skusTxt = Array.isArray(bd.lines)
-                            ? bd.lines.map(ln => cleanStr(ln.sku) + ' x' + (Number(ln.qty) || 1)).join(', ')
-                            : '';
+                    const skusTxt = Array.isArray(bd.lines)
+                        ? bd.lines.map(ln => cleanStr(ln.sku) + ' x' + (Number(ln.qty) || 1)).join(', ')
+                        : '';
+                    let matchedExistingIdx = -1;
+                    if (Array.isArray(myRecentQuotesList)) {
+                        matchedExistingIdx = myRecentQuotesList.findIndex(existing => {
+                            if (!existing) return false;
+                            if (qidClean && cleanStr(existing.quoteId) === qidClean) return true;
+                            if (folClean && (cleanStr(existing.folio) === folClean || cleanStr(existing.orderCode) === folClean)) return true;
+                            return false;
+                        });
+                    }
+                    if (matchedExistingIdx >= 0) {
+                        const prevEntry = myRecentQuotesList[matchedExistingIdx] || {};
+                        myRecentQuotesList[matchedExistingIdx] = Object.assign({}, prevEntry, {
+                            orderCode: folClean || prevEntry.orderCode || qidClean,
+                            folio: folClean || prevEntry.folio,
+                            quoteId: qidClean || prevEntry.quoteId,
+                            createdAt: cleanStr(metaObj.createdAt) || prevEntry.createdAt || new Date().toLocaleString('es-MX'),
+                            clientName: cleanStr(payload.clientName) || prevEntry.clientName,
+                            clientPhone: cleanStr(payload.clientPhone) || prevEntry.clientPhone || '',
+                            deliveryDate: cleanStr(payload.deliveryDate) || prevEntry.deliveryDate || '',
+                            extraDiscount: String(bd.extraDiscount || 0),
+                            notes: cleanStr(payload.notes),
+                            itemsCount: String(Array.isArray(bd.lines) ? bd.lines.length : 0),
+                            skusSummary: skusTxt,
+                            total: formatPrice(bd && bd.totalWithIva) || prevEntry.total || '',
+                            status: isEditingExisting ? 'COTIZACIÓN ACTUALIZADA' : (prevEntry.status || 'COTIZACIÓN REGISTRADA')
+                        });
+                    } else {
                         const newEntry = {
                             orderCode: folClean || qidClean,
                             folio: folClean,
@@ -16503,10 +16957,14 @@
                             erpAdvisor: cleanStr(payload.erpAdvisorLabel),
                             erpUserId: cleanStr(metaObj.erpUserId || payload.erpAdvisorId),
                             clientName: cleanStr(payload.clientName),
+                            clientPhone: cleanStr(payload.clientPhone),
+                            deliveryDate: cleanStr(payload.deliveryDate),
+                            extraDiscount: String(bd.extraDiscount || 0),
+                            notes: cleanStr(payload.notes),
                             itemsCount: String(Array.isArray(bd.lines) ? bd.lines.length : 0),
                             skusSummary: skusTxt,
                             total: formatPrice(bd && bd.totalWithIva) || '',
-                            status: 'COTIZACIÓN REGISTRADA'
+                            status: isEditingExisting ? 'COTIZACIÓN ACTUALIZADA' : 'COTIZACIÓN REGISTRADA'
                         };
                         myRecentQuotesList = [newEntry].concat(Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
                     }
@@ -16558,7 +17016,7 @@
                                     branch: segBridgeQuote.erpStore || segBridgeQuote.sheetTab || 'SUCURSAL',
                                     ref: segFolio,
                                     detail: JSON.stringify(segBridgeQuote),
-                                    analysis: 'Cotización creada en inventario.'
+                                    analysis: isEditingExisting ? 'Cotización actualizada en inventario.' : 'Cotización creada en inventario.'
                                 }, 12000).catch(() => {});
                             }
                             if (!res.serverLoggedSeguimiento) {
@@ -16591,11 +17049,19 @@
                         createdAt: cleanStr(res.lastSync),
                         quoteType: res.quoteType || payload.quoteType
                     };
+                    quoteDraftMeta.editingQuoteId = '';
+                    quoteDraftMeta.editingFolio = '';
+                    const curDoneDraft = getActiveQuoteDraft();
+                    if (curDoneDraft && curDoneDraft.meta) {
+                        curDoneDraft.meta.editingQuoteId = '';
+                        curDoneDraft.meta.editingFolio = '';
+                    }
                     prependNewlyGeneratedQuotePdfToView(lastSubmittedQuoteMeta);
                     markActiveQuoteCompleted(lastSubmittedQuoteMeta);
+                    populateQuoteAdvisorControls();
                     renderQuoteStatusBanner(
                         'ok',
-                        '<div class="font-extrabold uppercase">✓ CREATA-muebles-cotización creada</div>' +
+                        '<div class="font-extrabold uppercase">✓ CREATA-muebles-cotización ' + (isEditingExisting ? 'actualizada' : 'creada') + '</div>' +
                         '<div>Folio (' + escapeHtml(payload.erpStore) + '): <strong>' + escapeHtml(folioTxt) + '</strong></div>' +
                         '<div class="pt-1 flex flex-wrap items-center gap-3">' +
                             '<button type="button" onclick="downloadAcceptedQuoteOriginalPdf(this)" class="underline font-extrabold" style="color:#146342;">⬇ Descargar PDF</button>' +
@@ -16604,7 +17070,11 @@
                             '<button type="button" onclick="startFreshQuoteAfterCompleted()" class="underline font-extrabold" style="color:#1A1816;">+ Nueva</button>' +
                         '</div>'
                     );
-                    openQuoteAcceptedModal(payload, lastSubmittedQuoteMeta, { isQueued: false });
+                    openQuoteAcceptedModal(payload, lastSubmittedQuoteMeta, {
+                        isQueued: false,
+                        isUpdated: isEditingExisting,
+                        forceRefreshPdf: isEditingExisting
+                    });
                     // Pre-cargar PDF en segundo plano con enlace compartible listo para adjuntar en 1-tap Enviar / Descargar
                     window.downloadOriginalErpQuotePdf({
                         quoteId: qidTxt,

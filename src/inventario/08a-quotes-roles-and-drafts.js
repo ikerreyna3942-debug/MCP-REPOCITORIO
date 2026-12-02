@@ -200,20 +200,57 @@
                         '<div class="text-[11px] font-black" style="color:#A38251;">' + escapeHtml(q.total || '') + '</div>' +
                         '<div class="text-[11px] font-semibold opacity-70" style="color:#252C32;">' + escapeHtml(q.createdAt || '') + '</div>' +
                     '</div>' +
-                    '<button type="button" data-erp-pdf-btn="1" ' +
-                        'data-q-id="' + escapeHtml(qidVal) + '" ' +
-                        'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
-                        'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
-                        'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
-                        'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
-                        'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider transition hover:opacity-90" ' +
-                        'style="background:#252C32; color:#FFFFFF;" ' +
-                        'title="Descargar PDF de cotización">' +
-                        '⬇ Descargar PDF' +
-                    '</button>' +
+                    '<div class="flex flex-wrap items-center justify-end gap-1.5">' +
+                        '<button type="button" data-edit-quote-btn="1" ' +
+                            'data-q-id="' + escapeHtml(qidVal) + '" ' +
+                            'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
+                            'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
+                            'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
+                            'data-q-phone="' + escapeHtml(cleanStr(q.clientPhone)) + '" ' +
+                            'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
+                            'data-q-skus="' + escapeHtml(cleanStr(q.skusSummary)) + '" ' +
+                            'data-q-notes="' + escapeHtml(cleanStr(q.notes)) + '" ' +
+                            'data-q-delivery="' + escapeHtml(cleanStr(q.deliveryDate)) + '" ' +
+                            'data-q-extra="' + escapeHtml(cleanStr(q.extraDiscount)) + '" ' +
+                            'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider border transition hover:opacity-90" ' +
+                            'style="border-color:#A38251; background:#FFFFFF; color:#252C32;" ' +
+                            'title="Editar partidas de esta cotización">' +
+                            'Editar' +
+                        '</button>' +
+                        '<button type="button" data-erp-pdf-btn="1" ' +
+                            'data-q-id="' + escapeHtml(qidVal) + '" ' +
+                            'data-q-folio="' + escapeHtml(folioOfficial) + '" ' +
+                            'data-q-uid="' + escapeHtml(cleanStr(q.erpUserId)) + '" ' +
+                            'data-q-client="' + escapeHtml(cleanStr(q.clientName)) + '" ' +
+                            'data-q-store="' + escapeHtml(cleanStr(q.erpStore || q.branchTab)) + '" ' +
+                            'class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider transition hover:opacity-90" ' +
+                            'style="background:#252C32; color:#FFFFFF;" ' +
+                            'title="Descargar PDF de cotización">' +
+                            '⬇ Descargar PDF' +
+                        '</button>' +
+                    '</div>' +
                 '</div>' +
             '</div>';
         }).join('');
+
+        listEl.querySelectorAll('button[data-edit-quote-btn]').forEach(btn => {
+            btn.addEventListener('click', function () {
+                if (typeof window.editGeneratedQuoteFromPdfList === 'function') {
+                    window.editGeneratedQuoteFromPdfList({
+                        quoteId: btn.getAttribute('data-q-id') || '',
+                        folio: btn.getAttribute('data-q-folio') || '',
+                        erpUserId: btn.getAttribute('data-q-uid') || '',
+                        clientName: btn.getAttribute('data-q-client') || '',
+                        clientPhone: btn.getAttribute('data-q-phone') || '',
+                        erpStore: btn.getAttribute('data-q-store') || '',
+                        skusSummary: btn.getAttribute('data-q-skus') || '',
+                        notes: btn.getAttribute('data-q-notes') || '',
+                        deliveryDate: btn.getAttribute('data-q-delivery') || '',
+                        extraDiscount: btn.getAttribute('data-q-extra') || ''
+                    }, btn);
+                }
+            });
+        });
 
         listEl.querySelectorAll('button[data-erp-pdf-btn]').forEach(btn => {
             btn.addEventListener('click', function () {
@@ -278,10 +315,15 @@
                 erpAdvisor: cleanStr(r[9]),
                 erpUserId: cleanStr(r[10]),
                 clientName: cleanStr(r[11]),
+                clientPhone: cleanStr(r[12]),
+                clientMode: cleanStr(r[13]),
+                deliveryDate: cleanStr(r[15]),
                 itemsCount: cleanStr(r[16]),
                 skusSummary: cleanStr(r[17]),
+                extraDiscount: cleanStr(r[20]),
                 total: cleanStr(r[21]),
-                status: cleanStr(r[22])
+                status: cleanStr(r[22]),
+                notes: cleanStr(r[23])
             });
         }
         const limit = activeAdvisorSession.isAdmin ? 30 : (isManagerSessionUser(activeAdvisorSession) ? 25 : 15);
@@ -588,8 +630,12 @@
             ? (cleanStr(quoteDraftMeta.erpAdvisorId) || extractErpIdFromLabel(effectiveAdvisorLabel) || (sess && sess.erpAdvisorId) || '')
             : ((sess && sess.erpAdvisorId) || extractErpIdFromLabel(effectiveAdvisorLabel) || '');
 
+        const editingFolActive = cleanStr(quoteDraftMeta.editingFolio);
+
         if (titleEl) {
-            if (isAdmin) {
+            if (editingFolActive) {
+                titleEl.textContent = 'Editar Cotización · ' + editingFolActive;
+            } else if (isAdmin) {
                 titleEl.textContent = 'Cotización · Admin';
             } else {
                 titleEl.textContent = isProy
@@ -602,7 +648,7 @@
             if (sess) {
                 hdrInfo.textContent = (sess.nombre || sess.correo) + ' · ' +
                     (isAdmin ? ('ADMIN · ' + effectiveStore) : (isProy ? 'PROYECTO' : (sess.branchLabel || sess.sheetTab))) +
-                    ' · Folio: ' + folioEstimate;
+                    ' · ' + (editingFolActive ? ('Editando Folio: ' + editingFolActive) : ('Folio: ' + folioEstimate));
             } else {
                 hdrInfo.textContent = '';
             }
@@ -617,7 +663,7 @@
         }
 
         if (nextOrderBadge) {
-            nextOrderBadge.textContent = 'Folio: ' + folioEstimate;
+            nextOrderBadge.textContent = editingFolActive ? ('Editando: ' + editingFolActive) : ('Folio: ' + folioEstimate);
         }
 
         if (idBadge) {
@@ -831,8 +877,9 @@
         if (!d || d.completed) return false;
         const hasItems = d.cart && Object.keys(d.cart).length > 0;
         const m = d.meta || {};
+        const isEditingExisting = !!(cleanStr(m.editingQuoteId) || cleanStr(m.editingFolio));
         const hasClient = !!(cleanStr(m.clientName) || cleanStr(m.clientPhone) || cleanStr(m.clientEmail) || cleanStr(m.notes) || Number(m.erpClientId) > 0 || Number(m.erpLeadId) > 0);
-        return !hasItems && !hasClient;
+        return !hasItems && !hasClient && !isEditingExisting;
     }
 
     function isQuoteDraftStillValid(d, nowTs) {
@@ -1167,10 +1214,13 @@
         const html = quoteDrafts.map((d, idx) => {
             const isAct = d.id === activeQuoteDraftId;
             const qtySum = Object.values(d.cart || {}).reduce((s, r) => s + (Number(r && r.qty) || 0), 0);
+            const editFol = cleanStr(d.meta && d.meta.editingFolio);
             const cliShort = cleanStr(d.meta && d.meta.clientName);
-            const titleTxt = cliShort
-                ? (cliShort.length > 18 ? (cliShort.slice(0, 18) + '…') : cliShort)
-                : ('Cotización ' + (idx + 1));
+            const titleTxt = editFol
+                ? ('✏️ ' + editFol)
+                : (cliShort
+                    ? (cliShort.length > 18 ? (cliShort.slice(0, 18) + '…') : cliShort)
+                    : ('Cotización ' + (idx + 1)));
             const statusPart = d.completed
                 ? ('✓ ' + ((d.submittedMeta && d.submittedMeta.folio) ? d.submittedMeta.folio : 'Emitida'))
                 : ((qtySum > 0 ? (qtySum + 'pz ') : '') + '⏱' + formatRemainingDraftTime(d.expiresAt).replace(/\s+/g, ''));

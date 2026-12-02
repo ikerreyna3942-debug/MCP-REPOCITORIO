@@ -729,23 +729,10 @@
                         style="background:#252C32; color:#FFFFFF;">
                     ⬇ Descargar PDF Original S Mueblería
                 </button>
-                <div id="quoteAcceptedPhoneWrap" class="rounded-xl border p-2.5 space-y-1" style="border-color:#E1DBC5; background:#FAF9F6;">
-                    <label for="quoteAcceptedPhoneInput" class="block text-[11px] font-extrabold uppercase tracking-wider" style="color:#252C32;">WhatsApp del cliente (10 dígitos para enviar PDF)</label>
-                    <input id="quoteAcceptedPhoneInput" type="tel" inputmode="numeric" maxlength="16" autocomplete="tel"
-                           placeholder="Ej. 9981234567"
-                           oninput="syncAcceptedQuotePhoneInput(this.value)"
-                           class="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold outline-none bg-white"
-                           style="border-color:#E1DBC5; color:#252C32;">
-                </div>
                 <p class="text-[11px] font-semibold leading-snug opacity-85">
                     Al presionar <strong>Confirmar y nueva plantilla</strong> se abrirá una plantilla vacía para tu siguiente cotización, evitando que esta cotización se vuelva a generar por error.
                 </p>
                 <div class="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 pt-0.5">
-                    <button type="button" onclick="printAcceptedQuoteSnapshot()"
-                            class="px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider border transition whitespace-nowrap"
-                            style="border-color:#A38251; background:#FFFFFF; color:#252C32;">
-                        Vista CREATA
-                    </button>
                     <button type="button" id="btnSendAcceptedQuoteWhatsApp" onclick="sendAcceptedQuoteToClientWhatsApp(this)"
                             class="px-3.5 py-1.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider shadow-sm transition inline-flex items-center justify-center gap-1 whitespace-nowrap"
                             style="background:#10B981; color:#FFFFFF;"

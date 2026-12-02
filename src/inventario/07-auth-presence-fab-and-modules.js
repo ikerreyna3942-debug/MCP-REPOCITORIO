@@ -693,7 +693,9 @@
             erpClientAddress: '',
             deliveryDateIso: getDefaultDeliveryIsoDate(),
             notes: '',
-            extraDiscount: 0
+            extraDiscount: 0,
+            editingQuoteId: '',
+            editingFolio: ''
         };
     }
 

@@ -847,7 +847,10 @@ function insertarCotizacionDirectoWcf_(opts) {
   const xmlResp = callSmuebleriaWcf_('InsertarCotizacion', inner);
   const m = xmlResp.match(/<[^>]*InsertarCotizacionResult>([^<]+)</);
   const rawRes = m ? m[1].trim() : '';
-  const newId = /^\d+$/.test(rawRes) ? parseInt(rawRes, 10) : 0;
+  let newId = /^\d+$/.test(rawRes) ? parseInt(rawRes, 10) : 0;
+  if (idCotizacion > 0 && (!newId || (newId === 1 && idCotizacion !== 1)) && (rawRes === '1' || /^true$/i.test(rawRes))) {
+    newId = idCotizacion;
+  }
   if (!newId || newId <= 0) {
     throw new Error('S Mueblería no devolvió un ID de cotización válido (' + (rawRes || xmlResp.slice(0, 200)) + ').');
   }
@@ -861,6 +864,9 @@ function insertarCotizacionDirectoWcf_(opts) {
     folioOficial = extractFolioForIdVentaXml_(xmlCot, newId);
   } catch (folioErr) {
     Logger.log('Aviso al consultar Folio en ObtenerCotizacionesTodas: ' + folioErr);
+  }
+  if (!folioOficial && opts.existingFolio) {
+    folioOficial = String(opts.existingFolio).trim();
   }
 
   return {
@@ -1014,16 +1020,79 @@ function handleInvSubmitQuote_(body) {
       };
     }
 
+    let editingQuoteIdNum = parseInt(String(body.editingQuoteId || '').replace(/[^\d]/g, ''), 10) || 0;
+    const editingFolioClean = String(body.editingFolio || '').trim().toUpperCase();
+    let editResolved = null;
+    if (editingQuoteIdNum > 0 || editingFolioClean) {
+      editResolved = resolveErpQuoteMetadataForPdf_(ss, {
+        quoteId: editingQuoteIdNum,
+        folio: editingFolioClean,
+        erpStore: erpStore,
+        erpUserId: idUsuarioNum
+      });
+      if (!verifiedUser.isAdmin) {
+        const userEmail = String(verifiedUser.correo || '').trim().toLowerCase();
+        const userStoreNorm = normalizeQuoteErpStore_(verifiedUser.erpStore, verifiedUser.sheetTab);
+        const quoteStoreNorm = normalizeQuoteErpStore_(editResolved.erpStore, editResolved.branchTab);
+        const ownerEmail = String(editResolved.advisorEmailOwner || '').trim().toLowerCase();
+        const isManager = isManagerUserRole_(verifiedUser);
+        if (editResolved.foundInLedger) {
+          if (!isManager) {
+            if (ownerEmail !== userEmail || quoteStoreNorm !== userStoreNorm) {
+              return {
+                ok: false,
+                forbidden: true,
+                error: 'Como asesor únicamente puedes editar tus propias cotizaciones generadas en tu bodega/tienda activa (' + (verifiedUser.erpStore || verifiedUser.sheetTab) + ').'
+              };
+            }
+          } else {
+            const allowedMap = getAllowedAdvisorEmailsForManager_(authCheck.allUsers, verifiedUser, userStoreNorm);
+            if (quoteStoreNorm !== userStoreNorm || !ownerEmail || !allowedMap[ownerEmail]) {
+              return {
+                ok: false,
+                forbidden: true,
+                error: 'Como gerente únicamente puedes editar tus propias cotizaciones y las de los asesores de tu bodega/tienda (' + (verifiedUser.erpStore || verifiedUser.sheetTab) + ').'
+              };
+            }
+          }
+        } else {
+          return {
+            ok: false,
+            forbidden: true,
+            error: 'Esta cotización no pertenece a las cotizaciones registradas en tu cuenta y bodega/tienda activa.'
+          };
+        }
+      }
+      if (!editingQuoteIdNum && editResolved.quoteIdNum > 0) {
+        editingQuoteIdNum = editResolved.quoteIdNum;
+      }
+      if (!editingQuoteIdNum || editingQuoteIdNum <= 0) {
+        return {
+          ok: false,
+          error: 'No se encontró el ID oficial de esta cotización en S Mueblería para poder editarla.'
+        };
+      }
+      if (editResolved.erpUserIdNum > 0 && (verifiedUser.isAdmin || isManagerUserRole_(verifiedUser)) && !String(body.erpAdvisorId || '').trim()) {
+        idUsuarioNum = editResolved.erpUserIdNum;
+      }
+    }
+
     const categoryLabel = 'COTIZACIONES [ID: 2]';
     const clientNameRaw = String(body.clientName || '').trim() || (isProyQuote ? 'PROYECTO CREATA' : 'PROSPECTO EN TIENDA');
-    const explicitCliId = parseInt(String(body.erpClientId || '').trim(), 10) || 0;
-    const explicitLeadId = parseInt(String(body.erpLeadId || '').trim(), 10) || 0;
+    let explicitCliId = parseInt(String(body.erpClientId || '').trim(), 10) || 0;
+    let explicitLeadId = parseInt(String(body.erpLeadId || '').trim(), 10) || 0;
+    if (explicitCliId <= 0 && explicitLeadId <= 0 && editResolved && editResolved.clientMode) {
+      const mCli = String(editResolved.clientMode).match(/\[ID CLIENTE:\s*(\d+)\]/i);
+      const mLead = String(editResolved.clientMode).match(/\[ID LEAD:\s*(\d+)\]/i);
+      if (mCli) explicitCliId = parseInt(mCli[1], 10) || 0;
+      else if (mLead) explicitLeadId = parseInt(mLead[1], 10) || 0;
+    }
     const clientMode = explicitCliId > 0
       ? (clientNameRaw + ' [ID CLIENTE: ' + explicitCliId + ']')
       : (explicitLeadId > 0
         ? (clientNameRaw + ' [ID LEAD: ' + explicitLeadId + ']')
         : 'PROSPECTO PROVISIONAL (SOLO NOMBRE - MODIFICABLE AL CERRAR)');
-    const clientPhone = String(body.clientPhone || '').trim();
+    const clientPhone = String(body.clientPhone || (editResolved && editResolved.clientPhone) || '').trim();
     const deliveryDate = String(body.deliveryDate || '').trim();
     const rawNotes = String(body.notes || '').trim();
     const extraDiscount = Math.max(0, Number(body.extraDiscount) || 0);
@@ -1296,8 +1365,10 @@ function handleInvSubmitQuote_(body) {
       }
 
       const fechaEntregaIso = parseDeliveryDateToErpIso_(deliveryDate);
+      const existingFolioKnown = (editResolved && editResolved.folio) || editingFolioClean || '';
       const erpResult = insertarCotizacionDirectoWcf_({
-        idCotizacion: 0,
+        idCotizacion: editingQuoteIdNum > 0 ? editingQuoteIdNum : 0,
+        existingFolio: existingFolioKnown,
         idUsuarioAsesor: idUsuarioNum,
         idCliente: idCliente,
         idLead: idLead,
@@ -1309,9 +1380,10 @@ function handleInvSubmitQuote_(body) {
         descuentoExtra: extraDiscount
       });
 
-      const folioFinal = erpResult.folio || estimatedFolio || ('ID-' + erpResult.idCotizacion);
+      const isEditMode = editingQuoteIdNum > 0;
+      const folioFinal = erpResult.folio || (isEditMode ? existingFolioKnown : '') || estimatedFolio || ('ID-' + erpResult.idCotizacion);
       const refSujeto = idLead ? ('Lead ' + idLead) : ('Cliente ' + idCliente);
-      const statusBannerTxt = '✅ COTIZACIÓN CREADA (' + ahoraStr + ') · FOLIO ' + folioFinal + ' · ' + refSujeto;
+      const statusBannerTxt = '✅ ' + (isEditMode ? 'COTIZACIÓN ACTUALIZADA' : 'COTIZACIÓN CREADA') + ' (' + ahoraStr + ') · FOLIO ' + folioFinal + ' · ' + refSujeto;
 
       // Batch K5:K7 + M7 + K9 sin tocar jamás plantilla!K8 ([BLOQUEADO-5])
       sh.getRange('K5:K7').setValues([
@@ -1323,16 +1395,16 @@ function handleInvSubmitQuote_(body) {
       // Conservar intacta la fórmula nativa de K8 en plantilla (PRESENTACION_DISENO)
       sh.getRange('K9').setValue(ahoraStr);
 
-      // 5) Registrar el mismo folio oficial en COTIZACIONES_EN_VIVO con marca ORIGEN_CREACION = APP_COTIZACION (Col Y)
-      shQuotes.appendRow([
+      // 5) Registrar o actualizar el mismo folio oficial en COTIZACIONES_EN_VIVO con marca ORIGEN_CREACION = APP_COTIZACION (Col Y)
+      const ledgerRowValues = [
         folioFinal,
         folioFinal,
         String(erpResult.idCotizacion),
         ahoraStr,
         activeQuoteType,
-        verifiedUser.sheetTab,
+        (isEditMode && editResolved && editResolved.branchTab) ? editResolved.branchTab : verifiedUser.sheetTab,
         erpStore,
-        verifiedUser.correo,
+        (isEditMode && editResolved && editResolved.advisorEmailOwner) ? editResolved.advisorEmailOwner : verifiedUser.correo,
         escapeSheetPlainText_(verifiedUser.nombre),
         escapeSheetPlainText_(erpAdvisorLabel),
         String(idUsuarioNum),
@@ -1347,35 +1419,45 @@ function handleInvSubmitQuote_(body) {
         erpResult.iva,
         extraDiscount,
         erpResult.total,
-        'COTIZACIÓN REGISTRADA',
+        isEditMode ? 'COTIZACIÓN ACTUALIZADA' : 'COTIZACIÓN REGISTRADA',
         escapeSheetPlainText_(safeSheetCellText_(rawNotes, 500)),
         'APP_COTIZACION'
-      ]);
-      const appendedRow = shQuotes.getLastRow();
-      shQuotes.getRange(appendedRow, 19, 1, 4).setNumberFormat('$#,##0.00');
+      ];
+      if (isEditMode && editResolved && editResolved.ledgerRowIndex >= 2) {
+        if (shQuotes.getMaxColumns() < ledgerRowValues.length) {
+          shQuotes.insertColumnsAfter(shQuotes.getMaxColumns(), ledgerRowValues.length - shQuotes.getMaxColumns());
+        }
+        shQuotes.getRange(editResolved.ledgerRowIndex, 1, 1, ledgerRowValues.length).setValues([ledgerRowValues]);
+        shQuotes.getRange(editResolved.ledgerRowIndex, 19, 1, 4).setNumberFormat('$#,##0.00');
+      } else {
+        shQuotes.appendRow(ledgerRowValues);
+        const appendedRow = shQuotes.getLastRow();
+        shQuotes.getRange(appendedRow, 19, 1, 4).setNumberFormat('$#,##0.00');
+      }
 
       const segLoggedOk = !!registrarCotizacionAppEnSeguimiento_(ss, {
         folio: folioFinal,
         fechaStr: Utilities.formatDate(new Date(), 'America/Cancun', 'yyyy-MM-dd'),
-        sheetTab: verifiedUser.sheetTab,
+        sheetTab: (isEditMode && editResolved && editResolved.branchTab) ? editResolved.branchTab : verifiedUser.sheetTab,
         erpStore: erpStore,
         advisorName: verifiedUser.nombre,
-        advisorEmail: verifiedUser.correo,
+        advisorEmail: (isEditMode && editResolved && editResolved.advisorEmailOwner) ? editResolved.advisorEmailOwner : verifiedUser.correo,
         clientName: displayClientForErp,
         clientPhone: clientPhone,
-        partidas: partidasForSeg
+        partidas: partidasForSeg,
+        replaceFolioPartidas: isEditMode
       });
 
       const histLoggedOk = !!registrarEventoHistorial_(ss, {
         clasificacion: 'MOVIMIENTO',
         modulo: 'AppsScript WCF · InsertarCotizacion',
-        evento: 'COTIZACIÓN CREADA EN S MUEBLERÍA',
+        evento: isEditMode ? 'COTIZACIÓN ACTUALIZADA EN S MUEBLERÍA' : 'COTIZACIÓN CREADA EN S MUEBLERÍA',
         estado: '✅ OK',
         usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
         sucursal: erpStore,
         referencia: 'Folio ' + folioFinal + ' (ID ERP ' + erpResult.idCotizacion + ')',
         detalle: safeSheetCellText_('Cliente: ' + displayClientForErp + ' · Total: $' + Number(erpResult.total || 0).toFixed(2) + ' · Partidas: ' + skusSummaryParts.join(', '), 45000),
-        analisis: 'Inserción directa WCF SOAP 1.2 exitosa en sistema.smuebleria.com con usuario ERP ' + idUsuarioNum + '.'
+        analisis: (isEditMode ? 'Actualización' : 'Inserción') + ' directa WCF SOAP 1.2 exitosa en sistema.smuebleria.com con usuario ERP ' + idUsuarioNum + '.'
       });
 
       SpreadsheetApp.flush();
@@ -1394,6 +1476,7 @@ function handleInvSubmitQuote_(body) {
         quoteId: String(erpResult.idCotizacion),
         folio: folioFinal,
         folioFinal: folioFinal,
+        updatedExistingQuote: isEditMode,
         subjectRef: refSujeto,
         lastSync: ahoraStr,
         extraDiscount: extraDiscount > 0 ? formatMoney_(extraDiscount) : '$0.00',
@@ -1416,21 +1499,23 @@ function handleInvSubmitQuote_(body) {
         branchAdvisorEmails: allowedAfterDirect.allowedAdvisorEmails
       };
     } catch (wcfErr) {
-      if (items.length > 15) {
+      if (items.length > 15 || editingQuoteIdNum > 0) {
         registrarEventoHistorial_(ss, {
           clasificacion: 'FALLO DE CÓDIGO',
           modulo: 'AppsScript WCF · InsertarCotizacion',
-          evento: 'REINTENTO REQUERIDO EN COTIZACIÓN >15 PARTIDAS',
+          evento: editingQuoteIdNum > 0 ? 'REINTENTO REQUERIDO AL ACTUALIZAR COTIZACIÓN' : 'REINTENTO REQUERIDO EN COTIZACIÓN >15 PARTIDAS',
           estado: '⚠️ ERROR CONEXIÓN',
           usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
           sucursal: erpStore,
-          referencia: estimatedFolio + ' (' + items.length + ' partidas)',
+          referencia: (editingFolioClean || estimatedFolio) + ' (' + items.length + ' partidas)',
           detalle: String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo'),
-          analisis: 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.'
+          analisis: editingQuoteIdNum > 0
+            ? 'La edición de cotizaciones existentes se envía en vivo a S Mueblería sin generar un folio duplicado en cola.'
+            : 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.'
         });
         return {
           ok: false,
-          error: 'No fue posible conectar en vivo con S Mueblería para registrar las ' + items.length + ' partidas (' + String((wcfErr && wcfErr.message) || wcfErr).slice(0, 140) + '). Intenta nuevamente en unos segundos.'
+          error: 'No fue posible conectar en vivo con S Mueblería para ' + (editingQuoteIdNum > 0 ? 'actualizar la cotización' : ('registrar las ' + items.length + ' partidas')) + ' (' + String((wcfErr && wcfErr.message) || wcfErr).slice(0, 140) + '). Intenta nuevamente en unos segundos.'
         };
       }
       // Respaldo automático: si el token caché en Drive expiró (<=15 partidas), encolar en plantilla!K5 para que servicio_en_vivo.py la suba e hidrate sesión
@@ -1748,17 +1833,25 @@ function resolveErpQuoteMetadataForPdf_(ss, body) {
 
   let erpUserIdNum = parseInt(String((body && (body.erpUserId || body.erpAdvisorId)) || '').replace(/[^\d]/g, ''), 10) || 0;
   let clientName = String((body && body.clientName) || '').trim();
+  let clientPhone = String((body && body.clientPhone) || '').trim();
+  let clientMode = '';
+  let deliveryDate = '';
+  let skusSummary = '';
+  let extraDiscount = '';
+  let notes = '';
   let erpStore = String((body && body.erpStore) || '').trim();
   let branchTab = '';
   let advisorEmailOwner = '';
   let foundInLedger = false;
+  let ledgerRowIndex = 0;
 
-  // 1) Buscar coincidencia autoritativa en COTIZACIONES_EN_VIVO para completar quoteId / folio / tienda / propietario
+  // 1) Buscar coincidencia autoritativa en COTIZACIONES_EN_VIVO para completar quoteId / folio / tienda / propietario / cliente
   const shQuotes = ss ? ss.getSheetByName(TAB_QUOTES_LIVE_) : null;
   if (shQuotes && shQuotes.getLastRow() >= 2) {
     const lastR = shQuotes.getLastRow();
     const startR = Math.max(2, lastR - 2000);
-    const vals = shQuotes.getRange(startR, 1, lastR - startR + 1, 13).getDisplayValues();
+    const numCols = Math.min(Math.max(shQuotes.getLastColumn(), 13), 25);
+    const vals = shQuotes.getRange(startR, 1, lastR - startR + 1, numCols).getDisplayValues();
     for (let i = vals.length - 1; i >= 0; i--) {
       const r = vals[i];
       const rOrd = String(r[0] || '').trim().toUpperCase();
@@ -1768,6 +1861,7 @@ function resolveErpQuoteMetadataForPdf_(ss, body) {
       const matchByFolio = folioClean && (rFol === folioClean || rOrd === folioClean);
       if (matchById || matchByFolio) {
         foundInLedger = true;
+        if (!ledgerRowIndex) ledgerRowIndex = startR + i;
         if (!quoteIdNum && rId > 0) quoteIdNum = rId;
         if (!folioClean && rFol && !/^[A-Z]+-\d+$/i.test(rFol)) folioClean = rFol;
         if (r[5]) branchTab = String(r[5]).trim();
@@ -1775,6 +1869,12 @@ function resolveErpQuoteMetadataForPdf_(ss, body) {
         if (r[7]) advisorEmailOwner = String(r[7]).trim().toLowerCase();
         if (r[10]) erpUserIdNum = parseInt(String(r[10]).replace(/[^\d]/g, ''), 10) || erpUserIdNum;
         if (r[11]) clientName = String(r[11]).trim() || clientName;
+        if (r.length > 12 && r[12]) clientPhone = String(r[12]).trim() || clientPhone;
+        if (r.length > 13 && r[13]) clientMode = String(r[13]).trim() || clientMode;
+        if (r.length > 15 && r[15]) deliveryDate = String(r[15]).trim() || deliveryDate;
+        if (r.length > 17 && r[17]) skusSummary = String(r[17]).trim() || skusSummary;
+        if (r.length > 20 && r[20]) extraDiscount = String(r[20]).trim() || extraDiscount;
+        if (r.length > 23 && r[23]) notes = String(r[23]).trim() || notes;
         if (quoteIdNum > 0) break;
       }
     }
@@ -1818,11 +1918,121 @@ function resolveErpQuoteMetadataForPdf_(ss, body) {
     folio: folioClean,
     erpUserIdNum: erpUserIdNum,
     clientName: clientName,
+    clientPhone: clientPhone,
+    clientMode: clientMode,
+    deliveryDate: deliveryDate,
+    skusSummary: skusSummary,
+    extraDiscount: extraDiscount,
+    notes: notes,
     erpStore: erpStore,
     branchTab: branchTab,
     advisorEmailOwner: advisorEmailOwner,
-    foundInLedger: foundInLedger
+    foundInLedger: foundInLedger,
+    ledgerRowIndex: ledgerRowIndex
   };
+}
+
+function extractCleanMxPhone10_(rawVal) {
+  const digits = String(rawVal || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.indexOf('52') === 0) return digits.slice(2);
+  if (digits.length === 13 && digits.indexOf('521') === 0) return digits.slice(3);
+  if (digits.length > 10) return digits.slice(-10);
+  return '';
+}
+
+function resolveRegisteredClientPhoneFromErpOrSheets_(ss, clientName, clientMode, folioClean) {
+  const cleanName = String(clientName || '').replace(/^PROYECTO\s*-\s*/i, '').trim();
+  const folUp = String(folioClean || '').trim().toUpperCase();
+
+  // 1) Revisar COTIZACIONES_CREATA / COTIZACIONES_ARCHIVADAS en Seguimiento por Folio o Nombre
+  try {
+    const ssSeg = typeof getSpreadsheetSeguimiento_ === 'function' ? getSpreadsheetSeguimiento_() : null;
+    if (ssSeg) {
+      const segTabs = ['COTIZACIONES_CREATA', typeof TAB_COTIZACIONES_ARCHIVADAS_ !== 'undefined' ? TAB_COTIZACIONES_ARCHIVADAS_ : 'COTIZACIONES_ARCHIVADAS'];
+      for (let t = 0; t < segTabs.length; t++) {
+        const shS = ssSeg.getSheetByName(segTabs[t]);
+        if (!shS || shS.getLastRow() < 2) continue;
+        const lastR = shS.getLastRow();
+        const startR = Math.max(2, lastR - 1500);
+        const cols = Math.min(Math.max(shS.getLastColumn(), 9), 10);
+        const vals = shS.getRange(startR, 1, lastR - startR + 1, cols).getDisplayValues();
+        for (let i = vals.length - 1; i >= 0; i--) {
+          const r = vals[i] || [];
+          const rFol = String(r[1] || '').trim().toUpperCase();
+          const ph10 = extractCleanMxPhone10_(r[8]);
+          if (!ph10) continue;
+          if (folUp && rFol === folUp) return ph10;
+        }
+      }
+    }
+  } catch (eSegPh) {}
+
+  // 2) Revisar coincidencias locales en hojas de cotizaciones por nombre del cliente
+  if (cleanName.length >= 2 && typeof searchLocalQuoteClientsFallback_ === 'function' && typeof normalizeClientSearchText_ === 'function') {
+    try {
+      const normQ = normalizeClientSearchText_(cleanName);
+      const toks = normQ.split(/\s+/).filter(function (tk) { return tk.length >= 2; });
+      const localHits = searchLocalQuoteClientsFallback_(ss, normQ, toks, '', {}, 5);
+      for (let h = 0; h < localHits.length; h++) {
+        const ph10 = extractCleanMxPhone10_(localHits[h].celular || localHits[h].telefono);
+        if (ph10) return ph10;
+      }
+    } catch (eLocPh) {}
+  }
+
+  // 3) Consultar ficha registrada del cliente / prospecto en S Mueblería (ObtenerClientes / ObtenerLeads)
+  if (cleanName.length >= 2 && !/^(?:PROSPECTO EN TIENDA|PROYECTO CREATA|PROSPECTO PRESENTACION)$/i.test(cleanName)) {
+    try {
+      const cfg = getErpRuntimeConfig_();
+      const mCli = String(clientMode || '').match(/\[ID CLIENTE:\s*(\d+)\]/i);
+      const mLead = String(clientMode || '').match(/\[ID LEAD:\s*(\d+)\]/i);
+      const targetCliId = mCli ? (parseInt(mCli[1], 10) || 0) : 0;
+      const targetLeadId = mLead ? (parseInt(mLead[1], 10) || 0) : 0;
+      const normTarget = typeof normalizeClientSearchText_ === 'function'
+        ? normalizeClientSearchText_(cleanName)
+        : cleanName.toUpperCase();
+
+      if (targetLeadId <= 0 && typeof extractErpClientEntitiesFromXml_ === 'function') {
+        const xmlCli = callSmuebleriaWcf_(
+          'ObtenerClientes',
+          '<ClaveServicio>{TOKEN}</ClaveServicio><IdUsuario>' + cfg.masterUserId + '</IdUsuario><Filtro>' + xmlEscape_(cleanName) + '</Filtro>'
+        );
+        const cliList = extractErpClientEntitiesFromXml_(xmlCli, 'CLIENTE');
+        for (let c = 0; c < cliList.length; c++) {
+          const item = cliList[c];
+          const ph10 = extractCleanMxPhone10_(item.celular || item.telefono);
+          if (!ph10) continue;
+          if (targetCliId > 0 && Number(item.idCliente) === targetCliId) return ph10;
+          const itemNorm = typeof normalizeClientSearchText_ === 'function' ? normalizeClientSearchText_(item.nombre) : String(item.nombre || '').toUpperCase();
+          if (itemNorm === normTarget || itemNorm.indexOf(normTarget) >= 0 || normTarget.indexOf(itemNorm) >= 0) {
+            return ph10;
+          }
+        }
+      }
+
+      if (typeof extractErpClientEntitiesFromXml_ === 'function') {
+        const xmlLeads = callSmuebleriaWcf_(
+          'ObtenerLeads',
+          '<ClaveServicio>{TOKEN}</ClaveServicio><IdUsuario>' + cfg.masterUserId + '</IdUsuario><Filtro>' + xmlEscape_(cleanName) + '</Filtro>'
+        );
+        const leadList = extractErpClientEntitiesFromXml_(xmlLeads, 'LEAD');
+        for (let l = 0; l < leadList.length; l++) {
+          const itemL = leadList[l];
+          const ph10 = extractCleanMxPhone10_(itemL.celular || itemL.telefono);
+          if (!ph10) continue;
+          if (targetLeadId > 0 && Number(itemL.idLead) === targetLeadId) return ph10;
+          const itemNormL = typeof normalizeClientSearchText_ === 'function' ? normalizeClientSearchText_(itemL.nombre) : String(itemL.nombre || '').toUpperCase();
+          if (itemNormL === normTarget || itemNormL.indexOf(normTarget) >= 0 || normTarget.indexOf(itemNormL) >= 0) {
+            return ph10;
+          }
+        }
+      }
+    } catch (eWcfPh) {}
+  }
+
+  return '';
 }
 
 function fetchHttpFollowingRedirectsWithJar_(startUrl, jar, ua, refererUrl, maxHops) {
@@ -2147,23 +2357,34 @@ function handleInvDownloadErpQuotePdf_(body) {
             try {
               const pdfBlob = Utilities.newBlob(dlRes.pdfBytes, 'application/pdf', fileName);
               let driveFile = null;
+              let pdfFld = null;
               try {
                 const parentFld = DriveApp.getFolderById(PRESENTACION_DISENO_FOLDER_ID_);
                 const subIt = parentFld.getFoldersByName('COTIZACIONES_PDF_COMPARTIDOS');
-                const pdfFld = subIt.hasNext() ? subIt.next() : parentFld.createFolder('COTIZACIONES_PDF_COMPARTIDOS');
+                pdfFld = subIt.hasNext() ? subIt.next() : parentFld.createFolder('COTIZACIONES_PDF_COMPARTIDOS');
                 driveFile = pdfFld.createFile(pdfBlob);
               } catch (eFldPdf) {
                 driveFile = DriveApp.createFile(pdfBlob);
               }
-              try {
-                driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-              } catch (eShare) {}
-              const dId = driveFile.getId();
+              if (typeof ensurePublicSharingItem_ === 'function') {
+                try { if (pdfFld) ensurePublicSharingItem_(pdfFld); } catch (eShFld) {}
+                try { if (driveFile) ensurePublicSharingItem_(driveFile); } catch (eShFile) {}
+              } else if (driveFile) {
+                try {
+                  driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+                } catch (eShare) {}
+              }
+              const dId = driveFile ? driveFile.getId() : '';
               if (dId) {
                 pdfDriveUrl = 'https://drive.google.com/file/d/' + dId + '/view?usp=sharing';
                 pdfDownloadUrl = 'https://drive.google.com/uc?export=download&id=' + dId;
               }
             } catch (eDrivePdf) {}
+          }
+
+          let resolvedPhone = extractCleanMxPhone10_(resolved.clientPhone);
+          if (!resolvedPhone && body && body.createShareLink === true) {
+            resolvedPhone = resolveRegisteredClientPhoneFromErpOrSheets_(ss, resolved.clientName, resolved.clientMode, resolved.folio);
           }
 
           registrarEventoHistorial_(ss, {
@@ -2185,6 +2406,7 @@ function handleInvDownloadErpQuotePdf_(body) {
             fileName: fileName,
             pdfDriveUrl: pdfDriveUrl,
             pdfDownloadUrl: pdfDownloadUrl,
+            clientPhone: resolvedPhone || '',
             quoteId: String(resolved.quoteIdNum),
             folio: resolved.folio || ('ID-' + resolved.quoteIdNum),
             reportName: repName,
@@ -2244,6 +2466,212 @@ function handleInvDownloadErpQuotePdf_(body) {
     };
   }
 }
+
+function handleInvGetQuoteForEdit_(body) {
+  const ss = getSpreadsheet_();
+  const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+  const authCheck = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, body || {});
+  if (!authCheck.ok) {
+    return authCheck;
+  }
+  const verifiedUser = authCheck.advisor;
+  if (isGuestReadOnlyUser_(verifiedUser)) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Acceso de Solo Lectura (Hoja INVITADOS): tu cuenta no tiene permisos para editar cotizaciones.'
+    };
+  }
+  if (!userHasEffectivePerm_(verifiedUser, 'cotizador')) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Tu cuenta tiene desactivado el permiso VER_COTIZADOR en CUENTAS ADMINISTRATIVAS.'
+    };
+  }
+
+  try {
+    const resolved = resolveErpQuoteMetadataForPdf_(ss, body || {});
+    if ((!resolved.quoteIdNum || resolved.quoteIdNum <= 0) && !resolved.folio) {
+      return {
+        ok: false,
+        error: 'No se encontró la referencia de esta cotización para cargar sus partidas.'
+      };
+    }
+
+    if (!verifiedUser.isAdmin) {
+      const userEmail = String(verifiedUser.correo || '').trim().toLowerCase();
+      const userStoreNorm = normalizeQuoteErpStore_(verifiedUser.erpStore, verifiedUser.sheetTab);
+      const quoteStoreNorm = normalizeQuoteErpStore_(resolved.erpStore, resolved.branchTab);
+      const ownerEmail = String(resolved.advisorEmailOwner || '').trim().toLowerCase();
+      const isManager = isManagerUserRole_(verifiedUser);
+
+      if (resolved.foundInLedger) {
+        if (!isManager) {
+          if (ownerEmail !== userEmail || quoteStoreNorm !== userStoreNorm) {
+            return {
+              ok: false,
+              forbidden: true,
+              error: 'Como asesor únicamente puedes editar tus propias cotizaciones generadas en tu bodega/tienda activa (' + (verifiedUser.erpStore || verifiedUser.sheetTab) + ').'
+            };
+          }
+        } else {
+          const allowedMap = getAllowedAdvisorEmailsForManager_(authCheck.allUsers, verifiedUser, userStoreNorm);
+          if (quoteStoreNorm !== userStoreNorm || !ownerEmail || !allowedMap[ownerEmail]) {
+            return {
+              ok: false,
+              forbidden: true,
+              error: 'Como gerente únicamente puedes editar tus propias cotizaciones y las de los asesores de tu bodega/tienda (' + (verifiedUser.erpStore || verifiedUser.sheetTab) + ').'
+            };
+          }
+        }
+      } else {
+        return {
+          ok: false,
+          forbidden: true,
+          error: 'Esta cotización no pertenece a las cotizaciones registradas en tu cuenta y bodega/tienda activa.'
+        };
+      }
+    }
+
+    const shPlantilla = ss.getSheetByName('plantilla');
+    const catalogMap = readPlantillaProductCatalogMap_(shPlantilla);
+    const maxDiscPct = getMaxDiscountPctForUser_(verifiedUser);
+    const folioTarget = String(resolved.folio || '').trim().toUpperCase();
+    const items = [];
+    const seenSkus = {};
+    let segPhone = '';
+
+    // 1) Recuperar partidas exactas desde Seguimiento (COTIZACIONES_CREATA / COTIZACIONES_ARCHIVADAS)
+    if (folioTarget && typeof getSpreadsheetSeguimiento_ === 'function') {
+      try {
+        const ssSeg = getSpreadsheetSeguimiento_();
+        if (ssSeg) {
+          const segTabs = ['COTIZACIONES_CREATA', typeof TAB_COTIZACIONES_ARCHIVADAS_ !== 'undefined' ? TAB_COTIZACIONES_ARCHIVADAS_ : 'COTIZACIONES_ARCHIVADAS'];
+          for (let t = 0; t < segTabs.length && items.length === 0; t++) {
+            const shSeg = ssSeg.getSheetByName(segTabs[t]);
+            if (!shSeg || shSeg.getLastRow() < 2) continue;
+            const lastR = shSeg.getLastRow();
+            const startR = Math.max(2, lastR - 2500);
+            const cols = Math.min(Math.max(shSeg.getLastColumn(), 14), 16);
+            const vals = shSeg.getRange(startR, 1, lastR - startR + 1, cols).getDisplayValues();
+            for (let i = 0; i < vals.length; i++) {
+              const r = vals[i] || [];
+              const rFol = String(r[1] || '').trim().toUpperCase();
+              if (rFol !== folioTarget) continue;
+              const sku = String(r[9] || '').trim().toUpperCase();
+              if (!sku || seenSkus[sku]) continue;
+              seenSkus[sku] = true;
+              if (!segPhone && r[8]) segPhone = String(r[8]).trim();
+              const catInfo = catalogMap[sku] || null;
+              const quotedUnit = parseFloat(String(r[12] || '').replace(/[^0-9.-]/g, '')) || 0;
+              const qty = Math.max(1, Math.round(parseFloat(String(r[13] || '1').replace(/[^0-9.-]/g, '')) || 1));
+              let unitList = (catInfo && Number(catInfo.precio) > 0) ? Number(catInfo.precio) : 0;
+              if (unitList <= 0 && quotedUnit > 0) unitList = quotedUnit;
+              let discPct = 0;
+              if (unitList > 0 && quotedUnit > 0 && quotedUnit < unitList - 0.01) {
+                discPct = Math.round(((unitList - quotedUnit) / unitList) * 10000) / 100;
+              }
+              discPct = Math.max(0, Math.min(maxDiscPct, discPct));
+              items.push({
+                sku: sku,
+                name: String(r[10] || (catInfo && catInfo.nombre) || sku).trim(),
+                qty: qty,
+                unitList: unitList,
+                discountPct: discPct
+              });
+            }
+          }
+        }
+      } catch (eSegItems) {}
+    }
+
+    // 2) Respaldo desde skusSummary en COTIZACIONES_EN_VIVO ("SKU xQTY, ...")
+    if (items.length === 0) {
+      const rawSkus = String(resolved.skusSummary || (body && body.skusSummary) || '').trim();
+      if (rawSkus) {
+        const parts = rawSkus.split(',');
+        for (let p = 0; p < parts.length; p++) {
+          const segTxt = String(parts[p] || '').trim();
+          if (!segTxt) continue;
+          const m = segTxt.match(/^(.+?)\s+x(\d+)$/i);
+          const sku = String(m ? m[1] : segTxt).trim().toUpperCase();
+          const qty = m ? Math.max(1, parseInt(m[2], 10) || 1) : 1;
+          if (!sku || seenSkus[sku]) continue;
+          seenSkus[sku] = true;
+          const catInfo = catalogMap[sku] || null;
+          let unitList = (catInfo && Number(catInfo.precio) > 0) ? Number(catInfo.precio) : 0;
+          let prodName = String((catInfo && catInfo.nombre) || sku).trim();
+          if (unitList <= 0) {
+            try {
+              const liveProd = buscarProductoPorClaveWcf_(sku);
+              if (liveProd) {
+                if (Number(liveProd.Precio) > 0) unitList = Number(liveProd.Precio);
+                if (liveProd.Nombre) prodName = String(liveProd.Nombre).trim();
+              }
+            } catch (eLiveP) {}
+          }
+          items.push({
+            sku: sku,
+            name: prodName,
+            qty: qty,
+            unitList: unitList,
+            discountPct: 0
+          });
+        }
+      }
+    }
+
+    if (items.length === 0) {
+      return {
+        ok: false,
+        error: 'No se encontraron partidas registradas para editar en esta cotización.'
+      };
+    }
+
+    const rawClientName = String(resolved.clientName || (body && body.clientName) || '').trim();
+    const cleanClientName = rawClientName.replace(/^PROYECTO\s*-\s*/i, '').trim() || rawClientName;
+    const mCli = String(resolved.clientMode || '').match(/\[ID CLIENTE:\s*(\d+)\]/i);
+    const mLead = String(resolved.clientMode || '').match(/\[ID LEAD:\s*(\d+)\]/i);
+    const erpClientId = mCli ? (parseInt(mCli[1], 10) || 0) : 0;
+    const erpLeadId = (!erpClientId && mLead) ? (parseInt(mLead[1], 10) || 0) : 0;
+
+    let finalPhone = extractCleanMxPhone10_(resolved.clientPhone || segPhone || (body && body.clientPhone) || '');
+    if (!finalPhone) {
+      finalPhone = resolveRegisteredClientPhoneFromErpOrSheets_(ss, cleanClientName, resolved.clientMode, folioTarget);
+    }
+
+    const extraDiscNum = Math.max(0, parseFloat(String(resolved.extraDiscount || '0').replace(/[^0-9.-]/g, '')) || 0);
+    const cleanNotes = String(resolved.notes || '').replace(/^\[[^\]]+\]\s*/, '').trim();
+
+    return {
+      ok: true,
+      quote: {
+        quoteId: resolved.quoteIdNum > 0 ? String(resolved.quoteIdNum) : '',
+        folio: resolved.folio || String((body && body.folio) || '').trim(),
+        erpStore: resolved.erpStore || verifiedUser.erpStore || '',
+        branchTab: resolved.branchTab || verifiedUser.sheetTab || '',
+        erpUserId: resolved.erpUserIdNum > 0 ? String(resolved.erpUserIdNum) : String(verifiedUser.erpAdvisorId || ''),
+        clientName: cleanClientName,
+        clientPhone: finalPhone,
+        erpClientId: erpClientId,
+        erpLeadId: erpLeadId,
+        deliveryDate: String(resolved.deliveryDate || '').trim(),
+        extraDiscount: extraDiscNum,
+        notes: cleanNotes,
+        maxDiscountPct: maxDiscPct,
+        items: items
+      }
+    };
+  } catch (err) {
+    const errTxt = String((err && err.message) || err || 'Error desconocido');
+    return {
+      ok: false,
+      error: 'No se pudo cargar la cotización para editar: ' + errTxt
+    };
+  }
+}
+
 
 /**
  * Organiza las 7 pestañas de cuentas de usuarios alineadas 100% con S Mueblería ERP:

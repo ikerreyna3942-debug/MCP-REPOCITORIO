@@ -1708,10 +1708,15 @@ function readAllowedGeneratedQuotesForUser_(ss, shQuotes, verifiedUser, allUsers
       erpAdvisor: r[9] || '',
       erpUserId: r[10] || '',
       clientName: r[11] || '',
+      clientPhone: r[12] || '',
+      clientMode: r[13] || '',
+      deliveryDate: r[15] || '',
       itemsCount: r[16] || '',
       skusSummary: r[17] || '',
+      extraDiscount: r[20] || '',
       total: r[21] || '',
       status: r[22] || '',
+      notes: r[23] || '',
       originCreation: String((r && r[24]) || '').trim()
     };
 
@@ -1735,6 +1740,9 @@ function readAllowedGeneratedQuotesForUser_(ss, shQuotes, verifiedUser, allUsers
 }
 
 function handleInvMyQuotes_(body) {
+  if (body && String(body.subAction || '') === 'get_quote_for_edit') {
+    return handleInvGetQuoteForEdit_(body);
+  }
   const ss = getSpreadsheet_();
   const erpMeta = readErpAdvisorsFromPlantilla_(ss);
   const authCheck = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, body);

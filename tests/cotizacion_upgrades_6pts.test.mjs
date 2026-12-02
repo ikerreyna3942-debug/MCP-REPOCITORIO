@@ -267,8 +267,24 @@ async function bootCotizacionFrontend({
       for (const fn of list) fn.call(win, e);
     },
     open(url, target) {
-      openedUrls.push({ url: String(url || ''), target: String(target || '') });
-      return { closed: false };
+      const entry = {
+        initialUrl: String(url || ''),
+        url: String(url || ''),
+        target: String(target || ''),
+        closed: false
+      };
+      openedUrls.push(entry);
+      return {
+        get closed() { return entry.closed; },
+        opener: win,
+        document: { write() {}, close() {} },
+        location: {
+          get href() { return entry.url; },
+          set href(v) { entry.url = String(v || ''); },
+          replace(v) { entry.url = String(v || ''); entry.replaced = true; }
+        },
+        close() { entry.closed = true; }
+      };
     },
     scrollTo() {},
     alert() {},
@@ -931,7 +947,18 @@ test('5) Photo uploads: detail upload button enabled for authorized users, expir
   }
 });
 
-test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if still generating, attaches PDF file or share link, and opens WhatsApp even on NotAllowedError or inside panel.html iframe', async () => {
+test('6) Quote Accepted Modal & WhatsApp PDF Send: removes phone input & Vista CREATA, resolves client registered phone automatically, avoids popup blockers, and attaches official PDF', async () => {
+  // 6.0 Static HTML checks on #quoteAcceptedModal
+  const acceptedModalMatch = INV_HTML.match(/<div id="quoteAcceptedModal"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
+  assert.ok(acceptedModalMatch, '#quoteAcceptedModal must exist in inventario.html');
+  const acceptedModalHtml = acceptedModalMatch[0];
+  assert.equal(INV_HTML.includes('quoteAcceptedPhoneWrap'), false, 'WHATSAPP DEL CLIENTE box (#quoteAcceptedPhoneWrap) must be removed');
+  assert.equal(INV_HTML.includes('quoteAcceptedPhoneInput'), false, 'WHATSAPP DEL CLIENTE input (#quoteAcceptedPhoneInput) must be removed');
+  assert.equal(/Vista\s+CREATA/i.test(acceptedModalHtml), false, 'Vista CREATA button must be removed from #quoteAcceptedModal');
+  assert.equal(acceptedModalHtml.includes('printAcceptedQuoteSnapshot'), false, 'printAcceptedQuoteSnapshot button must be removed from #quoteAcceptedModal');
+  assert.ok(acceptedModalHtml.includes('id="btnSendAcceptedQuoteWhatsApp"'), 'Enviar button must remain in #quoteAcceptedModal');
+  assert.ok(acceptedModalHtml.includes('id="btnDownloadErpPdfModal"'), 'Descargar PDF button must remain in #quoteAcceptedModal');
+
   const samplePdfB64 = Buffer.from('%PDF-1.4 official S Muebleria quote document').toString('base64');
   const makeJsonResp = (obj) => ({
     ok: true,
@@ -939,12 +966,14 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
     text: async () => JSON.stringify(obj)
   });
 
-  // 6A. Mobile where navigator.share rejects with NotAllowedError after async PDF verification -> MUST STILL open WhatsApp with PDF link attached!
+  // 6A. Client phone not typed manually in modal, but registered on client record in S Mueblería ->
+  //     pre-opens popup synchronously before await (0% popup block), fetches PDF + registered phone, and redirects to wa.me/52<registeredPhone> with official PDF link!
   let pdfFetchCount = 0;
-  const envMobileFallback = await bootCotizacionFrontend({
-    innerWidth: 390,
-    maxTouchPoints: 5,
-    inIframe: true, // simulate running inside panel.html Suite iframe!
+  let clientSearchCount = 0;
+  const envAutoPhone = await bootCotizacionFrontend({
+    innerWidth: 1280,
+    maxTouchPoints: 0,
+    inIframe: true,
     advisorSession: {
       correo: 'asesor@creatamuebles.com',
       nombre: 'Asesor Playa',
@@ -955,11 +984,6 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
       authToken: 'tok-wa'
     },
     products: [{ s: 'SILLA-01', n: 'SILLA NÓRDICA', tp: 'SILLAS', pr: '$3,500.00', st: [0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0] }],
-    navigatorShareImpl: async () => {
-      const err = new Error('User activation expired');
-      err.name = 'NotAllowedError';
-      throw err;
-    },
     fetchImpl: async (_url, opts) => {
       const body = opts && opts.body ? JSON.parse(opts.body) : {};
       if (body.action === 'inv_submit_quote') {
@@ -975,46 +999,88 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
       if (body.action === 'inv_download_erp_quote_pdf') {
         pdfFetchCount++;
         assert.equal(body.createShareLink, true, 'PDF fetch on quote creation/send must request createShareLink: true');
-        await new Promise((r) => setTimeout(r, 10));
+        await new Promise((r) => setTimeout(r, 15));
         return makeJsonResp({
           ok: true,
           pdfBase64: samplePdfB64,
           pdfDriveUrl: 'https://drive.google.com/file/d/pdfDrive5500/view?usp=sharing',
-          pdfDownloadUrl: 'https://drive.google.com/uc?export=download&id=pdfDrive5500'
+          pdfDownloadUrl: 'https://drive.google.com/uc?export=download&id/pdfDrive5500'
+        });
+      }
+      if (body.action === 'inv_search_erp_clients') {
+        clientSearchCount++;
+        await new Promise((r) => setTimeout(r, 10));
+        return makeJsonResp({
+          ok: true,
+          clients: [
+            { idCliente: 501, nombre: 'MARIANA GOMEZ', celular: '+52 998 445 6677', telefono: '9984456677' }
+          ]
         });
       }
       return makeJsonResp({ ok: true });
     }
   });
 
-  envMobileFallback.win.addToCart('SILLA-01', 2);
-  envMobileFallback.byId.get('quoteClientNameInput').value = 'MARIANA GÓMEZ';
-  // Leave client phone blank initially to verify inline #quoteAcceptedPhoneInput flow (zero window.prompt!)
-  await envMobileFallback.win.submitQuoteToSystem(true);
+  envAutoPhone.win.addToCart('SILLA-01', 2);
+  envAutoPhone.byId.get('quoteClientNameInput').value = 'MARIANA GÓMEZ';
+  await envAutoPhone.win.submitQuoteToSystem(true);
+  assert.equal(envAutoPhone.byId.get('quoteAcceptedModal').classList.contains('open'), true);
 
-  assert.equal(envMobileFallback.byId.get('quoteAcceptedModal').classList.contains('open'), true);
+  // Immediately click Enviar while PDF is still downloading and phone must be resolved from registered ERP client
+  const sendPromise = envAutoPhone.win.sendAcceptedQuoteToClientWhatsApp();
+  assert.equal(envAutoPhone.openedUrls.length, 1, 'Must synchronously open window during click gesture before awaiting network');
+  assert.equal(envAutoPhone.openedUrls[0].initialUrl, 'about:blank');
 
-  // Tapping Enviar without phone focuses inline #quoteAcceptedPhoneInput without calling window.prompt
-  const missingPhoneRes = await envMobileFallback.win.sendAcceptedQuoteToClientWhatsApp();
-  assert.equal(missingPhoneRes, false);
-  assert.equal(envMobileFallback.byId.get('quoteAcceptedPhoneInput')._focused, true);
-
-  //Advisor types 10 digits into inline input and taps Enviar
-  envMobileFallback.byId.get('quoteAcceptedPhoneInput').value = '998 445 6677';
-  envMobileFallback.win.syncAcceptedQuotePhoneInput('998 445 6677');
-  const sentOk = await envMobileFallback.win.sendAcceptedQuoteToClientWhatsApp();
+  const sentOk = await sendPromise;
   assert.equal(sentOk, true);
   assert.ok(pdfFetchCount >= 1, 'Must verify/fetch official PDF before opening WhatsApp');
-  assert.equal(envMobileFallback.openedUrls.length, 1, 'Must open WhatsApp in _blank tab even when navigator.share throws NotAllowedError inside iframe');
-  assert.match(envMobileFallback.openedUrls[0].url, /^https:\/\/wa\.me\/529984456677\?text=/, 'WhatsApp URL must target +52 client number with message');
+  assert.equal(clientSearchCount, 1, 'Must look up client registered phone from S Mueblería when not already in draft');
+  assert.equal(envAutoPhone.openedUrls[0].replaced, true, 'Pre-opened popup must be redirected via location.replace to WhatsApp');
+  assert.match(envAutoPhone.openedUrls[0].url, /^https:\/\/wa\.me\/529984456677\?text=/, 'WhatsApp URL must target +52 registered client number');
   assert.ok(
-    decodeURIComponent(envMobileFallback.openedUrls[0].url).includes('https://drive.google.com/file/d/pdfDrive5500/view?usp=sharing'),
+    decodeURIComponent(envAutoPhone.openedUrls[0].url).includes('https://drive.google.com/file/d/pdfDrive5500/view?usp=sharing'),
     'WhatsApp message must attach the official Drive PDF link'
   );
 
-  // 6B. Mobile where PDF is ready and navigator.share succeeds -> attaches physical File([pdfBlob], ..., { type: 'application/pdf' })
-  let sharedPayload = null;
-  const envMobileNative = await bootCotizacionFrontend({
+  // 6B. Client without any registered phone -> closes pre-opened popup cleanly and shows clear status warning (never calls window.prompt)
+  const envNoPhone = await bootCotizacionFrontend({
+    innerWidth: 390,
+    maxTouchPoints: 5,
+    advisorSession: {
+      correo: 'asesor@creatamuebles.com',
+      nombre: 'Asesor Playa',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      erpAdvisorId: '101',
+      authToken: 'tok-wa-noph'
+    },
+    products: [{ s: 'SILLA-01', n: 'SILLA NÓRDICA', tp: 'SILLAS', pr: '$3,500.00', st: [0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0] }],
+    fetchImpl: async (_url, opts) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      if (body.action === 'inv_submit_quote') {
+        return makeJsonResp({ ok: true, sentLiveToErp: true, folio: 'PL-5509', quoteId: '88009', erpUserId: '101' });
+      }
+      if (body.action === 'inv_download_erp_quote_pdf') {
+        return makeJsonResp({ ok: true, pdfBase64: samplePdfB64, pdfDriveUrl: 'https://drive.google.com/file/d/pdfDrive5509/view?usp=sharing' });
+      }
+      if (body.action === 'inv_search_erp_clients') {
+        return makeJsonResp({ ok: true, clients: [] });
+      }
+      return makeJsonResp({ ok: true });
+    }
+  });
+  envNoPhone.win.addToCart('SILLA-01', 1);
+  envNoPhone.byId.get('quoteClientNameInput').value = 'CLIENTE SIN TELEFONO';
+  await envNoPhone.win.submitQuoteToSystem(true);
+  await new Promise((r) => setTimeout(r, 20));
+  const noPhoneRes = await envNoPhone.win.sendAcceptedQuoteToClientWhatsApp();
+  assert.equal(noPhoneRes, false);
+  assert.equal(envNoPhone.openedUrls[0].closed, true, 'Must close pre-opened window if client has no registered phone');
+  assert.match(envNoPhone.byId.get('quoteAcceptedPdfStatus').innerHTML, /no tiene un número de WhatsApp registrado/i);
+
+  // 6C. Mobile with registered phone already selected on client & PDF preloaded -> opens client WhatsApp directly in 1 tap with PDF link
+  const envMobileDirect = await bootCotizacionFrontend({
     innerWidth: 390,
     maxTouchPoints: 5,
     advisorSession: {
@@ -1027,7 +1093,6 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
       authToken: 'tok-wa2'
     },
     products: [{ s: 'SILLA-01', n: 'SILLA NÓRDICA', tp: 'SILLAS', pr: '$3,500.00', st: [0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0] }],
-    navigatorShareImpl: async (data) => { sharedPayload = data; },
     fetchImpl: async (_url, opts) => {
       const body = opts && opts.body ? JSON.parse(opts.body) : {};
       if (body.action === 'inv_submit_quote') {
@@ -1044,6 +1109,7 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
         return makeJsonResp({
           ok: true,
           pdfBase64: samplePdfB64,
+          clientPhone: '9981112233',
           pdfDriveUrl: 'https://drive.google.com/file/d/pdfDrive5501/view?usp=sharing'
         });
       }
@@ -1051,15 +1117,317 @@ test('6) Quote Creation -> PDF Verification & WhatsApp Handoff: waits for PDF if
     }
   });
 
-  envMobileNative.win.addToCart('SILLA-01', 1);
-  envMobileNative.byId.get('quoteClientNameInput').value = 'CARLOS RUIZ';
-  envMobileNative.byId.get('quoteClientPhoneInput').value = '9981112233';
-  await envMobileNative.win.submitQuoteToSystem(true);
-  // Wait microtask for background PDF preload to finish
+  envMobileDirect.win.addToCart('SILLA-01', 1);
+  envMobileDirect.byId.get('quoteClientNameInput').value = 'CARLOS RUIZ';
+  await envMobileDirect.win.submitQuoteToSystem(true);
   await new Promise((r) => setTimeout(r, 20));
-  const nativeRes = await envMobileNative.win.sendAcceptedQuoteToClientWhatsApp();
-  assert.equal(nativeRes, true);
-  assert.ok(sharedPayload && Array.isArray(sharedPayload.files) && sharedPayload.files.length === 1, 'Mobile Web Share must attach physical PDF File');
-  assert.equal(sharedPayload.files[0].type, 'application/pdf');
-  assert.equal(envMobileNative.openedUrls.length, 0, 'When native OS share sheet succeeds, do not double-navigate away');
+  const directRes = await envMobileDirect.win.sendAcceptedQuoteToClientWhatsApp();
+  assert.equal(directRes, true);
+  assert.equal(envMobileDirect.openedUrls.length, 1);
+  assert.match(envMobileDirect.openedUrls[0].url, /^https:\/\/wa\.me\/529981112233\?text=/);
+  assert.ok(decodeURIComponent(envMobileDirect.openedUrls[0].url).includes('https://drive.google.com/file/d/pdfDrive5501/view?usp=sharing'));
 });
+
+test('7) "Editar" button beside "Descargar PDF" in Generated PDFs list: loads quote partidas, enforces user discount cap & RBAC, allows adding/removing items, and updates ERP + Sheets', async () => {
+  // 7A. Frontend flow: "Editar" button renders beside "⬇ Descargar PDF", clamps discounts to user cap (24%), allows adding/removing items, and submits editingQuoteId
+  let submittedPayloads = [];
+  const samplePdfB64 = Buffer.from('%PDF-1.4 updated quote pdf').toString('base64');
+  const makeJsonResp = (obj) => ({
+    ok: true,
+    json: async () => obj,
+    text: async () => JSON.stringify(obj)
+  });
+
+  const envEdit = await bootCotizacionFrontend({
+    advisorSession: {
+      correo: 'asesor@creatamuebles.com',
+      nombre: 'Asesor Playa',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      erpAdvisorId: '101',
+      authToken: 'tok-edit',
+      maxDiscountPct: 24
+    },
+    products: [
+      { s: 'SILLA-01', n: 'SILLA NÓRDICA', tp: 'SILLAS', pr: '$3,500.00', st: [0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { s: 'MESA-02', n: 'MESA CENTRO', tp: 'MESAS', pr: '$8,000.00', st: [0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { s: 'SOFA-03', n: 'SOFÁ LINO', tp: 'SALAS', pr: '$20,000.00', st: [0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0] }
+    ],
+    fetchImpl: async (_url, opts) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      if (body.action === 'inv_my_quotes' && body.subAction === 'get_quote_for_edit') {
+        return makeJsonResp({
+          ok: true,
+          quote: {
+            quoteId: '88010',
+            folio: 'PL-6010',
+            erpStore: 'CREATA LIVING PLAYA',
+            branchTab: 'PLAYA',
+            erpUserId: '101',
+            clientName: 'LAURA MENDOZA',
+            clientPhone: '9987778899',
+            erpClientId: 777,
+            erpLeadId: 0,
+            deliveryDate: '25/12/2026',
+            extraDiscount: 0,
+            notes: 'Entrega planta baja',
+            items: [
+              { sku: 'SILLA-01', name: 'SILLA NÓRDICA', qty: 2, unitList: 3500, discountPct: 30 }, // >24% cap -> must clamp to 24%
+              { sku: 'MESA-02', name: 'MESA CENTRO', qty: 1, unitList: 8000, discountPct: 10 }
+            ]
+          }
+        });
+      }
+      if (body.action === 'inv_my_quotes') {
+        return makeJsonResp({
+          ok: true,
+          recentQuotes: [
+            {
+              orderCode: 'PL-6010',
+              folio: 'PL-6010',
+              quoteId: '88010',
+              createdAt: '01/12/2026 12:00',
+              quoteType: 'SUCURSAL',
+              branchTab: 'PLAYA',
+              erpStore: 'CREATA LIVING PLAYA',
+              advisorEmail: 'asesor@creatamuebles.com',
+              advisorName: 'Asesor Playa',
+              erpUserId: '101',
+              clientName: 'LAURA MENDOZA',
+              clientPhone: '9987778899',
+              skusSummary: 'SILLA-01 x2, MESA-02 x1',
+              total: '$13,300.00'
+            }
+          ]
+        });
+      }
+      if (body.action === 'inv_submit_quote') {
+        submittedPayloads.push(body);
+        return makeJsonResp({
+          ok: true,
+          sentLiveToErp: true,
+          updatedExistingQuote: true,
+          folio: 'PL-6010',
+          quoteId: '88010',
+          erpUserId: '101',
+          lastSync: '01/12/2026 15:00'
+        });
+      }
+      if (body.action === 'inv_download_erp_quote_pdf') {
+        return makeJsonResp({
+          ok: true,
+          pdfBase64: samplePdfB64,
+          clientPhone: '9987778899',
+          pdfDriveUrl: 'https://drive.google.com/file/d/pdfEdited6010/view?usp=sharing'
+        });
+      }
+      return makeJsonResp({ ok: true });
+    }
+  });
+
+  await envEdit.win.refreshMyLiveQuotesInfo(true);
+  const pdfListHtml = envEdit.byId.get('quoteGeneratedPdfsList').innerHTML;
+  assert.match(pdfListHtml, /data-edit-quote-btn="1"[\s\S]*?>Editar<\/button>\s*<button[^>]*data-erp-pdf-btn="1"[\s\S]*?>⬇ Descargar PDF<\/button>/, '"Editar" button must render right beside "⬇ Descargar PDF"');
+
+  // Click Editar (invoke editGeneratedQuoteFromPdfList)
+  const loadedOk = await envEdit.win.editGeneratedQuoteFromPdfList({
+    quoteId: '88010',
+    folio: 'PL-6010',
+    erpUserId: '101',
+    clientName: 'LAURA MENDOZA',
+    clientPhone: '9987778899',
+    erpStore: 'CREATA LIVING PLAYA'
+  });
+  assert.equal(loadedOk, true);
+  assert.equal(envEdit.byId.get('cartModal').classList.contains('open'), true, 'Clicking Editar must open #cartModal with loaded items');
+  assert.equal(envEdit.byId.get('quoteModalTitle').textContent, 'Editar Cotización · PL-6010');
+  assert.equal(envEdit.byId.get('quoteClientNameInput').value, 'LAURA MENDOZA');
+  assert.equal(envEdit.byId.get('quoteClientPhoneInput').value, '9987778899');
+
+  // Modify partidas: remove MESA-02, add SOFA-03, and try to set 50% discount on SOFA-03 (must clamp to 24% advisor limit!)
+  envEdit.win.removeFromCart('MESA-02');
+  envEdit.win.addToCart('SOFA-03', 1);
+  envEdit.win.setCartItemDiscount('SOFA-03', 50);
+
+  await envEdit.win.submitQuoteToSystem(true);
+  assert.equal(submittedPayloads.length, 1);
+  const sentEdit = submittedPayloads[0];
+  assert.equal(sentEdit.editingQuoteId, '88010', 'Edited quote submission must include editingQuoteId');
+  assert.equal(sentEdit.editingFolio, 'PL-6010', 'Edited quote submission must include editingFolio');
+  assert.equal(sentEdit.erpClientId, 777, 'Edited quote submission must preserve registered erpClientId');
+  assert.equal(sentEdit.items.length, 2, 'Removed item MESA-02 must be excluded and added item SOFA-03 included');
+  const sillaSent = sentEdit.items.find((x) => x.sku === 'SILLA-01');
+  const sofaSent = sentEdit.items.find((x) => x.sku === 'SOFA-03');
+  assert.equal(sillaSent.discountPct, 24, 'Loaded 30% discount must be clamped to active advisor 24% cap');
+  assert.equal(sofaSent.discountPct, 24, 'New item 50% discount attempt must be clamped to active advisor 24% cap');
+
+  // 7B. Backend GAS verification: inv_my_quotes subAction='get_quote_for_edit' RBAC + handleInvSubmitQuote_ updating <IdCotizacion>, COTIZACIONES_EN_VIVO in-place, and deleting removed rows in COTIZACIONES_CREATA
+  assert.match(GAS_MAIN, /body\.subAction[\s\S]{0,60}'get_quote_for_edit'/, 'AppsScript_Creata_Drive_Sheets.gs handleInvMyQuotes_ must route subAction get_quote_for_edit');
+
+  const gasCtx = { console, Math, Date, JSON, RegExp, Object, Array, String, Number, Boolean, Error, parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent };
+  let capturedWcfXml = '';
+  const ledgerRows = [
+    ['ORDEN', 'FOLIO', 'ID_ERP', 'FECHA', 'TIPO', 'TAB', 'TIENDA', 'CORREO', 'ASESOR', 'LABEL', 'ID_USR', 'CLIENTE', 'TEL', 'MODO', 'CAT', 'ENTREGA', 'ITEMS', 'SKUS', 'SUB', 'IVA', 'EXTRA', 'TOTAL', 'STATUS', 'NOTAS', 'ORIGEN'],
+    ['PL-6010', 'PL-6010', '88010', '01/12/2026 12:00', 'SUCURSAL', 'PLAYA', 'CREATA LIVING PLAYA', 'asesor@creatamuebles.com', 'Asesor Playa', 'ASESOR | PLAYA [ID: 101]', '101', 'LAURA MENDOZA', '9987778899', 'LAURA MENDOZA [ID CLIENTE: 777]', 'COTIZACIONES [ID: 2]', '25/12/2026', '2', 'SILLA-01 x2, MESA-02 x1', '11465.52', '1834.48', '0', '13300.00', 'COTIZACIÓN REGISTRADA', 'Nota previa', 'APP_COTIZACION']
+  ];
+  const segRows = [
+    ['ID_Partida', 'Folio', 'Fecha', 'Sucursal', 'Asesor', 'Correo', 'TelAsesor', 'Cliente', 'WhatsApp_Cliente', 'SKU', 'Producto', 'Modelo', 'Precio', 'Cantidad'],
+    ['PL-6010_SILLA-01', 'PL-6010', '2026-12-01', 'PLAYA', 'Asesor Playa', 'asesor@creatamuebles.com', '', 'LAURA MENDOZA', '9987778899', 'SILLA-01', 'SILLA NÓRDICA', 'NORD', '3150.00', '2', '2', '0', '0', '2', '0', '2', '0', '4_NORMAL', '🟢 En Stock', 'EN STOCK', 'Cotizado', '', 'APP_COTIZACION'],
+    ['PL-6010_MESA-02', 'PL-6010', '2026-12-01', 'PLAYA', 'Asesor Playa', 'asesor@creatamuebles.com', '', 'LAURA MENDOZA', '9987778899', 'MESA-02', 'MESA CENTRO', 'CENT', '7200.00', '1', '1', '0', '0', '1', '0', '1', '0', '4_NORMAL', '🟢 En Stock', 'EN STOCK', 'Cotizado', '', 'APP_COTIZACION']
+  ];
+
+  function makeArraySheet(rowsArr) {
+    return {
+      getLastRow: () => rowsArr.length,
+      getLastColumn: () => (rowsArr[0] ? rowsArr[0].length : 27),
+      getMaxRows: () => Math.max(50, rowsArr.length),
+      getMaxColumns: () => 35,
+      insertRowsAfter() {},
+      insertColumnsAfter() {},
+      deleteRow(row1Based) {
+        rowsArr.splice(row1Based - 1, 1);
+      },
+      getRange(r1, c1, nr = 1, nc = 1) {
+        return {
+          getValues() {
+            const out = [];
+            for (let r = 0; r < nr; r++) {
+              const src = rowsArr[r1 - 1 + r] || [];
+              const row = [];
+              for (let c = 0; c < nc; c++) row.push(src[c1 - 1 + c] !== undefined ? src[c1 - 1 + c] : '');
+              out.push(row);
+            }
+            return out;
+          },
+          getDisplayValues() {
+            return this.getValues().map((rw) => rw.map((v) => String(v === undefined || v === null ? '' : v)));
+          },
+          getDisplayValue() {
+            return String((this.getValues()[0] || [])[0] || '');
+          },
+          setValues(vals) {
+            for (let r = 0; r < vals.length; r++) {
+              while (rowsArr.length < r1 + r) rowsArr.push([]);
+              for (let c = 0; c < vals[r].length; c++) {
+                rowsArr[r1 - 1 + r][c1 - 1 + c] = vals[r][c];
+              }
+            }
+            return this;
+          },
+          setValue(v) { return this.setValues([[v]]); },
+          clearContent() { return this; },
+          setNumberFormat() { return this; }
+        };
+      },
+      appendRow(rowVals) { rowsArr.push(rowVals.slice()); }
+    };
+  }
+
+  const shPlantillaRows = Array.from({ length: 35 }, () => Array(35).fill(''));
+  shPlantillaRows[1][30] = 'SILLA-01'; shPlantillaRows[1][31] = '9001'; shPlantillaRows[1][32] = 'SILLA NÓRDICA'; shPlantillaRows[1][33] = 3500;
+  shPlantillaRows[2][30] = 'MESA-02'; shPlantillaRows[2][31] = '9002'; shPlantillaRows[2][32] = 'MESA CENTRO'; shPlantillaRows[2][33] = 8000;
+  shPlantillaRows[3][30] = 'SOFA-03'; shPlantillaRows[3][31] = '9003'; shPlantillaRows[3][32] = 'SOFÁ LINO'; shPlantillaRows[3][33] = 20000;
+
+  const shPlantilla = makeArraySheet(shPlantillaRows);
+  const origGetRange = shPlantilla.getRange.bind(shPlantilla);
+  shPlantilla.getRange = (a, b, c, d) => {
+    if (typeof a === 'string') {
+      return { setValue() { return this; }, setValues() { return this; }, clearContent() { return this; }, setNumberFormat() { return this; }, getDisplayValues: () => [['','',''],['','',''],['','',''],['','',''],['','','']] };
+    }
+    return origGetRange(a, b, c, d);
+  };
+  const shQuotes = makeArraySheet(ledgerRows);
+  const shSeg = makeArraySheet(segRows);
+
+  const mockSsMain = {
+    getSheetByName: (nm) => {
+      if (nm === 'plantilla') return shPlantilla;
+      if (nm === 'COTIZACIONES_EN_VIVO') return shQuotes;
+      return null;
+    }
+  };
+  const mockSsSeg = {
+    getSheetByName: (nm) => (nm === 'COTIZACIONES_CREATA' ? shSeg : null)
+  };
+
+  gasCtx.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) };
+  gasCtx.SpreadsheetApp = { flush() {} };
+  gasCtx.Utilities = {
+    formatDate: () => '2026-12-01',
+    newBlob: (s) => ({ getBytes: () => Buffer.from(String(s)) })
+  };
+  gasCtx.Logger = { log() {} };
+  gasCtx.CacheService = { getScriptCache: () => ({ get: () => null, put() {} }) };
+
+  vm.createContext(gasCtx);
+  vm.runInContext(GAS_MAIN, gasCtx, { filename: 'AppsScript_Creata_Drive_Sheets.gs' });
+
+  gasCtx.getSpreadsheet_ = () => mockSsMain;
+  gasCtx.getSpreadsheetSeguimiento_ = () => mockSsSeg;
+  gasCtx.getErpRuntimeConfig_ = () => ({ wcfUrl: 'https://sistema.smuebleria.com/Service.svc', masterUserId: 101, email: 'sistema@creatamuebles.com', pass: 'mock' });
+  gasCtx.ensureLiveErpSyncTrigger_ = () => {};
+  gasCtx.ensureQuotesLedgerSheet_ = () => shQuotes;
+  gasCtx.readErpAdvisorsFromPlantilla_ = () => ({ advisors: [{ id: '101', label: 'ASESOR | PLAYA [ID: 101]' }] });
+  gasCtx.registrarEventoHistorial_ = () => true;
+  gasCtx.recordSegDeltaChange_ = () => {};
+  gasCtx.buildSeguimientoLiveInvMap_ = () => ({});
+  gasCtx.callSmuebleriaWcf_ = (method, innerXml) => {
+    if (method === 'InsertarCotizacion') {
+      capturedWcfXml = innerXml;
+      return '<InsertarCotizacionResponse><InsertarCotizacionResult>1</InsertarCotizacionResult></InsertarCotizacionResponse>';
+    }
+    if (method === 'ObtenerCotizacionesTodas') {
+      return '<Cotizaciones><Cotizacion><IdVenta>88010</IdVenta><Folio>PL-6010</Folio></Cotizacion></Cotizaciones>';
+    }
+    return '<Resp/>';
+  };
+
+  // RBAC test: another advisor cannot load PL-6010 for edit
+  gasCtx.resolveAuthenticatedAdvisor_ = () => ({
+    ok: true,
+    advisor: { correo: 'otro@creatamuebles.com', nombre: 'Otro Asesor', puesto: 'ASESOR', erpStore: 'CREATA LIVING PLAYA', sheetTab: 'PLAYA', erpAdvisorId: '102', isAdmin: false, isGuest: false },
+    allUsers: []
+  });
+  const forbiddenLoad = gasCtx.handleInvGetQuoteForEdit_({ quoteId: '88010', folio: 'PL-6010' });
+  assert.equal(forbiddenLoad.ok, false);
+  assert.equal(forbiddenLoad.forbidden, true, 'Advisor must NOT be allowed to edit another advisor quote');
+
+  // Owner advisor loads PL-6010 for edit and submits updated partidas (removing MESA-02, adding SOFA-03)
+  gasCtx.resolveAuthenticatedAdvisor_ = () => ({
+    ok: true,
+    advisor: { correo: 'asesor@creatamuebles.com', nombre: 'Asesor Playa', puesto: 'ASESOR', erpStore: 'CREATA LIVING PLAYA', sheetTab: 'PLAYA', erpAdvisorId: '101', maxDiscountPct: 24, isAdmin: false, isGuest: false },
+    allUsers: []
+  });
+  const editLoadRes = gasCtx.handleInvGetQuoteForEdit_({ quoteId: '88010', folio: 'PL-6010' });
+  assert.equal(editLoadRes.ok, true);
+  assert.equal(editLoadRes.quote.items.length, 2);
+  assert.equal(editLoadRes.quote.erpClientId, 777);
+
+  const editSaveRes = gasCtx.handleInvSubmitQuote_({
+    sendToErp: true,
+    editingQuoteId: '88010',
+    editingFolio: 'PL-6010',
+    clientName: 'LAURA MENDOZA',
+    clientPhone: '9987778899',
+    deliveryDate: '25/12/2026',
+    items: [
+      { sku: 'SILLA-01', name: 'SILLA NÓRDICA', qty: 3, discountPct: 10, unitList: 3500 },
+      { sku: 'SOFA-03', name: 'SOFÁ LINO', qty: 1, discountPct: 20, unitList: 20000 }
+    ]
+  });
+  assert.equal(editSaveRes.ok, true);
+  assert.equal(editSaveRes.updatedExistingQuote, true);
+  assert.equal(editSaveRes.quoteId, '88010', 'InsertarCotizacionResult=1 on update must preserve existing quoteId 88010');
+  assert.equal(editSaveRes.folio, 'PL-6010');
+  assert.match(capturedWcfXml, /<IdCotizacion>88010<\/IdCotizacion>/, 'WCF InsertarCotizacion must send <IdCotizacion>88010</IdCotizacion>');
+  assert.match(capturedWcfXml, /<IdCliente>777<\/IdCliente>/, 'WCF InsertarCotizacion must preserve original <IdCliente>777</IdCliente>');
+
+  assert.equal(ledgerRows.length, 2, 'COTIZACIONES_EN_VIVO must update existing row in-place instead of duplicating');
+  assert.equal(ledgerRows[1][22], 'COTIZACIÓN ACTUALIZADA');
+  assert.equal(ledgerRows[1][17], 'SILLA-01 x3, SOFA-03 x1');
+
+  const remainingSegIds = segRows.slice(1).map((r) => r[0]);
+  assert.deepEqual(remainingSegIds, ['PL-6010_SILLA-01', 'PL-6010_SOFA-03'], 'Removed item MESA-02 must be deleted from COTIZACIONES_CREATA and SOFA-03 appended');
+});
+
