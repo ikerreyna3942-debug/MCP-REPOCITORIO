@@ -256,19 +256,20 @@
             if (badge) badge.textContent = label;
 
             const container = document.getElementById('cardsContainer');
-            const target = container ? container.querySelector('[data-os="' + os + '"]') : null;
-            if (container && target) {
-                target.classList.add('featured');
-                const pill = target.querySelector('.badge');
-                if (pill) {
-                    pill.textContent = 'Recomendado para ti';
-                    pill.classList.add('primary');
-                }
-                const sep = document.createElement('div');
-                sep.className = 'other-label';
-                sep.textContent = 'Otros dispositivos';
-                container.insertBefore(sep, container.firstChild);
-                container.insertBefore(target, container.firstChild);
+            if (container) {
+                const cards = container.querySelectorAll('.card[data-os]');
+                cards.forEach((card) => {
+                    if (card.getAttribute('data-os') === os) {
+                        card.classList.add('featured');
+                        const pill = card.querySelector('.badge');
+                        if (pill) {
+                            pill.textContent = 'Listo para tu dispositivo';
+                            pill.classList.add('primary');
+                        }
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
             }
         })();
     </script>
