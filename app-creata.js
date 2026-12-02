@@ -534,6 +534,16 @@
         setAlert('');
     };
 
+    // Si el usuario cierra sesión dentro del módulo embebido, regresar al acceso piloto
+    setInterval(() => {
+        if (!activeSession) return;
+        try {
+            if (!localStorage.getItem(INV_SESSION_KEY)) {
+                window.logoutCreataApp();
+            }
+        } catch (e) {}
+    }, 1200);
+
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('./app-creata-sw.js', { scope: './app-creata' }).catch(() => {});

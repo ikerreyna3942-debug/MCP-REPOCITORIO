@@ -275,7 +275,7 @@ html, body {
 }
 
 /* =========================================================
-   APP SHELL — SIN BOTONES INFERIORES
+   APP SHELL — PANTALLA COMPLETA SIN BARRA SUPERIOR NI INFERIOR
    ========================================================= */
 .app-shell {
     display: flex;
@@ -283,128 +283,14 @@ html, body {
     width: 100%;
     height: 100%;
     height: 100dvh;
-    background: var(--bg);
-}
-
-.app-topbar {
-    flex: 0 0 auto;
-    min-height: calc(var(--topbar-h) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 10px 0;
-    background: var(--surface);
-    border-bottom: 1px solid rgba(163, 130, 81, 0.45);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.topbar-brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex-shrink: 0;
-}
-
-.topbar-logo {
-    object-fit: contain;
-    flex-shrink: 0;
-    filter: brightness(0) invert(1);
-}
-
-.role-badge {
-    font-size: 11px;
-    font-weight: 700;
-    color: #FDE6B8;
-    background: var(--gold-soft);
-    border: 1px solid rgba(163, 130, 81, 0.45);
-    padding: 3px 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 180px;
-}
-
-.desktop-nav {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    min-width: 0;
-}
-
-.desktop-nav::-webkit-scrollbar {
-    display: none;
-}
-
-.nav-tab {
-    appearance: none;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-family: var(--font);
-    font-size: 11px;
-    font-weight: 700;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: all 0.14s ease;
-}
-
-.nav-tab:hover {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.nav-tab.active {
-    background: var(--gold-soft);
-    border-color: rgba(163, 130, 81, 0.65);
-    color: #FDE6B8;
-}
-
-.topbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-shrink: 0;
-}
-
-.icon-btn {
-    appearance: none;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--text);
-    border-radius: 8px;
-    height: 30px;
-    padding: 0 9px;
-    font-family: var(--font);
-    font-size: 11px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.icon-btn:hover {
-    border-color: var(--creata-gold);
-}
-
-.icon-btn-danger {
-    color: var(--danger);
-    border-color: rgba(252, 165, 165, 0.25);
+    background: #FFFFFF;
 }
 
 .app-workspace {
     position: relative;
     flex: 1 1 auto;
     width: 100%;
+    height: 100%;
     min-height: 0;
     background: #FFFFFF;
 }
@@ -420,26 +306,4 @@ html, body {
 
 .module-frame.hidden {
     display: none !important;
-}
-
-@media (max-width: 768px) {
-    .topbar-brand .role-badge {
-        display: none;
-    }
-
-    .topbar-logo {
-        width: 58px;
-        height: 20px;
-    }
-
-    .nav-tab {
-        padding: 5px 8px;
-        font-size: 11px;
-        gap: 4px;
-    }
-
-    .icon-btn {
-        height: 28px;
-        padding: 0 7px;
-    }
 }

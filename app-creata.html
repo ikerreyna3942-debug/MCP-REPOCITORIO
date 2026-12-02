@@ -20,7 +20,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./app-creata-styles.css?v=2">
+    <link rel="stylesheet" href="./app-creata-styles.css?v=3">
 </head>
 <body>
     <!-- MISMA INTERFAZ DE INICIO QUE INVENTARIO / COTIZACIÓN -->
@@ -94,26 +94,12 @@
         </div>
     </section>
 
-    <!-- SHELL PRINCIPAL SIN BOTONES INFERIORES NI BOTÓN DE INSTALAR APP -->
+    <!-- SHELL FULLSCREEN SIN BARRA SUPERIOR NI INFERIOR -->
     <div id="appMainShell" class="app-shell hidden">
-        <header class="app-topbar" aria-label="Barra superior CREATA App">
-            <div class="topbar-brand">
-                <img data-creata-logo alt="CREATA" width="72" height="25" class="topbar-logo">
-                <span id="appRoleBadge" class="role-badge"></span>
-            </div>
-
-            <nav id="desktopNavTabs" class="desktop-nav" aria-label="Módulos principales"></nav>
-
-            <div class="topbar-actions">
-                <button type="button" class="icon-btn" title="Recargar módulo actual" onclick="reloadActiveCreataModule()">🔄</button>
-                <button type="button" class="icon-btn icon-btn-danger" title="Cerrar sesión" onclick="logoutCreataApp()">Salir</button>
-            </div>
-        </header>
-
         <main id="appWorkspace" class="app-workspace" aria-label="Área de trabajo"></main>
     </div>
 
-    <script src="./creata-logo.js?v=2"></script>
-    <script src="./app-creata.js?v=2"></script>
+    <script src="./creata-logo.js?v=3"></script>
+    <script src="./app-creata.js?v=3"></script>
 </body>
 </html>
