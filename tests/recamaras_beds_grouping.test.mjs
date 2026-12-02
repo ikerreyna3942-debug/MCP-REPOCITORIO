@@ -257,10 +257,10 @@ test('Unified bed model grouping, strict Exterior Title HOLD (Tipo + Modelo ONLY
   assert.equal(atenasBases.items.length, 2);
 
   win.setInvSubCategory('CABECERAS');
-  const atenasCabs = api.getFilteredGroups().find(g => g.mo === 'ATENAS');
-  assert.ok(atenasCabs);
-  assert.equal(atenasCabs.displayTitle, 'CABECERA ATENAS');
-  assert.equal(atenasCabs.items.length, 3);
+  const atenasCabCards = api.getFilteredGroups().filter(g => g.mo === 'ATENAS');
+  assert.ok(atenasCabCards.length >= 2, 'CABECERAS must show each color of ATENAS separately');
+  assert.ok(atenasCabCards.every(g => g.displayTitle.startsWith('CABECERA ATENAS · ')));
+  assert.equal(atenasCabCards.reduce((sum, g) => sum + g.items.length, 0), 3);
 
   // Safeguard #1: Single-piece STOCK titles use own piece label (BASE DE CAMA ATENAS / CABECERA ATENAS), NOT combined label
   assert.match(BY_SKU.get('ATXBATEKSASTA')._singleTitle, /^BASE DE CAMA ATENAS\b/);
@@ -285,8 +285,8 @@ test('Strict 1:1 pill-to-card count parity across TODO RECÁMARAS, all 7 subcate
   assert.equal(Number(mTodoRec[1]), todoRecCards, 'TODO RECÁMARAS pill must match card count 1:1');
 
   const expectedSubs = [
-    ['CAMAS', 18],
-    ['CABECERAS', 9],
+    ['CAMAS', 23],
+    ['CABECERAS', 19],
     ['COLCHONES', 14],
     ['BASES', 12],
     ['BURÓS', 40],

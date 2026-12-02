@@ -6118,6 +6118,7 @@
         } else if (isMainCatSeparated) {
             const subList = SUBCATEGORIES_BY_MAIN[activeCategory] || [];
             const isAllRecamarasGrouped = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'ALL');
+            const isRecamarasColorSplitSub = (activeCategory === 'RECÁMARAS' && (activeSubCategory === 'CAMAS' || activeSubCategory === 'CABECERAS'));
             const isExplicitGroupedSub = activeSubCategory !== 'ALL' && GROUPED_SUBCATEGORIES.has(activeSubCategory);
             const hasAnyGroupedSub = activeSubCategory === 'ALL' && subList.some(sub => GROUPED_SUBCATEGORIES.has(sub));
 
@@ -6134,10 +6135,38 @@
                         (isAllRecamarasGrouped || isExplicitGroupedSub || GROUPED_SUBCATEGORIES.has(it._cat))
                     );
                     if (matchedItems.length > 0) {
-                        const viewGrp = buildFilteredGroupView(grp, matchedItems);
-                        if (viewGrp) {
-                            activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
-                            catPool.push(viewGrp);
+                        if (isRecamarasColorSplitSub) {
+                            const byColor = new Map();
+                            for (let c = 0; c < matchedItems.length; c++) {
+                                const itC = matchedItems[c];
+                                const colInfo = resolveItemBedColorOrFinish(itC, grp);
+                                const cKey = (colInfo && colInfo.key) || 'ESTANDAR';
+                                if (!byColor.has(cKey)) {
+                                    byColor.set(cKey, { key: cKey, label: (colInfo && colInfo.label) || '', items: [] });
+                                }
+                                byColor.get(cKey).items.push(itC);
+                            }
+                            const multiCols = byColor.size > 1;
+                            byColor.forEach((bucket) => {
+                                const viewGrp = buildFilteredGroupView(grp, bucket.items);
+                                if (viewGrp) {
+                                    if (multiCols) {
+                                        viewGrp.key = grp.key + '::COL::' + bucket.key;
+                                        const baseTitle = viewGrp.displayTitle || viewGrp.title;
+                                        if (bucket.label && baseTitle.toUpperCase().indexOf(bucket.label.toUpperCase()) === -1) {
+                                            viewGrp.displayTitle = baseTitle + ' · ' + bucket.label;
+                                        }
+                                    }
+                                    activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
+                                    catPool.push(viewGrp);
+                                }
+                            });
+                        } else {
+                            const viewGrp = buildFilteredGroupView(grp, matchedItems);
+                            if (viewGrp) {
+                                activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
+                                catPool.push(viewGrp);
+                            }
                         }
                     }
                 }
@@ -6570,7 +6599,19 @@
                             mainCounts.set(mCat, (mainCounts.get(mCat) || 0) + 1);
                         }
                         if (SUBCATEGORIES_BY_MAIN[activeCategory] && mCat === activeCategory) {
-                            subCounts.set(catName, (subCounts.get(catName) || 0) + 1);
+                            if (activeCategory === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
+                                const colKeys = new Set();
+                                for (let j2 = 0; j2 < g.items.length; j2++) {
+                                    const it2 = g.items[j2];
+                                    if (it2._cat === catName) {
+                                        const cInfo = resolveItemBedColorOrFinish(it2, g);
+                                        colKeys.add((cInfo && cInfo.key) || 'ESTANDAR');
+                                    }
+                                }
+                                subCounts.set(catName, (subCounts.get(catName) || 0) + Math.max(1, colKeys.size));
+                            } else {
+                                subCounts.set(catName, (subCounts.get(catName) || 0) + 1);
+                            }
                         }
                     });
                 }
@@ -7673,60 +7714,8 @@
                     }
                     const sbAllWood = selectedSb.orderedColors.length > 0 && selectedSb.orderedColors.every(c => c.isWood);
                     const hasMultiColorsInSize = selectedSb.orderedColors.length >= 2;
-                    const skipColorFolderInCamas = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'CAMAS');
 
-                    if (skipColorFolderInCamas && hasMultiColorsInSize) {
-                        // EN SUBCATEGORÍA CAMAS: Agrupado únicamente por Tamaño -> mostrar TODAS las variantes de color/madera directo
-                        if (nameEl) {
-                            nameEl.textContent = selectedSb.key === 'UNSPECIFIED'
-                                ? grpHeadTitle
-                                : (grpHeadTitle + ' · ' + selectedSb.label);
-                        }
-                        if (crumbEl) {
-                            if (hasMultiSizes) {
-                                crumbEl.textContent = '← Tamaños (' + orderedSizes.length + ')';
-                                crumbEl.style.pointerEvents = 'auto';
-                                crumbEl.style.cursor = 'pointer';
-                            } else {
-                                const pzTxt = selectedSb.items.length === 1 ? '1 pieza' : (selectedSb.items.length + ' piezas');
-                                crumbEl.textContent = selectedSb.label + ' · ' + pzTxt;
-                                crumbEl.style.pointerEvents = 'none';
-                                crumbEl.style.cursor = 'default';
-                            }
-                            crumbEl.classList.remove('hidden');
-                        }
-                        const htmlChunks = [];
-                        if (hasMultiSizes) {
-                            const pzBarTxt = selectedSb.items.length === 1 ? '1 pieza' : (selectedSb.items.length + ' piezas');
-                            htmlChunks.push(
-                                '<div class="inv-fabric-selected-bar inv-bed-selected-bar" data-bed-size-key="' + escapeHtml(selectedSb.key) + '">' +
-                                    '<div class="inv-fabric-head-left">' +
-                                        '<span class="inv-bed-size-chip">' + escapeHtml(selectedSb.label) + '</span>' +
-                                        '<div class="inv-fabric-meta">' +
-                                            '<span class="inv-fabric-sub">' + escapeHtml(pzBarTxt) + '</span>' +
-                                        '</div>' +
-                                    '</div>' +
-                                    '<button type="button" class="inv-fabric-back-btn" data-bed-size-back="1">← Tamaños</button>' +
-                                '</div>'
-                            );
-                        }
-                        for (let cIdx = 0; cIdx < selectedSb.orderedColors.length; cIdx++) {
-                            const cb = selectedSb.orderedColors[cIdx];
-                            const sortedCbItems = cb.items.slice().sort((a, b) =>
-                                (a.piece.rank - b.piece.rank) ||
-                                compareAlphaEs(a.piece.label, b.piece.label) ||
-                                String(a.it.s || '').localeCompare(String(b.it.s || ''))
-                            );
-                            for (let pIdx = 0; pIdx < sortedCbItems.length; pIdx++) {
-                                const pair = sortedCbItems[pIdx];
-                                const cardLbl = sortedCbItems.length > 1
-                                    ? (cb.label + ' · ' + pair.piece.label)
-                                    : cb.label;
-                                htmlChunks.push(renderVariantCardHtml({ it: pair.it, varLabel: cardLbl }));
-                            }
-                        }
-                        varList.innerHTML = htmlChunks.join('');
-                    } else if (hasMultiColorsInSize && !currentGroupFabricKey) {
+                    if (hasMultiColorsInSize && !currentGroupFabricKey) {
                         // PASO 2 CAMAS: Selector de Color de Tela / Acabado Madera dentro del Tamaño
                         if (nameEl) {
                             nameEl.textContent = selectedSb.key === 'UNSPECIFIED'

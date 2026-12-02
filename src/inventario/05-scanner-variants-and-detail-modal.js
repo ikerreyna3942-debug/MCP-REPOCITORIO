@@ -845,60 +845,8 @@
                     }
                     const sbAllWood = selectedSb.orderedColors.length > 0 && selectedSb.orderedColors.every(c => c.isWood);
                     const hasMultiColorsInSize = selectedSb.orderedColors.length >= 2;
-                    const skipColorFolderInCamas = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'CAMAS');
 
-                    if (skipColorFolderInCamas && hasMultiColorsInSize) {
-                        // EN SUBCATEGORÍA CAMAS: Agrupado únicamente por Tamaño -> mostrar TODAS las variantes de color/madera directo
-                        if (nameEl) {
-                            nameEl.textContent = selectedSb.key === 'UNSPECIFIED'
-                                ? grpHeadTitle
-                                : (grpHeadTitle + ' · ' + selectedSb.label);
-                        }
-                        if (crumbEl) {
-                            if (hasMultiSizes) {
-                                crumbEl.textContent = '← Tamaños (' + orderedSizes.length + ')';
-                                crumbEl.style.pointerEvents = 'auto';
-                                crumbEl.style.cursor = 'pointer';
-                            } else {
-                                const pzTxt = selectedSb.items.length === 1 ? '1 pieza' : (selectedSb.items.length + ' piezas');
-                                crumbEl.textContent = selectedSb.label + ' · ' + pzTxt;
-                                crumbEl.style.pointerEvents = 'none';
-                                crumbEl.style.cursor = 'default';
-                            }
-                            crumbEl.classList.remove('hidden');
-                        }
-                        const htmlChunks = [];
-                        if (hasMultiSizes) {
-                            const pzBarTxt = selectedSb.items.length === 1 ? '1 pieza' : (selectedSb.items.length + ' piezas');
-                            htmlChunks.push(
-                                '<div class="inv-fabric-selected-bar inv-bed-selected-bar" data-bed-size-key="' + escapeHtml(selectedSb.key) + '">' +
-                                    '<div class="inv-fabric-head-left">' +
-                                        '<span class="inv-bed-size-chip">' + escapeHtml(selectedSb.label) + '</span>' +
-                                        '<div class="inv-fabric-meta">' +
-                                            '<span class="inv-fabric-sub">' + escapeHtml(pzBarTxt) + '</span>' +
-                                        '</div>' +
-                                    '</div>' +
-                                    '<button type="button" class="inv-fabric-back-btn" data-bed-size-back="1">← Tamaños</button>' +
-                                '</div>'
-                            );
-                        }
-                        for (let cIdx = 0; cIdx < selectedSb.orderedColors.length; cIdx++) {
-                            const cb = selectedSb.orderedColors[cIdx];
-                            const sortedCbItems = cb.items.slice().sort((a, b) =>
-                                (a.piece.rank - b.piece.rank) ||
-                                compareAlphaEs(a.piece.label, b.piece.label) ||
-                                String(a.it.s || '').localeCompare(String(b.it.s || ''))
-                            );
-                            for (let pIdx = 0; pIdx < sortedCbItems.length; pIdx++) {
-                                const pair = sortedCbItems[pIdx];
-                                const cardLbl = sortedCbItems.length > 1
-                                    ? (cb.label + ' · ' + pair.piece.label)
-                                    : cb.label;
-                                htmlChunks.push(renderVariantCardHtml({ it: pair.it, varLabel: cardLbl }));
-                            }
-                        }
-                        varList.innerHTML = htmlChunks.join('');
-                    } else if (hasMultiColorsInSize && !currentGroupFabricKey) {
+                    if (hasMultiColorsInSize && !currentGroupFabricKey) {
                         // PASO 2 CAMAS: Selector de Color de Tela / Acabado Madera dentro del Tamaño
                         if (nameEl) {
                             nameEl.textContent = selectedSb.key === 'UNSPECIFIED'
