@@ -460,6 +460,7 @@
             if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
+            if (typeof populateSelectedProductInfoEditor === 'function') populateSelectedProductInfoEditor(null);
             renderNewPhotoStage();
             return;
         }
@@ -511,6 +512,10 @@
             }
         }
 
+        if (typeof applyProductInfoOverrideToProd === 'function') {
+            applyProductInfoOverrideToProd(prod);
+        }
+
         if (moVarVal) {
             const mvParts = [];
             if (prod.modelo) mvParts.push(prod.modelo);
@@ -527,6 +532,10 @@
             if (prod.medidas) dfParts.push(prod.medidas);
             if (prod.acabado) dfParts.push(prod.acabado);
             dimsFinVal.textContent = dfParts.length ? dfParts.join(' · ') : (prod.categoria || '—');
+        }
+
+        if (typeof populateSelectedProductInfoEditor === 'function') {
+            populateSelectedProductInfoEditor(prod);
         }
 
         // Renderizar las 11 ubicaciones oficiales (LPPT + 10 posiciones Bodega/Piso)

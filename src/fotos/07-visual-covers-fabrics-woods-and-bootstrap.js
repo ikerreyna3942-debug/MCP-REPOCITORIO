@@ -1930,6 +1930,179 @@
         }
     };
 
+    // ========================================================================
+    // EDITOR DE INFORMACIÓN INFORMATIVA (SIN ALTERAR SKU, NOMBRE, FECHAS NI INVENTARIO)
+    // ========================================================================
+    function parseProductInfoOverrideNoteFotos(noteRaw) {
+        const s = cleanStr(noteRaw);
+        if (!s || s.indexOf('INFO_JSON:') !== 0) return null;
+        try {
+            const parsed = JSON.parse(s.slice('INFO_JSON:'.length));
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function applyProductInfoOverrideToProd(prod) {
+        if (!prod || !prod.sku) return prod;
+        const skuKey = cleanStr(prod.sku).toUpperCase();
+        const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || null;
+        if (!ovr) return prod;
+        if (ovr.category && cleanStr(ovr.category)) {
+            prod.categoria = cleanStr(ovr.category);
+        }
+        const info = parseProductInfoOverrideNoteFotos(ovr.note);
+        if (info) {
+            if (info.tl !== undefined && cleanStr(info.tl)) prod.tela = cleanStr(info.tl);
+            if (info.ct !== undefined && cleanStr(info.ct)) prod.colorTela = cleanStr(info.ct);
+            if (info.md !== undefined && cleanStr(info.md)) prod.madera = cleanStr(info.md);
+            if (info.cm !== undefined && cleanStr(info.cm)) prod.colorMadera = cleanStr(info.cm);
+            if (info.mt !== undefined && cleanStr(info.mt)) prod.material = cleanStr(info.mt);
+            if (info.m !== undefined && cleanStr(info.m)) prod.medidas = cleanStr(info.m);
+            if (info.mo !== undefined && cleanStr(info.mo)) prod.modelo = cleanStr(info.mo);
+            if (info.vr !== undefined && cleanStr(info.vr)) prod.variante = cleanStr(info.vr);
+            if (info.tp !== undefined && cleanStr(info.tp)) prod.tipo = cleanStr(info.tp);
+            const finParts = [prod.tela, prod.colorTela, prod.madera, prod.colorMadera, prod.material].filter(Boolean);
+            if (finParts.length) prod.acabado = finParts.join(' · ');
+        }
+        return prod;
+    }
+
+    function populateSelectedProductInfoEditor(prod) {
+        const box = document.getElementById('skuInfoEditBox');
+        const statusEl = document.getElementById('skuInfoEditStatus');
+        if (!box) return;
+        if (!prod || !prod.sku) {
+            box.classList.add('hidden');
+            if (statusEl) { statusEl.textContent = ''; statusEl.className = 'info-edit-status'; }
+            return;
+        }
+        box.classList.remove('hidden');
+        if (statusEl) { statusEl.textContent = ''; statusEl.className = 'info-edit-status'; }
+
+        const skuKey = cleanStr(prod.sku).toUpperCase();
+        const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || null;
+        const info = ovr ? parseProductInfoOverrideNoteFotos(ovr.note) : null;
+
+        const setVal = (id, v) => {
+            const el = document.getElementById(id);
+            if (el) el.value = cleanStr(v);
+        };
+        setVal('editInfoTela', (info && info.tl !== undefined) ? info.tl : (prod.tela || ''));
+        setVal('editInfoColorTela', (info && info.ct !== undefined) ? info.ct : (prod.colorTela || ''));
+        setVal('editInfoMedidas', (info && info.m !== undefined) ? info.m : (prod.medidas || ''));
+        setVal('editInfoMadera', (info && info.md !== undefined) ? info.md : (prod.madera || ''));
+        setVal('editInfoColorMadera', (info && info.cm !== undefined) ? info.cm : (prod.colorMadera || ''));
+        setVal('editInfoMaterial', (info && info.mt !== undefined) ? info.mt : (prod.material || ''));
+        setVal('editInfoModelo', (info && info.mo !== undefined) ? info.mo : (prod.modelo || ''));
+        setVal('editInfoVariante', (info && info.vr !== undefined) ? info.vr : (prod.variante || ''));
+        setVal('editInfoTipo', (info && info.tp !== undefined) ? info.tp : (prod.tipo || ''));
+        setVal('editInfoCategoria', (ovr && ovr.category) ? ovr.category : (prod.categoria || ''));
+        setVal('editInfoNota', (info && info.nt !== undefined) ? info.nt : '');
+    }
+
+    window.saveSelectedProductInfo = async function () {
+        const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
+        if (!prod || !prod.sku) return;
+        const skuKey = cleanStr(prod.sku).toUpperCase();
+        const statusEl = document.getElementById('skuInfoEditStatus');
+        const btn = document.getElementById('btnSaveSkuInfoNow');
+        const getVal = (id, maxLen) => {
+            const el = document.getElementById(id);
+            return cleanStr(el ? el.value : '').slice(0, maxLen || 120);
+        };
+
+        // Solo campos informativos (JAMÁS se envía ni altera SKU, Nombre, Fechas ni Inventario)
+        const infoObj = {
+            tl: getVal('editInfoTela', 80),
+            ct: getVal('editInfoColorTela', 80),
+            m: getVal('editInfoMedidas', 120),
+            md: getVal('editInfoMadera', 80),
+            cm: getVal('editInfoColorMadera', 80),
+            mt: getVal('editInfoMaterial', 120),
+            mo: getVal('editInfoModelo', 80),
+            vr: getVal('editInfoVariante', 80),
+            tp: getVal('editInfoTipo', 80),
+            nt: getVal('editInfoNota', 160)
+        };
+        Object.keys(infoObj).forEach((k) => {
+            if (!infoObj[k]) delete infoObj[k];
+        });
+        const nextCategory = getVal('editInfoCategoria', 80);
+        const notePayload = Object.keys(infoObj).length ? ('INFO_JSON:' + JSON.stringify(infoObj)) : '';
+
+        const prevOvr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || {};
+        const nextOverride = {
+            sku: skuKey,
+            status: prevOvr.status || 'VISIBLE',
+            name: prevOvr.name || '',
+            category: nextCategory || prevOvr.category || '',
+            price: prevOvr.price !== undefined ? prevOvr.price : null,
+            note: notePayload,
+            updatedBy: (state.ownerSession && state.ownerSession.correo) || '',
+            updatedAt: new Date().toISOString()
+        };
+
+        if (!visualState.overridesMap) visualState.overridesMap = {};
+        visualState.overridesMap[skuKey] = nextOverride;
+        saveVisualOverridesToStorage();
+        applyProductInfoOverrideToProd(prod);
+        renderSelectedProductStage();
+
+        try {
+            const msg = { type: 'CREATA_PRODUCT_INFO_SAVED', sku: skuKey, override: nextOverride };
+            if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
+            if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
+        } catch (eMsg) {}
+
+        if (statusEl) {
+            statusEl.textContent = '⏳ Guardando en la nube...';
+            statusEl.className = 'info-edit-status';
+        }
+        if (btn) btn.disabled = true;
+
+        try {
+            const res = await callWebAppPost('inv_product_override_save', {
+                sku: skuKey,
+                op: 'SAVE',
+                category: nextCategory,
+                note: notePayload
+            }, 18000);
+
+            if (res && res.ok) {
+                if (res.override) {
+                    visualState.overridesMap[skuKey] = res.override;
+                    saveVisualOverridesToStorage();
+                }
+                if (statusEl) {
+                    statusEl.textContent = '✅ Información guardada en vivo';
+                    statusEl.className = 'info-edit-status is-ok';
+                }
+            } else {
+                if (statusEl) {
+                    statusEl.textContent = '⚠️ Guardado local (' + ((res && res.error) || 'sin conexión') + ')';
+                    statusEl.className = 'info-edit-status is-err';
+                }
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
+
+    window.handleFotosHeaderBack = function () {
+        if (_fotosBackNav && typeof _fotosBackNav.stepBackOnce === 'function') {
+            const stepped = _fotosBackNav.stepBackOnce({ source: 'header_back', silent: false });
+            if (stepped && stepped.handled) return;
+        }
+        try {
+            const isInEmbed = (window.parent && window.parent !== window) || (window.location.search || '').indexOf('embed=1') !== -1;
+            window.location.href = isInEmbed ? './inventario.html?embed=1' : './inventario.html';
+        } catch (e) {
+            window.location.href = './inventario.html';
+        }
+    };
+
     window.__CREATA_FOTOS_VISUAL_TEST__ = {
         compactVisualOverrideKeyFotos: compactVisualOverrideKeyFotos,
         cleanFabricVariationNameFotos: cleanFabricVariationNameFotos,

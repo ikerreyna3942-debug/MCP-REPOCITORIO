@@ -17513,7 +17513,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       nextPrice = existingRow[4];
     }
     const nextNote = (b.note !== undefined)
-      ? sanitizeOverrideTextCell_(b.note, 220)
+      ? sanitizeOverrideTextCell_(b.note, 900)
       : (existingRow ? String(existingRow[5] || '').trim() : '');
     const nowStr = formatCancunNow_();
 

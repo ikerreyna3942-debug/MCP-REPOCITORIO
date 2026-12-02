@@ -534,6 +534,112 @@
         setAlert('');
     };
 
+    // Delegación del botón Atrás (Android / celular / navegador) hacia el módulo embebido activo
+    let _shellBackNav = null;
+
+    function getActiveFrameWindow() {
+        const fr = framesByModule[activeModuleId];
+        if (!fr) return null;
+        try { return fr.contentWindow || null; } catch (e) { return null; }
+    }
+
+    function getDeepestEmbeddedBackController(rootWin) {
+        if (!rootWin) return null;
+        try {
+            // Si el iframe tiene un sub-iframe activo (ej. Fotos abierto en pantalla dividida), priorizarlo
+            const doc = rootWin.document;
+            if (doc) {
+                const subFrames = doc.querySelectorAll('iframe');
+                for (let i = 0; i < subFrames.length; i++) {
+                    const sf = subFrames[i];
+                    if (!sf || sf.offsetParent === null) continue;
+                    try {
+                        const sw = sf.contentWindow;
+                        if (sw && sw.__creataBackNavController && typeof sw.__creataBackNavController.getDebugState === 'function') {
+                            const dbg = sw.__creataBackNavController.getDebugState();
+                            if (dbg && dbg.totalActiveWeight > 0) {
+                                return { ctrl: sw.__creataBackNavController, win: sw };
+                            }
+                        }
+                    } catch (eSub) {}
+                }
+            }
+            if (rootWin.__creataBackNavController) {
+                return { ctrl: rootWin.__creataBackNavController, win: rootWin };
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function isEmbeddedFrameOnSubPage(win) {
+        try {
+            const p = String((win && win.location && win.location.pathname) || '').toLowerCase();
+            return p.indexOf('fotos-productos.html') !== -1 || p.indexOf('seguimiento.html') !== -1 || p.indexOf('historial.html') !== -1;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function initShellBackNav() {
+        const factory = (window.CreataBackNav && typeof window.CreataBackNav.createController === 'function')
+            ? window.CreataBackNav.createController
+            : null;
+        if (!factory) return;
+
+        _shellBackNav = factory({
+            appId: 'creata_app_shell',
+            toastId: 'creataAppBackToast',
+            maxDepth: 16,
+            exitGuardMs: 2500,
+            exitMessage: 'Presiona Atrás otra vez para salir',
+            isEnabled: () => Boolean(activeSession),
+            steps: [
+                {
+                    id: 'embedded_back_step',
+                    isActive: () => {
+                        const win = getActiveFrameWindow();
+                        const deep = getDeepestEmbeddedBackController(win);
+                        if (!deep || !deep.ctrl || typeof deep.ctrl.getDebugState !== 'function') return false;
+                        const dbg = deep.ctrl.getDebugState();
+                        return Boolean(dbg && dbg.totalActiveWeight > 0);
+                    },
+                    depthWeight: () => {
+                        const win = getActiveFrameWindow();
+                        const deep = getDeepestEmbeddedBackController(win);
+                        if (!deep || !deep.ctrl || typeof deep.ctrl.getDebugState !== 'function') return 0;
+                        const dbg = deep.ctrl.getDebugState();
+                        return Math.max(0, Number((dbg && dbg.totalActiveWeight) || 0));
+                    },
+                    undo: () => {
+                        const win = getActiveFrameWindow();
+                        const deep = getDeepestEmbeddedBackController(win);
+                        if (deep && deep.ctrl && typeof deep.ctrl.stepBackOnce === 'function') {
+                            deep.ctrl.stepBackOnce({ source: 'popstate', silent: false });
+                        }
+                    }
+                },
+                {
+                    id: 'embedded_subpage_return',
+                    isActive: () => isEmbeddedFrameOnSubPage(getActiveFrameWindow()),
+                    undo: () => {
+                        const fr = framesByModule[activeModuleId];
+                        if (fr) {
+                            fr.src = './inventario.html?embed=1';
+                        }
+                    },
+                    toast: 'Regresando al Cotizador'
+                }
+            ]
+        });
+        _shellBackNav.init();
+    }
+
+    window.__creataSyncEmbeddedBackDepth = function (reason) {
+        if (_shellBackNav && typeof _shellBackNav.syncDepthOnUserAction === 'function') {
+            _shellBackNav.syncDepthOnUserAction(reason || 'embedded');
+        }
+    };
+
     // Si el usuario cierra sesión dentro del módulo embebido, regresar al acceso piloto
     setInterval(() => {
         if (!activeSession) return;
@@ -551,6 +657,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        initShellBackNav();
         restoreExistingSession();
     });
 })();

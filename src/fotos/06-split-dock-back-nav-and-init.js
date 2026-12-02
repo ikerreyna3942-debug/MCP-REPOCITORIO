@@ -669,7 +669,7 @@
 
         const skuInp = document.getElementById('skuSearchInput');
         const clrBtn = document.getElementById('skuSearchClearBtn');
-        let skuRaf = 0;
+        let skuSearchTimer = null;
         if (skuInp) {
             skuInp.addEventListener('input', () => {
                 const val = skuInp.value || '';
@@ -679,12 +679,13 @@
                 if (wasEmpty && Boolean(cleanStr(val))) {
                     syncFotosBackNav('sku_search');
                 }
-                if (skuRaf) cancelAnimationFrame(skuRaf);
-                skuRaf = requestAnimationFrame(() => {
+                if (skuSearchTimer) clearTimeout(skuSearchTimer);
+                skuSearchTimer = setTimeout(() => {
+                    skuSearchTimer = null;
                     state.skuSearchQuery = val;
                     applySkuFiltersAndRender();
                     saveFotosUiCheckpointNow();
-                });
+                }, 75);
             });
             skuInp.addEventListener('keydown', (ev) => {
                 if (ev.key === 'Enter') {

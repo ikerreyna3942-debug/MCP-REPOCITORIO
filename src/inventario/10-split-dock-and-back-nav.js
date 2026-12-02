@@ -771,6 +771,15 @@
             rerenderCatalogAfterOverrideChange();
             return;
         }
+        if (d.type === 'CREATA_PRODUCT_INFO_SAVED' && d.sku && d.override) {
+            const skuKey = String(d.sku || '').trim().toUpperCase();
+            if (!skuKey) return;
+            const nextMap = Object.assign({}, invProductOverridesMap || {});
+            nextMap[skuKey] = d.override;
+            saveLocalProductOverridesMap(nextMap);
+            rerenderCatalogAfterOverrideChange();
+            return;
+        }
         if (d.type === 'CREATA_SPLIT_SELECT_SKU' && d.source === 'fotos' && d.sku) {
             const targetSku = cleanStr(d.sku).toUpperCase();
             if (!targetSku || !bySkuMap.has(targetSku)) return;

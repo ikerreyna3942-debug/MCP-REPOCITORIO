@@ -393,7 +393,15 @@
 
         function syncDepthOnUserAction(_reason) {
             if (destroyed || isHandlingPopstate) return false;
-            if (isEmbedded() || !isEnabled()) return false;
+            if (isEmbedded()) {
+                try {
+                    if (win && win.parent && win.parent !== win && typeof win.parent.__creataSyncEmbeddedBackDepth === 'function') {
+                        win.parent.__creataSyncEmbeddedBackDepth(_reason);
+                    }
+                } catch (e) {}
+                return false;
+            }
+            if (!isEnabled()) return false;
             if (exitArmedUntil > 0) {
                 clearExitGuard(true);
             }
@@ -687,6 +695,10 @@
             getDebugState: getDebugState,
             destroy: destroy
         };
+
+        try {
+            if (win) win.__creataBackNavController = controller;
+        } catch (e) {}
 
         return controller;
     }

@@ -85,6 +85,7 @@
         <header class="exec-header">
             <div class="exec-header-inner">
                 <div class="brand-cluster">
+                    <button type="button" id="btnFotosHeaderBack" class="hdr-btn is-neutral" onclick="handleFotosHeaderBack()" title="Regresar">← Regresar</button>
                     <img data-creata-logo alt="CREATA" width="87" height="30" decoding="async" fetchpriority="high" class="header-logo">
                     <span class="header-divider" aria-hidden="true"></span>
                     <div class="header-titles">
@@ -293,7 +294,7 @@
 
                                 <div id="assignFeedbackBox" class="assign-feedback-banner hidden"></div>
 
-                                <!-- FICHA PLEGABLE -->
+                                <!-- FICHA, EDICIÓN INFORMATIVA Y STOCK -->
                                 <details id="skuDetailsAccordion" class="fotos-collapsible-box is-details-below">
                                     <summary class="fotos-collapsible-summary">
                                         <span>Ficha y stock</span>
@@ -319,6 +320,64 @@
                                             <div class="sheet-col-box">
                                                 <div class="sheet-col-tag">Medidas</div>
                                                 <div id="selDimsFinishVal" class="sheet-col-val">—</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- EDITOR DE INFORMACIÓN INFORMATIVA (NO MODIFICA SKU, NOMBRE, FECHAS NI INVENTARIO) -->
+                                        <div id="skuInfoEditBox" class="info-edit-box hidden">
+                                            <div class="info-edit-head">
+                                                <span>✏️ Editar información del producto</span>
+                                                <span class="info-edit-lock-note">🔒 SKU, Nombre, Fechas e Inventario no se alteran</span>
+                                            </div>
+                                            <div class="info-edit-grid">
+                                                <label class="info-edit-field">
+                                                    <span>Tela</span>
+                                                    <input type="text" id="editInfoTela" class="info-edit-input" placeholder="Ej. Lino, Bouclé, Terciopelo" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Color de tela</span>
+                                                    <input type="text" id="editInfoColorTela" class="info-edit-input" placeholder="Ej. Beige, Arena, Gris" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Medidas</span>
+                                                    <input type="text" id="editInfoMedidas" class="info-edit-input" placeholder="Ej. 220 x 95 x 80 cm" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Madera / Acabado</span>
+                                                    <input type="text" id="editInfoMadera" class="info-edit-input" placeholder="Ej. Parota, Encino, Nogal" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Color de madera</span>
+                                                    <input type="text" id="editInfoColorMadera" class="info-edit-input" placeholder="Ej. Natural, Nogal oscuro" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Material / Detalle</span>
+                                                    <input type="text" id="editInfoMaterial" class="info-edit-input" placeholder="Ej. Base metálica, mármol" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Modelo</span>
+                                                    <input type="text" id="editInfoModelo" class="info-edit-input" placeholder="Ej. Milan, Roma" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Variante</span>
+                                                    <input type="text" id="editInfoVariante" class="info-edit-input" placeholder="Ej. 3 Plazas, King Size" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Tipo</span>
+                                                    <input type="text" id="editInfoTipo" class="info-edit-input" placeholder="Ej. Sofá, Mesa de centro" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Categoría</span>
+                                                    <input type="text" id="editInfoCategoria" class="info-edit-input" placeholder="Ej. SALAS, COMEDORES" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field info-edit-span-full">
+                                                    <span>Notas informativas</span>
+                                                    <input type="text" id="editInfoNota" class="info-edit-input" placeholder="Detalles adicionales informativos..." autocomplete="off">
+                                                </label>
+                                            </div>
+                                            <div class="info-edit-foot">
+                                                <span id="skuInfoEditStatus" class="info-edit-status"></span>
+                                                <button type="button" id="btnSaveSkuInfoNow" class="btn-primary-gold info-edit-save-btn" onclick="saveSelectedProductInfo()">💾 Guardar info</button>
                                             </div>
                                         </div>
 

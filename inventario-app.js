@@ -208,16 +208,45 @@
         return invProductOverridesMap[key] || null;
     }
 
+    function parseProductInfoOverrideNote(noteRaw) {
+        const s = String(noteRaw || '').trim();
+        if (!s || !s.startsWith('INFO_JSON:')) return null;
+        try {
+            const parsed = JSON.parse(s.slice('INFO_JSON:'.length));
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     function applyProductOverrideToItem(it) {
         if (!it || !it.s) return it;
         if (it._origN === undefined) it._origN = it.n;
         if (it._origC === undefined) it._origC = it.c;
         if (it._origPr === undefined) it._origPr = it.pr;
+        if (it._origTp === undefined) it._origTp = it.tp;
+        if (it._origMo === undefined) it._origMo = it.mo;
+        if (it._origVr === undefined) it._origVr = it.vr;
+        if (it._origTl === undefined) it._origTl = it.tl;
+        if (it._origCt === undefined) it._origCt = it.ct;
+        if (it._origMd === undefined) it._origMd = it.md;
+        if (it._origCm === undefined) it._origCm = it.cm;
+        if (it._origMt === undefined) it._origMt = it.mt;
+        if (it._origM === undefined) it._origM = it.m;
         const ovr = getProductOverrideForSku(it.s);
         if (!ovr) {
             it.n = it._origN;
             it.c = it._origC;
             it.pr = it._origPr;
+            it.tp = it._origTp;
+            it.mo = it._origMo;
+            it.vr = it._origVr;
+            it.tl = it._origTl;
+            it.ct = it._origCt;
+            it.md = it._origMd;
+            it.cm = it._origCm;
+            it.mt = it._origMt;
+            it.m = it._origM;
             return it;
         }
         it.n = (ovr.name && String(ovr.name).trim()) ? String(ovr.name).trim() : it._origN;
@@ -226,6 +255,28 @@
             it.pr = formatPrice(Number(ovr.price)) || String(Number(ovr.price));
         } else {
             it.pr = it._origPr;
+        }
+        const info = parseProductInfoOverrideNote(ovr.note);
+        if (info) {
+            it.tp = (info.tp !== undefined && String(info.tp).trim()) ? String(info.tp).trim() : it._origTp;
+            it.mo = (info.mo !== undefined && String(info.mo).trim()) ? String(info.mo).trim() : it._origMo;
+            it.vr = (info.vr !== undefined && String(info.vr).trim()) ? String(info.vr).trim() : it._origVr;
+            it.tl = (info.tl !== undefined && String(info.tl).trim()) ? String(info.tl).trim() : it._origTl;
+            it.ct = (info.ct !== undefined && String(info.ct).trim()) ? String(info.ct).trim() : it._origCt;
+            it.md = (info.md !== undefined && String(info.md).trim()) ? String(info.md).trim() : it._origMd;
+            it.cm = (info.cm !== undefined && String(info.cm).trim()) ? String(info.cm).trim() : it._origCm;
+            it.mt = (info.mt !== undefined && String(info.mt).trim()) ? String(info.mt).trim() : it._origMt;
+            it.m = (info.m !== undefined && String(info.m).trim()) ? String(info.m).trim() : it._origM;
+        } else {
+            it.tp = it._origTp;
+            it.mo = it._origMo;
+            it.vr = it._origVr;
+            it.tl = it._origTl;
+            it.ct = it._origCt;
+            it.md = it._origMd;
+            it.cm = it._origCm;
+            it.mt = it._origMt;
+            it.m = it._origM;
         }
         return it;
     }
@@ -20356,6 +20407,15 @@
             } else {
                 nextMap[ovKey] = d.override;
             }
+            saveLocalProductOverridesMap(nextMap);
+            rerenderCatalogAfterOverrideChange();
+            return;
+        }
+        if (d.type === 'CREATA_PRODUCT_INFO_SAVED' && d.sku && d.override) {
+            const skuKey = String(d.sku || '').trim().toUpperCase();
+            if (!skuKey) return;
+            const nextMap = Object.assign({}, invProductOverridesMap || {});
+            nextMap[skuKey] = d.override;
             saveLocalProductOverridesMap(nextMap);
             rerenderCatalogAfterOverrideChange();
             return;

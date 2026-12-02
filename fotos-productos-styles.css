@@ -5578,3 +5578,111 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
 .gallery-load-more-btn:hover {
     background: rgba(163, 130, 81, 0.2);
 }
+
+/* =========================================================
+   EDITOR DE INFORMACIÓN INFORMATIVA
+   ========================================================= */
+.info-edit-box {
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(163, 130, 81, 0.35);
+    background: rgba(163, 130, 81, 0.06);
+}
+
+.info-edit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    font-weight: 800;
+    color: inherit;
+}
+
+.info-edit-lock-note {
+    font-size: 10px;
+    font-weight: 700;
+    opacity: 0.78;
+}
+
+.info-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+
+.info-edit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 0;
+}
+
+.info-edit-field > span {
+    opacity: 0.82;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.info-edit-span-full {
+    grid-column: 1 / -1;
+}
+
+.info-edit-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: rgba(255, 255, 255, 0.94);
+    color: #1E293B;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    outline: none;
+}
+
+.info-edit-input:focus {
+    border-color: #A38251;
+    box-shadow: 0 0 0 2px rgba(163, 130, 81, 0.18);
+}
+
+.info-edit-foot {
+    margin-top: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.info-edit-status {
+    font-size: 11px;
+    font-weight: 700;
+    min-width: 0;
+}
+
+.info-edit-status.is-ok {
+    color: #15803D;
+}
+
+.info-edit-status.is-err {
+    color: #B91C1C;
+}
+
+.info-edit-save-btn {
+    height: 32px !important;
+    padding: 0 14px !important;
+    font-size: 11px !important;
+    flex-shrink: 0;
+}
+
+@media (max-width: 520px) {
+    .info-edit-grid {
+        grid-template-columns: 1fr;
+    }
+}
