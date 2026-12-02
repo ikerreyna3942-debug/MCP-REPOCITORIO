@@ -221,7 +221,7 @@
             if (!doc.getElementById('creataAppHideInstallStyle')) {
                 const st = doc.createElement('style');
                 st.id = 'creataAppHideInstallStyle';
-                st.textContent = '#fabInstallAppBtn, #installAppModal, #btnTriggerNativeAppInstall { display: none !important; }';
+                st.textContent = '#fabInstallAppBtn, #installAppModal, #btnTriggerNativeAppInstall, #detManagerPhotoWrap { display: none !important; }';
                 doc.head.appendChild(st);
             }
         } catch (e) {}
