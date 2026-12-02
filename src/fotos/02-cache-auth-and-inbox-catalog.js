@@ -1485,8 +1485,22 @@
             });
         }
 
-        // 4) Archivos directos en carpetas de categorías / FOTOS NUEVAS CARGADO (incluyendo fotos desvinculadas con "Quitar del producto" o subidas directo en Drive)
+        // 4) Archivos directos en carpetas del proyecto (CATEGORIAS MUEBLES Y ACCESORIOS / FOTOS NUEVAS CARGADO)
+        //    que NO se están visualizando en la app (ni en ningún SKU, ni en Portadas, Telas o Maderas) -> pestaña "No cargadas"
         const seenFileOnly = new Set(items.map((it) => it.id));
+        try {
+            const visMap = (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) ? visualState.overridesMap : null;
+            if (visMap) {
+                Object.keys(visMap).forEach((vk) => {
+                    const ov = visMap[vk];
+                    if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                    const vUrl = cleanStr(ov.note);
+                    if (!vUrl) return;
+                    const vFid = extractDriveFileId(vUrl);
+                    if (vFid) seenFileOnly.add(vFid);
+                });
+            }
+        } catch (eVis) {}
         const liveLoadedDrive = Array.isArray(state.loadedDriveFiles) ? state.loadedDriveFiles : [];
         for (let d = 0; d < liveLoadedDrive.length; d++) {
             const df = liveLoadedDrive[d];
@@ -1500,7 +1514,7 @@
             items.push({
                 id: fid,
                 sku: '',
-                name: 'Sin SKU asignado',
+                name: 'No cargada en app',
                 fileName: fName,
                 viewUrl: df.viewUrl || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
                 localDataUrl: '',
@@ -1509,7 +1523,7 @@
                 rowNumber: null,
                 fromLoaded: true,
                 unlinkedInDrive: true,
-                _searchNorm: normalizeSearchText(fName + ' ' + fldName + ' ' + shortFolder + ' sin sku libre')
+                _searchNorm: normalizeSearchText(fName + ' ' + fldName + ' ' + shortFolder + ' no cargada sin sku libre')
             });
         }
 
