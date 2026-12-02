@@ -2091,6 +2091,7 @@
     // - Se oculta automáticamente si la app ya está instalada en el dispositivo
     // ------------------------------------------------------------------------
     const PWA_INSTALLED_STORAGE_KEY = 'creata_pwa_installed_v1';
+    const CREATA_APPLE_WEBCLIP_ICON_B64 = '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';
     let deferredPwaInstallPrompt = null;
 
     function isRunningStandalonePwa() {
@@ -2102,6 +2103,7 @@
                 window.matchMedia('(display-mode: window-controls-overlay)').matches
             )) return true;
             if (window.navigator && window.navigator.standalone === true) return true;
+            if (window.location && /[?&]pwa=1(?:&|$)/.test(String(window.location.search || ''))) return true;
             if (typeof document !== 'undefined' && document.referrer && document.referrer.indexOf('android-app://') === 0) return true;
             if (window.parent && window.parent !== window && window.parent.matchMedia && window.parent.matchMedia('(display-mode: standalone)').matches) return true;
         } catch (e) {}
@@ -2138,6 +2140,17 @@
         return false;
     }
 
+    function isIosSafariBrowser() {
+        try {
+            if (!isIosMobileDevice()) return false;
+            if (isInAppWebViewBrowser()) return false;
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+            if (/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|YaBrowser/i.test(ua)) return false;
+            return /Safari|AppleWebKit/i.test(ua);
+        } catch (e) {}
+        return false;
+    }
+
     function isMacDesktopSafari() {
         try {
             if (isIosMobileDevice()) return false;
@@ -2146,6 +2159,175 @@
         } catch (e) {}
         return false;
     }
+
+    function resolveCreataAppBaseDirUrl() {
+        try {
+            if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+                const origin = String(window.location.origin || '').replace(/\/+$/, '');
+                const pathname = String(window.location.pathname || '');
+                const slashIdx = pathname.lastIndexOf('/');
+                const dir = slashIdx >= 0 ? pathname.slice(0, slashIdx + 1) : '/';
+                return origin + dir;
+            }
+        } catch (e) {}
+        return 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/';
+    }
+
+    function escapeXmlTextForPlist(val) {
+        return String(val == null ? '' : val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&apos;');
+    }
+
+    window.buildCreataAppleWebClipMobileConfigXml = function (customTargetUrl) {
+        const targetUrl = String(customTargetUrl || (resolveCreataAppBaseDirUrl() + 'inventario.html?pwa=1')).trim();
+        const iconLines = (String(CREATA_APPLE_WEBCLIP_ICON_B64 || '').match(/.{1,68}/g) || [])
+            .map(function (line) { return '            ' + line; })
+            .join('\n');
+        return [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+            '<plist version="1.0">',
+            '<dict>',
+            '    <key>PayloadContent</key>',
+            '    <array>',
+            '        <dict>',
+            '            <key>FullScreen</key>',
+            '            <true/>',
+            '            <key>Icon</key>',
+            '            <data>',
+            iconLines,
+            '            </data>',
+            '            <key>IgnoreManifestScope</key>',
+            '            <false/>',
+            '            <key>IsRemovable</key>',
+            '            <true/>',
+            '            <key>Label</key>',
+            '            <string>CREATA App</string>',
+            '            <key>PayloadDescription</key>',
+            '            <string>Crea el acceso directo de CREATA App en la pantalla de inicio.</string>',
+            '            <key>PayloadDisplayName</key>',
+            '            <string>CREATA App</string>',
+            '            <key>PayloadIdentifier</key>',
+            '            <string>com.creatamuebles.cotizador.webclip</string>',
+            '            <key>PayloadOrganization</key>',
+            '            <string>CREATA Muebles</string>',
+            '            <key>PayloadType</key>',
+            '            <string>com.apple.webClip.managed</string>',
+            '            <key>PayloadUUID</key>',
+            '            <string>3f91b2c4-88d0-4e12-a567-9b0c1d2e3f44</string>',
+            '            <key>PayloadVersion</key>',
+            '            <integer>1</integer>',
+            '            <key>Precomposed</key>',
+            '            <true/>',
+            '            <key>URL</key>',
+            '            <string>' + escapeXmlTextForPlist(targetUrl) + '</string>',
+            '        </dict>',
+            '    </array>',
+            '    <key>PayloadDescription</key>',
+            '    <string>Instala el icono directo de CREATA Inventario y Cotizador en tu pantalla de inicio.</string>',
+            '    <key>PayloadDisplayName</key>',
+            '    <string>CREATA App — Acceso Directo</string>',
+            '    <key>PayloadIdentifier</key>',
+            '    <string>com.creatamuebles.cotizador.profile</string>',
+            '    <key>PayloadOrganization</key>',
+            '    <string>CREATA Muebles</string>',
+            '    <key>PayloadRemovalDisallowed</key>',
+            '    <false/>',
+            '    <key>PayloadType</key>',
+            '    <string>Configuration</string>',
+            '    <key>PayloadUUID</key>',
+            '    <string>8a74c9e2-51b4-4f88-9c31-7d2e6f104a91</string>',
+            '    <key>PayloadVersion</key>',
+            '    <integer>1</integer>',
+            '</dict>',
+            '</plist>'
+        ].join('\n');
+    };
+
+    window.downloadCreataAppleWebClipProfile = function () {
+        const xml = window.buildCreataAppleWebClipMobileConfigXml();
+        const filename = 'CREATA-App.mobileconfig';
+        const mimeType = 'application/x-apple-aspen-config';
+        let downloadHref = '';
+        let createdBlobUrl = '';
+        try {
+            if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                const blob = new Blob([xml], { type: mimeType });
+                createdBlobUrl = URL.createObjectURL(blob);
+                downloadHref = createdBlobUrl;
+            }
+        } catch (eBlob) {}
+        if (!downloadHref) {
+            downloadHref = 'data:' + mimeType + ';charset=utf-8,' + encodeURIComponent(xml);
+        }
+        window.__lastAppleWebClipDownload = {
+            filename: filename,
+            mimeType: mimeType,
+            href: downloadHref,
+            xml: xml
+        };
+        try {
+            if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+                const a = document.createElement('a');
+                a.href = downloadHref;
+                a.download = filename;
+                if (a.setAttribute) {
+                    a.setAttribute('href', downloadHref);
+                    a.setAttribute('download', filename);
+                }
+                if (a.style) a.style.display = 'none';
+                if (document.body && typeof document.body.appendChild === 'function') {
+                    document.body.appendChild(a);
+                }
+                if (typeof a.click === 'function') a.click();
+                if (a.parentNode && typeof a.parentNode.removeChild === 'function') {
+                    a.parentNode.removeChild(a);
+                }
+            } else if (window.location) {
+                window.location.href = downloadHref;
+            }
+        } catch (eClick) {
+            try { if (window.location) window.location.href = downloadHref; } catch (eLoc) {}
+        }
+        if (createdBlobUrl && typeof setTimeout === 'function' && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            const revokeTimer = setTimeout(function () {
+                try { URL.revokeObjectURL(createdBlobUrl); } catch (eRev) {}
+            }, 60000);
+            if (revokeTimer && typeof revokeTimer.unref === 'function') revokeTimer.unref();
+        }
+        window.closeInstallAppModal();
+        showToast('⬇ Acceso directo descargado: toca "Permitir" y luego "Instalar" en Configuración ⚙️');
+        return true;
+    };
+
+    window.openInIosSafariForInstall = function () {
+        const httpsUrl = resolveCreataAppBaseDirUrl() + 'instalar.html?auto=1';
+        const safariUrl = httpsUrl
+            .replace(/^https:\/\//i, 'x-safari-https://')
+            .replace(/^http:\/\//i, 'x-safari-http://');
+        window.__lastIosSafariRedirectUrl = safariUrl;
+        try {
+            if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+                const a = document.createElement('a');
+                a.href = safariUrl;
+                if (a.setAttribute) a.setAttribute('href', safariUrl);
+                if (a.style) a.style.display = 'none';
+                if (document.body && typeof document.body.appendChild === 'function') {
+                    document.body.appendChild(a);
+                }
+                if (typeof a.click === 'function') a.click();
+                if (a.parentNode && typeof a.parentNode.removeChild === 'function') {
+                    a.parentNode.removeChild(a);
+                }
+            }
+        } catch (eSaf) {}
+        window.openInstallAppModal();
+        return safariUrl;
+    };
 
     function applyIosNoAutoZoomViewportGuard() {
         try {
@@ -2173,13 +2355,16 @@
         const headerBtn = document.getElementById('headerInstallAppBtn');
         const nativeModalBtn = document.getElementById('btnTriggerNativeAppInstall');
         const inAppCard = document.getElementById('installInAppBrowserCard');
+        const openSafariBtn = document.getElementById('btnOpenIosSafariInstall');
         const iosCard = document.getElementById('installIosCard');
         const androidCard = document.getElementById('installAndroidCard');
         const macSafariCard = document.getElementById('installMacSafariCard');
         const isInstalled = hasRecordedPwaInstall();
         const isIos = isIosMobileDevice();
+        const isIosSaf = isIosSafariBrowser();
         const isMacSaf = isMacDesktopSafari();
         const isInApp = isInAppWebViewBrowser();
+        const needsSafariSwitch = isIos && !isIosSaf;
 
         if (fabBtn) {
             fabBtn.classList.toggle('hidden', isInstalled);
@@ -2195,7 +2380,10 @@
             nativeModalBtn.classList.toggle('hidden', !deferredPwaInstallPrompt || isInstalled);
         }
         if (inAppCard) {
-            inAppCard.classList.toggle('hidden', !isInApp || isInstalled);
+            inAppCard.classList.toggle('hidden', (!isInApp && !needsSafariSwitch) || isInstalled);
+        }
+        if (openSafariBtn) {
+            openSafariBtn.classList.toggle('hidden', !needsSafariSwitch || isInstalled);
         }
         if (macSafariCard) {
             macSafariCard.classList.toggle('hidden', !isMacSaf);
@@ -2209,6 +2397,18 @@
         if (androidCard) {
             androidCard.classList.toggle('inv-install-card-highlight', !isIos && !isMacSaf && !!deferredPwaInstallPrompt);
         }
+    }
+
+    function maybeHandleAutoInstallQueryParam() {
+        try {
+            if (!window.location || !/[?&]instalar=1(?:&|$)/.test(String(window.location.search || ''))) return;
+            if (hasRecordedPwaInstall()) return;
+            if (isIosMobileDevice() && isIosSafariBrowser()) {
+                window.downloadCreataAppleWebClipProfile();
+                return;
+            }
+            window.openInstallAppModal();
+        } catch (e) {}
     }
 
     if (typeof window !== 'undefined') {
@@ -2246,17 +2446,18 @@
         }
         syncPwaInstallButtonState();
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-            document.addEventListener('DOMContentLoaded', syncPwaInstallButtonState);
+            document.addEventListener('DOMContentLoaded', function () {
+                syncPwaInstallButtonState();
+                maybeHandleAutoInstallQueryParam();
+            });
         }
     }
 
     window.copyCurrentAppInstallUrl = function () {
-        const url = (window.location && /^https?:$/i.test(window.location.protocol))
-            ? (window.location.origin + window.location.pathname)
-            : 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html';
+        const url = resolveCreataAppBaseDirUrl() + 'instalar.html';
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             Promise.resolve(navigator.clipboard.writeText(url))
-                .then(function () { showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.'); })
+                .then(function () { showToast('✓ Enlace de descarga copiado. Envíalo o ábrelo en Safari/Chrome.'); })
                 .catch(function () {});
             return;
         }
@@ -2269,7 +2470,7 @@
             ta.select();
             document.execCommand('copy');
             document.body.removeChild(ta);
-            showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.');
+            showToast('✓ Enlace de descarga copiado. Envíalo o ábrelo en Safari/Chrome.');
         } catch (e) {}
     };
 
@@ -2317,6 +2518,13 @@
         }
         if (deferredPwaInstallPrompt) {
             return await window.triggerNativeAppInstall();
+        }
+        if (isIosMobileDevice()) {
+            if (isInAppWebViewBrowser() || !isIosSafariBrowser()) {
+                window.openInIosSafariForInstall();
+                return false;
+            }
+            return window.downloadCreataAppleWebClipProfile();
         }
         if (window.parent && window.parent !== window && typeof window.parent.triggerPanelInstall === 'function') {
             try {

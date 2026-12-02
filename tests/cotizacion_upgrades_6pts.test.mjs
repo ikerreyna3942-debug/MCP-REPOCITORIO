@@ -110,6 +110,7 @@ async function bootCotizacionFrontend({
   fetchImpl = null,
   navigatorShareImpl = null,
   canShareImpl = null,
+  search = '',
   nowMs = Date.UTC(2026, 11, 2, 16, 0, 0) // Dec 2, 2026 (24% base advisor cap active)
 } = {}) {
   const byId = new Map();
@@ -213,11 +214,11 @@ async function bootCotizacionFrontend({
   }
 
   const locationObj = {
-    href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html',
+    href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html' + search,
     origin: 'https://ikerreyna3942-debug.github.io',
     pathname: '/MCP-REPOCITORIO/inventario.html',
     protocol: 'https:',
-    search: '',
+    search,
     hash: '',
     reload() {}
   };
@@ -409,7 +410,7 @@ test('2) "Instalar App" button: triggers 1-tap native install when available, hi
   });
   assert.equal(envB.byId.get('fabInstallAppBtn').classList.contains('hidden'), true, 'Install button must remain hidden when running as installed standalone app');
 
-  // Case C: Opened inside WhatsApp in-app WebView -> shows #installInAppBrowserCard guidance
+  // Case C: Opened inside WhatsApp in-app WebView on Android -> shows #installInAppBrowserCard guidance
   const envC = await bootCotizacionFrontend({
     userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 WhatsApp/2.24.16.78',
     advisorSession: {
@@ -424,6 +425,116 @@ test('2) "Instalar App" button: triggers 1-tap native install when available, hi
   await envC.win.handleInstallAppClick();
   assert.equal(envC.byId.get('installAppModal').classList.contains('open'), true);
   assert.equal(envC.byId.get('installInAppBrowserCard').classList.contains('hidden'), false);
+
+  // Case D: Apple iPhone Safari -> clicking Instalar App DIRECTLY downloads CREATA-App.mobileconfig WebClip shortcut (no passive tutorial modal!)
+  const envIosSafari = await bootCotizacionFrontend({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    advisorSession: {
+      correo: 'asesor@creatamuebles.com',
+      nombre: 'Asesor Apple',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      authToken: 'tok-ios'
+    }
+  });
+  const resIosInstall = await envIosSafari.win.handleInstallAppClick();
+  assert.equal(resIosInstall, true, 'iPhone Safari must directly download the Apple WebClip shortcut in 1 tap');
+  assert.equal(envIosSafari.byId.get('installAppModal').classList.contains('open'), false, 'iPhone Safari must NOT open passive manual instructions modal');
+  assert.equal(envIosSafari.anchorClicks.length, 1, 'Must trigger anchor download click for CREATA-App.mobileconfig');
+  assert.equal(envIosSafari.anchorClicks[0].download, 'CREATA-App.mobileconfig');
+  assert.ok(envIosSafari.win.__lastAppleWebClipDownload);
+  assert.equal(envIosSafari.win.__lastAppleWebClipDownload.mimeType, 'application/x-apple-aspen-config');
+  const generatedXml = envIosSafari.win.__lastAppleWebClipDownload.xml;
+  assert.match(generatedXml, /<string>com\.apple\.webClip\.managed<\/string>/);
+  assert.match(generatedXml, /<key>FullScreen<\/key>\s*<true\/>/);
+  assert.match(generatedXml, /<string>https:\/\/ikerreyna3942-debug\.github\.io\/MCP-REPOCITORIO\/inventario\.html\?pwa=1<\/string>/);
+  const expectedIconB64 = fs.readFileSync(path.join(REPO_ROOT, 'inventario-apple-icon.png')).toString('base64');
+  const extractedDataMatch = generatedXml.match(/<key>Icon<\/key>\s*<data>([\s\S]*?)<\/data>/);
+  assert.ok(extractedDataMatch, 'WebClip XML must embed <data> PNG icon');
+  assert.equal(extractedDataMatch[1].replace(/\s+/g, ''), expectedIconB64, 'Embedded WebClip icon must match inventario-apple-icon.png byte-for-byte');
+
+  // Case E: Opening via installed Apple WebClip shortcut (?pwa=1) hides Install buttons automatically
+  const envIosInstalled = await bootCotizacionFrontend({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    search: '?pwa=1',
+    advisorSession: {
+      correo: 'asesor@creatamuebles.com',
+      nombre: 'Asesor Apple',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      authToken: 'tok-ios'
+    }
+  });
+  assert.equal(envIosInstalled.byId.get('fabInstallAppBtn').classList.contains('hidden'), true, 'Install FAB button must hide when launched from ?pwa=1 WebClip');
+
+  // Case F: Apple iPhone Chrome (CriOS) -> jumps straight to Safari installer via x-safari-https://
+  const envIosChrome = await bootCotizacionFrontend({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+    advisorSession: {
+      correo: 'asesor@creatamuebles.com',
+      nombre: 'Asesor Apple',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      authToken: 'tok-ios'
+    }
+  });
+  await envIosChrome.win.handleInstallAppClick();
+  assert.equal(envIosChrome.win.__lastIosSafariRedirectUrl, 'x-safari-https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/instalar.html?auto=1');
+
+  // Case G: Standalone shareable link instalar.html exists, enforces zoom lock, and auto-triggers .mobileconfig download on iPhone Safari
+  const instalarHtml = fs.readFileSync(path.join(REPO_ROOT, 'instalar.html'), 'utf8');
+  assert.match(instalarHtml, /<meta[^>]+name="viewport"[^>]+maximum-scale=1\.0/i);
+  assert.match(instalarHtml, /<meta[^>]+name="viewport"[^>]+user-scalable=no/i);
+  assert.match(instalarHtml, /src="\.\/creata-back-nav\.js\?v=2"/);
+  const inlineScriptMatch = instalarHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(inlineScriptMatch, 'instalar.html must contain inline auto-installer script');
+  const instAnchors = [];
+  const instWin = {
+    location: {
+      protocol: 'https:',
+      origin: 'https://ikerreyna3942-debug.github.io',
+      pathname: '/MCP-REPOCITORIO/instalar.html',
+      search: '',
+      href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/instalar.html',
+      replace() {}
+    },
+    navigator: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      maxTouchPoints: 5,
+      standalone: false
+    },
+    matchMedia: () => ({ matches: false }),
+    Blob,
+    URL,
+    setTimeout(fn, ms) { if (ms <= 500) fn(); return 1; }
+  };
+  const makeInstEl = () => ({
+    style: {},
+    textContent: '',
+    innerHTML: '',
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute(k, v) { this[k] = v; },
+    addEventListener() {}
+  });
+  instWin.document = {
+    body: { appendChild() {}, removeChild() {} },
+    getElementById: () => makeInstEl(),
+    createElement(tag) {
+      const a = makeInstEl();
+      if (String(tag).toUpperCase() === 'A') {
+        a.click = () => instAnchors.push({ href: a.href, download: a.download });
+      }
+      return a;
+    }
+  };
+  instWin.window = instWin;
+  vm.runInNewContext(inlineScriptMatch[1], instWin, { filename: 'instalar.html' });
+  assert.equal(instAnchors.length, 1, 'Opening instalar.html on iPhone Safari must auto-trigger .mobileconfig download immediately');
+  assert.equal(instAnchors[0].download, 'CREATA-App.mobileconfig');
+  assert.match(instAnchors[0].href, /^blob:/);
 });
 
 test('3 & 4) "Crear cotización" in Calculadora + Unlimited (>20) partidas: enforces 0% / 24% Advisor / 100% Admin discount caps and submits 25+ items end-to-end', async () => {

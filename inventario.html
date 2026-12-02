@@ -840,7 +840,7 @@
     </div>
 
     <!-- MODAL DE INSTALACIÓN DE APP PARA TELÉFONOS Y PC (iOS / ANDROID / PC) -->
-    <div id="installAppModal" class="modal-backdrop" style="z-index:88;" onclick="if(event.target===this) closeInstallAppModal()">
+    <div id="installAppModal" class="modal-backdrop" style="z-index:110;" onclick="if(event.target===this) closeInstallAppModal()">
         <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border" style="border-color:#E1DBC5;">
             <div class="px-5 py-3.5 flex items-center justify-between gap-2" style="background:#252C32; color:#FFFFFF;">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -862,12 +862,17 @@
                 <div id="installInAppBrowserCard" class="hidden rounded-xl border p-3 space-y-2" style="border-color:#F59E0B; background:#FFFBEB; color:#92400E;">
                     <div class="font-extrabold uppercase">⚠️ Abre primero en Safari o Chrome</div>
                     <p class="text-[11px] leading-relaxed">
-                        Abriste la app dentro de un navegador interno (WhatsApp / redes). Copia el enlace y ábrelo en <strong>Safari</strong> (iPhone/iPad) o <strong>Chrome / Edge</strong> (Android/PC) para instalarla.
+                        Abriste el enlace dentro de un navegador interno. Ábrelo en <strong>Safari</strong> (iPhone/iPad) o <strong>Chrome / Edge</strong> (Android/PC) para descargar el acceso directo automáticamente.
                     </p>
+                    <button type="button" id="btnOpenIosSafariInstall" onclick="openInIosSafariForInstall()"
+                            class="hidden w-full py-2 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider"
+                            style="background:#A38251; color:#FFFFFF;">
+                        🧭 Abrir en Safari y Descargar Acceso
+                    </button>
                     <button type="button" onclick="copyCurrentAppInstallUrl()"
                             class="w-full py-2 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider"
                             style="background:#252C32; color:#FFFFFF;">
-                        📋 Copiar enlace de instalación
+                        📋 Copiar enlace de descarga
                     </button>
                 </div>
 
@@ -879,12 +884,16 @@
                             2. Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.
                         </p>
                     </div>
-                    <div id="installIosCard" class="rounded-xl border p-3 space-y-1.5" style="border-color:#E1DBC5; background:#FAF9F6;">
-                        <div class="font-extrabold uppercase" style="color:#A38251;">🍎 En iPhone / iPad (Apple Safari)</div>
+                    <div id="installIosCard" class="rounded-xl border p-3 space-y-2" style="border-color:#E1DBC5; background:#FAF9F6;">
+                        <div class="font-extrabold uppercase" style="color:#A38251;">🍎 En iPhone / iPad (Descarga Directa)</div>
+                        <button type="button" id="btnDownloadIosWebClip" onclick="downloadCreataAppleWebClipProfile()"
+                                class="w-full py-2.5 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider shadow-sm transition"
+                                style="background:#A38251; color:#FFFFFF;">
+                            ⬇ Descargar Acceso Directo (iPhone / iPad)
+                        </button>
                         <p class="text-[11px] leading-relaxed">
-                            1. Si abriste el enlace desde WhatsApp, primero toca el ícono de <strong>Safari (🧭)</strong> abajo a la derecha.<br>
-                            2. En Safari toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba <strong>□↑</strong>).<br>
-                            3. Baja en el menú, toca <strong>"Agregar a inicio"</strong> (o <strong>"Añadir a pantalla de inicio"</strong>) y pulsa <strong>"Agregar"</strong>.
+                            1. Toca <strong>"Permitir"</strong> en el aviso de descarga de tu iPhone.<br>
+                            2. Abre <strong>Configuración ⚙️ → Perfil descargado → Instalar</strong> y el icono <strong>CREATA App</strong> aparecerá en tu inicio.
                         </p>
                     </div>
                     <div id="installMacSafariCard" class="hidden rounded-xl border p-3 space-y-1" style="border-color:#E1DBC5; background:#FAF9F6;">
