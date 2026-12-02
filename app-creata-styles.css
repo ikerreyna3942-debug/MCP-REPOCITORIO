@@ -1,17 +1,16 @@
 :root {
-    --bg: #11161D;
-    --surface: #18202A;
-    --surface-2: #222B38;
-    --border: rgba(255, 255, 255, 0.11);
-    --gold: #C49B5F;
-    --gold-dark: #A38251;
-    --gold-soft: rgba(196, 155, 95, 0.18);
+    --creata-dark: #252C32;
+    --creata-gold: #A38251;
+    --creata-cream: #E1DBC5;
+    --bg: #252C32;
+    --surface: #252C32;
+    --surface-2: #303942;
+    --border: rgba(255, 255, 255, 0.14);
+    --gold-soft: rgba(163, 130, 81, 0.24);
     --text: #F8FAFC;
-    --muted: #94A3B8;
+    --muted: #CBD5E1;
     --danger: #FCA5A5;
-    --danger-bg: rgba(239, 68, 68, 0.14);
-    --topbar-h: 48px;
-    --mobilenav-h: 58px;
+    --topbar-h: 46px;
     --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
@@ -40,7 +39,7 @@ html, body {
 }
 
 /* =========================================================
-   LOGIN GATE
+   LOGIN GATE — MISMA INTERFAZ QUE INVENTARIO / COTIZACIÓN
    ========================================================= */
 .gate-backdrop {
     position: fixed;
@@ -50,105 +49,91 @@ html, body {
     align-items: center;
     justify-content: center;
     padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-    background: radial-gradient(circle at 20% 0%, #1F2A38 0%, #0E1319 72%);
+    background: rgba(37, 44, 50, 0.90);
     overflow-y: auto;
 }
 
 .gate-card {
     width: 100%;
-    max-width: 380px;
-    background: var(--surface);
-    border: 1px solid rgba(196, 155, 95, 0.36);
-    border-radius: 18px;
-    padding: 24px 20px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    max-width: 448px;
+    background: #FFFFFF;
+    border: 1px solid #E1DBC5;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
 }
 
 .gate-head {
+    background: #252C32;
+    border-bottom: 1px solid #A38251;
+    padding: 20px 24px;
     text-align: center;
-    margin-bottom: 16px;
 }
 
 .gate-logo {
     display: block;
-    margin: 0 auto 10px;
+    height: 56px;
+    width: auto;
+    margin: 0 auto 8px;
     object-fit: contain;
+    filter: brightness(0) invert(1);
 }
 
-.gate-head h1 {
-    font-size: 1.25rem;
+.gate-title {
+    font-size: 12px;
     font-weight: 800;
-    letter-spacing: -0.01em;
-    color: var(--text);
-}
-
-.gate-subtitle {
-    margin-top: 4px;
-    font-size: 0.78rem;
-    color: var(--muted);
-}
-
-.role-quick-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-bottom: 14px;
-}
-
-.role-chip {
-    appearance: none;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--muted);
-    border-radius: 10px;
-    padding: 9px 8px;
-    font-family: var(--font);
-    font-size: 0.76rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: all 0.16s ease;
-}
-
-.role-chip:hover {
-    border-color: rgba(196, 155, 95, 0.55);
-    color: var(--text);
-}
-
-.role-chip.active {
-    background: var(--gold-soft);
-    border-color: var(--gold);
-    color: #FDE6B8;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #FFFFFF;
 }
 
 .gate-form {
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 16px;
+}
+
+.field-group {
+    display: flex;
+    flex-direction: column;
 }
 
 .field-label {
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--muted);
-    margin-bottom: -4px;
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #252C32;
+    margin-bottom: 6px;
+}
+
+.field-label-sub {
+    font-weight: 600;
+    opacity: 0.7;
+    text-transform: none;
 }
 
 .text-input {
     width: 100%;
-    height: 44px;
-    padding: 0 13px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: #10161E;
-    color: var(--text);
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid #E1DBC5;
+    background: #FFFFFF;
+    color: #252C32;
     font-family: var(--font);
-    font-size: 0.92rem;
+    font-size: 12px;
+    font-weight: 500;
     outline: none;
     transition: border-color 0.16s ease;
 }
 
+.text-input::placeholder {
+    color: #94A3B8;
+}
+
 .text-input:focus {
-    border-color: var(--gold);
+    border-color: #A38251;
 }
 
 .input-wrap {
@@ -158,34 +143,41 @@ html, body {
 }
 
 .input-wrap .text-input {
-    padding-right: 68px;
+    padding-right: 64px;
 }
 
 .pwd-toggle {
     position: absolute;
-    right: 8px;
+    right: 12px;
     border: none;
     background: transparent;
-    color: var(--gold);
+    color: #A38251;
     font-family: var(--font);
-    font-size: 0.78rem;
-    font-weight: 700;
-    padding: 6px 8px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 4px 6px;
     cursor: pointer;
 }
 
 .btn-gold {
-    margin-top: 4px;
-    height: 44px;
+    width: 100%;
+    padding: 11px 16px;
     border: none;
-    border-radius: 11px;
-    background: linear-gradient(135deg, var(--gold) 0%, var(--gold-dark) 100%);
-    color: #11161D;
+    border-radius: 9999px;
+    background: #A38251;
+    color: #FFFFFF;
     font-family: var(--font);
-    font-size: 0.94rem;
+    font-size: 11px;
     font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
     cursor: pointer;
     transition: opacity 0.16s ease, transform 0.1s ease;
+}
+
+.btn-gold:hover {
+    opacity: 0.94;
 }
 
 .btn-gold:active {
@@ -198,64 +190,92 @@ html, body {
 }
 
 .btn-ghost {
-    height: 40px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: transparent;
-    color: var(--muted);
+    width: 100%;
+    padding: 10px 16px;
+    border: 1px solid #E1DBC5;
+    border-radius: 9999px;
+    background: #FFFFFF;
+    color: #252C32;
     font-family: var(--font);
-    font-size: 0.84rem;
+    font-size: 11px;
     font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
     cursor: pointer;
 }
 
 .gate-alert {
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--danger-bg);
-    border: 1px solid rgba(252, 165, 165, 0.35);
-    color: var(--danger);
-    font-size: 0.8rem;
-    line-height: 1.38;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #991B1B;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.4;
 }
 
-.gate-info {
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--gold-soft);
-    border: 1px solid rgba(196, 155, 95, 0.4);
-    color: #FDE6B8;
-    font-size: 0.82rem;
-    line-height: 1.38;
+.gate-warn {
+    padding: 12px;
+    border-radius: 12px;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    color: #92400E;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.gate-warn-title {
+    display: block;
+    font-weight: 800;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+}
+
+.branch-heading {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #252C32;
+}
+
+.branch-subtitle {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #252C32;
+    opacity: 0.8;
 }
 
 .branch-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    max-height: 256px;
+    overflow-y: auto;
 }
 
 .branch-btn {
     width: 100%;
     text-align: left;
-    padding: 11px 13px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--text);
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid #E1DBC5;
+    background: #FAF9F6;
+    color: #252C32;
     font-family: var(--font);
-    font-size: 0.86rem;
+    font-size: 11px;
     font-weight: 700;
     cursor: pointer;
 }
 
 .branch-btn:hover {
-    border-color: var(--gold);
-    background: rgba(196, 155, 95, 0.12);
+    border-color: #A38251;
+    background: #F5EFE2;
 }
 
 /* =========================================================
-   APP SHELL (DESKTOP + MOBILE)
+   APP SHELL — SIN BOTONES INFERIORES
    ========================================================= */
 .app-shell {
     display: flex;
@@ -269,13 +289,13 @@ html, body {
 .app-topbar {
     flex: 0 0 auto;
     min-height: calc(var(--topbar-h) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 12px 0;
+    padding: env(safe-area-inset-top) 10px 0;
     background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(163, 130, 81, 0.45);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
 }
 
 .topbar-brand {
@@ -283,31 +303,41 @@ html, body {
     align-items: center;
     gap: 8px;
     min-width: 0;
+    flex-shrink: 0;
 }
 
 .topbar-logo {
     object-fit: contain;
     flex-shrink: 0;
+    filter: brightness(0) invert(1);
 }
 
 .role-badge {
-    font-size: 0.72rem;
+    font-size: 11px;
     font-weight: 700;
     color: #FDE6B8;
     background: var(--gold-soft);
-    border: 1px solid rgba(196, 155, 95, 0.35);
+    border: 1px solid rgba(163, 130, 81, 0.45);
     padding: 3px 8px;
     border-radius: 999px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 190px;
+    max-width: 180px;
 }
 
 .desktop-nav {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    min-width: 0;
+}
+
+.desktop-nav::-webkit-scrollbar {
+    display: none;
 }
 
 .nav-tab {
@@ -315,34 +345,35 @@ html, body {
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    border-radius: 9px;
-    padding: 7px 12px;
+    border-radius: 8px;
+    padding: 6px 10px;
     font-family: var(--font);
-    font-size: 0.8rem;
+    font-size: 11px;
     font-weight: 700;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: all 0.14s ease;
 }
 
 .nav-tab:hover {
     color: var(--text);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.06);
 }
 
 .nav-tab.active {
     background: var(--gold-soft);
-    border-color: rgba(196, 155, 95, 0.5);
+    border-color: rgba(163, 130, 81, 0.65);
     color: #FDE6B8;
 }
 
 .topbar-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
 }
 
@@ -352,17 +383,17 @@ html, body {
     background: var(--surface-2);
     color: var(--text);
     border-radius: 8px;
-    height: 32px;
-    padding: 0 10px;
+    height: 30px;
+    padding: 0 9px;
     font-family: var(--font);
-    font-size: 0.76rem;
+    font-size: 11px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
 }
 
 .icon-btn:hover {
-    border-color: var(--gold);
+    border-color: var(--creata-gold);
 }
 
 .icon-btn-danger {
@@ -375,7 +406,7 @@ html, body {
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
-    background: #0D1117;
+    background: #FFFFFF;
 }
 
 .module-frame {
@@ -384,68 +415,31 @@ html, body {
     width: 100%;
     height: 100%;
     border: none;
-    background: #ffffff;
+    background: #FFFFFF;
 }
 
 .module-frame.hidden {
     display: none !important;
 }
 
-/* =========================================================
-   MOBILE BOTTOM TAB BAR
-   ========================================================= */
-.mobile-nav {
-    display: none;
-}
-
 @media (max-width: 768px) {
-    .desktop-nav {
+    .topbar-brand .role-badge {
         display: none;
     }
 
-    .role-badge {
-        max-width: 135px;
-        font-size: 0.68rem;
+    .topbar-logo {
+        width: 58px;
+        height: 20px;
     }
 
-    .mobile-nav {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: stretch;
-        justify-content: space-around;
-        min-height: calc(var(--mobilenav-h) + env(safe-area-inset-bottom));
-        padding: 4px 6px env(safe-area-inset-bottom);
-        background: var(--surface);
-        border-top: 1px solid var(--border);
+    .nav-tab {
+        padding: 5px 8px;
+        font-size: 11px;
         gap: 4px;
     }
 
-    .mobile-tab {
-        flex: 1 1 0;
-        appearance: none;
-        border: none;
-        background: transparent;
-        color: var(--muted);
-        border-radius: 10px;
-        padding: 5px 4px;
-        font-family: var(--font);
-        font-size: 0.68rem;
-        font-weight: 700;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        line-height: 1.1;
-    }
-
-    .mobile-tab .tab-icon {
-        font-size: 1.15rem;
-    }
-
-    .mobile-tab.active {
-        background: var(--gold-soft);
-        color: #FDE6B8;
+    .icon-btn {
+        height: 28px;
+        padding: 0 7px;
     }
 }

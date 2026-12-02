@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow, noarchive">
     <meta name="description" content="CREATA App: Cotización, Seguimiento, Subida de Fotos e Historial en vivo.">
-    <meta name="theme-color" content="#11161D">
+    <meta name="theme-color" content="#252C32">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CREATA App">
     <meta name="application-name" content="CREATA App">
     <title>CREATA App</title>
-    <link rel="manifest" href="./app-creata-manifest.json?v=1">
+    <link rel="manifest" href="./app-creata-manifest.json?v=2">
     <link rel="icon" type="image/png" sizes="192x192" href="./inventario-icon-192.png">
     <link rel="icon" type="image/png" sizes="512x512" href="./inventario-icon-512.png">
     <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png">
@@ -20,75 +20,81 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./app-creata-styles.css?v=1">
+    <link rel="stylesheet" href="./app-creata-styles.css?v=2">
 </head>
 <body>
-    <!-- PANTALLA DE ACCESO (PILOTO: DUEÑO + 1 ASESOR AUTORIZADO) -->
-    <section id="appGateBackdrop" class="gate-backdrop" aria-label="Inicio de sesión CREATA App">
+    <!-- MISMA INTERFAZ DE INICIO QUE INVENTARIO / COTIZACIÓN -->
+    <section id="appGateBackdrop" class="gate-backdrop" aria-label="Acceso de Asesores, Cotizaciones e Invitados">
         <div class="gate-card">
             <div class="gate-head">
-                <img data-creata-logo alt="CREATA" width="96" height="33" decoding="async" fetchpriority="high" class="gate-logo">
-                <h1>CREATA App</h1>
-                <p class="gate-subtitle">Cotización · Seguimiento · Fotos · Historial</p>
+                <img id="appAuthLogoImg" data-creata-logo alt="CREATA MUEBLES" width="162" height="56" decoding="async" fetchpriority="high" class="gate-logo" draggable="false">
+                <div class="gate-title">Acceso de Asesores, Cotizaciones e Invitados</div>
             </div>
 
-            <div class="role-quick-row" aria-label="Accesos autorizados piloto">
-                <button type="button" class="role-chip active" data-quick-email="kevin.reyna@grupoanipa.com" onclick="selectPilotAccount('kevin.reyna@grupoanipa.com')">
-                    👑 Dueño (Kevin)
-                </button>
-                <button type="button" class="role-chip" data-quick-email="preci3942@gmail.com" onclick="selectPilotAccount('preci3942@gmail.com')">
-                    🧑‍💼 Asesor (Irvin K.)
-                </button>
-            </div>
-
+            <!-- PASO 1: INGRESO CON CORREO Y CONTRASEÑA -->
             <form id="appLoginForm" class="gate-form" onsubmit="submitCreataAppLogin(event)">
-                <div id="appGateAlert" class="gate-alert hidden" role="alert"></div>
-
-                <label class="field-label" for="appLoginEmail">Correo autorizado</label>
-                <input
-                    id="appLoginEmail"
-                    type="email"
-                    class="text-input"
-                    value="kevin.reyna@grupoanipa.com"
-                    placeholder="correo@ejemplo.com"
-                    autocomplete="username"
-                    required
-                >
-
-                <label class="field-label" for="appLoginPassword">Contraseña</label>
-                <div class="input-wrap">
+                <div class="field-group">
+                    <label class="field-label" for="appLoginEmail">Correo electrónico</label>
                     <input
-                        id="appLoginPassword"
-                        type="password"
+                        id="appLoginEmail"
+                        type="email"
                         class="text-input"
-                        placeholder="Ingresa tu contraseña"
-                        autocomplete="current-password"
+                        placeholder="nombre@casacreata.com"
+                        autocomplete="username"
                         required
                     >
-                    <button id="btnToggleAppPwd" type="button" class="pwd-toggle" onclick="toggleCreataAppPwd()">Ver</button>
                 </div>
 
-                <button id="btnAppLoginSubmit" type="submit" class="btn-gold">Entrar</button>
+                <div class="field-group">
+                    <label class="field-label" for="appLoginPassword">Contraseña <span class="field-label-sub">(asesores / o invitados con clave)</span></label>
+                    <div class="input-wrap">
+                        <input
+                            id="appLoginPassword"
+                            type="password"
+                            class="text-input"
+                            placeholder="Ingresa tu contraseña..."
+                            autocomplete="current-password"
+                            required
+                        >
+                        <button id="btnToggleAppPwd" type="button" class="pwd-toggle" onclick="toggleCreataAppPwd()">Ver</button>
+                    </div>
+                </div>
+
+                <div id="appGateAlert" class="gate-alert hidden" role="alert"></div>
+
+                <button id="btnAppLoginSubmit" type="submit" class="btn-gold">Ingresar</button>
             </form>
 
-            <!-- SELECCIÓN DE TIENDA (SI EL ASESOR TIENE MÁS DE UNA SUCURSAL) -->
+            <!-- PASO 2: SELECCIÓN DE UBICACIÓN CUANDO EL CORREO ESTÁ EN VARIAS HOJAS -->
             <div id="appBranchStep" class="gate-form hidden">
-                <div id="appBranchMsg" class="gate-info">Selecciona la tienda para cotizar:</div>
+                <div>
+                    <h3 class="branch-heading">Selecciona tu ubicación</h3>
+                    <p id="appBranchMsg" class="branch-subtitle">Tu correo aparece registrado en más de una hoja. Elige en cuál tienda o bodega vas a cotizar:</p>
+                </div>
                 <div id="appBranchList" class="branch-list"></div>
-                <button type="button" class="btn-ghost" onclick="cancelCreataBranchStep()">← Volver</button>
+                <button type="button" class="btn-ghost" onclick="cancelCreataBranchStep()">Volver</button>
             </div>
 
-            <!-- CAMBIO DE CONTRASEÑA TEMPORAL -->
+            <!-- PASO 3: CAMBIO OBLIGATORIO DE CONTRASEÑA TEMPORAL -->
             <form id="appNewKeyForm" class="gate-form hidden" onsubmit="submitCreataAppNewKey(event)">
-                <div id="appNewKeyAlert" class="gate-alert">Primer ingreso con contraseña temporal. Crea tu nueva contraseña personal (mínimo 4 caracteres).</div>
-                <input id="appNewKeyInput" type="password" minlength="4" class="text-input" placeholder="Nueva contraseña (mín. 4 caracteres)" autocomplete="new-password" required>
-                <input id="appConfirmKeyInput" type="password" minlength="4" class="text-input" placeholder="Confirmar nueva contraseña" autocomplete="new-password" required>
-                <button id="btnAppSaveNewKey" type="submit" class="btn-gold">Guardar nueva contraseña</button>
+                <div id="appNewKeyAlert" class="gate-warn">
+                    <span class="gate-warn-title">Primer ingreso con contraseña temporal</span>
+                    Crea tu nueva contraseña personal. Al guardarla se registrará como definitiva y se borrará la contraseña temporal.
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="appNewKeyInput">Nueva contraseña</label>
+                    <input id="appNewKeyInput" type="password" minlength="4" class="text-input" placeholder="Mínimo 4 caracteres" autocomplete="new-password" required>
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="appConfirmKeyInput">Confirmar nueva contraseña</label>
+                    <input id="appConfirmKeyInput" type="password" minlength="4" class="text-input" placeholder="Repite tu nueva contraseña" autocomplete="new-password" required>
+                </div>
+                <button id="btnAppSaveNewKey" type="submit" class="btn-gold">Guardar nueva contraseña y continuar</button>
             </form>
         </div>
     </section>
 
-    <!-- SHELL PRINCIPAL 4 EN 1 -->
+    <!-- SHELL PRINCIPAL SIN BOTONES INFERIORES NI BOTÓN DE INSTALAR APP -->
     <div id="appMainShell" class="app-shell hidden">
         <header class="app-topbar" aria-label="Barra superior CREATA App">
             <div class="topbar-brand">
@@ -99,19 +105,15 @@
             <nav id="desktopNavTabs" class="desktop-nav" aria-label="Módulos principales"></nav>
 
             <div class="topbar-actions">
-                <button id="btnAppInstallPwa" type="button" class="icon-btn hidden" title="Instalar app" onclick="triggerCreataAppInstall()">📲 Instalar</button>
                 <button type="button" class="icon-btn" title="Recargar módulo actual" onclick="reloadActiveCreataModule()">🔄</button>
                 <button type="button" class="icon-btn icon-btn-danger" title="Cerrar sesión" onclick="logoutCreataApp()">Salir</button>
             </div>
         </header>
 
         <main id="appWorkspace" class="app-workspace" aria-label="Área de trabajo"></main>
-
-        <!-- BARRA INFERIOR MÓVIL (ANDROID / IPHONE) -->
-        <nav id="mobileNavTabs" class="mobile-nav" aria-label="Navegación móvil"></nav>
     </div>
 
-    <script src="./creata-logo.js?v=1"></script>
-    <script src="./app-creata.js?v=1"></script>
+    <script src="./creata-logo.js?v=2"></script>
+    <script src="./app-creata.js?v=2"></script>
 </body>
 </html>

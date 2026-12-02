@@ -44,7 +44,6 @@
     let activeModuleId = 'cotizacion';
     let pendingBranchContext = null;
     let pendingKeyUpgrade = null;
-    let deferredInstallPrompt = null;
     const framesByModule = {};
 
     function cleanStr(v) {
@@ -184,7 +183,6 @@
     function renderNavigation() {
         const allowed = getAllowedModulesForSession();
         const desktopNav = document.getElementById('desktopNavTabs');
-        const mobileNav = document.getElementById('mobileNavTabs');
         const badge = document.getElementById('appRoleBadge');
 
         if (badge && activeSession) {
@@ -207,20 +205,6 @@
                 desktopNav.appendChild(btn);
             });
         }
-
-        if (mobileNav) {
-            mobileNav.innerHTML = '';
-            allowed.forEach((modId) => {
-                const mod = MODULES_BY_ID[modId];
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'mobile-tab' + (modId === activeModuleId ? ' active' : '');
-                btn.setAttribute('data-mod-id', modId);
-                btn.innerHTML = '<span class="tab-icon">' + mod.icon + '</span><span>' + mod.label + '</span>';
-                btn.addEventListener('click', () => switchModule(modId));
-                mobileNav.appendChild(btn);
-            });
-        }
     }
 
     function updateActiveTabClasses() {
@@ -228,6 +212,19 @@
             const isAct = el.getAttribute('data-mod-id') === activeModuleId;
             el.classList.toggle('active', isAct);
         });
+    }
+
+    function hideEmbeddedInstallButtons(iframe) {
+        try {
+            const doc = iframe && iframe.contentDocument;
+            if (!doc || !doc.head) return;
+            if (!doc.getElementById('creataAppHideInstallStyle')) {
+                const st = doc.createElement('style');
+                st.id = 'creataAppHideInstallStyle';
+                st.textContent = '#fabInstallAppBtn, #installAppModal, #btnTriggerNativeAppInstall { display: none !important; }';
+                doc.head.appendChild(st);
+            }
+        } catch (e) {}
     }
 
     function ensureModuleFrame(modId) {
@@ -243,6 +240,7 @@
         iframe.setAttribute('allow', 'clipboard-read; clipboard-write; camera; microphone; fullscreen');
         iframe.setAttribute('allowfullscreen', 'true');
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        iframe.addEventListener('load', () => hideEmbeddedInstallButtons(iframe));
         iframe.src = mod.url;
         workspace.appendChild(iframe);
         framesByModule[modId] = iframe;
@@ -344,18 +342,6 @@
         }
     }
 
-    window.selectPilotAccount = function (email) {
-        const em = normalizeEmail(email);
-        const inp = document.getElementById('appLoginEmail');
-        const pwd = document.getElementById('appLoginPassword');
-        if (inp) inp.value = em;
-        document.querySelectorAll('[data-quick-email]').forEach((btn) => {
-            btn.classList.toggle('active', normalizeEmail(btn.getAttribute('data-quick-email')) === em);
-        });
-        setAlert('');
-        if (pwd) pwd.focus();
-    };
-
     window.toggleCreataAppPwd = function () {
         const inp = document.getElementById('appLoginPassword');
         const btn = document.getElementById('btnToggleAppPwd');
@@ -455,7 +441,7 @@
 
             persistAuthenticatedSession(profile, primaryUser, locations, tok);
         } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Entrar'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Ingresar'; }
         }
     };
 
@@ -547,24 +533,6 @@
         if (loginForm) loginForm.classList.remove('hidden');
         setAlert('');
     };
-
-    window.triggerCreataAppInstall = async function () {
-        if (!deferredInstallPrompt) return;
-        try {
-            deferredInstallPrompt.prompt();
-            await deferredInstallPrompt.userChoice;
-        } catch (e) {}
-        deferredInstallPrompt = null;
-        const btn = document.getElementById('btnAppInstallPwa');
-        if (btn) btn.classList.add('hidden');
-    };
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        deferredInstallPrompt = e;
-        const btn = document.getElementById('btnAppInstallPwa');
-        if (btn) btn.classList.remove('hidden');
-    });
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
