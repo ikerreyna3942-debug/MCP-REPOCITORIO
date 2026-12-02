@@ -9920,7 +9920,7 @@
                         productName: targetName,
                         categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
                         tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
-                        targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                        targetFolderId: SUBIDA_DE_FOTOS_FOLDER_ID,
                         targetCategoryFolderId: chosenCatFolderMeta.id,
                         targetCategoryFolderName: chosenCatFolderMeta.name,
                         driveOnly: true,
@@ -11770,6 +11770,7 @@
     // BITÁCORA EXCLUSIVA EN HOJA "HISTORIAL": FALLOS DE CÓDIGO Y MOVIMIENTOS
     // ------------------------------------------------------------------------
     const FOTOS_NUEVAS_CARGADO_FOLDER_ID = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
+    const SUBIDA_DE_FOTOS_FOLDER_ID = '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ';
     const FOTOS_NUEVAS_CARGADO_SHEET = 'FOTOS NUEVAS CARGADO';
     const historySentSignatures = new Map();
     let historyEventsSentCount = 0;

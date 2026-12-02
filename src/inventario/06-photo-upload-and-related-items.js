@@ -1287,7 +1287,7 @@
                         productName: targetName,
                         categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
                         tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
-                        targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                        targetFolderId: SUBIDA_DE_FOTOS_FOLDER_ID,
                         targetCategoryFolderId: chosenCatFolderMeta.id,
                         targetCategoryFolderName: chosenCatFolderMeta.name,
                         driveOnly: true,

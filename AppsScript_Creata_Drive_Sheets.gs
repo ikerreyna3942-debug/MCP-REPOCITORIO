@@ -3021,6 +3021,7 @@ const TAB_TOP_SEARCHED_ = 'TOP_BUSCADOS';
 const TAB_HISTORIAL_ = 'HISTORIAL';
 const TAB_FOTOS_NUEVAS_CARGADO_ = 'FOTOS NUEVAS CARGADO';
 const FOTOS_NUEVAS_CARGADO_FOLDER_ID_ = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
+const SUBIDA_DE_FOTOS_FOLDER_ID_ = '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ';
 const PRESENTACION_DISENO_FOLDER_ID_ = '1cEirbNnx-s2Jdsf0-jOTVUTFsdltvLev';
 const LPPT_COMMITMENT_BUFFER_DAYS_ = 14; // +2 semanas adicionales en fecha compromiso proveedor
 const ADVISOR_PROMO_END_YMD_ = '2026-11-30'; // 30% asesores vigente hasta 30/11/2026
@@ -10955,14 +10956,21 @@ function handleInvUploadProductPhoto_(body) {
     const bytes = Utilities.base64Decode(base64Body);
     const blob = Utilities.newBlob(bytes, mime, fileName);
 
+    const isVisualAsset = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     let uploaded = null;
-    let usedFolderId = FOTOS_NUEVAS_CARGADO_FOLDER_ID_;
-    try {
-      const targetFolder = DriveApp.getFolderById(FOTOS_NUEVAS_CARGADO_FOLDER_ID_);
-      ensurePublicSharingItem_(targetFolder);
-      uploaded = targetFolder.createFile(blob);
-      usedFolderId = targetFolder.getId();
-    } catch (ePrimaryFolder) {
+    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : SUBIDA_DE_FOTOS_FOLDER_ID_;
+    const primaryFolderCandidates = isVisualAsset
+      ? [FOTOS_NUEVAS_CARGADO_FOLDER_ID_]
+      : [SUBIDA_DE_FOTOS_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
+    for (let fi = 0; fi < primaryFolderCandidates.length && !uploaded; fi++) {
+      try {
+        const targetFolder = DriveApp.getFolderById(primaryFolderCandidates[fi]);
+        ensurePublicSharingItem_(targetFolder);
+        uploaded = targetFolder.createFile(blob);
+        usedFolderId = targetFolder.getId();
+      } catch (ePrimaryFolder) {}
+    }
+    if (!uploaded) {
       try {
         const projFolder = DriveApp.getFolderById(PRESENTACION_DISENO_FOLDER_ID_);
         const subIt = projFolder.getFoldersByName(TAB_FOTOS_NUEVAS_CARGADO_);
@@ -10974,6 +10982,7 @@ function handleInvUploadProductPhoto_(body) {
         uploaded = DriveApp.createFile(blob);
       }
     }
+    const usedFolderLabel = (usedFolderId === SUBIDA_DE_FOTOS_FOLDER_ID_) ? 'SUBIDA DE FOTOS' : 'FOTOS NUEVAS CARGADO';
     try {
       uploaded.setDescription(
         'SKU: ' + skuUpper +
@@ -10991,7 +11000,7 @@ function handleInvUploadProductPhoto_(body) {
     // Organizar copia automáticamente en la carpeta de categoría correspondiente (excepto Portadas/Telas/Maderas que van en 1 sola carpeta sin duplicarse)
     let categoryFolderId = '';
     let categoryFolderName = '';
-    const skipCategoryCopy = !!(body && body.skipCategoryCopy) || /^V(?:COV|FAB|WOD):/i.test(skuUpper);
+    const skipCategoryCopy = !!(body && body.skipCategoryCopy) || isVisualAsset;
     if (!skipCategoryCopy) {
       try {
         const reqCatId = String((body && body.targetCategoryFolderId) || '').trim();
@@ -11025,17 +11034,18 @@ function handleInvUploadProductPhoto_(body) {
     }
 
     // NO se inserta ni coloca la fotografía en el documento de Google Sheets ("FOTOS NUEVAS CARGADO");
-    // únicamente queda alojada como archivo descargable en la carpeta de Google Drive "FOTOS NUEVAS CARGADO"
+    // únicamente queda alojada como archivo descargable en la carpeta de Google Drive correspondiente
+    // ("SUBIDA DE FOTOS" para fotos de asesores o "FOTOS NUEVAS CARGADO" para telas/maderas/portadas)
     // y organizada en su carpeta de categoría correspondiente, registrando el movimiento en HISTORIAL.
     registrarEventoHistorial_(ss, {
       clasificacion: 'MOVIMIENTO',
-      modulo: 'AppsScript · Drive FOTOS NUEVAS CARGADO',
+      modulo: 'AppsScript · Drive ' + usedFolderLabel,
       evento: 'ARCHIVO DE FOTO GUARDADO EN DRIVE PARA DESCARGA',
       estado: '✅ OK',
       usuario: uploaderName + ' (' + verifiedUser.correo + ')',
       sucursal: roleStore,
       referencia: skuUpper + ' · ' + productName,
-      detalle: 'Archivo descargable guardado en carpeta Drive "FOTOS NUEVAS CARGADO"' +
+      detalle: 'Archivo descargable guardado en carpeta Drive "' + usedFolderLabel + '"' +
         (categoryFolderName ? (' y clasificado en "' + categoryFolderName + '"') : '') +
         ' (' + fileName + ') · Descarga: ' + downloadUrl,
       analisis: 'Sin colocar en el documento Google Sheets ni reemplazar Columna F de INVENTARIO_EN_VIVO. Carpeta: ' + folderUrl
