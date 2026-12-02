@@ -28,6 +28,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      partition: 'persist:creata_app',
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -38,8 +39,9 @@ function createWindow() {
     Menu.setApplicationMenu(null);
   }
 
-  // Permitir cámara, portapapeles y notificaciones dentro de la app
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+  // Permitir cámara, portapapeles y notificaciones dentro de la app (sesión persistente)
+  const appSession = session.fromPartition('persist:creata_app');
+  appSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
     callback(allowed.includes(permission));
   });

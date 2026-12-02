@@ -104,55 +104,39 @@
         }
     }
 
-    function buildInvSessionObject(chosenUser, allLocs, authToken) {
+    function buildInvSessionObject(chosenUser, allLocs, authToken, fallbackProfile) {
         const u = chosenUser || {};
         const tok = cleanStr(authToken || u.authToken || '');
+        const resolvedTab = cleanStr(u.sheetTab || (fallbackProfile && fallbackProfile.sheetTab) || (fallbackProfile && fallbackProfile.role === 'owner' ? 'CUENTAS ADMINISTRATIVAS' : ''));
+        const resolvedBranch = cleanStr(u.branchLabel || u.erpStore || resolvedTab || 'CREATA');
         const cleanLocs = (Array.isArray(allLocs) && allLocs.length ? allLocs : [u]).map((loc) =>
-            Object.assign({}, loc || {}, { authToken: cleanStr((loc && loc.authToken) || tok) })
+            Object.assign({}, loc || {}, {
+                sheetTab: cleanStr((loc && loc.sheetTab) || resolvedTab),
+                branchLabel: cleanStr((loc && (loc.branchLabel || loc.erpStore)) || resolvedBranch),
+                authToken: cleanStr((loc && loc.authToken) || tok)
+            })
         );
         return Object.assign({}, u, {
             correo: normalizeEmail(u.correo),
-            nombre: cleanStr(u.nombre),
+            nombre: cleanStr(u.nombre || (fallbackProfile && fallbackProfile.displayName)),
+            sheetTab: resolvedTab,
+            branchLabel: resolvedBranch,
             authToken: tok,
             allLocations: cleanLocs,
             verifiedAt: Date.now()
         });
     }
 
-    function persistAuthenticatedSession(profile, chosenUser, allLocs, authToken) {
-        const email = normalizeEmail((chosenUser && chosenUser.correo) || '');
-        const nombre = cleanStr((chosenUser && chosenUser.nombre) || profile.displayName);
-        const tok = cleanStr(authToken || (chosenUser && chosenUser.authToken) || '');
-
-        const app4Obj = {
-            correo: email,
-            nombre: nombre,
-            role: profile.role,
-            label: profile.label,
-            allowedModules: profile.allowedModules.slice(),
-            sheetTab: cleanStr((chosenUser && chosenUser.sheetTab) || profile.sheetTab),
-            branchLabel: cleanStr((chosenUser && chosenUser.branchLabel) || (chosenUser && chosenUser.erpStore) || ''),
-            authToken: tok,
-            verifiedAt: Date.now()
-        };
-
-        const invSessionObj = buildInvSessionObject(
-            Object.assign({}, chosenUser || {}, { correo: email, nombre: nombre }),
-            allLocs,
-            tok
-        );
-
+    function syncRoleStorageKeys(profile, invSessionObj, tok) {
         try {
-            localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(app4Obj));
             localStorage.setItem(INV_SESSION_KEY, JSON.stringify(invSessionObj));
-
             if (profile.role === 'owner') {
                 const adminPayload = JSON.stringify({
-                    correo: email,
-                    nombre: nombre,
+                    correo: invSessionObj.correo,
+                    nombre: invSessionObj.nombre,
                     sheetTab: 'CUENTAS ADMINISTRATIVAS',
                     isAdmin: true,
-                    adminPermissions: (chosenUser && chosenUser.adminPermissions) || undefined,
+                    adminPermissions: invSessionObj.adminPermissions || undefined,
                     authToken: tok,
                     verifiedAt: Date.now()
                 });
@@ -161,13 +145,43 @@
                 localStorage.setItem(HIST_SESSION_KEY, adminPayload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
             } else {
-                // Garantizar que un asesor jamás herede sesiones administrativas previas en el mismo dispositivo
                 localStorage.removeItem(PANEL_SESSION_KEY);
                 localStorage.removeItem(FOTOS_SESSION_KEY);
                 localStorage.removeItem(HIST_SESSION_KEY);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
             }
         } catch (e) {}
+    }
+
+    function persistAuthenticatedSession(profile, chosenUser, allLocs, authToken) {
+        const email = normalizeEmail((chosenUser && chosenUser.correo) || '');
+        const nombre = cleanStr((chosenUser && chosenUser.nombre) || profile.displayName);
+        const tok = cleanStr(authToken || (chosenUser && chosenUser.authToken) || '');
+
+        const invSessionObj = buildInvSessionObject(
+            Object.assign({}, chosenUser || {}, { correo: email, nombre: nombre }),
+            allLocs,
+            tok,
+            profile
+        );
+
+        const app4Obj = {
+            correo: email,
+            nombre: nombre,
+            role: profile.role,
+            label: profile.label,
+            allowedModules: profile.allowedModules.slice(),
+            sheetTab: invSessionObj.sheetTab,
+            branchLabel: invSessionObj.branchLabel,
+            authToken: tok,
+            invSession: invSessionObj,
+            verifiedAt: Date.now()
+        };
+
+        try {
+            localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(app4Obj));
+        } catch (e) {}
+        syncRoleStorageKeys(profile, invSessionObj, tok);
 
         activeSession = app4Obj;
         openAppShell();
@@ -321,20 +335,43 @@
 
     function restoreExistingSession() {
         try {
-            const raw = localStorage.getItem(APP4_SESSION_KEY);
-            if (!raw) return false;
-            const parsed = JSON.parse(raw);
-            if (!parsed || !parsed.correo || !parsed.authToken) return false;
-            const profile = getPilotProfile(parsed.correo);
+            let parsed = null;
+            const rawApp4 = localStorage.getItem(APP4_SESSION_KEY);
+            if (rawApp4) {
+                try { parsed = JSON.parse(rawApp4); } catch (e1) { parsed = null; }
+            }
+            let rawInv = null;
+            try { rawInv = JSON.parse(localStorage.getItem(INV_SESSION_KEY) || 'null'); } catch (e2) { rawInv = null; }
+
+            const candidateEmail = normalizeEmail((parsed && parsed.correo) || (rawInv && rawInv.correo) || '');
+            const profile = candidateEmail ? getPilotProfile(candidateEmail) : null;
             if (!profile) {
-                localStorage.removeItem(APP4_SESSION_KEY);
+                if (rawApp4) localStorage.removeItem(APP4_SESSION_KEY);
                 return false;
             }
-            activeSession = Object.assign({}, parsed, {
+
+            const bestToken = cleanStr((rawInv && rawInv.authToken) || (parsed && parsed.authToken) || '');
+            const baseUser = (rawInv && normalizeEmail(rawInv.correo) === candidateEmail)
+                ? rawInv
+                : ((parsed && parsed.invSession) || parsed || { correo: candidateEmail, nombre: profile.displayName });
+
+            const invSessionObj = buildInvSessionObject(baseUser, baseUser.allLocations, bestToken, profile);
+            const mergedApp4 = Object.assign({}, parsed || {}, {
+                correo: candidateEmail,
+                nombre: invSessionObj.nombre,
                 role: profile.role,
                 label: profile.label,
-                allowedModules: profile.allowedModules.slice()
+                allowedModules: profile.allowedModules.slice(),
+                sheetTab: invSessionObj.sheetTab,
+                branchLabel: invSessionObj.branchLabel,
+                authToken: bestToken,
+                invSession: invSessionObj,
+                verifiedAt: Date.now()
             });
+
+            localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(mergedApp4));
+            syncRoleStorageKeys(profile, invSessionObj, bestToken);
+            activeSession = mergedApp4;
             openAppShell();
             return true;
         } catch (e) {
@@ -640,15 +677,24 @@
         }
     };
 
-    // Si el usuario cierra sesión dentro del módulo embebido, regresar al acceso piloto
+    // Sincronizar token renovado desde el módulo embebido y detectar cierre de sesión explícito
     setInterval(() => {
         if (!activeSession) return;
         try {
-            if (!localStorage.getItem(INV_SESSION_KEY)) {
+            const rawInv = localStorage.getItem(INV_SESSION_KEY);
+            if (!rawInv) {
                 window.logoutCreataApp();
+                return;
+            }
+            const parsedInv = JSON.parse(rawInv);
+            if (parsedInv && parsedInv.authToken && parsedInv.authToken !== activeSession.authToken) {
+                activeSession.authToken = cleanStr(parsedInv.authToken);
+                activeSession.invSession = parsedInv;
+                activeSession.verifiedAt = Date.now();
+                localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(activeSession));
             }
         } catch (e) {}
-    }, 1200);
+    }, 1500);
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
