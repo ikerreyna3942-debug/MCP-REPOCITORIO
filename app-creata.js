@@ -39,6 +39,7 @@
     const HIST_SESSION_KEY = 'creata_private_kevin_hist_v1';
     const INV_SESSION_KEY = 'creata_inv_advisor_session_v1';
     const DEVICE_ID_KEY = 'creata_inv_presence_dev_v1';
+    const REMEMBER_CREDS_KEY = 'creata_app4_saved_creds_v1';
 
     let activeSession = null;
     let activeModuleId = 'cotizacion';
@@ -52,6 +53,39 @@
 
     function normalizeEmail(raw) {
         return cleanStr(raw).toLowerCase().replace(/,/g, '.');
+    }
+
+    function saveRememberedCredentials(emailRaw, passRaw, displayName) {
+        const em = normalizeEmail(emailRaw);
+        const pw = cleanStr(passRaw);
+        if (!em || !pw) return;
+        try {
+            const encodedPw = btoa(unescape(encodeURIComponent(pw)));
+            localStorage.setItem(REMEMBER_CREDS_KEY, JSON.stringify({ e: em, p: encodedPw, savedAt: Date.now() }));
+        } catch (e) {}
+        try {
+            if (typeof navigator !== 'undefined' && navigator.credentials && typeof navigator.credentials.store === 'function' && typeof window.PasswordCredential === 'function') {
+                const cred = new window.PasswordCredential({ id: em, password: pw, name: cleanStr(displayName) || em });
+                navigator.credentials.store(cred).catch(() => {});
+            }
+        } catch (eCred) {}
+    }
+
+    function fillRememberedCredentials() {
+        try {
+            const raw = localStorage.getItem(REMEMBER_CREDS_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.e) return;
+            const emailEl = document.getElementById('appLoginEmail');
+            const pwdEl = document.getElementById('appLoginPassword');
+            if (emailEl && !emailEl.value) emailEl.value = cleanStr(parsed.e);
+            if (pwdEl && !pwdEl.value && parsed.p) {
+                try {
+                    pwdEl.value = decodeURIComponent(escape(atob(String(parsed.p))));
+                } catch (eDec) {}
+            }
+        } catch (e) {}
     }
 
     function getPilotProfile(emailRaw) {
@@ -469,6 +503,7 @@
                 return;
             }
 
+            saveRememberedCredentials(typedEmail, typedKey, primaryUser.nombre || profile.displayName);
             if (pwdEl) pwdEl.value = '';
 
             if (profile.role === 'advisor' && locations.length > 1) {
@@ -517,6 +552,7 @@
                 return;
             }
 
+            saveRememberedCredentials(pend.user.correo, newKey, pend.user.nombre || pend.profile.displayName);
             const finalTok = cleanStr(res.authToken || pend.authToken);
             const cleanUser = Object.assign({}, pend.user, { mustChangeKey: false, authToken: finalTok });
             const loginForm = document.getElementById('appLoginForm');
@@ -568,6 +604,7 @@
         if (branchStep) branchStep.classList.add('hidden');
         if (newKeyForm) newKeyForm.classList.add('hidden');
         if (loginForm) loginForm.classList.remove('hidden');
+        fillRememberedCredentials();
         setAlert('');
     };
 
@@ -750,6 +787,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         initShellBackNav();
+        fillRememberedCredentials();
         restoreExistingSession();
     });
 })();

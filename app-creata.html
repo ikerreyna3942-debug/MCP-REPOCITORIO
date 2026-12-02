@@ -36,11 +36,12 @@
             </div>
 
             <!-- PASO 1: INGRESO CON CORREO Y CONTRASEÑA -->
-            <form id="appLoginForm" class="gate-form" onsubmit="submitCreataAppLogin(event)">
+            <form id="appLoginForm" class="gate-form" autocomplete="on" onsubmit="submitCreataAppLogin(event)">
                 <div class="field-group">
                     <label class="field-label" for="appLoginEmail">Correo electrónico</label>
                     <input
                         id="appLoginEmail"
+                        name="email"
                         type="email"
                         class="text-input"
                         placeholder="nombre@casacreata.com"
@@ -54,6 +55,7 @@
                     <div class="input-wrap">
                         <input
                             id="appLoginPassword"
+                            name="password"
                             type="password"
                             class="text-input"
                             placeholder="Ingresa tu contraseña..."
@@ -105,6 +107,6 @@
 
     <script src="./creata-logo.js?v=4"></script>
     <script src="./creata-back-nav.js?v=4"></script>
-    <script src="./app-creata.js?v=7"></script>
+    <script src="./app-creata.js?v=8"></script>
 </body>
 </html>
