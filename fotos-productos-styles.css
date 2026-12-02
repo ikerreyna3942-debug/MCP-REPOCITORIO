@@ -5722,3 +5722,37 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
     min-width: 0;
     padding-left: 11px;
 }
+
+.sku-fabric-assign-select {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-weight: 800;
+    max-width: 190px;
+    padding: 1px 4px 1px 0;
+    cursor: pointer;
+    outline: none;
+    text-overflow: ellipsis;
+}
+
+.sku-fabric-assign-select option {
+    background: #1C1B1A;
+    color: #F5F2EB;
+}
+
+.visual-rename-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.visual-rename-row .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-left: 10px;
+    height: 30px;
+    font-size: 11px;
+}
+

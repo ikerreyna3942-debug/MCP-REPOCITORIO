@@ -14,28 +14,19 @@ test('Alta de Fotos informative info editor & Back button contracts', () => {
   const backNavJs = fs.readFileSync(path.join(ROOT, 'creata-back-nav.js'), 'utf8');
   const gasCode = fs.readFileSync(path.join(ROOT, 'AppsScript_Creata_Drive_Sheets.gs'), 'utf8');
 
-  // 1) Alta de Fotos UI: NO extra Regresar button in header + informative editor fields (excluding SKU, name, dates, stock)
+  // 1) Alta de Fotos UI: NO extra Regresar button, NO skuInfoEditBox, inline rename for Maderas/Portadas
   assert.ok(!fotosHtml.includes('id="btnFotosHeaderBack"'), 'fotos-productos.html must NOT add an extra Regresar header button');
-  assert.ok(fotosHtml.includes('id="skuInfoEditBox"'), 'fotos-productos.html must include informative editor box');
-  for (const id of [
-    'editInfoTela',
-    'editInfoColorTela',
-    'editInfoMedidas',
-    'editInfoMadera',
-    'editInfoColorMadera',
-    'editInfoMaterial',
-    'editInfoModelo',
-    'editInfoVariante',
-    'editInfoTipo',
-    'editInfoCategoria',
-    'editInfoNota',
-    'btnSaveSkuInfoNow'
-  ]) {
-    assert.ok(fotosHtml.includes(`id="${id}"`), `fotos-productos.html must include #${id}`);
-  }
+  assert.ok(!fotosHtml.includes('id="skuInfoEditBox"'), 'fotos-productos.html must NOT include removed skuInfoEditBox');
+  assert.ok(fotosHtml.includes('id="visualRenameRow"'), 'fotos-productos.html must include visualRenameRow for Maderas & Portadas');
+  assert.ok(fotosHtml.includes('id="visualRenameInput"'), 'fotos-productos.html must include visualRenameInput');
+  assert.ok(fotosHtml.includes('id="btnSaveVisualRename"'), 'fotos-productos.html must include btnSaveVisualRename');
 
-  // 2) Frontend save & live sync contracts
-  assert.ok(fotosJs.includes('window.saveSelectedProductInfo'), 'fotos-productos-app.js must expose saveSelectedProductInfo');
+  // 2) Frontend fabric assignment, visual rename, and live sync contracts
+  assert.ok(fotosJs.includes('id="skuFabricAssignSelect"'), 'fotos-productos-app.js must render inline fabric selector in skuLinkedFabricChip');
+  assert.ok(fotosJs.includes('window.assignFabricSwatchToSelectedProduct'), 'fotos-productos-app.js must expose assignFabricSwatchToSelectedProduct');
+  assert.ok(fotosJs.includes('window.saveSelectedVisualTargetName'), 'fotos-productos-app.js must expose saveSelectedVisualTargetName');
+  assert.ok(!fotosJs.includes('sanitizeVisualUrlInFotos'), 'fotos-productos-app.js must NOT reference undefined sanitizeVisualUrlInFotos');
+  assert.ok(!fotosJs.includes('renderSelectedVisualStage'), 'fotos-productos-app.js must NOT reference undefined renderSelectedVisualStage');
   assert.ok(fotosJs.includes('window.handleFotosHeaderBack'), 'fotos-productos-app.js must expose handleFotosHeaderBack');
   assert.ok(fotosJs.includes("INFO_JSON:"), 'fotos-productos-app.js must serialize INFO_JSON payload');
   assert.ok(invJs.includes('function parseProductInfoOverrideNote'), 'inventario-app.js must parse INFO_JSON informative overrides');

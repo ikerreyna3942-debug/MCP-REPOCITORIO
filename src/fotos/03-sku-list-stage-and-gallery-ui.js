@@ -460,9 +460,12 @@
             if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
-            if (typeof populateSelectedProductInfoEditor === 'function') populateSelectedProductInfoEditor(null);
             renderNewPhotoStage();
             return;
+        }
+
+        if (typeof applyProductInfoOverrideToProd === 'function') {
+            applyProductInfoOverrideToProd(prod);
         }
 
         if (btnOpenCotizador) btnOpenCotizador.classList.remove('hidden');
@@ -486,34 +489,62 @@
         if (quickCatEl) quickCatEl.textContent = shortCatName;
 
         if (linkedFabricChip) {
+            const buildLinkedSwatchImgHtml = (url, withLightboxAttr) => {
+                const swThumb = resolveVisualThumbSrcInFotos(url, 140);
+                const swFull = resolveVisualThumbSrcInFotos(url, 900);
+                const swFid = extractDriveFileId(url);
+                return '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="" referrerpolicy="no-referrer" ' +
+                    'data-drive-id="' + escapeHtml(swFid) + '"' +
+                    (withLightboxAttr ? (' data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(swFull) + '"') : '') +
+                    ' onerror="handlePhotoImgError(this)">';
+            };
             const matchedFab = (typeof findMatchingUploadedFabricForProduct === 'function')
                 ? findMatchingUploadedFabricForProduct(prod)
                 : null;
-            const matchedWood = (!matchedFab && typeof findMatchingUploadedWoodForProduct === 'function')
+            const matchedWood = (!matchedFab && !prod._fabricSwatchKey && typeof findMatchingUploadedWoodForProduct === 'function')
                 ? findMatchingUploadedWoodForProduct(prod)
                 : null;
-            const matchedSwatch = (matchedFab && matchedFab.url)
-                ? { label: matchedFab.label, url: matchedFab.url, prefix: '🧵 Tela: ' }
-                : ((matchedWood && matchedWood.url) ? { label: matchedWood.label, url: matchedWood.url, prefix: '🪵 Madera: ' } : null);
-            if (matchedSwatch) {
-                const swThumb = resolveVisualThumbSrcInFotos(matchedSwatch.url, 140);
-                const swFull = resolveVisualThumbSrcInFotos(matchedSwatch.url, 900);
-                const swFid = extractDriveFileId(matchedSwatch.url);
+            const fabEntries = (typeof getUploadedFabricEntriesInFotos === 'function')
+                ? getUploadedFabricEntriesInFotos().slice().sort((a, b) => a.label.localeCompare(b.label))
+                : [];
+            if (matchedWood && matchedWood.url) {
+                const swFull = resolveVisualThumbSrcInFotos(matchedWood.url, 900);
                 linkedFabricChip.innerHTML =
-                    '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="' + escapeHtml(matchedSwatch.label) + '" referrerpolicy="no-referrer" ' +
-                    'data-drive-id="' + escapeHtml(swFid) + '" onerror="handlePhotoImgError(this)">' +
-                    '<span>' + matchedSwatch.prefix + escapeHtml(matchedSwatch.label) + '</span>';
+                    buildLinkedSwatchImgHtml(matchedWood.url, false) +
+                    '<span>🪵 ' + escapeHtml(matchedWood.label) + '</span>';
                 linkedFabricChip.onclick = function () { openPhotoLightbox(swFull); };
+                linkedFabricChip.classList.remove('hidden');
+            } else if (fabEntries.length || (matchedFab && matchedFab.url)) {
+                const explicitKey = cleanStr(prod._fabricSwatchKey || '').toUpperCase();
+                let autoFab = matchedFab;
+                if (explicitKey && typeof findMatchingUploadedFabricForProduct === 'function') {
+                    const prevFk = prod._fabricSwatchKey;
+                    prod._fabricSwatchKey = '';
+                    autoFab = findMatchingUploadedFabricForProduct(prod);
+                    prod._fabricSwatchKey = prevFk;
+                }
+                const autoLabel = (autoFab && autoFab.label)
+                    ? ('🧵 Auto: ' + autoFab.label)
+                    : '🧵 Seleccionar tela...';
+                const optsHtml = ['<option value="">' + escapeHtml(autoLabel) + '</option>'];
+                for (let fIdx = 0; fIdx < fabEntries.length; fIdx++) {
+                    const fe = fabEntries[fIdx];
+                    const isSel = explicitKey ? (fe.overrideKey === explicitKey) : false;
+                    optsHtml.push('<option value="' + escapeHtml(fe.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🧵 ' + escapeHtml(fe.label) + '</option>');
+                }
+                const thumbHtml = (matchedFab && matchedFab.url) ? buildLinkedSwatchImgHtml(matchedFab.url, true) : '';
+                linkedFabricChip.innerHTML =
+                    thumbHtml +
+                    '<select id="skuFabricAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar tela asignada" onchange="assignFabricSwatchToSelectedProduct(this.value)">' +
+                        optsHtml.join('') +
+                    '</select>';
+                linkedFabricChip.onclick = null;
                 linkedFabricChip.classList.remove('hidden');
             } else {
                 linkedFabricChip.classList.add('hidden');
                 linkedFabricChip.innerHTML = '';
                 linkedFabricChip.onclick = null;
             }
-        }
-
-        if (typeof applyProductInfoOverrideToProd === 'function') {
-            applyProductInfoOverrideToProd(prod);
         }
 
         if (moVarVal) {
@@ -532,10 +563,6 @@
             if (prod.medidas) dfParts.push(prod.medidas);
             if (prod.acabado) dfParts.push(prod.acabado);
             dimsFinVal.textContent = dfParts.length ? dfParts.join(' · ') : (prod.categoria || '—');
-        }
-
-        if (typeof populateSelectedProductInfoEditor === 'function') {
-            populateSelectedProductInfoEditor(prod);
         }
 
         // Renderizar las 11 ubicaciones oficiales (LPPT + 10 posiciones Bodega/Piso)
