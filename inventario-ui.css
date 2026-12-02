@@ -5189,3 +5189,8 @@ button, a, input, select, textarea {
 
 
 
+
+/* Ocultar botón superpuesto "Subir foto a Drive" sobre la foto del producto (la carga sigue activa en Alta de Fotos) */
+#detManagerPhotoWrap {
+    display: none !important;
+}
