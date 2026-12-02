@@ -263,6 +263,8 @@
             it.cm = (info.cm !== undefined && String(info.cm).trim()) ? String(info.cm).trim() : it._origCm;
             it.mt = (info.mt !== undefined && String(info.mt).trim()) ? String(info.mt).trim() : it._origMt;
             it.m = (info.m !== undefined && String(info.m).trim()) ? String(info.m).trim() : it._origM;
+            it._fabricSwatchKey = (info.fk && String(info.fk).trim()) ? String(info.fk).trim().toUpperCase() : '';
+            it._woodSwatchKey = (info.wk && String(info.wk).trim()) ? String(info.wk).trim().toUpperCase() : '';
         } else {
             it.tp = it._origTp;
             it.mo = it._origMo;
@@ -273,6 +275,8 @@
             it.cm = it._origCm;
             it.mt = it._origMt;
             it.m = it._origM;
+            it._fabricSwatchKey = '';
+            it._woodSwatchKey = '';
         }
         return it;
     }

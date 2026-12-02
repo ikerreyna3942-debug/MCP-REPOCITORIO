@@ -9522,6 +9522,14 @@
 
     function findMatchingUploadedFabricForProduct(prod) {
         if (!prod) return null;
+        if (prod._fabricSwatchKey) {
+            const explicitUrl = getVisualOverridePhotoUrlInFotos(prod._fabricSwatchKey);
+            if (explicitUrl) {
+                const ovr = visualState && visualState.overridesMap && visualState.overridesMap[prod._fabricSwatchKey];
+                const lbl = cleanStr(prod.tela || prod.tl || (ovr && ovr.name) || prod._fabricSwatchKey.slice(5)).toUpperCase();
+                return { overrideKey: prod._fabricSwatchKey, label: lbl, url: explicitUrl };
+            }
+        }
         const tlClean = cleanStr(prod.tl);
         const ctClean = cleanStr(prod.ct);
         const hasRealFabricCols = Boolean(
@@ -9639,6 +9647,14 @@
 
     function findMatchingUploadedWoodForProduct(prod) {
         if (!prod) return null;
+        if (prod._woodSwatchKey) {
+            const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
+            if (explicitWoodUrl) {
+                const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[prod._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_FOTOS[prod._woodSwatchKey];
+                const lbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5)).toUpperCase();
+                return { overrideKey: prod._woodSwatchKey, label: lbl, url: explicitWoodUrl };
+            }
+        }
         const catTok = plainVisToken(prod.categoria || '');
         const nameTok = plainVisToken(prod.displayName || prod.colBName || '');
         const typeNameTok = plainVisToken(cleanStr(prod.tipo || '') + ' ' + nameTok);
@@ -11184,20 +11200,88 @@
         }
         const info = parseProductInfoOverrideNoteFotos(ovr.note);
         if (info) {
-            if (info.tl !== undefined && cleanStr(info.tl)) prod.tela = cleanStr(info.tl);
-            if (info.ct !== undefined && cleanStr(info.ct)) prod.colorTela = cleanStr(info.ct);
-            if (info.md !== undefined && cleanStr(info.md)) prod.madera = cleanStr(info.md);
-            if (info.cm !== undefined && cleanStr(info.cm)) prod.colorMadera = cleanStr(info.cm);
-            if (info.mt !== undefined && cleanStr(info.mt)) prod.material = cleanStr(info.mt);
-            if (info.m !== undefined && cleanStr(info.m)) prod.medidas = cleanStr(info.m);
-            if (info.mo !== undefined && cleanStr(info.mo)) prod.modelo = cleanStr(info.mo);
-            if (info.vr !== undefined && cleanStr(info.vr)) prod.variante = cleanStr(info.vr);
-            if (info.tp !== undefined && cleanStr(info.tp)) prod.tipo = cleanStr(info.tp);
+            if (info.tl !== undefined && cleanStr(info.tl)) { prod.tela = cleanStr(info.tl); prod.tl = prod.tela; }
+            if (info.ct !== undefined && cleanStr(info.ct)) { prod.colorTela = cleanStr(info.ct); prod.ct = prod.colorTela; }
+            if (info.md !== undefined && cleanStr(info.md)) { prod.madera = cleanStr(info.md); prod.md = prod.madera; }
+            if (info.cm !== undefined && cleanStr(info.cm)) { prod.colorMadera = cleanStr(info.cm); prod.cm = prod.colorMadera; }
+            if (info.mt !== undefined && cleanStr(info.mt)) { prod.material = cleanStr(info.mt); prod.mt = prod.material; }
+            if (info.m !== undefined && cleanStr(info.m)) { prod.medidas = cleanStr(info.m); }
+            if (info.mo !== undefined && cleanStr(info.mo)) { prod.modelo = cleanStr(info.mo); }
+            if (info.vr !== undefined && cleanStr(info.vr)) { prod.variante = cleanStr(info.vr); }
+            if (info.tp !== undefined && cleanStr(info.tp)) { prod.tipo = cleanStr(info.tp); }
+            prod._fabricSwatchKey = (info.fk && cleanStr(info.fk)) ? cleanStr(info.fk).toUpperCase() : '';
+            prod._woodSwatchKey = (info.wk && cleanStr(info.wk)) ? cleanStr(info.wk).toUpperCase() : '';
             const finParts = [prod.tela, prod.colorTela, prod.madera, prod.colorMadera, prod.material].filter(Boolean);
             if (finParts.length) prod.acabado = finParts.join(' · ');
         }
         return prod;
     }
+
+    function getAllSelectableWoodsInFotos() {
+        const byKey = new Map();
+        const add = (k, label, url) => {
+            const uk = cleanStr(k).toUpperCase();
+            if (!uk || uk.indexOf('VWOD:') !== 0 || !url) return;
+            byKey.set(uk, { overrideKey: uk, label: cleanStr(label || uk.slice(5)).toUpperCase(), url: url });
+        };
+        Object.keys(DEFAULT_WOOD_SWATCHES_FOTOS || {}).forEach((k) => {
+            const e = DEFAULT_WOOD_SWATCHES_FOTOS[k];
+            if (e && e.note) add(k, e.name || k.slice(5), e.note);
+        });
+        const map = (visualState && visualState.overridesMap) || {};
+        Object.keys(map).forEach((rk) => {
+            const k = cleanStr(rk).toUpperCase();
+            if (k.indexOf('VWOD:') !== 0) return;
+            const e = map[rk];
+            if (!e || e.status === 'ELIMINADO' || e.status === 'ARCHIVADO') return;
+            const u = sanitizeVisualUrlInFotos(cleanStr(e.note));
+            if (u) add(k, e.name || k.slice(5), u);
+        });
+        return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+    }
+
+    function updateInfoSwatchPreview(previewId, swatchKey) {
+        const img = document.getElementById(previewId);
+        if (!img) return;
+        const k = cleanStr(swatchKey).toUpperCase();
+        const url = k ? getVisualOverridePhotoUrlInFotos(k) : '';
+        if (!url) {
+            img.src = '';
+            img.onclick = null;
+            img.classList.add('hidden');
+            return;
+        }
+        const thumb = resolveVisualThumbSrcInFotos(url, 140);
+        const full = resolveVisualThumbSrcInFotos(url, 900);
+        img.setAttribute('data-drive-id', extractDriveFileId(url) || '');
+        img.src = thumb;
+        img.onclick = function () { openPhotoLightbox(full); };
+        img.classList.remove('hidden');
+    }
+
+    window.onEditInfoFabricSwatchChange = function (selEl) {
+        const key = cleanStr(selEl ? selEl.value : '').toUpperCase();
+        updateInfoSwatchPreview('editInfoFabricPreview', key);
+        if (key) {
+            const opt = selEl.options[selEl.selectedIndex];
+            const telaInp = document.getElementById('editInfoTela');
+            if (telaInp && opt && opt.textContent) {
+                telaInp.value = cleanStr(opt.textContent);
+            }
+        }
+    };
+
+    window.onEditInfoWoodSwatchChange = function (selEl) {
+        const key = cleanStr(selEl ? selEl.value : '').toUpperCase();
+        updateInfoSwatchPreview('editInfoWoodPreview', key);
+        if (key) {
+            const opt = selEl.options[selEl.selectedIndex];
+            const madInp = document.getElementById('editInfoMadera');
+            if (madInp && opt && opt.textContent) {
+                madInp.value = cleanStr(opt.textContent);
+            }
+        }
+    };
 
     function populateSelectedProductInfoEditor(prod) {
         const box = document.getElementById('skuInfoEditBox');
@@ -11215,16 +11299,36 @@
         const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || null;
         const info = ovr ? parseProductInfoOverrideNoteFotos(ovr.note) : null;
 
+        const fabSel = document.getElementById('editInfoFabricSwatchSelect');
+        if (fabSel) {
+            const fabEntries = getUploadedFabricEntriesInFotos().slice().sort((a, b) => a.label.localeCompare(b.label));
+            const curFk = cleanStr((info && info.fk) || prod._fabricSwatchKey || '').toUpperCase();
+            fabSel.innerHTML = '<option value="">— Automático (según nombre de tela) —</option>' +
+                fabEntries.map((e) => '<option value="' + escapeHtml(e.overrideKey) + '">' + escapeHtml(e.label) + '</option>').join('');
+            fabSel.value = curFk;
+            updateInfoSwatchPreview('editInfoFabricPreview', curFk);
+        }
+
+        const woodSel = document.getElementById('editInfoWoodSwatchSelect');
+        if (woodSel) {
+            const woodEntries = getAllSelectableWoodsInFotos();
+            const curWk = cleanStr((info && info.wk) || prod._woodSwatchKey || '').toUpperCase();
+            woodSel.innerHTML = '<option value="">— Automático (según nombre de madera) —</option>' +
+                woodEntries.map((e) => '<option value="' + escapeHtml(e.overrideKey) + '">' + escapeHtml(e.label) + '</option>').join('');
+            woodSel.value = curWk;
+            updateInfoSwatchPreview('editInfoWoodPreview', curWk);
+        }
+
         const setVal = (id, v) => {
             const el = document.getElementById(id);
             if (el) el.value = cleanStr(v);
         };
-        setVal('editInfoTela', (info && info.tl !== undefined) ? info.tl : (prod.tela || ''));
-        setVal('editInfoColorTela', (info && info.ct !== undefined) ? info.ct : (prod.colorTela || ''));
+        setVal('editInfoTela', (info && info.tl !== undefined) ? info.tl : (prod.tela || prod.tl || ''));
+        setVal('editInfoColorTela', (info && info.ct !== undefined) ? info.ct : (prod.colorTela || prod.ct || ''));
         setVal('editInfoMedidas', (info && info.m !== undefined) ? info.m : (prod.medidas || ''));
-        setVal('editInfoMadera', (info && info.md !== undefined) ? info.md : (prod.madera || ''));
-        setVal('editInfoColorMadera', (info && info.cm !== undefined) ? info.cm : (prod.colorMadera || ''));
-        setVal('editInfoMaterial', (info && info.mt !== undefined) ? info.mt : (prod.material || ''));
+        setVal('editInfoMadera', (info && info.md !== undefined) ? info.md : (prod.madera || prod.md || ''));
+        setVal('editInfoColorMadera', (info && info.cm !== undefined) ? info.cm : (prod.colorMadera || prod.cm || ''));
+        setVal('editInfoMaterial', (info && info.mt !== undefined) ? info.mt : (prod.material || prod.mt || ''));
         setVal('editInfoModelo', (info && info.mo !== undefined) ? info.mo : (prod.modelo || ''));
         setVal('editInfoVariante', (info && info.vr !== undefined) ? info.vr : (prod.variante || ''));
         setVal('editInfoTipo', (info && info.tp !== undefined) ? info.tp : (prod.tipo || ''));
@@ -11243,7 +11347,7 @@
             return cleanStr(el ? el.value : '').slice(0, maxLen || 120);
         };
 
-        // Solo campos informativos (JAMÁS se envía ni altera SKU, Nombre, Fechas ni Inventario)
+        // Solo campos informativos + muestras de tela/madera (JAMÁS altera SKU, Nombre, Fechas ni Inventario)
         const infoObj = {
             tl: getVal('editInfoTela', 80),
             ct: getVal('editInfoColorTela', 80),
@@ -11254,7 +11358,9 @@
             mo: getVal('editInfoModelo', 80),
             vr: getVal('editInfoVariante', 80),
             tp: getVal('editInfoTipo', 80),
-            nt: getVal('editInfoNota', 160)
+            nt: getVal('editInfoNota', 160),
+            fk: getVal('editInfoFabricSwatchSelect', 80).toUpperCase(),
+            wk: getVal('editInfoWoodSwatchSelect', 80).toUpperCase()
         };
         Object.keys(infoObj).forEach((k) => {
             if (!infoObj[k]) delete infoObj[k];

@@ -329,25 +329,43 @@
                                                 <span class="info-edit-lock-note">🔒 SKU, Nombre, Fechas e Inventario no se alteran</span>
                                             </div>
                                             <div class="info-edit-grid">
+                                                <label class="info-edit-field info-edit-span-full">
+                                                    <span>🧵 Foto de tela (seleccionar muestra)</span>
+                                                    <div class="info-swatch-picker-row">
+                                                        <img id="editInfoFabricPreview" class="info-swatch-thumb hidden" src="" alt="Tela" width="32" height="32" referrerpolicy="no-referrer" onerror="handlePhotoImgError(this)">
+                                                        <select id="editInfoFabricSwatchSelect" class="info-edit-input info-swatch-select" onchange="onEditInfoFabricSwatchChange(this)">
+                                                            <option value="">— Automático (según nombre de tela) —</option>
+                                                        </select>
+                                                    </div>
+                                                </label>
                                                 <label class="info-edit-field">
-                                                    <span>Tela</span>
+                                                    <span>Tela (nombre)</span>
                                                     <input type="text" id="editInfoTela" class="info-edit-input" placeholder="Ej. Lino, Bouclé, Terciopelo" autocomplete="off">
                                                 </label>
                                                 <label class="info-edit-field">
                                                     <span>Color de tela</span>
                                                     <input type="text" id="editInfoColorTela" class="info-edit-input" placeholder="Ej. Beige, Arena, Gris" autocomplete="off">
                                                 </label>
-                                                <label class="info-edit-field">
-                                                    <span>Medidas</span>
-                                                    <input type="text" id="editInfoMedidas" class="info-edit-input" placeholder="Ej. 220 x 95 x 80 cm" autocomplete="off">
+                                                <label class="info-edit-field info-edit-span-full">
+                                                    <span>🪵 Foto de madera (seleccionar muestra)</span>
+                                                    <div class="info-swatch-picker-row">
+                                                        <img id="editInfoWoodPreview" class="info-swatch-thumb hidden" src="" alt="Madera" width="32" height="32" referrerpolicy="no-referrer" onerror="handlePhotoImgError(this)">
+                                                        <select id="editInfoWoodSwatchSelect" class="info-edit-input info-swatch-select" onchange="onEditInfoWoodSwatchChange(this)">
+                                                            <option value="">— Automático (según nombre de madera) —</option>
+                                                        </select>
+                                                    </div>
                                                 </label>
                                                 <label class="info-edit-field">
-                                                    <span>Madera / Acabado</span>
+                                                    <span>Madera (nombre)</span>
                                                     <input type="text" id="editInfoMadera" class="info-edit-input" placeholder="Ej. Parota, Encino, Nogal" autocomplete="off">
                                                 </label>
                                                 <label class="info-edit-field">
                                                     <span>Color de madera</span>
                                                     <input type="text" id="editInfoColorMadera" class="info-edit-input" placeholder="Ej. Natural, Nogal oscuro" autocomplete="off">
+                                                </label>
+                                                <label class="info-edit-field">
+                                                    <span>Medidas</span>
+                                                    <input type="text" id="editInfoMedidas" class="info-edit-input" placeholder="Ej. 220 x 95 x 80 cm" autocomplete="off">
                                                 </label>
                                                 <label class="info-edit-field">
                                                     <span>Material / Detalle</span>

@@ -703,6 +703,14 @@
 
     function findMatchingFabricSwatchForItem(it, groupObj) {
         if (!it) return null;
+        if (it._fabricSwatchKey) {
+            const explicitUrl = getVisualOverridePhotoUrl(it._fabricSwatchKey);
+            if (explicitUrl) {
+                const ovr = invProductOverridesMap && invProductOverridesMap[it._fabricSwatchKey];
+                const lbl = cleanStr(it.tl || (ovr && ovr.name) || it._fabricSwatchKey.slice(5)).toUpperCase();
+                return { overrideKey: it._fabricSwatchKey, label: lbl, url: explicitUrl };
+            }
+        }
         if (isWoodOnlyProductForFabricGuard(it)) return null;
         const entries = getUploadedFabricSwatchEntries();
         if (!entries.length) return null;
@@ -981,6 +989,14 @@
 
     function findMatchingWoodSwatchForItem(it, groupObj) {
         if (!it) return null;
+        if (it._woodSwatchKey) {
+            const explicitWoodUrl = getVisualOverridePhotoUrl(it._woodSwatchKey);
+            if (explicitWoodUrl) {
+                const ovr = (invProductOverridesMap && invProductOverridesMap[it._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_CATALOG[it._woodSwatchKey];
+                const lbl = cleanStr(it.md || (ovr && ovr.name) || it._woodSwatchKey.slice(5)).toUpperCase();
+                return { overrideKey: it._woodSwatchKey, label: lbl, url: explicitWoodUrl };
+            }
+        }
         const catNorm = plainModelToken(cleanStr(it._cat || it.c));
         const nameNorm = plainModelToken(stripDimensionsFromProductText(it.n));
         const typeNameNorm = plainModelToken(cleanStr(it.tp) + ' ' + cleanStr(it.n));
