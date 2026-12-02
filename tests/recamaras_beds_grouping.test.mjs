@@ -385,7 +385,9 @@ test('Interactive bed modal drill-down (Size -> Color/Wood -> Piece), auto-skips
   win.openGroupModal(venecia.key, false);
   const venHtml = doc.getElementById('detVariantsList').innerHTML;
   assert.ok(!venHtml.includes('data-bed-size-select-key='), '1-size VENECIA must auto-skip Step 1');
-  assert.match(venHtml, /Acabado Madera/, 'VENECIA wood extension must display wood indicator');
+  assert.match(venHtml, /data-fabric-zoom-label="Madera · PAROTA LAMINADO"/, 'VENECIA wood card must support click-to-zoom');
+  assert.ok(!venHtml.includes('Acabado Madera'), 'Wood card must show only name + pieces without Acabado Madera');
+  assert.ok(!venHtml.includes('Piezas →'), 'Wood card must not show extra Piezas arrow');
 
   // 3) MYKONOS (4 sizes, 1 wood finish TABACO CLARO): Step 1 -> KING_SIZE auto-skips Step 2 straight to Step 3 with 🪵 + ← Tamaños
   const mykonos = api.getFilteredGroups().find(g => g.mo === 'MYKONOS');

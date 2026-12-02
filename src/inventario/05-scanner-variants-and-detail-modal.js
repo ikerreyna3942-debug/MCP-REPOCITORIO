@@ -632,8 +632,9 @@
                         const subMeta = fb.colorHint ? (fb.colorHint + ' · ' + modCountTxt) : modCountTxt;
 
                         const stageInner = swatchSrc
-                            ? ('<img class="inv-fabric-choice-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" src="' + escapeHtml(swatchSrc) + '" alt="' + escapeHtml(fb.label) + '"' +
+                            ? ('<img class="inv-fabric-choice-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" style="cursor:zoom-in;" src="' + escapeHtml(swatchSrc) + '" alt="' + escapeHtml(fb.label) + '"' +
                                (swatchFid ? (' data-fid="' + escapeHtml(swatchFid) + '"') : '') +
+                               ' data-fabric-zoom-url="' + escapeHtml(swatchUrl) + '" data-fabric-zoom-label="' + escapeHtml('Tela · ' + fb.label) + '" title="Ver foto en grande"' +
                                ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
                                '<button type="button" class="inv-fabric-choice-zoom" data-fabric-zoom-url="' + escapeHtml(swatchUrl) + '" data-fabric-zoom-label="' + escapeHtml('Tela · ' + fb.label) + '" title="Ampliar foto de tela" aria-label="Ampliar foto de tela">🔍</button>')
                             : ('<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🧵</span><span>Tela / Color</span></div>');
@@ -893,18 +894,19 @@
                             const swatchUrl = fb.isWood ? getWoodSwatchPhotoUrl(fb.key, sampleIt) : getFabricSwatchPhotoUrl(fb.key, sampleIt);
                             const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, 600) : '';
                             const swatchFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
-                            const pzCountTxt = fb.items.length === 1 ? '1 pieza disponible' : (fb.items.length + ' piezas disponibles');
-                            const subMeta = fb.colorHint ? (fb.colorHint + ' · ' + pzCountTxt) : (fb.isWood ? ('🪵 Acabado Madera · ' + pzCountTxt) : pzCountTxt);
+                            const pzCountTxt = fb.items.length === 1 ? '1 pieza' : (fb.items.length + ' piezas');
+                            const subMeta = pzCountTxt;
                             const zoomTitle = fb.isWood ? 'Ampliar foto de madera' : 'Ampliar foto de tela';
                             const zoomPrefix = fb.isWood ? 'Madera · ' : 'Tela · ';
 
                             const stageInner = swatchSrc
-                                ? ('<img class="inv-fabric-choice-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" src="' + escapeHtml(swatchSrc) + '" alt="' + escapeHtml(fb.label) + '"' +
+                                ? ('<img class="inv-fabric-choice-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" style="cursor:zoom-in;" src="' + escapeHtml(swatchSrc) + '" alt="' + escapeHtml(fb.label) + '"' +
                                    (swatchFid ? (' data-fid="' + escapeHtml(swatchFid) + '"') : '') +
+                                   ' data-fabric-zoom-url="' + escapeHtml(swatchUrl) + '" data-fabric-zoom-label="' + escapeHtml(zoomPrefix + fb.label) + '" title="' + zoomTitle + '"' +
                                    ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
                                    '<button type="button" class="inv-fabric-choice-zoom" data-fabric-zoom-url="' + escapeHtml(swatchUrl) + '" data-fabric-zoom-label="' + escapeHtml(zoomPrefix + fb.label) + '" title="' + zoomTitle + '" aria-label="' + zoomTitle + '">🔍</button>')
                                 : (fb.isWood
-                                    ? '<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🪵</span><span>Acabado Madera</span></div>'
+                                    ? '<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🪵</span><span>Madera</span></div>'
                                     : '<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🧵</span><span>Tela / Color</span></div>');
 
                             choiceHtml.push(
@@ -915,7 +917,6 @@
                                             '<div class="inv-fabric-choice-title">' + escapeHtml(fb.label) + '</div>' +
                                             '<div class="inv-fabric-choice-sub">' + escapeHtml(subMeta) + '</div>' +
                                         '</div>' +
-                                        '<span class="inv-fabric-choice-arrow">Piezas →</span>' +
                                     '</div>' +
                                 '</div>'
                             );

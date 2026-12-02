@@ -495,6 +495,9 @@
             if (typeof window.applySuggestedSkuFromInbox === 'function') window.applySuggestedSkuFromInbox(el.getAttribute('data-fid') || '', el.getAttribute('data-suggested-sku') || '', ev);
         } else if (act === 'select-visual') {
             if (typeof window.selectVisualTarget === 'function') window.selectVisualTarget(el.getAttribute('data-visual-key') || '');
+        } else if (act === 'del-visual') {
+            ev.stopPropagation();
+            if (typeof window.deleteVisualTargetByKey === 'function') window.deleteVisualTargetByKey(el.getAttribute('data-visual-key') || '');
         }
     }
 

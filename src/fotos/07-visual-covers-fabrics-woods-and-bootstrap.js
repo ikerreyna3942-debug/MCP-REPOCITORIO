@@ -1273,14 +1273,15 @@
                 : ('<span aria-hidden="true">' + (isFabric ? '🧵' : (isWood ? '🪵' : '🖼️')) + '</span>');
 
             return (
-                '<button type="button" class="visual-target-item' + (active ? ' active' : '') + '" data-visual-key="' + escapeHtml(ovKey) + '" data-fotos-act="select-visual">' +
+                '<div class="visual-target-item' + (active ? ' active' : '') + '" role="button" tabindex="0" data-visual-key="' + escapeHtml(ovKey) + '" data-fotos-act="select-visual">' +
                     '<div class="visual-target-thumb' + (isSwatch ? '' : ' is-cover') + '">' + thumbInner + '</div>' +
                     '<div class="visual-target-info">' +
                         '<div class="visual-target-title">' + escapeHtml(title) + '</div>' +
                         '<div class="visual-target-sub">' + escapeHtml(sub) + '</div>' +
                     '</div>' +
                     '<span class="visual-target-pill ' + (photoUrl ? 'has-photo' : 'no-photo') + '">' + (photoUrl ? 'Foto' : 'Sin foto') + '</span>' +
-                '</button>'
+                    '<button type="button" class="sku-quick-btn is-del" title="Eliminar" aria-label="Eliminar ' + escapeHtml(title) + '" data-fotos-act="del-visual" data-visual-key="' + escapeHtml(ovKey) + '">🗑</button>' +
+                '</div>'
             );
         }).join('');
         if (prevScrollTop > 0) listEl.scrollTop = prevScrollTop;
@@ -2208,6 +2209,13 @@
             renderVisualTargetsList();
             renderVisualTargetStage();
         }
+    };
+
+    window.deleteVisualTargetByKey = function (overrideKey) {
+        const k = cleanStr(overrideKey).toUpperCase();
+        if (!k) return;
+        visualState.selectedOverrideKey = k;
+        return window.deleteSelectedVisualPhotoOverride();
     };
 
     window.deleteSelectedVisualPhotoOverride = async function () {
