@@ -696,6 +696,52 @@
         } catch (e) {}
     }, 1500);
 
+    // Notificaciones nativas del dispositivo (Android, Windows, Mac y PWA iPhone)
+    function requestAppNotificationPermission() {
+        try {
+            if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                Notification.requestPermission().catch(() => {});
+            }
+        } catch (e) {}
+    }
+
+    function showNativeAppNotification(title, body) {
+        try {
+            if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+            const opts = {
+                body: cleanStr(body),
+                icon: './inventario-icon-192.png',
+                badge: './inventario-icon-192.png',
+                vibrate: [140, 60, 140]
+            };
+            if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                navigator.serviceWorker.ready.then((reg) => {
+                    if (reg && typeof reg.showNotification === 'function') {
+                        reg.showNotification(cleanStr(title) || 'CREATA App', opts);
+                    } else {
+                        new Notification(cleanStr(title) || 'CREATA App', opts);
+                    }
+                }).catch(() => {
+                    try { new Notification(cleanStr(title) || 'CREATA App', opts); } catch (e2) {}
+                });
+            } else {
+                new Notification(cleanStr(title) || 'CREATA App', opts);
+            }
+        } catch (e) {}
+    }
+
+    window.addEventListener('message', (ev) => {
+        const d = ev && ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'CREATA_LIVE_ALERT' || d.type === 'CREATA_NATIVE_NOTIFY') {
+            showNativeAppNotification(d.title || 'CREATA App', d.body || d.message || '');
+        }
+    });
+
+    document.addEventListener('click', () => {
+        if (activeSession) requestAppNotificationPermission();
+    }, { once: true });
+
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('./app-creata-sw.js', { scope: './app-creata' }).catch(() => {});

@@ -85,7 +85,7 @@
         <header class="exec-header">
             <div class="exec-header-inner">
                 <div class="brand-cluster">
-                    <img data-creata-logo alt="CREATA" width="87" height="30" decoding="async" fetchpriority="high" class="header-logo">
+                    <img data-creata-logo alt="CREATA" width="87" height="30" decoding="async" fetchpriority="high" class="header-logo" style="cursor:pointer;" title="Ir al Cotizador" onclick="goToCotizadorFromFotosLogo()">
                     <span class="header-divider" aria-hidden="true"></span>
                     <div class="header-titles">
                         <h1>Fotos</h1>
@@ -195,6 +195,18 @@
                                 <button type="button" class="filter-pill active" data-visual-filter="ALL" onclick="setVisualTargetFilter('ALL')">Todos</button>
                                 <button type="button" class="filter-pill" data-visual-filter="NO_PHOTO" onclick="setVisualTargetFilter('NO_PHOTO')">Sin foto</button>
                                 <button type="button" class="filter-pill" data-visual-filter="HAS_PHOTO" onclick="setVisualTargetFilter('HAS_PHOTO')">Con foto</button>
+                            </div>
+
+                            <div id="visualAddCustomSwatchBox" class="visual-add-swatch-row hidden">
+                                <input
+                                    type="text"
+                                    id="visualNewSwatchNameInput"
+                                    class="search-input"
+                                    placeholder="Nueva tela (ej. Lino Arena)..."
+                                    autocomplete="off"
+                                    onkeydown="if(event.key==='Enter'){event.preventDefault();createCustomVisualSwatchTarget();}"
+                                >
+                                <button type="button" id="btnAddCustomSwatch" class="hdr-btn is-accent" onclick="createCustomVisualSwatchTarget()">+ Agregar</button>
                             </div>
 
                             <div id="visualTargetsList" class="sku-list"></div>

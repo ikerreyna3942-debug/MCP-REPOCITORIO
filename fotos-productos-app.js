@@ -9562,6 +9562,8 @@
             String(prod.acabado).split(/\s*[·|\/]\s*/).forEach(addCand);
         }
         addCand(prod.ct);
+        const prodFullName = cleanStr(prod.displayName || prod.colBName || '');
+        if (prodFullName) addCand(prodFullName);
         if (!candidates.length) return null;
 
         // 1) Exact VFAB override key match
@@ -10251,6 +10253,17 @@
         if (galHint) {
             galHint.textContent = '';
             galHint.classList.add('hidden');
+        }
+        const addSwatchBox = document.getElementById('visualAddCustomSwatchBox');
+        const addSwatchInp = document.getElementById('visualNewSwatchNameInput');
+        if (addSwatchBox) {
+            const showAdd = (nextMode === 'FABRIC' || nextMode === 'WOOD');
+            addSwatchBox.classList.toggle('hidden', !showAdd);
+            if (addSwatchInp && showAdd) {
+                addSwatchInp.placeholder = nextMode === 'WOOD'
+                    ? 'Nueva madera (ej. Parota Natural)...'
+                    : 'Nueva tela (ej. Lino Arena)...';
+            }
         }
         if (visSearchInp) {
             visSearchInp.placeholder = nextMode === 'COVER'
@@ -11161,14 +11174,73 @@
         }
     };
 
+    window.createCustomVisualSwatchTarget = function () {
+        const mode = visualState.workMode;
+        if (mode !== 'FABRIC' && mode !== 'WOOD') return;
+        const inp = document.getElementById('visualNewSwatchNameInput');
+        const rawName = cleanStr(inp ? inp.value : '');
+        if (!rawName || rawName.length < 2) {
+            showVisualStageFeedback('Escribe un nombre válido (mínimo 2 caracteres).', false);
+            if (inp) inp.focus();
+            return;
+        }
+        const prefix = mode === 'WOOD' ? 'VWOD:' : 'VFAB:';
+        const overrideKey = compactVisualOverrideKeyFotos(prefix, rawName);
+        if (!overrideKey) {
+            showVisualStageFeedback('Nombre inválido para muestra.', false);
+            return;
+        }
+        const list = mode === 'WOOD' ? visualState.woodTargets : visualState.fabricTargets;
+        let existing = list.find((t) => t && t.overrideKey === overrideKey);
+        if (!existing) {
+            existing = {
+                kind: mode === 'WOOD' ? 'wood' : 'fabric',
+                overrideKey: overrideKey,
+                targetKey: rawName.toUpperCase(),
+                label: rawName.toUpperCase(),
+                category: mode === 'WOOD' ? 'WOOD_SWATCH' : 'FABRIC_SWATCH',
+                sampleCount: 0,
+                isCustom: true,
+                searchBlob: plainVisToken(rawName + ' ' + overrideKey)
+            };
+            list.unshift(existing);
+        }
+        if (inp) inp.value = '';
+        visualState.filterMode = 'ALL';
+        visualState.searchQuery = '';
+        const searchInp = document.getElementById('visualTargetSearchInput');
+        if (searchInp) searchInp.value = '';
+        renderVisualTargetsList();
+        if (typeof window.selectVisualTargetByKey === 'function') {
+            window.selectVisualTargetByKey(overrideKey);
+        } else {
+            visualState.selectedOverrideKey = overrideKey;
+            renderSelectedVisualStage();
+            renderVisualTargetsList();
+        }
+        showVisualStageFeedback('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + escapeHtml(existing.label) + '" lista. Ahora sube o elige su foto.', true);
+    };
+
     window.deleteSelectedVisualPhotoOverride = async function () {
         if (visualState.busy) return;
         const target = getSelectedVisualTargetObj();
         if (!target) return;
         visualState.busy = true;
-        showVisualStageFeedback('Quitando...', true);
+        showVisualStageFeedback('Eliminando...', true);
         try {
             const saveRes = await persistVisualPhotoOverrideFromFotos(target, '', 'DELETE');
+            if (target.isCustom || Number(target.sampleCount || 0) === 0) {
+                const list = target.kind === 'wood'
+                    ? visualState.woodTargets
+                    : (target.kind === 'fabric' ? visualState.fabricTargets : null);
+                if (Array.isArray(list)) {
+                    const idx = list.findIndex((t) => t && t.overrideKey === target.overrideKey);
+                    if (idx !== -1) list.splice(idx, 1);
+                }
+                visualState.selectedOverrideKey = '';
+                renderVisualTargetsList();
+                renderSelectedVisualStage();
+            }
             showVisualStageFeedback(saveRes.ok ? '✅ Eliminada.' : (saveRes.error || 'Eliminada local.'), true);
         } finally {
             visualState.busy = false;
@@ -11431,6 +11503,15 @@
             const stepped = _fotosBackNav.stepBackOnce({ source: 'header_back', silent: false });
             if (stepped && stepped.handled) return;
         }
+        try {
+            const isInEmbed = (window.parent && window.parent !== window) || (window.location.search || '').indexOf('embed=1') !== -1;
+            window.location.href = isInEmbed ? './inventario.html?embed=1' : './inventario.html';
+        } catch (e) {
+            window.location.href = './inventario.html';
+        }
+    };
+
+    window.goToCotizadorFromFotosLogo = function () {
         try {
             const isInEmbed = (window.parent && window.parent !== window) || (window.location.search || '').indexOf('embed=1') !== -1;
             window.location.href = isInEmbed ? './inventario.html?embed=1' : './inventario.html';

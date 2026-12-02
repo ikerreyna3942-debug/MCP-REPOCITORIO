@@ -1,10 +1,11 @@
-const CACHE_NAME = 'creata-app4-shell-v6';
+const CACHE_NAME = 'creata-app4-shell-v7';
 const SHELL_ASSETS = [
   './app-creata.html',
   './app-creata-styles.css',
   './app-creata.js',
   './app-creata-manifest.json',
   './creata-logo.js',
+  './creata-back-nav.js',
   './inventario-icon-192.png',
   './inventario-icon-512.png',
   './inventario-apple-icon.png'
@@ -35,17 +36,33 @@ self.addEventListener('fetch', (event) => {
   if (!req || req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.includes('app-creata')) return;
+  if (!url.pathname.includes('app-creata') && !url.pathname.includes('creata-logo') && !url.pathname.includes('creata-back-nav')) return;
 
+  // Stale-While-Revalidate: apertura instantánea desde caché local + actualización silenciosa en segundo plano
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-        }
-        return res;
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((cached) => {
+        const netPromise = fetch(req)
+          .then((res) => {
+            if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+            return res;
+          })
+          .catch(() => cached);
+        return cached || netPromise;
       })
-      .catch(() => caches.match(req))
+    )
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (let i = 0; i < clientList.length; i++) {
+        const c = clientList[i];
+        if (c && 'focus' in c) return c.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('./app-creata.html');
+    })
   );
 });

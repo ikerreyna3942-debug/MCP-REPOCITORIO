@@ -5709,3 +5709,16 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
     flex: 1 1 auto;
     min-width: 0;
 }
+
+.visual-add-swatch-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.visual-add-swatch-row .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-left: 11px;
+}
