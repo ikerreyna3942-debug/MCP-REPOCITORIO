@@ -1348,6 +1348,7 @@
             erpUserId: meta.erpUserId || pay.erpAdvisorId || '',
             clientName: pay.clientName || '',
             erpStore: pay.erpStore || '',
+            createShareLink: true,
             autoTriggered: false,
             skipBrowserDownload: false,
             triggerBtn: btnEl || document.getElementById('btnDownloadErpPdfModal')
@@ -1764,7 +1765,7 @@
         if (pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {
                 if (navigator.canShare({ files: [pdfFileObj] })) {
-                    await navigator.share({ files: [pdfFileObj], title: snap.pdfFileName || ('Cotización ' + folioTxt) });
+                    await navigator.share({ files: [pdfFileObj] });
                     return true;
                 }
             } catch (eShare) {
@@ -1813,7 +1814,7 @@
                     try { pendingWaWin.opener = null; } catch (eOp) {}
                     try {
                         if (pendingWaWin.document) {
-                            pendingWaWin.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Enviando cotización por WhatsApp...</title></head><body style="font-family:sans-serif;padding:24px;color:#252C32;font-size:13px;">Preparando PDF de cotización y abriendo WhatsApp del cliente...</body></html>');
+                            pendingWaWin.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Abriendo WhatsApp...</title></head><body style="font-family:sans-serif;padding:24px;color:#252C32;font-size:13px;">Adjuntando documento PDF...</body></html>');
                             pendingWaWin.document.close();
                         }
                     } catch (eDoc) {}
@@ -1872,8 +1873,9 @@
 
         const pdfShareUrl = cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) ||
             buildShareableQuoteDocumentUrl(payload, metaObj, cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl));
-        const waText = 'Hola ' + cliName + ', te compartimos tu cotización *' + folioTxt + '* de *CREATA Muebles*.\n📄 PDF de cotización: ' + pdfShareUrl;
-        const waUrl = 'https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(waText);
+        const waUrl = pdfShareUrl
+            ? ('https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(pdfShareUrl))
+            : ('https://wa.me/52' + phone10);
 
         const isTouchMobile = (typeof window !== 'undefined') && (window.innerWidth < 1024) && ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
         if (!isTouchMobile && snap.pdfBase64 && !snap.autoDownloadedForWa) {

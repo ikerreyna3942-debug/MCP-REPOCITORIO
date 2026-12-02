@@ -1036,10 +1036,10 @@ test('6) Quote Accepted Modal & WhatsApp PDF Send: removes phone input & Vista C
   assert.ok(pdfFetchCount >= 1, 'Must verify/fetch official PDF before opening WhatsApp');
   assert.equal(clientSearchCount, 1, 'Must look up client registered phone from S Mueblería when not already in draft');
   assert.equal(envAutoPhone.openedUrls[0].replaced, true, 'Pre-opened popup must be redirected via location.replace to WhatsApp');
-  assert.match(envAutoPhone.openedUrls[0].url, /^https:\/\/wa\.me\/529984456677\?text=/, 'WhatsApp URL must target +52 registered client number');
-  assert.ok(
-    decodeURIComponent(envAutoPhone.openedUrls[0].url).includes('https://drive.google.com/file/d/pdfDrive5500/view?usp=sharing'),
-    'WhatsApp message must attach the official Drive PDF link'
+  assert.equal(
+    envAutoPhone.openedUrls[0].url,
+    'https://wa.me/529984456677?text=' + encodeURIComponent('https://drive.google.com/file/d/pdfDrive5500/view?usp=sharing'),
+    'WhatsApp URL must send ONLY the official PDF document URL with zero greeting or extra text'
   );
 
   // 6B. Client without any registered phone -> closes pre-opened popup cleanly and shows clear status warning (never calls window.prompt)
@@ -1079,7 +1079,7 @@ test('6) Quote Accepted Modal & WhatsApp PDF Send: removes phone input & Vista C
   assert.equal(envNoPhone.openedUrls[0].closed, true, 'Must close pre-opened window if client has no registered phone');
   assert.match(envNoPhone.byId.get('quoteAcceptedPdfStatus').innerHTML, /no tiene un número de WhatsApp registrado/i);
 
-  // 6C. Mobile with registered phone already selected on client & PDF preloaded -> opens client WhatsApp directly in 1 tap with PDF link
+  // 6C. Mobile with registered phone already selected on client & PDF preloaded -> opens client WhatsApp directly in 1 tap with ONLY PDF link
   const envMobileDirect = await bootCotizacionFrontend({
     innerWidth: 390,
     maxTouchPoints: 5,
@@ -1124,8 +1124,11 @@ test('6) Quote Accepted Modal & WhatsApp PDF Send: removes phone input & Vista C
   const directRes = await envMobileDirect.win.sendAcceptedQuoteToClientWhatsApp();
   assert.equal(directRes, true);
   assert.equal(envMobileDirect.openedUrls.length, 1);
-  assert.match(envMobileDirect.openedUrls[0].url, /^https:\/\/wa\.me\/529981112233\?text=/);
-  assert.ok(decodeURIComponent(envMobileDirect.openedUrls[0].url).includes('https://drive.google.com/file/d/pdfDrive5501/view?usp=sharing'));
+  assert.equal(
+    envMobileDirect.openedUrls[0].url,
+    'https://wa.me/529981112233?text=' + encodeURIComponent('https://drive.google.com/file/d/pdfDrive5501/view?usp=sharing'),
+    'Mobile WhatsApp URL must send ONLY the PDF document link with zero greeting or message'
+  );
 });
 
 test('7) "Editar" button beside "Descargar PDF" in Generated PDFs list: loads quote partidas, enforces user discount cap & RBAC, allows adding/removing items, and updates ERP + Sheets', async () => {
