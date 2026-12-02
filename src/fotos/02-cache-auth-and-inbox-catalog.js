@@ -1485,22 +1485,51 @@
             });
         }
 
+        // 3b) Portadas (VCOV:), Telas (VFAB:) y Maderas (VWOD:) visibles en la app de Cotización
+        try {
+            const visMap = (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) ? visualState.overridesMap : {};
+            const defWoods = (typeof DEFAULT_WOOD_SWATCHES_FOTOS !== 'undefined' && DEFAULT_WOOD_SWATCHES_FOTOS) ? DEFAULT_WOOD_SWATCHES_FOTOS : {};
+            const visualKeys = new Set(Object.keys(visMap).concat(Object.keys(defWoods)));
+            visualKeys.forEach((rk) => {
+                const uk = cleanStr(rk).toUpperCase();
+                if (!/^V(?:COV|FAB|WOD):/i.test(uk)) return;
+                const ov = Object.prototype.hasOwnProperty.call(visMap, uk) ? visMap[uk] : (defWoods[uk] || null);
+                if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                const vUrl = cleanStr(ov.note);
+                if (!vUrl || (!/^https?:\/\//i.test(vUrl) && !/^data:image\//i.test(vUrl))) return;
+                const vFid = extractDriveFileId(vUrl);
+                if (!vFid || delFileMap[vFid]) return;
+                const key = uk + '::' + vFid;
+                if (seenKey.has(key)) return;
+                seenKey.add(key);
+                const isFab = uk.indexOf('VFAB:') === 0;
+                const isWood = uk.indexOf('VWOD:') === 0;
+                const kindLabel = isFab ? '🧵 Tela' : (isWood ? '🪵 Madera' : '🖼️ Portada');
+                const rawName = cleanStr(ov.name || uk.slice(5));
+                const dispName = (isWood && typeof splitWoodNameAndProvidersFotos === 'function')
+                    ? (splitWoodNameAndProvidersFotos(rawName).displayName || rawName)
+                    : rawName;
+                const fileName = cleanStr(fileNameMap[vFid] || '');
+                items.push({
+                    id: vFid,
+                    sku: uk,
+                    name: dispName,
+                    fileName: fileName,
+                    viewUrl: vUrl,
+                    localDataUrl: '',
+                    destFolderName: kindLabel,
+                    shortFolder: kindLabel,
+                    targetKind: isFab ? 'TELA' : (isWood ? 'MADERA' : 'PORTADA'),
+                    rowNumber: null,
+                    fromLoaded: true,
+                    _searchNorm: normalizeSearchText(uk + ' ' + dispName + ' ' + fileName + ' ' + kindLabel)
+                });
+            });
+        } catch (eVisLoaded) {}
+
         // 4) Archivos directos en carpetas del proyecto (CATEGORIAS MUEBLES Y ACCESORIOS / FOTOS NUEVAS CARGADO)
         //    que NO se están visualizando en la app (ni en ningún SKU, ni en Portadas, Telas o Maderas) -> pestaña "No cargadas"
         const seenFileOnly = new Set(items.map((it) => it.id));
-        try {
-            const visMap = (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) ? visualState.overridesMap : null;
-            if (visMap) {
-                Object.keys(visMap).forEach((vk) => {
-                    const ov = visMap[vk];
-                    if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
-                    const vUrl = cleanStr(ov.note);
-                    if (!vUrl) return;
-                    const vFid = extractDriveFileId(vUrl);
-                    if (vFid) seenFileOnly.add(vFid);
-                });
-            }
-        } catch (eVis) {}
         const liveLoadedDrive = Array.isArray(state.loadedDriveFiles) ? state.loadedDriveFiles : [];
         for (let d = 0; d < liveLoadedDrive.length; d++) {
             const df = liveLoadedDrive[d];

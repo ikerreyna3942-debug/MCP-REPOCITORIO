@@ -408,6 +408,7 @@
         const btnClearSku = document.getElementById('btnClearSelectedSku');
         const autoDestPill = document.getElementById('autoDestFolderPill');
         const linkedFabricChip = document.getElementById('skuLinkedFabricChip');
+        const linkedWoodChip = document.getElementById('skuLinkedWoodChip');
         const colASku = document.getElementById('selColASku');
         const colBName = document.getElementById('selColBName');
         const catLabel = document.getElementById('selCategoryLabel');
@@ -439,6 +440,10 @@
             if (linkedFabricChip) {
                 linkedFabricChip.classList.add('hidden');
                 linkedFabricChip.innerHTML = '';
+            }
+            if (linkedWoodChip) {
+                linkedWoodChip.classList.add('hidden');
+                linkedWoodChip.innerHTML = '';
             }
             if (colASku) colASku.textContent = '—';
             if (colBName) colBName.textContent = '—';
@@ -488,33 +493,24 @@
         if (quickSkuEl) quickSkuEl.textContent = prod.sku;
         if (quickCatEl) quickCatEl.textContent = shortCatName;
 
+        const buildLinkedSwatchImgHtml = (url, withLightboxAttr) => {
+            const swThumb = resolveVisualThumbSrcInFotos(url, 140);
+            const swFull = resolveVisualThumbSrcInFotos(url, 900);
+            const swFid = extractDriveFileId(url);
+            return '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="" referrerpolicy="no-referrer" ' +
+                'data-drive-id="' + escapeHtml(swFid) + '"' +
+                (withLightboxAttr ? (' data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(swFull) + '"') : '') +
+                ' onerror="handlePhotoImgError(this)">';
+        };
+
         if (linkedFabricChip) {
-            const buildLinkedSwatchImgHtml = (url, withLightboxAttr) => {
-                const swThumb = resolveVisualThumbSrcInFotos(url, 140);
-                const swFull = resolveVisualThumbSrcInFotos(url, 900);
-                const swFid = extractDriveFileId(url);
-                return '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="" referrerpolicy="no-referrer" ' +
-                    'data-drive-id="' + escapeHtml(swFid) + '"' +
-                    (withLightboxAttr ? (' data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(swFull) + '"') : '') +
-                    ' onerror="handlePhotoImgError(this)">';
-            };
             const matchedFab = (typeof findMatchingUploadedFabricForProduct === 'function')
                 ? findMatchingUploadedFabricForProduct(prod)
-                : null;
-            const matchedWood = (!matchedFab && !prod._fabricSwatchKey && typeof findMatchingUploadedWoodForProduct === 'function')
-                ? findMatchingUploadedWoodForProduct(prod)
                 : null;
             const fabEntries = (typeof getUploadedFabricEntriesInFotos === 'function')
                 ? getUploadedFabricEntriesInFotos().slice().sort((a, b) => a.label.localeCompare(b.label))
                 : [];
-            if (matchedWood && matchedWood.url) {
-                const swFull = resolveVisualThumbSrcInFotos(matchedWood.url, 900);
-                linkedFabricChip.innerHTML =
-                    buildLinkedSwatchImgHtml(matchedWood.url, false) +
-                    '<span>🪵 ' + escapeHtml(matchedWood.label) + '</span>';
-                linkedFabricChip.onclick = function () { openPhotoLightbox(swFull); };
-                linkedFabricChip.classList.remove('hidden');
-            } else if (fabEntries.length || (matchedFab && matchedFab.url)) {
+            if (fabEntries.length || (matchedFab && matchedFab.url)) {
                 const explicitKey = cleanStr(prod._fabricSwatchKey || '').toUpperCase();
                 let autoFab = matchedFab;
                 if (explicitKey && typeof findMatchingUploadedFabricForProduct === 'function') {
@@ -525,11 +521,14 @@
                 }
                 const autoLabel = (autoFab && autoFab.label)
                     ? ('🧵 Auto: ' + autoFab.label)
-                    : '🧵 Seleccionar tela...';
-                const optsHtml = ['<option value="">' + escapeHtml(autoLabel) + '</option>'];
+                    : '🧵 Sin tela';
+                const optsHtml = [
+                    '<option value=""' + (!explicitKey ? ' selected' : '') + '>' + escapeHtml(autoLabel) + '</option>',
+                    '<option value="__NONE__"' + (explicitKey === '__NONE__' ? ' selected' : '') + '>🧵 ✕ Sin tela</option>'
+                ];
                 for (let fIdx = 0; fIdx < fabEntries.length; fIdx++) {
                     const fe = fabEntries[fIdx];
-                    const isSel = explicitKey ? (fe.overrideKey === explicitKey) : false;
+                    const isSel = explicitKey === fe.overrideKey;
                     optsHtml.push('<option value="' + escapeHtml(fe.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🧵 ' + escapeHtml(fe.label) + '</option>');
                 }
                 const thumbHtml = (matchedFab && matchedFab.url) ? buildLinkedSwatchImgHtml(matchedFab.url, true) : '';
@@ -544,6 +543,50 @@
                 linkedFabricChip.classList.add('hidden');
                 linkedFabricChip.innerHTML = '';
                 linkedFabricChip.onclick = null;
+            }
+        }
+
+        if (linkedWoodChip) {
+            const matchedWood = (typeof findMatchingUploadedWoodForProduct === 'function')
+                ? findMatchingUploadedWoodForProduct(prod)
+                : null;
+            const woodEntries = (typeof getSelectableWoodEntriesInFotos === 'function')
+                ? getSelectableWoodEntriesInFotos()
+                : [];
+            if (woodEntries.length || (matchedWood && matchedWood.url)) {
+                const explicitWk = cleanStr(prod._woodSwatchKey || '').toUpperCase();
+                let autoWood = matchedWood;
+                if (explicitWk && typeof findMatchingUploadedWoodForProduct === 'function') {
+                    const prevWk = prod._woodSwatchKey;
+                    prod._woodSwatchKey = '';
+                    autoWood = findMatchingUploadedWoodForProduct(prod);
+                    prod._woodSwatchKey = prevWk;
+                }
+                const autoWLabel = (autoWood && autoWood.label)
+                    ? ('🪵 Auto: ' + autoWood.label)
+                    : '🪵 Sin madera';
+                const wOptsHtml = [
+                    '<option value=""' + (!explicitWk ? ' selected' : '') + '>' + escapeHtml(autoWLabel) + '</option>',
+                    '<option value="__NONE__"' + (explicitWk === '__NONE__' ? ' selected' : '') + '>🪵 ✕ Sin madera</option>'
+                ];
+                for (let wIdx = 0; wIdx < woodEntries.length; wIdx++) {
+                    const we = woodEntries[wIdx];
+                    const isSel = explicitWk === we.overrideKey;
+                    const optLbl = we.providersText ? (we.label + ' (' + we.providersText + ')') : we.label;
+                    wOptsHtml.push('<option value="' + escapeHtml(we.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🪵 ' + escapeHtml(optLbl) + '</option>');
+                }
+                const wThumbHtml = (matchedWood && matchedWood.url) ? buildLinkedSwatchImgHtml(matchedWood.url, true) : '';
+                linkedWoodChip.innerHTML =
+                    wThumbHtml +
+                    '<select id="skuWoodAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar madera asignada" onchange="assignWoodSwatchToSelectedProduct(this.value)">' +
+                        wOptsHtml.join('') +
+                    '</select>';
+                linkedWoodChip.onclick = null;
+                linkedWoodChip.classList.remove('hidden');
+            } else {
+                linkedWoodChip.classList.add('hidden');
+                linkedWoodChip.innerHTML = '';
+                linkedWoodChip.onclick = null;
             }
         }
 

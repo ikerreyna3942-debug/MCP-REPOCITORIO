@@ -292,6 +292,7 @@
 
     function findMatchingUploadedFabricForProduct(prod) {
         if (!prod) return null;
+        if (prod._fabricSwatchKey === '__NONE__') return null;
         if (prod._fabricSwatchKey) {
             const explicitUrl = getVisualOverridePhotoUrlInFotos(prod._fabricSwatchKey);
             if (explicitUrl) {
@@ -451,6 +452,7 @@
 
     function findMatchingUploadedWoodForProduct(prod) {
         if (!prod) return null;
+        if (prod._woodSwatchKey === '__NONE__') return null;
         if (prod._woodSwatchKey) {
             const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
             if (explicitWoodUrl) {
@@ -1220,6 +1222,9 @@
         const qNorm = normalizeSearchText(visualState.searchQuery || '');
 
         const filtered = rawList.filter((item) => {
+            const ovKeyItem = String((item && item.overrideKey) || '').trim().toUpperCase();
+            const ovItem = (ovKeyItem && visualState && visualState.overridesMap) ? visualState.overridesMap[ovKeyItem] : null;
+            if (ovItem && ovItem.status === 'ELIMINADO') return false;
             const hasPhoto = !!getVisualOverridePhotoUrlInFotos(item.overrideKey);
             if (visualState.filterMode === 'HAS_PHOTO' && !hasPhoto) return false;
             if (visualState.filterMode === 'NO_PHOTO' && hasPhoto) return false;
@@ -1405,7 +1410,7 @@
                 };
             }
         }
-        if (delBtn) delBtn.classList.toggle('hidden', !curUrl);
+        if (delBtn) delBtn.classList.remove('hidden');
         if (urlInp) urlInp.value = curUrl || '';
         if (!skipGallerySync) syncVisualStageSelectedGalleryPreview();
     }
@@ -2208,32 +2213,98 @@
     window.deleteSelectedVisualPhotoOverride = async function () {
         if (visualState.busy) return;
         const target = getSelectedVisualTargetObj();
-        if (!target) return;
+        if (!target || !target.overrideKey) return;
+        const ovKey = String(target.overrideKey).trim().toUpperCase();
+        const isWood = visualState.workMode === 'WOOD' || ovKey.indexOf('VWOD:') === 0;
+        const isFabric = visualState.workMode === 'FABRIC' || ovKey.indexOf('VFAB:') === 0;
+        const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+        const dispLabel = getVisualTargetDisplayNameInFotos(target, isFabric || isWood);
+
         visualState.busy = true;
         showVisualStageFeedback('Eliminando...', true);
         try {
-            const saveRes = await persistVisualPhotoOverrideFromFotos(target, '', 'DELETE');
-            if (target.isCustom || Number(target.modelCount || 0) === 0) {
-                const list = target.kind === 'wood'
-                    ? visualState.woods
-                    : (target.kind === 'fabric' ? visualState.fabrics : null);
-                if (Array.isArray(list)) {
-                    const idx = list.findIndex((t) => t && t.overrideKey === target.overrideKey);
-                    if (idx !== -1) list.splice(idx, 1);
-                }
-                visualState.selectedOverrideKey = '';
-                renderVisualTargetsList();
-                renderVisualTargetStage();
+            const elimOverride = {
+                sku: ovKey,
+                status: 'ELIMINADO',
+                name: cleanStr(dispLabel).slice(0, 140),
+                category: categoryTag,
+                price: null,
+                note: '',
+                updatedBy: (state.ownerSession && state.ownerSession.correo) || OWNER_EMAIL,
+                updatedAt: new Date().toLocaleString('es-MX')
+            };
+            if (!visualState.overridesMap) visualState.overridesMap = {};
+            visualState.overridesMap[ovKey] = elimOverride;
+            saveVisualOverridesToLocalStorage();
+
+            const list = isWood
+                ? visualState.woods
+                : (isFabric ? visualState.fabrics : visualState.covers);
+            if (Array.isArray(list)) {
+                const idx = list.findIndex((t) => t && String(t.overrideKey || '').toUpperCase() === ovKey);
+                if (idx !== -1) list.splice(idx, 1);
             }
-            showVisualStageFeedback(saveRes.ok ? '✅ Eliminada.' : (saveRes.error || 'Eliminada local.'), true);
+            visualState.selectedOverrideKey = '';
+            invalidateLoadedPhotosCache();
+            renderVisualTargetsList();
+            renderVisualTargetStage();
+            if (state.galleryMode === 'LOADED' || state.galleryMode === 'UNLOADED') {
+                renderInboxGallery();
+            }
+
+            const auth = buildOwnerAuthPayload();
+            const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
+                sku: ovKey,
+                op: 'SAVE',
+                status: 'ELIMINADO',
+                name: elimOverride.name,
+                category: categoryTag,
+                note: ''
+            }), 18000);
+            showVisualStageFeedback((res && res.ok) ? '✅ Eliminado.' : '⚠️ Eliminado local.', true);
+        } catch (err) {
+            showVisualStageFeedback('⚠️ Eliminado local.', true);
         } finally {
             visualState.busy = false;
             syncVisualStageSelectedGalleryPreview();
         }
     };
 
+    function getSelectableWoodEntriesInFotos() {
+        const byKey = new Map();
+        const add = (k, rawName, url) => {
+            const uk = cleanStr(k).toUpperCase();
+            if (!uk || uk.indexOf('VWOD:') !== 0 || !url) return;
+            const parsed = splitWoodNameAndProvidersFotos(rawName || uk.slice(5));
+            byKey.set(uk, {
+                overrideKey: uk,
+                label: parsed.displayName || cleanStr(rawName || uk.slice(5)).toUpperCase(),
+                providersText: parsed.providersText || '',
+                url: url
+            });
+        };
+        const map = (visualState && visualState.overridesMap) || {};
+        Object.keys(DEFAULT_WOOD_SWATCHES_FOTOS || {}).forEach((dk) => {
+            const ov = Object.prototype.hasOwnProperty.call(map, dk) ? map[dk] : null;
+            if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) return;
+            const src = (ov && cleanStr(ov.note)) ? ov : DEFAULT_WOOD_SWATCHES_FOTOS[dk];
+            if (src && src.note) add(dk, (ov && cleanStr(ov.name)) ? ov.name : src.name, src.note);
+        });
+        Object.keys(map).forEach((rk) => {
+            const k = cleanStr(rk).toUpperCase();
+            if (k.indexOf('VWOD:') !== 0 || byKey.has(k)) return;
+            const e = map[rk];
+            if (!e || e.status === 'ELIMINADO' || e.status === 'ARCHIVADO') return;
+            const u = cleanStr(e.note);
+            if (u && (/^https?:\/\//i.test(u) || /^data:image\//i.test(u))) {
+                add(k, e.name || k.slice(5), u);
+            }
+        });
+        return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label) || a.providersText.localeCompare(b.providersText));
+    }
+
     // ========================================================================
-    // ASIGNACIÓN DIRECTA DE TELA AL PRODUCTO (RESPETANDO ANÁLISIS AUTOMÁTICO)
+    // ASIGNACIÓN DIRECTA DE TELA Y MADERA AL PRODUCTO (RESPETANDO ANÁLISIS AUTOMÁTICO)
     // ========================================================================
     function parseProductInfoOverrideNoteFotos(noteRaw) {
         const s = cleanStr(noteRaw);
@@ -2280,19 +2351,19 @@
         return prod;
     }
 
-    window.assignFabricSwatchToSelectedProduct = async function (swatchKeyRaw) {
+    async function assignSwatchFieldToSelectedProduct(fieldKey, swatchKeyRaw, labelEs) {
         const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
         if (!prod || !prod.sku) return;
         const skuKey = cleanStr(prod.sku).toUpperCase();
-        const nextFk = cleanStr(swatchKeyRaw).toUpperCase();
+        const nextKey = cleanStr(swatchKeyRaw).toUpperCase();
 
         const prevOvr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || {};
         const prevInfo = parseProductInfoOverrideNoteFotos(prevOvr.note) || {};
         const nextInfo = Object.assign({}, prevInfo);
-        if (nextFk) {
-            nextInfo.fk = nextFk;
+        if (nextKey) {
+            nextInfo[fieldKey] = nextKey;
         } else {
-            delete nextInfo.fk;
+            delete nextInfo[fieldKey];
         }
         const notePayload = Object.keys(nextInfo).length ? ('INFO_JSON:' + JSON.stringify(nextInfo)) : '';
 
@@ -2319,7 +2390,10 @@
             if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
         } catch (eMsg) {}
 
-        showAssignFeedback(nextFk ? '⏳ Asignando tela...' : '⏳ Regresando a tela automática...', true);
+        const pendingMsg = nextKey === '__NONE__'
+            ? ('⏳ Quitando ' + labelEs + '...')
+            : (nextKey ? ('⏳ Asignando ' + labelEs + '...') : ('⏳ Regresando a ' + labelEs + ' automática...'));
+        showAssignFeedback(pendingMsg, true);
         try {
             const auth = buildOwnerAuthPayload();
             const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
@@ -2333,13 +2407,24 @@
                     visualState.overridesMap[skuKey] = res.override;
                     saveVisualOverridesToLocalStorage();
                 }
-                showAssignFeedback(nextFk ? '✅ Tela asignada.' : '✅ Tela en modo automático.', true);
+                const okMsg = nextKey === '__NONE__'
+                    ? ('✅ Sin ' + labelEs + ' en Cotización.')
+                    : (nextKey ? ('✅ ' + labelEs.charAt(0).toUpperCase() + labelEs.slice(1) + ' asignada.') : ('✅ ' + labelEs.charAt(0).toUpperCase() + labelEs.slice(1) + ' en modo automático.'));
+                showAssignFeedback(okMsg, true);
             } else {
                 showAssignFeedback('⚠️ Guardado local (' + ((res && res.error) || 'sin conexión') + ').', true);
             }
         } catch (e) {
             showAssignFeedback('⚠️ Guardado local.', true);
         }
+    }
+
+    window.assignFabricSwatchToSelectedProduct = function (swatchKeyRaw) {
+        return assignSwatchFieldToSelectedProduct('fk', swatchKeyRaw, 'tela');
+    };
+
+    window.assignWoodSwatchToSelectedProduct = function (swatchKeyRaw) {
+        return assignSwatchFieldToSelectedProduct('wk', swatchKeyRaw, 'madera');
     };
 
     window.handleFotosHeaderBack = function () {

@@ -3276,6 +3276,7 @@
 
     function findMatchingFabricSwatchForItem(it, groupObj) {
         if (!it) return null;
+        if (it._fabricSwatchKey === '__NONE__') return null;
         if (it._fabricSwatchKey) {
             const explicitUrl = getVisualOverridePhotoUrl(it._fabricSwatchKey);
             if (explicitUrl) {
@@ -3605,6 +3606,7 @@
 
     function findMatchingWoodSwatchForItem(it, groupObj) {
         if (!it) return null;
+        if (it._woodSwatchKey === '__NONE__') return null;
         if (it._woodSwatchKey) {
             const explicitWoodUrl = getVisualOverridePhotoUrl(it._woodSwatchKey);
             if (explicitWoodUrl) {
