@@ -738,7 +738,7 @@
                 });
             }
             const fRec = fabricsMap.get(fabOvKey);
-            fRec.moduleCount++;
+            if (modelKey) fRec.moduleCount++;
             if (modelKey && !fRec._models.has(modelKey)) {
                 fRec._models.add(modelKey);
                 fRec.modelCount++;
@@ -746,6 +746,27 @@
             }
             return fab;
         };
+
+        // Pre-sembrar cualquier tela personalizada VFAB: guardada en la nube (_INV_PRODUCT_OVERRIDES)
+        Object.keys(ovMapNow).forEach((ok) => {
+            const ku = String(ok || '').trim().toUpperCase();
+            if (ku.indexOf('VFAB:') !== 0) return;
+            const ov = ovMapNow[ok];
+            if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+            const lbl = cleanStr(ov.name || ku.slice(5)).toUpperCase();
+            if (!lbl || fabricsMap.has(ku)) return;
+            fabricsMap.set(ku, {
+                fabricKey: lbl,
+                overrideKey: ku,
+                label: lbl,
+                colorHint: '',
+                modelCount: 0,
+                moduleCount: 0,
+                sampleModels: [],
+                isCustom: true,
+                _models: new Set()
+            });
+        });
 
         for (let i = 0; i < sourceList.length; i++) {
             const it = sourceList[i];
@@ -1960,17 +1981,25 @@
             showVisualStageFeedback('Nombre inválido para muestra.', false);
             return;
         }
-        const list = mode === 'WOOD' ? visualState.woodTargets : visualState.fabricTargets;
+        if (!Array.isArray(visualState.fabrics)) visualState.fabrics = [];
+        if (!Array.isArray(visualState.woods)) visualState.woods = [];
+        const list = mode === 'WOOD' ? visualState.woods : visualState.fabrics;
         let existing = list.find((t) => t && t.overrideKey === overrideKey);
         if (!existing) {
+            const cleanUpper = rawName.toUpperCase();
             existing = {
                 kind: mode === 'WOOD' ? 'wood' : 'fabric',
                 overrideKey: overrideKey,
-                targetKey: rawName.toUpperCase(),
-                label: rawName.toUpperCase(),
+                targetKey: cleanUpper,
+                fabricKey: mode === 'FABRIC' ? cleanUpper : '',
+                woodKey: mode === 'WOOD' ? cleanUpper : '',
+                label: cleanUpper,
                 category: mode === 'WOOD' ? 'WOOD_SWATCH' : 'FABRIC_SWATCH',
-                sampleCount: 0,
+                modelCount: 0,
+                moduleCount: 0,
+                sampleModels: [],
                 isCustom: true,
+                searchText: plainVisToken(rawName + ' ' + overrideKey),
                 searchBlob: plainVisToken(rawName + ' ' + overrideKey)
             };
             list.unshift(existing);
@@ -1980,15 +2009,13 @@
         visualState.searchQuery = '';
         const searchInp = document.getElementById('visualTargetSearchInput');
         if (searchInp) searchInp.value = '';
+        visualState.selectedOverrideKey = overrideKey;
         renderVisualTargetsList();
-        if (typeof window.selectVisualTargetByKey === 'function') {
-            window.selectVisualTargetByKey(overrideKey);
-        } else {
-            visualState.selectedOverrideKey = overrideKey;
-            renderSelectedVisualStage();
-            renderVisualTargetsList();
+        renderSelectedVisualStage();
+        if (typeof window.selectVisualTarget === 'function') {
+            window.selectVisualTarget(overrideKey);
         }
-        showVisualStageFeedback('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + escapeHtml(existing.label) + '" lista. Ahora sube o elige su foto.', true);
+        showVisualStageFeedback('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + escapeHtml(existing.label) + '" agregada. Ahora sube o arrastra su foto.', true);
     };
 
     window.deleteSelectedVisualPhotoOverride = async function () {
@@ -1999,10 +2026,10 @@
         showVisualStageFeedback('Eliminando...', true);
         try {
             const saveRes = await persistVisualPhotoOverrideFromFotos(target, '', 'DELETE');
-            if (target.isCustom || Number(target.sampleCount || 0) === 0) {
+            if (target.isCustom || Number(target.modelCount || 0) === 0) {
                 const list = target.kind === 'wood'
-                    ? visualState.woodTargets
-                    : (target.kind === 'fabric' ? visualState.fabricTargets : null);
+                    ? visualState.woods
+                    : (target.kind === 'fabric' ? visualState.fabrics : null);
                 if (Array.isArray(list)) {
                     const idx = list.findIndex((t) => t && t.overrideKey === target.overrideKey);
                     if (idx !== -1) list.splice(idx, 1);
