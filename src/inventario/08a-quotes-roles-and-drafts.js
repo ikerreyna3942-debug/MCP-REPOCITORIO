@@ -766,7 +766,10 @@
         const p = String(puestoRaw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
         const isAdmin = !!(sess && sess.isAdmin) || /ADMINISTRADOR/.test(p);
         const isManager = isAdmin || /GERENTE|\bSUB/.test(p);
-        const sheetPct = sess ? parseDiscountPctCell(sess.maxDiscountPct) : null;
+        const rawSessDisc = sess
+            ? (sess.maxDiscountPct !== undefined && sess.maxDiscountPct !== null ? sess.maxDiscountPct : sess.descuentoMaxPct)
+            : null;
+        const sheetPct = rawSessDisc !== null && rawSessDisc !== undefined ? parseDiscountPctCell(rawSessDisc) : null;
         const promoActive = isAdvisorDiscount30Active();
         const advisorDefaultPct = getEffectiveAdvisorMaxDiscountPct();
 

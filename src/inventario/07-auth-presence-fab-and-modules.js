@@ -2411,8 +2411,10 @@
         }
     }
 
+    let pendingReauthActionCallback = null;
     function promptSessionReauth(reasonMsg, retrySendFlag) {
         pendingQuoteRetrySendToErp = (typeof retrySendFlag === 'boolean') ? retrySendFlag : null;
+        pendingReauthActionCallback = (typeof retrySendFlag === 'function') ? retrySendFlag : null;
         const modal = document.getElementById('authModal');
         const emInp = document.getElementById('authEmailInput');
         const keyInp = document.getElementById('authKeyInput');
@@ -2430,6 +2432,7 @@
         }
         if (keyInp) setTimeout(() => keyInp.focus(), 60);
     }
+    window.promptSessionReauth = promptSessionReauth;
 
     function renderBranchChoicesStep(locations, subtitleText) {
         const subEl = document.getElementById('authBranchSubtitle');
@@ -2627,6 +2630,13 @@
         sendInvPresenceHeartbeat(sessionObj, true);
         if (!sessionObj.isGuest) {
             refreshMyLiveQuotesInfo();
+        }
+
+        if (!sessionObj.isGuest && pendingReauthActionCallback) {
+            const cb = pendingReauthActionCallback;
+            pendingReauthActionCallback = null;
+            try { cb(); } catch (eReauthCb) {}
+            return;
         }
 
         if (!sessionObj.isGuest && pendingPdfDownloadRetryOpts) {

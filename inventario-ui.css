@@ -73,12 +73,14 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: pan-x pan-y;
+  overflow-x: hidden;
   overflow-x: clip;
   background-color: var(--inv-bg);
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
   min-height: 100dvh;
   background-color: var(--inv-bg);
   color: var(--inv-ink);
@@ -86,6 +88,7 @@ body {
   font-variant-numeric: lining-nums;
   -webkit-font-smoothing: antialiased;
   touch-action: pan-x pan-y;
+  overflow-x: hidden;
   overflow-x: clip;
 }
 
@@ -1453,6 +1456,7 @@ main#invMainView.inv-main {
   inset: 0;
   z-index: 39;
   background-color: rgba(26, 24, 22, 0.24);
+  -webkit-backdrop-filter: blur(1px);
   backdrop-filter: blur(1px);
 }
 
@@ -1674,6 +1678,7 @@ main#invMainView.inv-main {
   inset: 0;
   z-index: 60;
   background-color: rgba(26, 24, 22, 0.62);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   display: none;
   align-items: center;
@@ -1692,6 +1697,7 @@ main#invMainView.inv-main {
 
 .modal-backdrop .inv-modal-card {
   width: 100%;
+  max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   background-color: var(--inv-surface);
@@ -4916,9 +4922,15 @@ button, a, input, select, textarea {
   border-top: 1px solid #E6E1D8;
   background: #FFFFFF;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+#priceCalculatorModal #btnCalcCreateQuote:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 #priceCalculatorModal .inv-calc-add-btn:active,

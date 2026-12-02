@@ -558,6 +558,10 @@ function doPost(e) {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_photo', maxHits: 40, windowSec: 60 });
       if (!gate.ok) {
         if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        const tokInfo = verifyInvAuthToken_(extractAuthTokenFromRequest_(e, body));
+        if (!tokInfo || !tokInfo.email) {
+          return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para subir fotografías.' });
+        }
         return jsonResponse_({ ok: false, forbidden: true, error: 'Solo usuarios autorizados pueden subir fotografías.' });
       }
       return jsonResponse_(handleInvUploadProductPhoto_(body));

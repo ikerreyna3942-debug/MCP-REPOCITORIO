@@ -964,9 +964,6 @@ function handleInvSubmitQuote_(body) {
     if (!items.length) {
       return { ok: false, error: 'Agrega al menos un producto a la cotización.' };
     }
-    if (items.length > 15) {
-      return { ok: false, error: 'La plantilla admite máximo 15 partidas por cotización (tienes ' + items.length + ').' };
-    }
 
     // Administradores (con VER_CAMBIAR_TIENDA activo) pueden emitir y supervisar en cualquier tienda/bodega;
     // Asesores y Gerentes quedan bloqueados estrictamente a la tienda/proyecto de su cuenta en sesión.
@@ -1175,8 +1172,9 @@ function handleInvSubmitQuote_(body) {
     // 4) Resolver IdProducto y precios reales para enviar EN VIVO directo a S Mueblería WCF
     //    (y respaldo automático por cola en plantilla!K5 si la sesión caché en Drive requiere renovación)
     const catalogMap = readPlantillaProductCatalogMap_(sh);
+    const previewSheetCount = Math.min(items.length, 15);
     let needSheetFormulaRead = false;
-    for (let i = 0; i < items.length; i++) {
+    for (let i = 0; i < previewSheetCount; i++) {
       const skuCheck = String((items[i] && items[i].sku) || '').trim().toUpperCase();
       const catCheck = catalogMap[skuCheck];
       if (!catCheck || !catCheck.idProducto || !/^\d+$/.test(String(catCheck.idProducto)) || Number(catCheck.precio || 0) <= 0) {
@@ -1185,9 +1183,9 @@ function handleInvSubmitQuote_(body) {
       }
     }
     let sheetRows = [];
-    if (needSheetFormulaRead) {
+    if (needSheetFormulaRead && previewSheetCount > 0) {
       SpreadsheetApp.flush();
-      sheetRows = sh.getRange(15, 2, items.length, 12).getValues(); // B..M
+      sheetRows = sh.getRange(15, 2, previewSheetCount, 12).getValues(); // B..M (filas 15..29 intactas [BLOQUEADO-5])
     }
 
     const partidasErp = [];
@@ -1201,7 +1199,7 @@ function handleInvSubmitQuote_(body) {
     try {
       for (let i = 0; i < items.length; i++) {
         const reqItem = items[i] || {};
-        const rSheet = sheetRows[i] || [];
+        const rSheet = (i < sheetRows.length ? sheetRows[i] : null) || [];
         const sku = String(reqItem.sku || rSheet[0] || '').trim().toUpperCase();
         const cant = Math.max(1, Math.round(Number(reqItem.qty || rSheet[2]) || 1));
         let discFrac = (Number(reqItem.discountPct) || 0) / 100;
@@ -1344,7 +1342,7 @@ function handleInvSubmitQuote_(body) {
         escapeSheetPlainText_(categoryLabel),
         escapeSheetPlainText_(deliveryDate),
         partidasErp.length,
-        escapeSheetPlainText_(skusSummaryParts.join(', ')),
+        escapeSheetPlainText_(safeSheetCellText_(skusSummaryParts.join(', '), 45000)),
         erpResult.subtotal,
         erpResult.iva,
         extraDiscount,
@@ -1376,7 +1374,7 @@ function handleInvSubmitQuote_(body) {
         usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
         sucursal: erpStore,
         referencia: 'Folio ' + folioFinal + ' (ID ERP ' + erpResult.idCotizacion + ')',
-        detalle: 'Cliente: ' + displayClientForErp + ' · Total: $' + Number(erpResult.total || 0).toFixed(2) + ' · Partidas: ' + skusSummaryParts.join(', '),
+        detalle: safeSheetCellText_('Cliente: ' + displayClientForErp + ' · Total: $' + Number(erpResult.total || 0).toFixed(2) + ' · Partidas: ' + skusSummaryParts.join(', '), 45000),
         analisis: 'Inserción directa WCF SOAP 1.2 exitosa en sistema.smuebleria.com con usuario ERP ' + idUsuarioNum + '.'
       });
 
@@ -1418,7 +1416,24 @@ function handleInvSubmitQuote_(body) {
         branchAdvisorEmails: allowedAfterDirect.allowedAdvisorEmails
       };
     } catch (wcfErr) {
-      // Respaldo automático: si el token caché en Drive expiró, encolar en plantilla!K5 para que servicio_en_vivo.py la suba e hidrate sesión
+      if (items.length > 15) {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'FALLO DE CÓDIGO',
+          modulo: 'AppsScript WCF · InsertarCotizacion',
+          evento: 'REINTENTO REQUERIDO EN COTIZACIÓN >15 PARTIDAS',
+          estado: '⚠️ ERROR CONEXIÓN',
+          usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
+          sucursal: erpStore,
+          referencia: estimatedFolio + ' (' + items.length + ' partidas)',
+          detalle: String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo'),
+          analisis: 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.'
+        });
+        return {
+          ok: false,
+          error: 'No fue posible conectar en vivo con S Mueblería para registrar las ' + items.length + ' partidas (' + String((wcfErr && wcfErr.message) || wcfErr).slice(0, 140) + '). Intenta nuevamente en unos segundos.'
+        };
+      }
+      // Respaldo automático: si el token caché en Drive expiró (<=15 partidas), encolar en plantilla!K5 para que servicio_en_vivo.py la suba e hidrate sesión
       const fallbackSummary = items.map(it => String(it.sku || '').trim().toUpperCase() + ' x' + Math.max(1, Math.round(Number(it.qty) || 1))).filter(Boolean);
       sh.getRange('K7').clearContent();
       sh.getRange('M7').clearContent();

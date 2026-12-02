@@ -78,6 +78,14 @@
         return /^(LPPT|LLPT)$/i.test(String(label || '').trim());
     }
 
+    function cssEscapeSelectorVal(rawVal) {
+        const s = String(rawVal == null ? '' : rawVal);
+        if (typeof CSS !== 'undefined' && CSS && typeof CSS.escape === 'function') {
+            return CSS.escape(s);
+        }
+        return s.replace(/["\\#.:[\]()>+~*^$|=!,\s]/g, '\\$&');
+    }
+
     // Suma únicamente las 10 ubicaciones físicas (CEDIS, CASA CREATA, PUERTO CANCUN, COLOSIO, PLAYA en BODEGA y PISO)
     function getBodegaPisoStock(it) {
         if (!it || !Array.isArray(it.st)) return 0;

@@ -259,20 +259,38 @@
             const dataUrl = await normalizeVisualPhotoDataUrl(file, maxSide, 0.86);
             updateVisualPhotoPickerPreview(dataUrl);
 
-            const res = await callInvWebAppPost('inv_upload_product_photo', {
-                authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
-                sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
-                advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
-                advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
-                sku: ctx.overrideKey,
-                productName: (ctx.kind === 'fabric' ? 'TELA ' : 'PORTADA ') + ctx.label,
-                categoria: ctx.kind === 'fabric' ? 'TELAS' : 'SALAS',
-                tipo: ctx.kind === 'fabric' ? 'TELA' : 'PORTADA',
-                targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
-                driveOnly: true,
-                skipSheetWrite: true,
-                dataUrl: dataUrl
-            }, 40000, true);
+            let authTok = recoverStoredInvAuthToken(activeAdvisorSession);
+            if (!authTok) {
+                authTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+            }
+            const buildVisPayload = function (tok) {
+                return {
+                    authToken: tok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+                    sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
+                    advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
+                    advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
+                    sku: ctx.overrideKey,
+                    productName: (ctx.kind === 'fabric' ? 'TELA ' : (ctx.kind === 'wood' ? 'MADERA ' : 'PORTADA ')) + ctx.label,
+                    categoria: ctx.kind === 'fabric' ? 'TELAS' : (ctx.kind === 'wood' ? 'MADERAS' : 'SALAS'),
+                    tipo: ctx.kind === 'fabric' ? 'TELA' : (ctx.kind === 'wood' ? 'MADERA' : 'PORTADA'),
+                    targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                    driveOnly: true,
+                    skipSheetWrite: true,
+                    dataUrl: dataUrl
+                };
+            };
+
+            let res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(authTok), 40000, true);
+            if (res && (res.retryable || res.rateLimited)) {
+                await new Promise(function (r) { setTimeout(r, 900); });
+                res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(authTok), 40000, true);
+            }
+            if (res && res.authRequired) {
+                const renewedTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+                if (renewedTok) {
+                    res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(renewedTok), 40000, true);
+                }
+            }
 
             if (res && res.authRequired) {
                 setSettingsStatusBox('visualPhotoStatus', res.error || 'Confirma tu contraseña para subir fotos.', 'err');

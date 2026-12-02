@@ -82,6 +82,14 @@
         return /^(LPPT|LLPT)$/i.test(String(label || '').trim());
     }
 
+    function cssEscapeSelectorVal(rawVal) {
+        const s = String(rawVal == null ? '' : rawVal);
+        if (typeof CSS !== 'undefined' && CSS && typeof CSS.escape === 'function') {
+            return CSS.escape(s);
+        }
+        return s.replace(/["\\#.:[\]()>+~*^$|=!,\s]/g, '\\$&');
+    }
+
     // Suma únicamente las 10 ubicaciones físicas (CEDIS, CASA CREATA, PUERTO CANCUN, COLOSIO, PLAYA en BODEGA y PISO)
     function getBodegaPisoStock(it) {
         if (!it || !Array.isArray(it.st)) return 0;
@@ -8698,73 +8706,135 @@
         if (!preserveStatus) {
             setDetailUploadPhotoStatus('', '');
         }
-        if (wrap) wrap.classList.add('hidden');
-        if (inp) inp.disabled = true;
+        const canShow = Boolean(it && it.s && canManageProductPhotos());
+        if (wrap) wrap.classList.toggle('hidden', !canShow);
+        if (inp) inp.disabled = !canShow || managerPhotoUploadInFlight;
+    }
+
+    function inferImageMimeFromFile(file) {
+        const rawType = String((file && file.type) || '').trim().toLowerCase();
+        if (/^image\/[a-z0-9.+-]+$/i.test(rawType)) return rawType;
+        const name = String((file && file.name) || '').trim().toLowerCase();
+        if (/\.png$/i.test(name)) return 'image/png';
+        if (/\.webp$/i.test(name)) return 'image/webp';
+        if (/\.gif$/i.test(name)) return 'image/gif';
+        if (/\.avif$/i.test(name)) return 'image/avif';
+        if (/\.bmp$/i.test(name)) return 'image/bmp';
+        if (/\.heic$/i.test(name)) return 'image/heic';
+        if (/\.heif$/i.test(name)) return 'image/heif';
+        if (/\.(jpe?g|jfif)$/i.test(name)) return 'image/jpeg';
+        return '';
+    }
+
+    function isAcceptableUploadPhotoFile(file) {
+        if (!file) return false;
+        const inferred = inferImageMimeFromFile(file);
+        if (inferred) return true;
+        const rawType = String(file.type || '').trim().toLowerCase();
+        return !rawType || rawType === 'application/octet-stream';
+    }
+
+    function drawStudioFramedSquareCanvas(sourceEl, nw, nh, side, jpegQ) {
+        let sx = 0, sy = 0, sw = nw, sh = nh;
+        const bounds = detectProductStudioBoundsFromSource(sourceEl, 96);
+        if (bounds && bounds.isWhiteBg) {
+            const padSrcX = Math.round(nw * 0.015);
+            const padSrcY = Math.round(nh * 0.015);
+            const bx = Math.max(0, Math.floor(bounds.uMin * nw) - padSrcX);
+            const by = Math.max(0, Math.floor(bounds.vMin * nh) - padSrcY);
+            const bx2 = Math.min(nw, Math.ceil(bounds.uMax * nw) + padSrcX);
+            const by2 = Math.min(nh, Math.ceil(bounds.vMax * nh) + padSrcY);
+            if ((bx2 - bx) >= nw * 0.08 && (by2 - by) >= nh * 0.08) {
+                sx = bx;
+                sy = by;
+                sw = bx2 - bx;
+                sh = by2 - by;
+            }
+        }
+        // Lienzo cuadrado uniforme 2048x2048 (#FFFFFF) con escala proporcional (~78% eje mayor) para jamás deformar sillones ni sofás
+        const outW = side;
+        const outH = side;
+        const out = document.createElement('canvas');
+        out.width = outW;
+        out.height = outH;
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+
+        const padX = Math.round(outW * 0.11);
+        const padY = Math.round(outH * 0.11);
+        const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
+        const dw = Math.max(1, Math.round(sw * fitScale));
+        const dh = Math.max(1, Math.round(sh * fitScale));
+        const dx = Math.round((outW - dw) / 2);
+        const dy = Math.round((outH - dh) / 2);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(sourceEl, sx, sy, sw, sh, dx, dy, dw, dh);
+        return out.toDataURL('image/jpeg', jpegQ);
     }
 
     function normalizePhotoToSquare1x1DataUrl(file, targetSide, quality) {
         const side = targetSide || CANONICAL_SQUARE_UPLOAD_PX;
         const jpegQ = quality || 0.88;
         return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
-            reader.onload = function () {
-                const rawDataUrl = String(reader.result || '');
-                if (!rawDataUrl.startsWith('data:image/')) {
-                    reject(new Error('Archivo no válido.'));
-                    return;
-                }
-                const img = new Image();
-                img.onerror = function () { resolve(rawDataUrl); };
-                img.onload = function () {
-                    try {
-                        const nw = img.naturalWidth || img.width || 1;
-                        const nh = img.naturalHeight || img.height || 1;
-                        let sx = 0, sy = 0, sw = nw, sh = nh;
-                        const bounds = detectProductStudioBoundsFromSource(img, 96);
-                        if (bounds && bounds.isWhiteBg) {
-                            const padSrcX = Math.round(nw * 0.015);
-                            const padSrcY = Math.round(nh * 0.015);
-                            const bx = Math.max(0, Math.floor(bounds.uMin * nw) - padSrcX);
-                            const by = Math.max(0, Math.floor(bounds.vMin * nh) - padSrcY);
-                            const bx2 = Math.min(nw, Math.ceil(bounds.uMax * nw) + padSrcX);
-                            const by2 = Math.min(nh, Math.ceil(bounds.vMax * nh) + padSrcY);
-                            if ((bx2 - bx) >= nw * 0.08 && (by2 - by) >= nh * 0.08) {
-                                sx = bx;
-                                sy = by;
-                                sw = bx2 - bx;
-                                sh = by2 - by;
-                            }
-                        }
-
-                        // Lienzo cuadrado uniforme 2048x2048 (#FFFFFF) con escala proporcional (~78% eje mayor) para jamás deformar sillones ni sofás
-                        const outW = side;
-                        const outH = side;
-                        const out = document.createElement('canvas');
-                        out.width = outW;
-                        out.height = outH;
-                        const ctx = out.getContext('2d');
-                        ctx.fillStyle = '#FFFFFF';
-                        ctx.fillRect(0, 0, outW, outH);
-
-                        const padX = Math.round(outW * 0.11);
-                        const padY = Math.round(outH * 0.11);
-                        const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
-                        const dw = Math.max(1, Math.round(sw * fitScale));
-                        const dh = Math.max(1, Math.round(sh * fitScale));
-                        const dx = Math.round((outW - dw) / 2);
-                        const dy = Math.round((outH - dh) / 2);
-                        ctx.imageSmoothingEnabled = true;
-                        ctx.imageSmoothingQuality = 'high';
-                        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-                        resolve(out.toDataURL('image/jpeg', jpegQ));
-                    } catch (eCanvas) {
-                        resolve(rawDataUrl);
+            if (!file) {
+                reject(new Error('No se seleccionó archivo de imagen.'));
+                return;
+            }
+            const fallbackViaReader = function () {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+                reader.onload = function () {
+                    let rawDataUrl = String(reader.result || '').trim();
+                    if (!rawDataUrl) {
+                        reject(new Error('Archivo vacío o ilegible.'));
+                        return;
                     }
+                    if (!rawDataUrl.startsWith('data:image/')) {
+                        const fallbackMime = inferImageMimeFromFile(file) || 'image/jpeg';
+                        const commaIdx = rawDataUrl.indexOf(',');
+                        if (commaIdx > 0 && /;base64$/i.test(rawDataUrl.slice(0, commaIdx))) {
+                            rawDataUrl = 'data:' + fallbackMime + ';base64,' + rawDataUrl.slice(commaIdx + 1);
+                        } else {
+                            reject(new Error('Archivo no válido. Usa una imagen JPG, PNG, WEBP o HEIC.'));
+                            return;
+                        }
+                    }
+                    const img = new Image();
+                    img.onerror = function () { resolve(rawDataUrl); };
+                    img.onload = function () {
+                        try {
+                            const nw = img.naturalWidth || img.width || 1;
+                            const nh = img.naturalHeight || img.height || 1;
+                            resolve(drawStudioFramedSquareCanvas(img, nw, nh, side, jpegQ));
+                        } catch (eCanvas) {
+                            resolve(rawDataUrl);
+                        }
+                    };
+                    img.src = rawDataUrl;
                 };
-                img.src = rawDataUrl;
+                reader.readAsDataURL(file);
             };
-            reader.readAsDataURL(file);
+
+            if (typeof createImageBitmap === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
+                createImageBitmap(file).then(function (bmp) {
+                    try {
+                        const nw = bmp.width || 1;
+                        const nh = bmp.height || 1;
+                        const framed = drawStudioFramedSquareCanvas(bmp, nw, nh, side, jpegQ);
+                        if (typeof bmp.close === 'function') bmp.close();
+                        resolve(framed);
+                    } catch (eBmpCanvas) {
+                        try { if (typeof bmp.close === 'function') bmp.close(); } catch (eC) {}
+                        fallbackViaReader();
+                    }
+                }).catch(function () {
+                    fallbackViaReader();
+                });
+                return;
+            }
+            fallbackViaReader();
         });
     }
 
@@ -8824,15 +8894,21 @@
     window.onUploadPhotoFilesSelected = function (fileList) {
         const inp = document.getElementById('uploadPhotoFilesInput');
         if (!fileList || !fileList.length) return;
+        let added = 0;
         for (let i = 0; i < fileList.length; i++) {
             const f = fileList[i];
-            if (f && (!f.type || /^image\//i.test(f.type))) {
+            if (isAcceptableUploadPhotoFile(f)) {
                 uploadPhotoPendingFiles.push(f);
+                added++;
             }
         }
         if (inp) inp.value = '';
         renderUploadPhotoPreviewGrid();
-        setUploadPhotoModalStatus('', '');
+        if (added > 0) {
+            setUploadPhotoModalStatus('', '');
+        } else {
+            setUploadPhotoModalStatus('Selecciona archivos de imagen válidos (JPG, PNG, WEBP o HEIC).', 'warn');
+        }
     };
 
     const PHOTO_CATEGORY_DEST_FOLDERS = [
@@ -9220,9 +9296,31 @@
         return '';
     }
 
+    async function postPhotoActionWithRetry(action, payloadObj, timeoutMs) {
+        let lastRes = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            lastRes = await callInvWebAppPost(action, payloadObj, timeoutMs || 35000, true);
+            const errTxt = String((lastRes && lastRes.error) || '');
+            const isTransientLock = Boolean(
+                lastRes && !lastRes.ok && (
+                    lastRes.retryable ||
+                    lastRes.rateLimited ||
+                    /candado|lock|simult[áa]neas|en curso/i.test(errTxt)
+                )
+            );
+            if (!isTransientLock || attempt >= 2) break;
+            await new Promise(function (r) { setTimeout(r, 850 * (attempt + 1)); });
+        }
+        return lastRes;
+    }
+
     async function callOwnerFotosEndpointFromCotizador(action, extraPayload, timeoutMs) {
+        let sessionTok = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (!sessionTok) {
+            sessionTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+        }
         const basePayload = Object.assign({
-            authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+            authToken: sessionTok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
             advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
             sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || 'PROYECTOS',
             inboxFolderId: SUBIR_PREN_FOLDER_ID_INV
@@ -9231,20 +9329,25 @@
         if (fallbackKey && !basePayload.accessKey) {
             basePayload.accessKey = fallbackKey;
         }
-        let res = await callInvWebAppPost(action, basePayload, timeoutMs || 30000, true);
+        let res = await postPhotoActionWithRetry(action, basePayload, timeoutMs || 35000);
         if (res && res.renewedAuthToken && activeAdvisorSession) {
-            activeAdvisorSession.authToken = cleanStr(res.renewedAuthToken);
+            persistRenewedInvAuthToken(activeAdvisorSession, res.renewedAuthToken);
         }
-        if (res && !res.ok && !res.unavailable && !cleanStr(res.error) && fallbackKey) {
-            const loginRes = await callInvWebAppPost('inv_login', {
-                email: (activeAdvisorSession && activeAdvisorSession.correo) || 'kevin.reyna@grupoanipa.com',
-                accessKey: fallbackKey,
-                sheetTab: 'PROYECTOS'
-            }, 10000, true);
-            const freshTok = cleanStr(loginRes && (loginRes.authToken || (loginRes.user && loginRes.user.authToken)));
-            if (freshTok) {
-                if (activeAdvisorSession) activeAdvisorSession.authToken = freshTok;
-                res = await callInvWebAppPost(action, Object.assign({}, basePayload, { authToken: freshTok }), timeoutMs || 30000, true);
+        if (res && !res.ok && !res.unavailable && (res.authRequired || !cleanStr(res.error))) {
+            const renewedTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+            if (renewedTok) {
+                res = await postPhotoActionWithRetry(action, Object.assign({}, basePayload, { authToken: renewedTok }), timeoutMs || 35000);
+            } else if (fallbackKey) {
+                const loginRes = await callInvWebAppPost('inv_login', {
+                    email: (activeAdvisorSession && activeAdvisorSession.correo) || 'kevin.reyna@grupoanipa.com',
+                    accessKey: fallbackKey,
+                    sheetTab: 'PROYECTOS'
+                }, 10000, true);
+                const freshTok = cleanStr(loginRes && (loginRes.authToken || (loginRes.user && loginRes.user.authToken)));
+                if (freshTok) {
+                    persistRenewedInvAuthToken(activeAdvisorSession, freshTok);
+                    res = await postPhotoActionWithRetry(action, Object.assign({}, basePayload, { authToken: freshTok }), timeoutMs || 35000);
+                }
             }
         }
         return res;
@@ -9594,6 +9697,11 @@
         const filesSnap = uploadPhotoPendingFiles.slice();
         const ownerModeAssign = isFotosAppOwner();
 
+        let preparedToken = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (!preparedToken) {
+            preparedToken = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+        }
+
         async function uploadOne(file, idx) {
             try {
                 const dataUrl = await normalizePhotoToSquare1x1DataUrl(file, CANONICAL_SQUARE_UPLOAD_PX, 0.86);
@@ -9602,7 +9710,8 @@
                 if (ownerModeAssign && idx === 0) {
                     const upInb = await callOwnerFotosEndpointFromCotizador('fotos_subir_upload_inbox', {
                         fileName: file.name || (targetSku + '.jpg'),
-                        dataUrl: dataUrl
+                        dataUrl: dataUrl,
+                        skipListReturn: true
                     }, 35000);
                     const upFid = cleanStr(upInb && upInb.ok && upInb.file && upInb.file.id);
                     if (upFid) {
@@ -9625,22 +9734,34 @@
                     }
                 }
 
-                const res = await callInvWebAppPost('inv_upload_product_photo', {
-                    authToken: activeAdvisorSession.authToken || '',
-                    sheetTab: activeAdvisorSession.sheetTab || '',
-                    advisorEmail: activeAdvisorSession.correo || '',
-                    advisorName: activeAdvisorSession.nombre || '',
-                    sku: targetSku,
-                    productName: targetName,
-                    categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
-                    tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
-                    targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
-                    targetCategoryFolderId: chosenCatFolderMeta.id,
-                    targetCategoryFolderName: chosenCatFolderMeta.name,
-                    driveOnly: true,
-                    skipSheetWrite: true,
-                    dataUrl: dataUrl
-                }, 40000, true);
+                const buildInvUploadPayload = function (tok) {
+                    return {
+                        authToken: tok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+                        sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
+                        advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
+                        advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
+                        fileName: file.name || '',
+                        sku: targetSku,
+                        productName: targetName,
+                        categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
+                        tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
+                        targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                        targetCategoryFolderId: chosenCatFolderMeta.id,
+                        targetCategoryFolderName: chosenCatFolderMeta.name,
+                        driveOnly: true,
+                        skipSheetWrite: true,
+                        dataUrl: dataUrl
+                    };
+                };
+
+                let res = await postPhotoActionWithRetry('inv_upload_product_photo', buildInvUploadPayload(preparedToken), 45000);
+                if (res && (res.authRequired || (!res.ok && !res.unavailable && !res.forbidden && !cleanStr(res.error)))) {
+                    const freshTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+                    if (freshTok) {
+                        preparedToken = freshTok;
+                        res = await postPhotoActionWithRetry('inv_upload_product_photo', buildInvUploadPayload(freshTok), 45000);
+                    }
+                }
 
                 if (res && res.authRequired) {
                     authStopped = true;
@@ -9656,7 +9777,7 @@
                     okCount++;
                 } else {
                     failCount++;
-                    lastErrMsg = (res && res.error) ? res.error : 'Error al guardar foto.';
+                    lastErrMsg = (res && res.error) ? res.error : 'Error al guardar foto en Google Drive.';
                 }
             } catch (err) {
                 failCount++;
@@ -9680,14 +9801,16 @@
         }
 
         try {
-            const concurrency = Math.min(4, filesSnap.length);
+            const concurrency = ownerModeAssign ? 1 : Math.min(2, filesSnap.length);
             const workers = [];
             for (let w = 0; w < concurrency; w++) workers.push(worker());
             await Promise.all(workers);
 
             if (authStopped) {
                 setUploadPhotoModalStatus(lastErrMsg || 'Confirma tu contraseña para subir fotos.', 'warn');
-                promptSessionReauth(lastErrMsg || 'Confirma tu contraseña para continuar.', null);
+                promptSessionReauth(lastErrMsg || 'Confirma tu contraseña para continuar.', function () {
+                    window.submitMultiProductPhotos();
+                });
                 return;
             }
 
@@ -9708,7 +9831,7 @@
             managerPhotoUploadInFlight = false;
             if (subBtn) {
                 subBtn.disabled = false;
-                subBtn.textContent = 'Subir';
+                subBtn.textContent = 'Subir a categoría';
             }
             if (currentDetailItem) {
                 refreshDetailManagerPhotoControls(currentDetailItem, true);
@@ -12343,8 +12466,10 @@
         }
     }
 
+    let pendingReauthActionCallback = null;
     function promptSessionReauth(reasonMsg, retrySendFlag) {
         pendingQuoteRetrySendToErp = (typeof retrySendFlag === 'boolean') ? retrySendFlag : null;
+        pendingReauthActionCallback = (typeof retrySendFlag === 'function') ? retrySendFlag : null;
         const modal = document.getElementById('authModal');
         const emInp = document.getElementById('authEmailInput');
         const keyInp = document.getElementById('authKeyInput');
@@ -12362,6 +12487,7 @@
         }
         if (keyInp) setTimeout(() => keyInp.focus(), 60);
     }
+    window.promptSessionReauth = promptSessionReauth;
 
     function renderBranchChoicesStep(locations, subtitleText) {
         const subEl = document.getElementById('authBranchSubtitle');
@@ -12559,6 +12685,13 @@
         sendInvPresenceHeartbeat(sessionObj, true);
         if (!sessionObj.isGuest) {
             refreshMyLiveQuotesInfo();
+        }
+
+        if (!sessionObj.isGuest && pendingReauthActionCallback) {
+            const cb = pendingReauthActionCallback;
+            pendingReauthActionCallback = null;
+            try { cb(); } catch (eReauthCb) {}
+            return;
         }
 
         if (!sessionObj.isGuest && pendingPdfDownloadRetryOpts) {
@@ -13753,7 +13886,10 @@
         const p = String(puestoRaw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
         const isAdmin = !!(sess && sess.isAdmin) || /ADMINISTRADOR/.test(p);
         const isManager = isAdmin || /GERENTE|\bSUB/.test(p);
-        const sheetPct = sess ? parseDiscountPctCell(sess.maxDiscountPct) : null;
+        const rawSessDisc = sess
+            ? (sess.maxDiscountPct !== undefined && sess.maxDiscountPct !== null ? sess.maxDiscountPct : sess.descuentoMaxPct)
+            : null;
+        const sheetPct = rawSessDisc !== null && rawSessDisc !== undefined ? parseDiscountPctCell(rawSessDisc) : null;
         const promoActive = isAdvisorDiscount30Active();
         const advisorDefaultPct = getEffectiveAdvisorMaxDiscountPct();
 
@@ -14688,8 +14824,9 @@
     };
 
     function syncSkuCartControls(key) {
+        const safeKeySel = cssEscapeSelectorVal(key);
         if (isGuestSession()) {
-            const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + CSS.escape(key) + '"]');
+            const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + safeKeySel + '"]');
             ctrlWraps.forEach(wrapEl => {
                 if (wrapEl.parentNode) wrapEl.parentNode.removeChild(wrapEl);
             });
@@ -14704,7 +14841,7 @@
         const q = (!isActiveQuoteCompleted() && cart[key]) ? (Number(cart[key].qty) || 0) : 0;
 
         // Actualizar controles inline (- qty + / +) en fichas de portada, listado y variantes
-        const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + CSS.escape(key) + '"]');
+        const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + safeKeySel + '"]');
         ctrlWraps.forEach(wrapEl => {
             const parent = wrapEl.parentNode;
             if (!parent) return;
@@ -14719,7 +14856,7 @@
         });
 
         // Compatibilidad si existe algún botón simple con data-sku-btn
-        const btns = document.querySelectorAll('[data-sku-btn="' + CSS.escape(key) + '"]');
+        const btns = document.querySelectorAll('[data-sku-btn="' + safeKeySel + '"]');
         btns.forEach(b => {
             b.textContent = q > 0 ? ('+' + q) : '+';
             b.classList.toggle('in-cart', q > 0);
@@ -14967,9 +15104,8 @@
 
         const bd = computeQuoteBreakdown();
         if (countLbl) {
-            countLbl.textContent = bd.lines.length + (bd.lines.length === 1 ? ' partida' : ' partidas') +
-                (bd.lines.length > 15 ? ' (excede límite de 15)' : '');
-            countLbl.style.color = bd.lines.length > 15 ? '#991B1B' : '#252C32';
+            countLbl.textContent = bd.lines.length + (bd.lines.length === 1 ? ' partida' : ' partidas');
+            countLbl.style.color = '#252C32';
         }
 
         if (!bd.lines.length) {
@@ -15777,7 +15913,141 @@
         return '';
     }
 
-    window.sendAcceptedQuoteToClientWhatsApp = function () {
+    function hydrateSnapshotPdfObjects(snap, folioTxt, cliName) {
+        if (!snap || typeof snap !== 'object') return null;
+        const formalName = cleanStr(snap.pdfFileName) || buildFormalQuotePdfFileName(folioTxt, cliName);
+        snap.pdfFileName = formalName;
+        if (!snap.pdfBlob && snap.pdfBase64) {
+            try {
+                snap.pdfBlob = base64ToPdfBlob(snap.pdfBase64);
+            } catch (eBlob) {}
+        }
+        if (!snap.pdfFile && snap.pdfBlob && typeof File === 'function') {
+            try {
+                snap.pdfFile = new File([snap.pdfBlob], formalName, { type: 'application/pdf' });
+            } catch (eFile) {}
+        }
+        return snap.pdfFile || null;
+    }
+
+    function persistAcceptedQuoteClientPhone(phone10, payload, folioTxt) {
+        if (!phone10) return;
+        if (payload && typeof payload === 'object') {
+            payload.clientPhone = phone10;
+        }
+        quoteDraftMeta.clientPhone = phone10;
+        const phoneInp = document.getElementById('quoteClientPhoneInput');
+        if (phoneInp && phoneInp.value !== phone10) phoneInp.value = phone10;
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
+        if (modalPhoneInp && document.activeElement !== modalPhoneInp) {
+            modalPhoneInp.value = phone10;
+        }
+        try {
+            const jsonMeta = JSON.stringify(quoteDraftMeta);
+            localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
+            localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
+        } catch (e) {}
+        if (typeof syncActiveQuoteDraftStorage === 'function') syncActiveQuoteDraftStorage();
+        try {
+            const segPhones = JSON.parse(localStorage.getItem('creata_seg_phones_v1') || '{}');
+            if (folioTxt) segPhones[folioTxt] = phone10;
+            localStorage.setItem('creata_seg_phones_v1', JSON.stringify(segPhones));
+        } catch (ePh) {}
+        try {
+            const bridgeKey = 'creata_live_app_quotes_bridge_v1';
+            const prevList = JSON.parse(localStorage.getItem(bridgeKey) || '[]');
+            if (Array.isArray(prevList)) {
+                prevList.forEach(item => {
+                    if (item && cleanStr(item.folio).toUpperCase() === String(folioTxt || '').toUpperCase()) {
+                        item.clientPhone = phone10;
+                    }
+                });
+                localStorage.setItem(bridgeKey, JSON.stringify(prevList));
+            }
+        } catch (eBr) {}
+        persistAcceptedQuoteModalCheckpoint();
+    }
+
+    window.syncAcceptedQuotePhoneInput = function (rawVal) {
+        const cleaned = cleanStr(rawVal);
+        const phone10 = extractClientPhone10Digits(cleaned);
+        if (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload) {
+            lastAcceptedQuoteSnapshot.payload.clientPhone = phone10 || cleaned;
+        }
+        quoteDraftMeta.clientPhone = phone10 || cleaned;
+        const phoneInp = document.getElementById('quoteClientPhoneInput');
+        if (phoneInp) phoneInp.value = phone10 || cleaned;
+        if (phone10) {
+            const metaObj = (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.submittedMeta) || lastSubmittedQuoteMeta || {};
+            const folioTxt = cleanStr(metaObj.folio || metaObj.orderCode || (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload && lastAcceptedQuoteSnapshot.payload.orderCode));
+            persistAcceptedQuoteClientPhone(phone10, lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload, folioTxt);
+        }
+    };
+
+    function openWhatsAppUrlSafe(waUrl) {
+        if (!waUrl || typeof window === 'undefined') return false;
+        let inIframe = false;
+        try {
+            inIframe = window.self !== window.top;
+        } catch (eFrame) {
+            inIframe = true;
+        }
+        const isIosNav = isIosMobileDevice();
+        if (!isIosNav || inIframe) {
+            try {
+                const opened = window.open(waUrl, '_blank', 'noopener');
+                if (opened) return true;
+            } catch (eOpen) {}
+        }
+        if (typeof document !== 'undefined' && document.body && typeof document.createElement === 'function' && inIframe) {
+            try {
+                const a = document.createElement('a');
+                a.href = waUrl;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                if (typeof a.click === 'function') a.click();
+                if (a.parentNode) a.parentNode.removeChild(a);
+                return true;
+            } catch (eAnchor) {}
+            try {
+                if (window.top && window.top.location) {
+                    window.top.location.href = waUrl;
+                    return true;
+                }
+            } catch (eTop) {}
+        }
+        try {
+            window.location.href = waUrl;
+            return true;
+        } catch (eLoc) {
+            return false;
+        }
+    }
+
+    window.shareAcceptedQuotePdfFileDirect = async function () {
+        const snap = lastAcceptedQuoteSnapshot;
+        if (!snap) return false;
+        const payload = snap.payload || collectQuoteSubmissionPayload(false);
+        const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
+        const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
+        const cliName = cleanStr(payload && payload.clientName) || 'Cliente';
+        const pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
+        if (pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+            try {
+                if (navigator.canShare({ files: [pdfFileObj] })) {
+                    await navigator.share({ files: [pdfFileObj], title: snap.pdfFileName || ('Cotización ' + folioTxt) });
+                    return true;
+                }
+            } catch (eShare) {
+                if (eShare && eShare.name === 'AbortError') return false;
+            }
+        }
+        return window.downloadAcceptedQuoteOriginalPdf(document.getElementById('btnDownloadErpPdfModal'));
+    };
+
+    window.sendAcceptedQuoteToClientWhatsApp = async function (btnEl) {
         let snap = lastAcceptedQuoteSnapshot;
         if (!snap || !snap.payload) {
             const fallbackPayload = collectQuoteSubmissionPayload(false);
@@ -15792,89 +16062,137 @@
         const payload = snap.payload || collectQuoteSubmissionPayload(false);
         const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
         const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
+        const qidTxt = cleanStr(metaObj && metaObj.quoteId);
+        const uidTxt = cleanStr((metaObj && metaObj.erpUserId) || (payload && payload.erpAdvisorId));
         const cliName = cleanStr(payload.clientName) || 'Cliente';
         const advName = cleanStr((payload.erpAdvisorLabel || payload.advisorName || '')).split('|')[0].trim() || 'Asesor CREATA';
         const storeName = cleanStr(payload.erpStore) || 'CREATA Muebles';
 
-        let phone10 = extractClientPhone10Digits(payload.clientPhone || quoteDraftMeta.clientPhone);
+        const modalEl = document.getElementById('quoteAcceptedModal');
+        const modalOpen = !!(modalEl && modalEl.classList.contains('open'));
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
+
+        let phone10 = extractClientPhone10Digits(
+            (modalPhoneInp && modalPhoneInp.value) || payload.clientPhone || quoteDraftMeta.clientPhone
+        );
         if (!phone10) {
-            const prompted = window.prompt(
-                'WhatsApp del cliente (10 dígitos):',
-                cleanStr(payload.clientPhone || quoteDraftMeta.clientPhone)
-            );
-            if (prompted === null) return;
+            if (modalPhoneInp) {
+                if (!modalOpen && modalEl) {
+                    openQuoteAcceptedModal(payload, metaObj, { isQueued: !!snap.isQueued });
+                }
+                setAcceptedModalPdfStatus('warn', '⚠️ Ingresa los 10 dígitos de WhatsApp del cliente arriba y toca Enviar.');
+                try { modalPhoneInp.focus(); } catch (eFoc) {}
+                return false;
+            }
+            const prompted = typeof window.prompt === 'function'
+                ? window.prompt('WhatsApp del cliente (10 dígitos):', cleanStr(payload.clientPhone || quoteDraftMeta.clientPhone))
+                : null;
+            if (prompted === null) return false;
             phone10 = extractClientPhone10Digits(prompted);
             if (!phone10) {
                 setAcceptedModalPdfStatus('warn', '⚠️ Ingresa 10 dígitos válidos.');
-                return;
+                return false;
             }
-            payload.clientPhone = phone10;
-            quoteDraftMeta.clientPhone = phone10;
-            const phoneInp = document.getElementById('quoteClientPhoneInput');
-            if (phoneInp) phoneInp.value = phone10;
+        }
+        persistAcceptedQuoteClientPhone(phone10, payload, folioTxt);
+
+        const activeBtn = btnEl || document.getElementById('btnSendAcceptedQuoteWhatsApp');
+        const prevBtnHtml = activeBtn ? activeBtn.innerHTML : '';
+
+        let pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
+        const hasErpRef = !snap.isQueued && !!(qidTxt || (folioTxt && !/^(En proceso|PENDIENTE)$/i.test(folioTxt)));
+
+        // Verificar que el PDF oficial esté listo para adjuntar antes de abrir WhatsApp
+        if ((!pdfFileObj && !snap.pdfBase64) && hasErpRef) {
+            if (activeBtn) {
+                activeBtn.disabled = true;
+                activeBtn.innerHTML = '⏳ Adjuntando PDF...';
+            }
+            setAcceptedModalPdfStatus('warn', '⏳ Verificando y adjuntando PDF oficial de la cotización...');
             try {
-                const jsonMeta = JSON.stringify(quoteDraftMeta);
-                localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
-                localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
-            } catch (e) {}
-            if (typeof syncActiveQuoteDraftStorage === 'function') syncActiveQuoteDraftStorage();
-            try {
-                const segPhones = JSON.parse(localStorage.getItem('creata_seg_phones_v1') || '{}');
-                if (folioTxt) segPhones[folioTxt] = phone10;
-                localStorage.setItem('creata_seg_phones_v1', JSON.stringify(segPhones));
-            } catch (ePh) {}
-            try {
-                const bridgeKey = 'creata_live_app_quotes_bridge_v1';
-                const prevList = JSON.parse(localStorage.getItem(bridgeKey) || '[]');
-                if (Array.isArray(prevList)) {
-                    prevList.forEach(item => {
-                        if (item && cleanStr(item.folio).toUpperCase() === folioTxt.toUpperCase()) {
-                            item.clientPhone = phone10;
-                        }
-                    });
-                    localStorage.setItem(bridgeKey, JSON.stringify(prevList));
-                }
-            } catch (eBr) {}
-            persistAcceptedQuoteModalCheckpoint();
+                await window.downloadOriginalErpQuotePdf({
+                    quoteId: qidTxt,
+                    folio: folioTxt,
+                    erpUserId: uidTxt,
+                    clientName: cliName,
+                    erpStore: storeName,
+                    createShareLink: true,
+                    autoTriggered: true,
+                    skipBrowserDownload: true
+                });
+            } catch (eWaitPdf) {}
+            if (activeBtn) {
+                activeBtn.disabled = false;
+                activeBtn.innerHTML = prevBtnHtml;
+            }
+            snap = lastAcceptedQuoteSnapshot || snap;
+            pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         }
 
-        // Handoff inmediato SIN texto predefinido, SIN ?text=, SIN enlaces
+        const pdfShareUrl = cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) ||
+            buildShareableQuoteDocumentUrl(payload, metaObj, cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl));
+        const waText = 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')\n📄 PDF adjunto: ' + pdfShareUrl;
+        const waUrl = 'https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(waText);
+
         const isTouchMobile = (typeof window !== 'undefined') && (window.innerWidth < 1024) && ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
-        let pdfFileObj = snap.pdfFile || null;
-        if (!pdfFileObj && snap.pdfBlob && typeof File === 'function') {
+        let sharedViaNative = false;
+        let userAbortedShare = false;
+
+        if (isTouchMobile && pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+            let canShareFiles = false;
             try {
-                const formalName = snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName);
-                pdfFileObj = new File([snap.pdfBlob], formalName, { type: 'application/pdf' });
-                snap.pdfFile = pdfFileObj;
-            } catch (eFile) {}
+                canShareFiles = !!navigator.canShare({ files: [pdfFileObj] });
+            } catch (eCan) {
+                canShareFiles = false;
+            }
+            if (canShareFiles) {
+                try {
+                    const shareWithMeta = {
+                        files: [pdfFileObj],
+                        title: snap.pdfFileName || ('Cotización ' + folioTxt),
+                        text: 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')'
+                    };
+                    let allowMeta = false;
+                    try { allowMeta = !!navigator.canShare(shareWithMeta); } catch (eM) { allowMeta = false; }
+                    await navigator.share(allowMeta ? shareWithMeta : { files: [pdfFileObj] });
+                    sharedViaNative = true;
+                } catch (eShare) {
+                    if (eShare && eShare.name === 'AbortError') {
+                        userAbortedShare = true;
+                    }
+                    sharedViaNative = false;
+                }
+            }
         }
 
-        let sharedViaNative = false;
-        if (isTouchMobile && pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
-            try {
-                if (navigator.canShare({ files: [pdfFileObj] })) {
-                    sharedViaNative = true;
-                    navigator.share({ files: [pdfFileObj] }).catch(function () {});
-                }
-            } catch (eShare) {
-                sharedViaNative = false;
-            }
+        if (userAbortedShare) {
+            setAcceptedModalPdfStatus(
+                'warn',
+                'Envío pausado · <a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">💬 Abrir WhatsApp directo (' + escapeHtml(phone10) + ')</a>'
+            );
+            return false;
         }
 
         if (!sharedViaNative) {
-            const waUrl = 'https://wa.me/52' + phone10;
-            const isIosNav = isIosMobileDevice();
-            const openedWa = isIosNav ? null : window.open(waUrl, '_blank', 'noopener');
-            if (!openedWa) {
-                window.location.href = waUrl;
+            if (!isTouchMobile && snap.pdfBase64 && !snap.autoDownloadedForWa) {
+                try {
+                    triggerBase64PdfBrowserDownload(snap.pdfBase64, snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName));
+                    snap.autoDownloadedForWa = true;
+                } catch (eAutoDl) {}
             }
+            openWhatsAppUrlSafe(waUrl);
         }
+
+        const attachBtnHtml = (pdfFileObj || snap.pdfBase64)
+            ? ' · <button type="button" onclick="shareAcceptedQuotePdfFileDirect()" class="underline font-extrabold">📎 Archivo PDF</button>'
+            : '';
+        const waDirectLinkHtml = ' · <a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">💬 Abrir WhatsApp</a>';
 
         setAcceptedModalPdfStatus(
             'ok',
             sharedViaNative
-                ? '✓ Compartiendo PDF con <strong>' + escapeHtml(cliName) + '</strong>.'
-                : '✓ Chat abierto con <strong>' + escapeHtml(cliName) + '</strong> (' + escapeHtml(phone10) + ').'
+                ? ('✓ PDF adjuntado para <strong>' + escapeHtml(cliName) + '</strong>' + waDirectLinkHtml)
+                : ('✓ WhatsApp abierto con PDF adjunto para <strong>' + escapeHtml(cliName) + '</strong> (' + escapeHtml(phone10) + ')' + attachBtnHtml + waDirectLinkHtml)
         );
 
         const nowD = new Date();
@@ -15902,6 +16220,7 @@
                 origen: 'COTIZADOR_MODAL_ENVIAR'
             }
         }, 10000).catch(() => {});
+        return true;
     };
 
     function openQuoteAcceptedModal(payload, metaObj, opts) {
@@ -15927,17 +16246,30 @@
             pdfDriveUrl: (o.pdfDriveUrl || (samePrevQuote && prevSnap.pdfDriveUrl)) || '',
             pdfDownloadUrl: (o.pdfDownloadUrl || (samePrevQuote && prevSnap.pdfDownloadUrl)) || ''
         };
+        hydrateSnapshotPdfObjects(lastAcceptedQuoteSnapshot, folioTxt || ('ID-' + qidTxt), payload && payload.clientName);
         persistAcceptedQuoteModalCheckpoint();
 
         const modalEl = document.getElementById('quoteAcceptedModal');
         const titleEl = document.getElementById('quoteAcceptedTitle');
         const sumEl = document.getElementById('quoteAcceptedSummary');
         const pdfBtn = document.getElementById('btnDownloadErpPdfModal');
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
         if (!modalEl || !sumEl) return;
 
-        setAcceptedModalPdfStatus('', '');
+        if (modalPhoneInp) {
+            const initialPhone = cleanStr((payload && payload.clientPhone) || quoteDraftMeta.clientPhone);
+            modalPhoneInp.value = extractClientPhone10Digits(initialPhone) || initialPhone;
+        }
+
+        const hasErpRef = !o.isQueued && !!(qidTxt || folioTxt);
+        if (lastAcceptedQuoteSnapshot.pdfBase64) {
+            setAcceptedModalPdfStatus('ok', '✓ PDF listo para adjuntar: <strong>' + escapeHtml(formalFileName) + '</strong>');
+        } else if (hasErpRef) {
+            setAcceptedModalPdfStatus('warn', '⏳ Preparando PDF oficial para adjuntar...');
+        } else {
+            setAcceptedModalPdfStatus('', '');
+        }
         if (pdfBtn) {
-            const hasErpRef = !o.isQueued && !!(qidTxt || folioTxt);
             pdfBtn.classList.toggle('hidden', !hasErpRef);
             pdfBtn.disabled = false;
             pdfBtn.innerHTML = '⬇ Descargar PDF';
@@ -16051,10 +16383,6 @@
         const bd = computeQuoteBreakdown();
         if (!bd.lines.length) {
             renderQuoteStatusBanner('err', '<div>Agrega al menos un producto antes de generar o enviar la cotización.</div>');
-            return;
-        }
-        if (bd.lines.length > 15) {
-            renderQuoteStatusBanner('err', '<div>La hoja <strong>plantilla</strong> admite máximo 15 partidas por cotización (actualmente tienes ' + bd.lines.length + ').</div>');
             return;
         }
 
@@ -16277,13 +16605,14 @@
                         '</div>'
                     );
                     openQuoteAcceptedModal(payload, lastSubmittedQuoteMeta, { isQueued: false });
-                    // Pre-cargar PDF en segundo plano sin abrir descarga automática del navegador (listo para 1-tap Enviar / Descargar)
+                    // Pre-cargar PDF en segundo plano con enlace compartible listo para adjuntar en 1-tap Enviar / Descargar
                     window.downloadOriginalErpQuotePdf({
                         quoteId: qidTxt,
                         folio: folioTxt,
                         erpUserId: uidTxt,
                         clientName: payload.clientName,
                         erpStore: payload.erpStore,
+                        createShareLink: true,
                         autoTriggered: true,
                         skipBrowserDownload: true,
                         triggerBtn: document.getElementById('btnDownloadErpPdfModal')
@@ -16335,6 +16664,7 @@
                         erpUserId: uidFallback,
                         clientName: payload.clientName,
                         erpStore: payload.erpStore,
+                        createShareLink: true,
                         autoTriggered: true,
                         skipBrowserDownload: true,
                         triggerBtn: document.getElementById('btnDownloadErpPdfModal')
@@ -18543,7 +18873,9 @@
     });
 
     // ------------------------------------------------------------------------
-    // INSTALACIÓN DE APP MÓVIL (PWA iOS / ANDROID / DESKTOP) — EN MENÚ FLOTANTE
+    // INSTALACIÓN DE APP MÓVIL Y ESCRITORIO (PWA iOS / ANDROID / WINDOWS / MAC)
+    // - Instala directo en 1 toque cuando el navegador soporta beforeinstallprompt
+    // - Se oculta automáticamente si la app ya está instalada en el dispositivo
     // ------------------------------------------------------------------------
     const PWA_INSTALLED_STORAGE_KEY = 'creata_pwa_installed_v1';
     let deferredPwaInstallPrompt = null;
@@ -18558,6 +18890,20 @@
             )) return true;
             if (window.navigator && window.navigator.standalone === true) return true;
             if (typeof document !== 'undefined' && document.referrer && document.referrer.indexOf('android-app://') === 0) return true;
+            if (window.parent && window.parent !== window && window.parent.matchMedia && window.parent.matchMedia('(display-mode: standalone)').matches) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function hasRecordedPwaInstall() {
+        if (isRunningStandalonePwa()) {
+            try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (e) {}
+            return true;
+        }
+        try {
+            if (!deferredPwaInstallPrompt && localStorage.getItem(PWA_INSTALLED_STORAGE_KEY) === '1') {
+                return true;
+            }
         } catch (e) {}
         return false;
     }
@@ -18567,6 +18913,23 @@
             const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
             if (/iPhone|iPad|iPod/i.test(ua)) return true;
             if (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0) > 1) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function isInAppWebViewBrowser() {
+        try {
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+            return /WhatsApp|FBAN|FBAV|Instagram|Line\/|MicroMessenger|Snapchat|TikTok/i.test(ua);
+        } catch (e) {}
+        return false;
+    }
+
+    function isMacDesktopSafari() {
+        try {
+            if (isIosMobileDevice()) return false;
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+            return /Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
         } catch (e) {}
         return false;
     }
@@ -18596,27 +18959,42 @@
         const fabBtn = document.getElementById('fabInstallAppBtn');
         const headerBtn = document.getElementById('headerInstallAppBtn');
         const nativeModalBtn = document.getElementById('btnTriggerNativeAppInstall');
+        const inAppCard = document.getElementById('installInAppBrowserCard');
         const iosCard = document.getElementById('installIosCard');
         const androidCard = document.getElementById('installAndroidCard');
-        const isInstalled = isRunningStandalonePwa();
+        const macSafariCard = document.getElementById('installMacSafariCard');
+        const isInstalled = hasRecordedPwaInstall();
         const isIos = isIosMobileDevice();
+        const isMacSaf = isMacDesktopSafari();
+        const isInApp = isInAppWebViewBrowser();
+
         if (fabBtn) {
             fabBtn.classList.toggle('hidden', isInstalled);
             fabBtn.style.display = isInstalled ? 'none' : '';
+            fabBtn.setAttribute('aria-hidden', isInstalled ? 'true' : 'false');
         }
         if (headerBtn) {
             headerBtn.classList.toggle('hidden', isInstalled);
             headerBtn.style.display = isInstalled ? 'none' : '';
+            headerBtn.setAttribute('aria-hidden', isInstalled ? 'true' : 'false');
         }
         if (nativeModalBtn) {
             nativeModalBtn.classList.toggle('hidden', !deferredPwaInstallPrompt || isInstalled);
+        }
+        if (inAppCard) {
+            inAppCard.classList.toggle('hidden', !isInApp || isInstalled);
+        }
+        if (macSafariCard) {
+            macSafariCard.classList.toggle('hidden', !isMacSaf);
+            macSafariCard.classList.toggle('inv-install-card-highlight', isMacSaf);
+            macSafariCard.style.order = isMacSaf ? '-1' : '';
         }
         if (iosCard) {
             iosCard.classList.toggle('inv-install-card-highlight', isIos);
             iosCard.style.order = isIos ? '-1' : '';
         }
         if (androidCard) {
-            androidCard.classList.toggle('inv-install-card-highlight', !isIos && !!deferredPwaInstallPrompt);
+            androidCard.classList.toggle('inv-install-card-highlight', !isIos && !isMacSaf && !!deferredPwaInstallPrompt);
         }
     }
 
@@ -18632,27 +19010,61 @@
             try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
             syncPwaInstallButtonState();
             window.closeInstallAppModal();
+            showToast('✓ Aplicación instalada correctamente');
         });
         if (window.matchMedia) {
             try {
                 const mq = window.matchMedia('(display-mode: standalone)');
                 if (mq && typeof mq.addEventListener === 'function') {
                     mq.addEventListener('change', syncPwaInstallButtonState);
+                } else if (mq && typeof mq.addListener === 'function') {
+                    mq.addListener(syncPwaInstallButtonState);
                 }
             } catch (e) {}
         }
         if (window.navigator && typeof window.navigator.getInstalledRelatedApps === 'function') {
             window.navigator.getInstalledRelatedApps().then(function (apps) {
                 if (Array.isArray(apps) && apps.length > 0) {
+                    deferredPwaInstallPrompt = null;
                     try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
                     syncPwaInstallButtonState();
                 }
             }).catch(function () {});
         }
+        syncPwaInstallButtonState();
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('DOMContentLoaded', syncPwaInstallButtonState);
+        }
     }
+
+    window.copyCurrentAppInstallUrl = function () {
+        const url = (window.location && /^https?:$/i.test(window.location.protocol))
+            ? (window.location.origin + window.location.pathname)
+            : 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html';
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            Promise.resolve(navigator.clipboard.writeText(url))
+                .then(function () { showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.'); })
+                .catch(function () {});
+            return;
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.setAttribute('readonly', 'readonly');
+            ta.style.cssText = 'position:fixed;left:-9999px;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.');
+        } catch (e) {}
+    };
 
     window.openInstallAppModal = function () {
         syncPwaInstallButtonState();
+        if (hasRecordedPwaInstall()) {
+            return;
+        }
         const modal = document.getElementById('installAppModal');
         if (modal) {
             modal.classList.add('open');
@@ -18666,17 +19078,41 @@
     };
 
     window.triggerNativeAppInstall = async function () {
-        if (!deferredPwaInstallPrompt) return;
+        if (!deferredPwaInstallPrompt) return false;
+        const promptEvent = deferredPwaInstallPrompt;
+        deferredPwaInstallPrompt = null;
         try {
-            deferredPwaInstallPrompt.prompt();
-            const choice = await deferredPwaInstallPrompt.userChoice;
+            await promptEvent.prompt();
+            const choice = await promptEvent.userChoice;
             if (choice && choice.outcome === 'accepted') {
                 try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
                 window.closeInstallAppModal();
+                syncPwaInstallButtonState();
+                showToast('✓ Instalando aplicación...');
+                return true;
             }
         } catch (e) {}
-        deferredPwaInstallPrompt = null;
         syncPwaInstallButtonState();
+        return false;
+    };
+
+    window.handleInstallAppClick = async function () {
+        syncPwaInstallButtonState();
+        if (hasRecordedPwaInstall()) {
+            showToast('✓ La aplicación ya está instalada en este dispositivo');
+            return false;
+        }
+        if (deferredPwaInstallPrompt) {
+            return await window.triggerNativeAppInstall();
+        }
+        if (window.parent && window.parent !== window && typeof window.parent.triggerPanelInstall === 'function') {
+            try {
+                window.parent.triggerPanelInstall();
+                return true;
+            } catch (eParentInst) {}
+        }
+        window.openInstallAppModal();
+        return false;
     };
 
     // =========================================================================
@@ -19882,20 +20318,38 @@
             const dataUrl = await normalizeVisualPhotoDataUrl(file, maxSide, 0.86);
             updateVisualPhotoPickerPreview(dataUrl);
 
-            const res = await callInvWebAppPost('inv_upload_product_photo', {
-                authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
-                sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
-                advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
-                advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
-                sku: ctx.overrideKey,
-                productName: (ctx.kind === 'fabric' ? 'TELA ' : 'PORTADA ') + ctx.label,
-                categoria: ctx.kind === 'fabric' ? 'TELAS' : 'SALAS',
-                tipo: ctx.kind === 'fabric' ? 'TELA' : 'PORTADA',
-                targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
-                driveOnly: true,
-                skipSheetWrite: true,
-                dataUrl: dataUrl
-            }, 40000, true);
+            let authTok = recoverStoredInvAuthToken(activeAdvisorSession);
+            if (!authTok) {
+                authTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+            }
+            const buildVisPayload = function (tok) {
+                return {
+                    authToken: tok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+                    sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
+                    advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
+                    advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
+                    sku: ctx.overrideKey,
+                    productName: (ctx.kind === 'fabric' ? 'TELA ' : (ctx.kind === 'wood' ? 'MADERA ' : 'PORTADA ')) + ctx.label,
+                    categoria: ctx.kind === 'fabric' ? 'TELAS' : (ctx.kind === 'wood' ? 'MADERAS' : 'SALAS'),
+                    tipo: ctx.kind === 'fabric' ? 'TELA' : (ctx.kind === 'wood' ? 'MADERA' : 'PORTADA'),
+                    targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                    driveOnly: true,
+                    skipSheetWrite: true,
+                    dataUrl: dataUrl
+                };
+            };
+
+            let res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(authTok), 40000, true);
+            if (res && (res.retryable || res.rateLimited)) {
+                await new Promise(function (r) { setTimeout(r, 900); });
+                res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(authTok), 40000, true);
+            }
+            if (res && res.authRequired) {
+                const renewedTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+                if (renewedTok) {
+                    res = await callInvWebAppPost('inv_upload_product_photo', buildVisPayload(renewedTok), 40000, true);
+                }
+            }
 
             if (res && res.authRequired) {
                 setSettingsStatusBox('visualPhotoStatus', res.error || 'Confirma tu contraseña para subir fotos.', 'err');
@@ -21924,6 +22378,23 @@
                 btn.classList.toggle('is-active', Math.abs(p - priceCalcGlobalDiscountPct) < 0.001);
             });
         }
+
+        const createQuoteBtn = document.getElementById('btnCalcCreateQuote');
+        if (createQuoteBtn) {
+            const canQuote = canCreateQuoteFromPriceCalculator();
+            createQuoteBtn.classList.toggle('hidden', !canQuote);
+            createQuoteBtn.disabled = !canQuote || data.lines.length === 0;
+        }
+    }
+
+    function canCreateQuoteFromPriceCalculator() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return false;
+        if (isEffectiveAdminSession()) {
+            return typeof hasAdminPerm === 'function' ? hasAdminPerm('cotizador') : true;
+        }
+        const uPerms = activeAdvisorSession.userPermissions;
+        if (uPerms && typeof uPerms === 'object' && uPerms.cotizador === false) return false;
+        return true;
     }
 
     function syncPriceCalcItemRowsInPlace(bd, opts) {
@@ -22417,6 +22888,88 @@
         if (modal) modal.classList.remove('open');
     };
 
+    window.createQuoteFromPriceCalculator = function () {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            openAuthModalForStartup();
+            return false;
+        }
+        if (!canCreateQuoteFromPriceCalculator()) {
+            showToast('Tu cuenta no tiene habilitado crear cotizaciones.');
+            return false;
+        }
+        const bd = computePriceCalcBreakdown();
+        if (!bd.lines.length) {
+            showToast('Agrega o escanea al menos un producto en la calculadora.');
+            return false;
+        }
+
+        const roleInfo = getAdvisorRoleInfo();
+        const userMaxPct = Math.max(0, Math.min(100, Number(roleInfo && roleInfo.maxPct) || 0));
+
+        pruneExpiredQuoteDrafts(false);
+        if (isActiveQuoteCompleted()) {
+            purgeCompletedAndActivateBlankDraft();
+        } else {
+            syncActiveQuoteDraftStorage();
+            const currentDraft = getActiveQuoteDraft();
+            if (!currentDraft || !isDraftUntouchedBlank(currentDraft)) {
+                window.createNewQuoteDraft(true);
+            }
+        }
+
+        const nextCart = {};
+        let cappedCount = 0;
+        for (let i = 0; i < bd.lines.length; i++) {
+            const ln = bd.lines[i];
+            if (!ln) continue;
+            const key = String(ln.sku || '').trim().toUpperCase();
+            if (!key) continue;
+            const liveIt = bySkuMap.get(key) || resolveCalcCatalogItem(key);
+            const requestedPct = clampCalcPct(ln.discountPct);
+            const effectivePct = userMaxPct <= 0 ? 0 : Math.min(requestedPct, userMaxPct);
+            if (requestedPct > effectivePct + 0.0001) {
+                cappedCount++;
+            }
+            const unitPriceNum = (liveIt && parsePriceNum(liveIt.pr)) || Number(ln.unitPrice) || 0;
+            nextCart[key] = {
+                sku: (liveIt && liveIt.s) || ln.sku || key,
+                name: cleanStr((liveIt && liveIt.n) || ln.name) || key,
+                price: formatPrice(unitPriceNum),
+                qty: Math.max(1, Math.round(Number(ln.qty) || 1)),
+                discountPct: effectivePct
+            };
+        }
+
+        const addedKeys = Object.keys(nextCart);
+        if (!addedKeys.length) {
+            showToast('No hay productos válidos con precio para cotizar.');
+            return false;
+        }
+
+        cart = nextCart;
+        quoteDraftMeta.extraDiscount = 0;
+        const extraInp = document.getElementById('quoteExtraDiscountInput');
+        if (extraInp) extraInp.value = '';
+        lastSubmittedQuoteMeta = null;
+        saveCart();
+        syncAllCartControlsUI();
+        renderCartItems();
+        renderQuoteDraftsBar();
+
+        window.closePriceCalculatorModal();
+        window.openCartModal();
+
+        if (cappedCount > 0) {
+            const capTxt = userMaxPct <= 0
+                ? 'sin descuento disponible (0%)'
+                : ('tope permitido de ' + userMaxPct + '%');
+            showToast('✓ Cotización creada con ' + addedKeys.length + (addedKeys.length === 1 ? ' partida' : ' partidas') + ' · descuento ajustado a ' + capTxt);
+        } else {
+            showToast('✓ ' + addedKeys.length + (addedKeys.length === 1 ? ' partida cargada' : ' partidas cargadas') + ' en la cotización');
+        }
+        return true;
+    };
+
     if (typeof window !== 'undefined') {
         window.__creataPriceCalc = {
             getItems: function () { return priceCalcItems.map(function (r) { return Object.assign({}, r); }); },
@@ -22430,7 +22983,8 @@
             setItemDiscount: window.setPriceCalcItemDiscount,
             applyGlobalDiscount: window.applyPriceCalcGlobalDiscount,
             removeItem: window.removePriceCalcItem,
-            clear: window.clearPriceCalculator
+            clear: window.clearPriceCalculator,
+            createQuote: window.createQuoteFromPriceCalculator
         };
     }
 

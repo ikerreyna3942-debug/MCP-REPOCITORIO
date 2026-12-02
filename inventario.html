@@ -219,7 +219,7 @@
                 <span class="inv-fab-item-label">Cambiar contraseña</span>
             </button>
 
-            <button type="button" id="fabInstallAppBtn" class="inv-fab-item" role="menuitem" onclick="closeFabMenu(); openInstallAppModal();">
+            <button type="button" id="fabInstallAppBtn" class="inv-fab-item" role="menuitem" onclick="closeFabMenu(); handleInstallAppClick();">
                 <span class="inv-fab-item-ico" aria-hidden="true">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
                 </span>
@@ -729,6 +729,14 @@
                         style="background:#252C32; color:#FFFFFF;">
                     ⬇ Descargar PDF Original S Mueblería
                 </button>
+                <div id="quoteAcceptedPhoneWrap" class="rounded-xl border p-2.5 space-y-1" style="border-color:#E1DBC5; background:#FAF9F6;">
+                    <label for="quoteAcceptedPhoneInput" class="block text-[11px] font-extrabold uppercase tracking-wider" style="color:#252C32;">WhatsApp del cliente (10 dígitos para enviar PDF)</label>
+                    <input id="quoteAcceptedPhoneInput" type="tel" inputmode="numeric" maxlength="16" autocomplete="tel"
+                           placeholder="Ej. 9981234567"
+                           oninput="syncAcceptedQuotePhoneInput(this.value)"
+                           class="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold outline-none bg-white"
+                           style="border-color:#E1DBC5; color:#252C32;">
+                </div>
                 <p class="text-[11px] font-semibold leading-snug opacity-85">
                     Al presionar <strong>Confirmar y nueva plantilla</strong> se abrirá una plantilla vacía para tu siguiente cotización, evitando que esta cotización se vuelva a generar por error.
                 </p>
@@ -864,11 +872,23 @@
                     📲 Instalar App Ahora (1 Toque)
                 </button>
 
+                <div id="installInAppBrowserCard" class="hidden rounded-xl border p-3 space-y-2" style="border-color:#F59E0B; background:#FFFBEB; color:#92400E;">
+                    <div class="font-extrabold uppercase">⚠️ Abre primero en Safari o Chrome</div>
+                    <p class="text-[11px] leading-relaxed">
+                        Abriste la app dentro de un navegador interno (WhatsApp / redes). Copia el enlace y ábrelo en <strong>Safari</strong> (iPhone/iPad) o <strong>Chrome / Edge</strong> (Android/PC) para instalarla.
+                    </p>
+                    <button type="button" onclick="copyCurrentAppInstallUrl()"
+                            class="w-full py-2 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider"
+                            style="background:#252C32; color:#FFFFFF;">
+                        📋 Copiar enlace de instalación
+                    </button>
+                </div>
+
                 <div class="flex flex-col gap-2.5">
                     <div id="installAndroidCard" class="rounded-xl border p-3 space-y-1" style="border-color:#E1DBC5; background:#FAF9F6;">
-                        <div class="font-extrabold uppercase" style="color:#A38251;">🤖 En Android / PC (Chrome / Edge / Samsung)</div>
+                        <div class="font-extrabold uppercase" style="color:#A38251;">🤖 En Android / PC (Chrome / Edge / Samsung / Firefox)</div>
                         <p class="text-[11px] leading-relaxed">
-                            1. Toca el botón <strong>"📲 Instalar App Ahora"</strong> si aparece arriba, o abre el menú <strong>⋮</strong> (esquina superior derecha del navegador).<br>
+                            1. Toca <strong>"📲 Instalar App Ahora"</strong> si aparece arriba, o abre el menú <strong>⋮</strong> (esquina del navegador).<br>
                             2. Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.
                         </p>
                     </div>
@@ -876,8 +896,14 @@
                         <div class="font-extrabold uppercase" style="color:#A38251;">🍎 En iPhone / iPad (Apple Safari)</div>
                         <p class="text-[11px] leading-relaxed">
                             1. Si abriste el enlace desde WhatsApp, primero toca el ícono de <strong>Safari (🧭)</strong> abajo a la derecha.<br>
-                            2. En Safari toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba <strong>□↑</strong> abajo al centro).<br>
-                            3. Baja en el menú, toca <strong>"Agregar a inicio"</strong> (o <strong>"Añadir a pantalla de inicio"</strong>) y luego pulsa <strong>"Agregar"</strong>.
+                            2. En Safari toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba <strong>□↑</strong>).<br>
+                            3. Baja en el menú, toca <strong>"Agregar a inicio"</strong> (o <strong>"Añadir a pantalla de inicio"</strong>) y pulsa <strong>"Agregar"</strong>.
+                        </p>
+                    </div>
+                    <div id="installMacSafariCard" class="hidden rounded-xl border p-3 space-y-1" style="border-color:#E1DBC5; background:#FAF9F6;">
+                        <div class="font-extrabold uppercase" style="color:#A38251;">💻 En Mac (Apple Safari)</div>
+                        <p class="text-[11px] leading-relaxed">
+                            En la barra superior de Safari abre <strong>Archivo → Agregar al Dock…</strong> (o el botón <strong>Compartir □↑ → Agregar al Dock</strong>) y confirma <strong>Agregar</strong>.
                         </p>
                     </div>
                 </div>
@@ -1532,7 +1558,8 @@
 
             <div class="inv-modal-foot inv-calc-footer">
                 <button type="button" id="btnCalcClear" onclick="clearPriceCalculator()" class="inv-btn-secondary">Limpiar</button>
-                <button type="button" id="btnCalcClose" onclick="closePriceCalculatorModal()" class="inv-btn-primary">Cerrar</button>
+                <button type="button" id="btnCalcCreateQuote" onclick="createQuoteFromPriceCalculator()" class="inv-btn-primary">Crear cotización</button>
+                <button type="button" id="btnCalcClose" onclick="closePriceCalculatorModal()" class="inv-btn-secondary">Cerrar</button>
             </div>
         </div>
     </div>

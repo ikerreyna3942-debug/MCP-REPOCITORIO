@@ -378,6 +378,10 @@ function doPost(e) {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_photo', maxHits: 40, windowSec: 60 });
       if (!gate.ok) {
         if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        const tokInfo = verifyInvAuthToken_(extractAuthTokenFromRequest_(e, body));
+        if (!tokInfo || !tokInfo.email) {
+          return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para subir fotografías.' });
+        }
         return jsonResponse_({ ok: false, forbidden: true, error: 'Solo usuarios autorizados pueden subir fotografías.' });
       }
       return jsonResponse_(handleInvUploadProductPhoto_(body));
@@ -611,8 +615,8 @@ function handleInvUploadProductPhoto_(body) {
       return { ok: false, error: 'SKU inválido para asociar la fotografía.' };
     }
 
-    const dataUrl = String((body && body.dataUrl) || '');
-    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const dataUrl = String((body && body.dataUrl) || '').trim();
+    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
     if (!m) {
       return { ok: false, error: 'Formato de imagen inválido.' };
     }
@@ -624,7 +628,7 @@ function handleInvUploadProductPhoto_(body) {
       .join(' · ');
 
     const mime = m[1];
-    const base64Body = m[2];
+    const base64Body = String(m[2] || '').replace(/\s+/g, '');
     const ext = mime.indexOf('webp') !== -1 ? 'webp' : (mime.indexOf('png') !== -1 ? 'png' : 'jpg');
     const safeSku = skuUpper.replace(/[^A-Z0-9_-]/g, '');
     const safeProd = productName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -675,18 +679,25 @@ function handleInvUploadProductPhoto_(body) {
     const skipCategoryCopy = !!(body && body.skipCategoryCopy) || /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     if (!skipCategoryCopy) {
       try {
-        let catRaw = String((body && body.categoria) || '').trim();
-        let tipoRaw = String((body && body.tipo) || '').trim();
-        let nomLookup = productName;
-        if (!catRaw && !tipoRaw) {
-          const invFast = lookupInvMetaFast_(ss, skuUpper);
-          if (invFast) {
-            tipoRaw = invFast.tipo || tipoRaw;
-            nomLookup = invFast.nombre || nomLookup;
-            catRaw = invFast.categoria || catRaw;
+        const reqCatId = String((body && body.targetCategoryFolderId) || '').trim();
+        const explicitDestMeta = (reqCatId && !isForbiddenProjectBFolderId_(reqCatId))
+          ? (CATEGORIAS_DEST_FOLDERS_.find((f) => f.id === reqCatId) || null)
+          : null;
+        let destMeta = explicitDestMeta;
+        if (!destMeta) {
+          let catRaw = String((body && body.categoria) || '').trim();
+          let tipoRaw = String((body && body.tipo) || '').trim();
+          let nomLookup = productName;
+          if (!catRaw && !tipoRaw) {
+            const invFast = lookupInvMetaFast_(ss, skuUpper);
+            if (invFast) {
+              tipoRaw = invFast.tipo || tipoRaw;
+              nomLookup = invFast.nombre || nomLookup;
+              catRaw = invFast.categoria || catRaw;
+            }
           }
+          destMeta = resolveCategoryDestFolderForProduct_(catRaw, tipoRaw, nomLookup);
         }
-        const destMeta = resolveCategoryDestFolderForProduct_(catRaw, tipoRaw, nomLookup);
         if (destMeta && destMeta.id && destMeta.id !== usedFolderId) {
           const catFolder = DriveApp.getFolderById(destMeta.id);
           ensurePublicSharingItem_(catFolder);

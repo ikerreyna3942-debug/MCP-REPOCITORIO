@@ -248,73 +248,135 @@
         if (!preserveStatus) {
             setDetailUploadPhotoStatus('', '');
         }
-        if (wrap) wrap.classList.add('hidden');
-        if (inp) inp.disabled = true;
+        const canShow = Boolean(it && it.s && canManageProductPhotos());
+        if (wrap) wrap.classList.toggle('hidden', !canShow);
+        if (inp) inp.disabled = !canShow || managerPhotoUploadInFlight;
+    }
+
+    function inferImageMimeFromFile(file) {
+        const rawType = String((file && file.type) || '').trim().toLowerCase();
+        if (/^image\/[a-z0-9.+-]+$/i.test(rawType)) return rawType;
+        const name = String((file && file.name) || '').trim().toLowerCase();
+        if (/\.png$/i.test(name)) return 'image/png';
+        if (/\.webp$/i.test(name)) return 'image/webp';
+        if (/\.gif$/i.test(name)) return 'image/gif';
+        if (/\.avif$/i.test(name)) return 'image/avif';
+        if (/\.bmp$/i.test(name)) return 'image/bmp';
+        if (/\.heic$/i.test(name)) return 'image/heic';
+        if (/\.heif$/i.test(name)) return 'image/heif';
+        if (/\.(jpe?g|jfif)$/i.test(name)) return 'image/jpeg';
+        return '';
+    }
+
+    function isAcceptableUploadPhotoFile(file) {
+        if (!file) return false;
+        const inferred = inferImageMimeFromFile(file);
+        if (inferred) return true;
+        const rawType = String(file.type || '').trim().toLowerCase();
+        return !rawType || rawType === 'application/octet-stream';
+    }
+
+    function drawStudioFramedSquareCanvas(sourceEl, nw, nh, side, jpegQ) {
+        let sx = 0, sy = 0, sw = nw, sh = nh;
+        const bounds = detectProductStudioBoundsFromSource(sourceEl, 96);
+        if (bounds && bounds.isWhiteBg) {
+            const padSrcX = Math.round(nw * 0.015);
+            const padSrcY = Math.round(nh * 0.015);
+            const bx = Math.max(0, Math.floor(bounds.uMin * nw) - padSrcX);
+            const by = Math.max(0, Math.floor(bounds.vMin * nh) - padSrcY);
+            const bx2 = Math.min(nw, Math.ceil(bounds.uMax * nw) + padSrcX);
+            const by2 = Math.min(nh, Math.ceil(bounds.vMax * nh) + padSrcY);
+            if ((bx2 - bx) >= nw * 0.08 && (by2 - by) >= nh * 0.08) {
+                sx = bx;
+                sy = by;
+                sw = bx2 - bx;
+                sh = by2 - by;
+            }
+        }
+        // Lienzo cuadrado uniforme 2048x2048 (#FFFFFF) con escala proporcional (~78% eje mayor) para jamás deformar sillones ni sofás
+        const outW = side;
+        const outH = side;
+        const out = document.createElement('canvas');
+        out.width = outW;
+        out.height = outH;
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+
+        const padX = Math.round(outW * 0.11);
+        const padY = Math.round(outH * 0.11);
+        const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
+        const dw = Math.max(1, Math.round(sw * fitScale));
+        const dh = Math.max(1, Math.round(sh * fitScale));
+        const dx = Math.round((outW - dw) / 2);
+        const dy = Math.round((outH - dh) / 2);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(sourceEl, sx, sy, sw, sh, dx, dy, dw, dh);
+        return out.toDataURL('image/jpeg', jpegQ);
     }
 
     function normalizePhotoToSquare1x1DataUrl(file, targetSide, quality) {
         const side = targetSide || CANONICAL_SQUARE_UPLOAD_PX;
         const jpegQ = quality || 0.88;
         return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
-            reader.onload = function () {
-                const rawDataUrl = String(reader.result || '');
-                if (!rawDataUrl.startsWith('data:image/')) {
-                    reject(new Error('Archivo no válido.'));
-                    return;
-                }
-                const img = new Image();
-                img.onerror = function () { resolve(rawDataUrl); };
-                img.onload = function () {
-                    try {
-                        const nw = img.naturalWidth || img.width || 1;
-                        const nh = img.naturalHeight || img.height || 1;
-                        let sx = 0, sy = 0, sw = nw, sh = nh;
-                        const bounds = detectProductStudioBoundsFromSource(img, 96);
-                        if (bounds && bounds.isWhiteBg) {
-                            const padSrcX = Math.round(nw * 0.015);
-                            const padSrcY = Math.round(nh * 0.015);
-                            const bx = Math.max(0, Math.floor(bounds.uMin * nw) - padSrcX);
-                            const by = Math.max(0, Math.floor(bounds.vMin * nh) - padSrcY);
-                            const bx2 = Math.min(nw, Math.ceil(bounds.uMax * nw) + padSrcX);
-                            const by2 = Math.min(nh, Math.ceil(bounds.vMax * nh) + padSrcY);
-                            if ((bx2 - bx) >= nw * 0.08 && (by2 - by) >= nh * 0.08) {
-                                sx = bx;
-                                sy = by;
-                                sw = bx2 - bx;
-                                sh = by2 - by;
-                            }
-                        }
-
-                        // Lienzo cuadrado uniforme 2048x2048 (#FFFFFF) con escala proporcional (~78% eje mayor) para jamás deformar sillones ni sofás
-                        const outW = side;
-                        const outH = side;
-                        const out = document.createElement('canvas');
-                        out.width = outW;
-                        out.height = outH;
-                        const ctx = out.getContext('2d');
-                        ctx.fillStyle = '#FFFFFF';
-                        ctx.fillRect(0, 0, outW, outH);
-
-                        const padX = Math.round(outW * 0.11);
-                        const padY = Math.round(outH * 0.11);
-                        const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
-                        const dw = Math.max(1, Math.round(sw * fitScale));
-                        const dh = Math.max(1, Math.round(sh * fitScale));
-                        const dx = Math.round((outW - dw) / 2);
-                        const dy = Math.round((outH - dh) / 2);
-                        ctx.imageSmoothingEnabled = true;
-                        ctx.imageSmoothingQuality = 'high';
-                        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-                        resolve(out.toDataURL('image/jpeg', jpegQ));
-                    } catch (eCanvas) {
-                        resolve(rawDataUrl);
+            if (!file) {
+                reject(new Error('No se seleccionó archivo de imagen.'));
+                return;
+            }
+            const fallbackViaReader = function () {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+                reader.onload = function () {
+                    let rawDataUrl = String(reader.result || '').trim();
+                    if (!rawDataUrl) {
+                        reject(new Error('Archivo vacío o ilegible.'));
+                        return;
                     }
+                    if (!rawDataUrl.startsWith('data:image/')) {
+                        const fallbackMime = inferImageMimeFromFile(file) || 'image/jpeg';
+                        const commaIdx = rawDataUrl.indexOf(',');
+                        if (commaIdx > 0 && /;base64$/i.test(rawDataUrl.slice(0, commaIdx))) {
+                            rawDataUrl = 'data:' + fallbackMime + ';base64,' + rawDataUrl.slice(commaIdx + 1);
+                        } else {
+                            reject(new Error('Archivo no válido. Usa una imagen JPG, PNG, WEBP o HEIC.'));
+                            return;
+                        }
+                    }
+                    const img = new Image();
+                    img.onerror = function () { resolve(rawDataUrl); };
+                    img.onload = function () {
+                        try {
+                            const nw = img.naturalWidth || img.width || 1;
+                            const nh = img.naturalHeight || img.height || 1;
+                            resolve(drawStudioFramedSquareCanvas(img, nw, nh, side, jpegQ));
+                        } catch (eCanvas) {
+                            resolve(rawDataUrl);
+                        }
+                    };
+                    img.src = rawDataUrl;
                 };
-                img.src = rawDataUrl;
+                reader.readAsDataURL(file);
             };
-            reader.readAsDataURL(file);
+
+            if (typeof createImageBitmap === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
+                createImageBitmap(file).then(function (bmp) {
+                    try {
+                        const nw = bmp.width || 1;
+                        const nh = bmp.height || 1;
+                        const framed = drawStudioFramedSquareCanvas(bmp, nw, nh, side, jpegQ);
+                        if (typeof bmp.close === 'function') bmp.close();
+                        resolve(framed);
+                    } catch (eBmpCanvas) {
+                        try { if (typeof bmp.close === 'function') bmp.close(); } catch (eC) {}
+                        fallbackViaReader();
+                    }
+                }).catch(function () {
+                    fallbackViaReader();
+                });
+                return;
+            }
+            fallbackViaReader();
         });
     }
 
@@ -374,15 +436,21 @@
     window.onUploadPhotoFilesSelected = function (fileList) {
         const inp = document.getElementById('uploadPhotoFilesInput');
         if (!fileList || !fileList.length) return;
+        let added = 0;
         for (let i = 0; i < fileList.length; i++) {
             const f = fileList[i];
-            if (f && (!f.type || /^image\//i.test(f.type))) {
+            if (isAcceptableUploadPhotoFile(f)) {
                 uploadPhotoPendingFiles.push(f);
+                added++;
             }
         }
         if (inp) inp.value = '';
         renderUploadPhotoPreviewGrid();
-        setUploadPhotoModalStatus('', '');
+        if (added > 0) {
+            setUploadPhotoModalStatus('', '');
+        } else {
+            setUploadPhotoModalStatus('Selecciona archivos de imagen válidos (JPG, PNG, WEBP o HEIC).', 'warn');
+        }
     };
 
     const PHOTO_CATEGORY_DEST_FOLDERS = [
@@ -770,9 +838,31 @@
         return '';
     }
 
+    async function postPhotoActionWithRetry(action, payloadObj, timeoutMs) {
+        let lastRes = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            lastRes = await callInvWebAppPost(action, payloadObj, timeoutMs || 35000, true);
+            const errTxt = String((lastRes && lastRes.error) || '');
+            const isTransientLock = Boolean(
+                lastRes && !lastRes.ok && (
+                    lastRes.retryable ||
+                    lastRes.rateLimited ||
+                    /candado|lock|simult[áa]neas|en curso/i.test(errTxt)
+                )
+            );
+            if (!isTransientLock || attempt >= 2) break;
+            await new Promise(function (r) { setTimeout(r, 850 * (attempt + 1)); });
+        }
+        return lastRes;
+    }
+
     async function callOwnerFotosEndpointFromCotizador(action, extraPayload, timeoutMs) {
+        let sessionTok = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (!sessionTok) {
+            sessionTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+        }
         const basePayload = Object.assign({
-            authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+            authToken: sessionTok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
             advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
             sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || 'PROYECTOS',
             inboxFolderId: SUBIR_PREN_FOLDER_ID_INV
@@ -781,20 +871,25 @@
         if (fallbackKey && !basePayload.accessKey) {
             basePayload.accessKey = fallbackKey;
         }
-        let res = await callInvWebAppPost(action, basePayload, timeoutMs || 30000, true);
+        let res = await postPhotoActionWithRetry(action, basePayload, timeoutMs || 35000);
         if (res && res.renewedAuthToken && activeAdvisorSession) {
-            activeAdvisorSession.authToken = cleanStr(res.renewedAuthToken);
+            persistRenewedInvAuthToken(activeAdvisorSession, res.renewedAuthToken);
         }
-        if (res && !res.ok && !res.unavailable && !cleanStr(res.error) && fallbackKey) {
-            const loginRes = await callInvWebAppPost('inv_login', {
-                email: (activeAdvisorSession && activeAdvisorSession.correo) || 'kevin.reyna@grupoanipa.com',
-                accessKey: fallbackKey,
-                sheetTab: 'PROYECTOS'
-            }, 10000, true);
-            const freshTok = cleanStr(loginRes && (loginRes.authToken || (loginRes.user && loginRes.user.authToken)));
-            if (freshTok) {
-                if (activeAdvisorSession) activeAdvisorSession.authToken = freshTok;
-                res = await callInvWebAppPost(action, Object.assign({}, basePayload, { authToken: freshTok }), timeoutMs || 30000, true);
+        if (res && !res.ok && !res.unavailable && (res.authRequired || !cleanStr(res.error))) {
+            const renewedTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+            if (renewedTok) {
+                res = await postPhotoActionWithRetry(action, Object.assign({}, basePayload, { authToken: renewedTok }), timeoutMs || 35000);
+            } else if (fallbackKey) {
+                const loginRes = await callInvWebAppPost('inv_login', {
+                    email: (activeAdvisorSession && activeAdvisorSession.correo) || 'kevin.reyna@grupoanipa.com',
+                    accessKey: fallbackKey,
+                    sheetTab: 'PROYECTOS'
+                }, 10000, true);
+                const freshTok = cleanStr(loginRes && (loginRes.authToken || (loginRes.user && loginRes.user.authToken)));
+                if (freshTok) {
+                    persistRenewedInvAuthToken(activeAdvisorSession, freshTok);
+                    res = await postPhotoActionWithRetry(action, Object.assign({}, basePayload, { authToken: freshTok }), timeoutMs || 35000);
+                }
             }
         }
         return res;
@@ -1144,6 +1239,11 @@
         const filesSnap = uploadPhotoPendingFiles.slice();
         const ownerModeAssign = isFotosAppOwner();
 
+        let preparedToken = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (!preparedToken) {
+            preparedToken = await renewInvAuthTokenIfPossible(activeAdvisorSession, false);
+        }
+
         async function uploadOne(file, idx) {
             try {
                 const dataUrl = await normalizePhotoToSquare1x1DataUrl(file, CANONICAL_SQUARE_UPLOAD_PX, 0.86);
@@ -1152,7 +1252,8 @@
                 if (ownerModeAssign && idx === 0) {
                     const upInb = await callOwnerFotosEndpointFromCotizador('fotos_subir_upload_inbox', {
                         fileName: file.name || (targetSku + '.jpg'),
-                        dataUrl: dataUrl
+                        dataUrl: dataUrl,
+                        skipListReturn: true
                     }, 35000);
                     const upFid = cleanStr(upInb && upInb.ok && upInb.file && upInb.file.id);
                     if (upFid) {
@@ -1175,22 +1276,34 @@
                     }
                 }
 
-                const res = await callInvWebAppPost('inv_upload_product_photo', {
-                    authToken: activeAdvisorSession.authToken || '',
-                    sheetTab: activeAdvisorSession.sheetTab || '',
-                    advisorEmail: activeAdvisorSession.correo || '',
-                    advisorName: activeAdvisorSession.nombre || '',
-                    sku: targetSku,
-                    productName: targetName,
-                    categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
-                    tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
-                    targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
-                    targetCategoryFolderId: chosenCatFolderMeta.id,
-                    targetCategoryFolderName: chosenCatFolderMeta.name,
-                    driveOnly: true,
-                    skipSheetWrite: true,
-                    dataUrl: dataUrl
-                }, 40000, true);
+                const buildInvUploadPayload = function (tok) {
+                    return {
+                        authToken: tok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+                        sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
+                        advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
+                        advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
+                        fileName: file.name || '',
+                        sku: targetSku,
+                        productName: targetName,
+                        categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
+                        tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
+                        targetFolderId: FOTOS_NUEVAS_CARGADO_FOLDER_ID,
+                        targetCategoryFolderId: chosenCatFolderMeta.id,
+                        targetCategoryFolderName: chosenCatFolderMeta.name,
+                        driveOnly: true,
+                        skipSheetWrite: true,
+                        dataUrl: dataUrl
+                    };
+                };
+
+                let res = await postPhotoActionWithRetry('inv_upload_product_photo', buildInvUploadPayload(preparedToken), 45000);
+                if (res && (res.authRequired || (!res.ok && !res.unavailable && !res.forbidden && !cleanStr(res.error)))) {
+                    const freshTok = await renewInvAuthTokenIfPossible(activeAdvisorSession, true);
+                    if (freshTok) {
+                        preparedToken = freshTok;
+                        res = await postPhotoActionWithRetry('inv_upload_product_photo', buildInvUploadPayload(freshTok), 45000);
+                    }
+                }
 
                 if (res && res.authRequired) {
                     authStopped = true;
@@ -1206,7 +1319,7 @@
                     okCount++;
                 } else {
                     failCount++;
-                    lastErrMsg = (res && res.error) ? res.error : 'Error al guardar foto.';
+                    lastErrMsg = (res && res.error) ? res.error : 'Error al guardar foto en Google Drive.';
                 }
             } catch (err) {
                 failCount++;
@@ -1230,14 +1343,16 @@
         }
 
         try {
-            const concurrency = Math.min(4, filesSnap.length);
+            const concurrency = ownerModeAssign ? 1 : Math.min(2, filesSnap.length);
             const workers = [];
             for (let w = 0; w < concurrency; w++) workers.push(worker());
             await Promise.all(workers);
 
             if (authStopped) {
                 setUploadPhotoModalStatus(lastErrMsg || 'Confirma tu contraseña para subir fotos.', 'warn');
-                promptSessionReauth(lastErrMsg || 'Confirma tu contraseña para continuar.', null);
+                promptSessionReauth(lastErrMsg || 'Confirma tu contraseña para continuar.', function () {
+                    window.submitMultiProductPhotos();
+                });
                 return;
             }
 
@@ -1258,7 +1373,7 @@
             managerPhotoUploadInFlight = false;
             if (subBtn) {
                 subBtn.disabled = false;
-                subBtn.textContent = 'Subir';
+                subBtn.textContent = 'Subir a categoría';
             }
             if (currentDetailItem) {
                 refreshDetailManagerPhotoControls(currentDetailItem, true);

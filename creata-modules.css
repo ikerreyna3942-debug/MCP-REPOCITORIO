@@ -50,6 +50,7 @@
   color: var(--cm-ink);
   font-family: var(--cm-font-sans);
   font-size: var(--cm-ui-font);
+  min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
   max-width: 100%;

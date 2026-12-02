@@ -2086,7 +2086,9 @@
     });
 
     // ------------------------------------------------------------------------
-    // INSTALACIÓN DE APP MÓVIL (PWA iOS / ANDROID / DESKTOP) — EN MENÚ FLOTANTE
+    // INSTALACIÓN DE APP MÓVIL Y ESCRITORIO (PWA iOS / ANDROID / WINDOWS / MAC)
+    // - Instala directo en 1 toque cuando el navegador soporta beforeinstallprompt
+    // - Se oculta automáticamente si la app ya está instalada en el dispositivo
     // ------------------------------------------------------------------------
     const PWA_INSTALLED_STORAGE_KEY = 'creata_pwa_installed_v1';
     let deferredPwaInstallPrompt = null;
@@ -2101,6 +2103,20 @@
             )) return true;
             if (window.navigator && window.navigator.standalone === true) return true;
             if (typeof document !== 'undefined' && document.referrer && document.referrer.indexOf('android-app://') === 0) return true;
+            if (window.parent && window.parent !== window && window.parent.matchMedia && window.parent.matchMedia('(display-mode: standalone)').matches) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function hasRecordedPwaInstall() {
+        if (isRunningStandalonePwa()) {
+            try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (e) {}
+            return true;
+        }
+        try {
+            if (!deferredPwaInstallPrompt && localStorage.getItem(PWA_INSTALLED_STORAGE_KEY) === '1') {
+                return true;
+            }
         } catch (e) {}
         return false;
     }
@@ -2110,6 +2126,23 @@
             const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
             if (/iPhone|iPad|iPod/i.test(ua)) return true;
             if (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0) > 1) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function isInAppWebViewBrowser() {
+        try {
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+            return /WhatsApp|FBAN|FBAV|Instagram|Line\/|MicroMessenger|Snapchat|TikTok/i.test(ua);
+        } catch (e) {}
+        return false;
+    }
+
+    function isMacDesktopSafari() {
+        try {
+            if (isIosMobileDevice()) return false;
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+            return /Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
         } catch (e) {}
         return false;
     }
@@ -2139,27 +2172,42 @@
         const fabBtn = document.getElementById('fabInstallAppBtn');
         const headerBtn = document.getElementById('headerInstallAppBtn');
         const nativeModalBtn = document.getElementById('btnTriggerNativeAppInstall');
+        const inAppCard = document.getElementById('installInAppBrowserCard');
         const iosCard = document.getElementById('installIosCard');
         const androidCard = document.getElementById('installAndroidCard');
-        const isInstalled = isRunningStandalonePwa();
+        const macSafariCard = document.getElementById('installMacSafariCard');
+        const isInstalled = hasRecordedPwaInstall();
         const isIos = isIosMobileDevice();
+        const isMacSaf = isMacDesktopSafari();
+        const isInApp = isInAppWebViewBrowser();
+
         if (fabBtn) {
             fabBtn.classList.toggle('hidden', isInstalled);
             fabBtn.style.display = isInstalled ? 'none' : '';
+            fabBtn.setAttribute('aria-hidden', isInstalled ? 'true' : 'false');
         }
         if (headerBtn) {
             headerBtn.classList.toggle('hidden', isInstalled);
             headerBtn.style.display = isInstalled ? 'none' : '';
+            headerBtn.setAttribute('aria-hidden', isInstalled ? 'true' : 'false');
         }
         if (nativeModalBtn) {
             nativeModalBtn.classList.toggle('hidden', !deferredPwaInstallPrompt || isInstalled);
+        }
+        if (inAppCard) {
+            inAppCard.classList.toggle('hidden', !isInApp || isInstalled);
+        }
+        if (macSafariCard) {
+            macSafariCard.classList.toggle('hidden', !isMacSaf);
+            macSafariCard.classList.toggle('inv-install-card-highlight', isMacSaf);
+            macSafariCard.style.order = isMacSaf ? '-1' : '';
         }
         if (iosCard) {
             iosCard.classList.toggle('inv-install-card-highlight', isIos);
             iosCard.style.order = isIos ? '-1' : '';
         }
         if (androidCard) {
-            androidCard.classList.toggle('inv-install-card-highlight', !isIos && !!deferredPwaInstallPrompt);
+            androidCard.classList.toggle('inv-install-card-highlight', !isIos && !isMacSaf && !!deferredPwaInstallPrompt);
         }
     }
 
@@ -2175,27 +2223,61 @@
             try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
             syncPwaInstallButtonState();
             window.closeInstallAppModal();
+            showToast('✓ Aplicación instalada correctamente');
         });
         if (window.matchMedia) {
             try {
                 const mq = window.matchMedia('(display-mode: standalone)');
                 if (mq && typeof mq.addEventListener === 'function') {
                     mq.addEventListener('change', syncPwaInstallButtonState);
+                } else if (mq && typeof mq.addListener === 'function') {
+                    mq.addListener(syncPwaInstallButtonState);
                 }
             } catch (e) {}
         }
         if (window.navigator && typeof window.navigator.getInstalledRelatedApps === 'function') {
             window.navigator.getInstalledRelatedApps().then(function (apps) {
                 if (Array.isArray(apps) && apps.length > 0) {
+                    deferredPwaInstallPrompt = null;
                     try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
                     syncPwaInstallButtonState();
                 }
             }).catch(function () {});
         }
+        syncPwaInstallButtonState();
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('DOMContentLoaded', syncPwaInstallButtonState);
+        }
     }
+
+    window.copyCurrentAppInstallUrl = function () {
+        const url = (window.location && /^https?:$/i.test(window.location.protocol))
+            ? (window.location.origin + window.location.pathname)
+            : 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html';
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            Promise.resolve(navigator.clipboard.writeText(url))
+                .then(function () { showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.'); })
+                .catch(function () {});
+            return;
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.setAttribute('readonly', 'readonly');
+            ta.style.cssText = 'position:fixed;left:-9999px;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('✓ Enlace copiado. Pégalo en Safari o Chrome.');
+        } catch (e) {}
+    };
 
     window.openInstallAppModal = function () {
         syncPwaInstallButtonState();
+        if (hasRecordedPwaInstall()) {
+            return;
+        }
         const modal = document.getElementById('installAppModal');
         if (modal) {
             modal.classList.add('open');
@@ -2209,15 +2291,39 @@
     };
 
     window.triggerNativeAppInstall = async function () {
-        if (!deferredPwaInstallPrompt) return;
+        if (!deferredPwaInstallPrompt) return false;
+        const promptEvent = deferredPwaInstallPrompt;
+        deferredPwaInstallPrompt = null;
         try {
-            deferredPwaInstallPrompt.prompt();
-            const choice = await deferredPwaInstallPrompt.userChoice;
+            await promptEvent.prompt();
+            const choice = await promptEvent.userChoice;
             if (choice && choice.outcome === 'accepted') {
                 try { localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1'); } catch (err) {}
                 window.closeInstallAppModal();
+                syncPwaInstallButtonState();
+                showToast('✓ Instalando aplicación...');
+                return true;
             }
         } catch (e) {}
-        deferredPwaInstallPrompt = null;
         syncPwaInstallButtonState();
+        return false;
+    };
+
+    window.handleInstallAppClick = async function () {
+        syncPwaInstallButtonState();
+        if (hasRecordedPwaInstall()) {
+            showToast('✓ La aplicación ya está instalada en este dispositivo');
+            return false;
+        }
+        if (deferredPwaInstallPrompt) {
+            return await window.triggerNativeAppInstall();
+        }
+        if (window.parent && window.parent !== window && typeof window.parent.triggerPanelInstall === 'function') {
+            try {
+                window.parent.triggerPanelInstall();
+                return true;
+            } catch (eParentInst) {}
+        }
+        window.openInstallAppModal();
+        return false;
     };

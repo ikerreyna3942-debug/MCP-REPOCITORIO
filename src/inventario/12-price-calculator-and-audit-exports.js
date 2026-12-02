@@ -344,6 +344,23 @@
                 btn.classList.toggle('is-active', Math.abs(p - priceCalcGlobalDiscountPct) < 0.001);
             });
         }
+
+        const createQuoteBtn = document.getElementById('btnCalcCreateQuote');
+        if (createQuoteBtn) {
+            const canQuote = canCreateQuoteFromPriceCalculator();
+            createQuoteBtn.classList.toggle('hidden', !canQuote);
+            createQuoteBtn.disabled = !canQuote || data.lines.length === 0;
+        }
+    }
+
+    function canCreateQuoteFromPriceCalculator() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return false;
+        if (isEffectiveAdminSession()) {
+            return typeof hasAdminPerm === 'function' ? hasAdminPerm('cotizador') : true;
+        }
+        const uPerms = activeAdvisorSession.userPermissions;
+        if (uPerms && typeof uPerms === 'object' && uPerms.cotizador === false) return false;
+        return true;
     }
 
     function syncPriceCalcItemRowsInPlace(bd, opts) {
@@ -837,6 +854,88 @@
         if (modal) modal.classList.remove('open');
     };
 
+    window.createQuoteFromPriceCalculator = function () {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            openAuthModalForStartup();
+            return false;
+        }
+        if (!canCreateQuoteFromPriceCalculator()) {
+            showToast('Tu cuenta no tiene habilitado crear cotizaciones.');
+            return false;
+        }
+        const bd = computePriceCalcBreakdown();
+        if (!bd.lines.length) {
+            showToast('Agrega o escanea al menos un producto en la calculadora.');
+            return false;
+        }
+
+        const roleInfo = getAdvisorRoleInfo();
+        const userMaxPct = Math.max(0, Math.min(100, Number(roleInfo && roleInfo.maxPct) || 0));
+
+        pruneExpiredQuoteDrafts(false);
+        if (isActiveQuoteCompleted()) {
+            purgeCompletedAndActivateBlankDraft();
+        } else {
+            syncActiveQuoteDraftStorage();
+            const currentDraft = getActiveQuoteDraft();
+            if (!currentDraft || !isDraftUntouchedBlank(currentDraft)) {
+                window.createNewQuoteDraft(true);
+            }
+        }
+
+        const nextCart = {};
+        let cappedCount = 0;
+        for (let i = 0; i < bd.lines.length; i++) {
+            const ln = bd.lines[i];
+            if (!ln) continue;
+            const key = String(ln.sku || '').trim().toUpperCase();
+            if (!key) continue;
+            const liveIt = bySkuMap.get(key) || resolveCalcCatalogItem(key);
+            const requestedPct = clampCalcPct(ln.discountPct);
+            const effectivePct = userMaxPct <= 0 ? 0 : Math.min(requestedPct, userMaxPct);
+            if (requestedPct > effectivePct + 0.0001) {
+                cappedCount++;
+            }
+            const unitPriceNum = (liveIt && parsePriceNum(liveIt.pr)) || Number(ln.unitPrice) || 0;
+            nextCart[key] = {
+                sku: (liveIt && liveIt.s) || ln.sku || key,
+                name: cleanStr((liveIt && liveIt.n) || ln.name) || key,
+                price: formatPrice(unitPriceNum),
+                qty: Math.max(1, Math.round(Number(ln.qty) || 1)),
+                discountPct: effectivePct
+            };
+        }
+
+        const addedKeys = Object.keys(nextCart);
+        if (!addedKeys.length) {
+            showToast('No hay productos válidos con precio para cotizar.');
+            return false;
+        }
+
+        cart = nextCart;
+        quoteDraftMeta.extraDiscount = 0;
+        const extraInp = document.getElementById('quoteExtraDiscountInput');
+        if (extraInp) extraInp.value = '';
+        lastSubmittedQuoteMeta = null;
+        saveCart();
+        syncAllCartControlsUI();
+        renderCartItems();
+        renderQuoteDraftsBar();
+
+        window.closePriceCalculatorModal();
+        window.openCartModal();
+
+        if (cappedCount > 0) {
+            const capTxt = userMaxPct <= 0
+                ? 'sin descuento disponible (0%)'
+                : ('tope permitido de ' + userMaxPct + '%');
+            showToast('✓ Cotización creada con ' + addedKeys.length + (addedKeys.length === 1 ? ' partida' : ' partidas') + ' · descuento ajustado a ' + capTxt);
+        } else {
+            showToast('✓ ' + addedKeys.length + (addedKeys.length === 1 ? ' partida cargada' : ' partidas cargadas') + ' en la cotización');
+        }
+        return true;
+    };
+
     if (typeof window !== 'undefined') {
         window.__creataPriceCalc = {
             getItems: function () { return priceCalcItems.map(function (r) { return Object.assign({}, r); }); },
@@ -850,7 +949,8 @@
             setItemDiscount: window.setPriceCalcItemDiscount,
             applyGlobalDiscount: window.applyPriceCalcGlobalDiscount,
             removeItem: window.removePriceCalcItem,
-            clear: window.clearPriceCalculator
+            clear: window.clearPriceCalculator,
+            createQuote: window.createQuoteFromPriceCalculator
         };
     }
 

@@ -434,8 +434,9 @@
     };
 
     function syncSkuCartControls(key) {
+        const safeKeySel = cssEscapeSelectorVal(key);
         if (isGuestSession()) {
-            const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + CSS.escape(key) + '"]');
+            const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + safeKeySel + '"]');
             ctrlWraps.forEach(wrapEl => {
                 if (wrapEl.parentNode) wrapEl.parentNode.removeChild(wrapEl);
             });
@@ -450,7 +451,7 @@
         const q = (!isActiveQuoteCompleted() && cart[key]) ? (Number(cart[key].qty) || 0) : 0;
 
         // Actualizar controles inline (- qty + / +) en fichas de portada, listado y variantes
-        const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + CSS.escape(key) + '"]');
+        const ctrlWraps = document.querySelectorAll('[data-sku-ctrl="' + safeKeySel + '"]');
         ctrlWraps.forEach(wrapEl => {
             const parent = wrapEl.parentNode;
             if (!parent) return;
@@ -465,7 +466,7 @@
         });
 
         // Compatibilidad si existe algún botón simple con data-sku-btn
-        const btns = document.querySelectorAll('[data-sku-btn="' + CSS.escape(key) + '"]');
+        const btns = document.querySelectorAll('[data-sku-btn="' + safeKeySel + '"]');
         btns.forEach(b => {
             b.textContent = q > 0 ? ('+' + q) : '+';
             b.classList.toggle('in-cart', q > 0);
@@ -713,9 +714,8 @@
 
         const bd = computeQuoteBreakdown();
         if (countLbl) {
-            countLbl.textContent = bd.lines.length + (bd.lines.length === 1 ? ' partida' : ' partidas') +
-                (bd.lines.length > 15 ? ' (excede límite de 15)' : '');
-            countLbl.style.color = bd.lines.length > 15 ? '#991B1B' : '#252C32';
+            countLbl.textContent = bd.lines.length + (bd.lines.length === 1 ? ' partida' : ' partidas');
+            countLbl.style.color = '#252C32';
         }
 
         if (!bd.lines.length) {
@@ -1523,7 +1523,141 @@
         return '';
     }
 
-    window.sendAcceptedQuoteToClientWhatsApp = function () {
+    function hydrateSnapshotPdfObjects(snap, folioTxt, cliName) {
+        if (!snap || typeof snap !== 'object') return null;
+        const formalName = cleanStr(snap.pdfFileName) || buildFormalQuotePdfFileName(folioTxt, cliName);
+        snap.pdfFileName = formalName;
+        if (!snap.pdfBlob && snap.pdfBase64) {
+            try {
+                snap.pdfBlob = base64ToPdfBlob(snap.pdfBase64);
+            } catch (eBlob) {}
+        }
+        if (!snap.pdfFile && snap.pdfBlob && typeof File === 'function') {
+            try {
+                snap.pdfFile = new File([snap.pdfBlob], formalName, { type: 'application/pdf' });
+            } catch (eFile) {}
+        }
+        return snap.pdfFile || null;
+    }
+
+    function persistAcceptedQuoteClientPhone(phone10, payload, folioTxt) {
+        if (!phone10) return;
+        if (payload && typeof payload === 'object') {
+            payload.clientPhone = phone10;
+        }
+        quoteDraftMeta.clientPhone = phone10;
+        const phoneInp = document.getElementById('quoteClientPhoneInput');
+        if (phoneInp && phoneInp.value !== phone10) phoneInp.value = phone10;
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
+        if (modalPhoneInp && document.activeElement !== modalPhoneInp) {
+            modalPhoneInp.value = phone10;
+        }
+        try {
+            const jsonMeta = JSON.stringify(quoteDraftMeta);
+            localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
+            localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
+        } catch (e) {}
+        if (typeof syncActiveQuoteDraftStorage === 'function') syncActiveQuoteDraftStorage();
+        try {
+            const segPhones = JSON.parse(localStorage.getItem('creata_seg_phones_v1') || '{}');
+            if (folioTxt) segPhones[folioTxt] = phone10;
+            localStorage.setItem('creata_seg_phones_v1', JSON.stringify(segPhones));
+        } catch (ePh) {}
+        try {
+            const bridgeKey = 'creata_live_app_quotes_bridge_v1';
+            const prevList = JSON.parse(localStorage.getItem(bridgeKey) || '[]');
+            if (Array.isArray(prevList)) {
+                prevList.forEach(item => {
+                    if (item && cleanStr(item.folio).toUpperCase() === String(folioTxt || '').toUpperCase()) {
+                        item.clientPhone = phone10;
+                    }
+                });
+                localStorage.setItem(bridgeKey, JSON.stringify(prevList));
+            }
+        } catch (eBr) {}
+        persistAcceptedQuoteModalCheckpoint();
+    }
+
+    window.syncAcceptedQuotePhoneInput = function (rawVal) {
+        const cleaned = cleanStr(rawVal);
+        const phone10 = extractClientPhone10Digits(cleaned);
+        if (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload) {
+            lastAcceptedQuoteSnapshot.payload.clientPhone = phone10 || cleaned;
+        }
+        quoteDraftMeta.clientPhone = phone10 || cleaned;
+        const phoneInp = document.getElementById('quoteClientPhoneInput');
+        if (phoneInp) phoneInp.value = phone10 || cleaned;
+        if (phone10) {
+            const metaObj = (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.submittedMeta) || lastSubmittedQuoteMeta || {};
+            const folioTxt = cleanStr(metaObj.folio || metaObj.orderCode || (lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload && lastAcceptedQuoteSnapshot.payload.orderCode));
+            persistAcceptedQuoteClientPhone(phone10, lastAcceptedQuoteSnapshot && lastAcceptedQuoteSnapshot.payload, folioTxt);
+        }
+    };
+
+    function openWhatsAppUrlSafe(waUrl) {
+        if (!waUrl || typeof window === 'undefined') return false;
+        let inIframe = false;
+        try {
+            inIframe = window.self !== window.top;
+        } catch (eFrame) {
+            inIframe = true;
+        }
+        const isIosNav = isIosMobileDevice();
+        if (!isIosNav || inIframe) {
+            try {
+                const opened = window.open(waUrl, '_blank', 'noopener');
+                if (opened) return true;
+            } catch (eOpen) {}
+        }
+        if (typeof document !== 'undefined' && document.body && typeof document.createElement === 'function' && inIframe) {
+            try {
+                const a = document.createElement('a');
+                a.href = waUrl;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                if (typeof a.click === 'function') a.click();
+                if (a.parentNode) a.parentNode.removeChild(a);
+                return true;
+            } catch (eAnchor) {}
+            try {
+                if (window.top && window.top.location) {
+                    window.top.location.href = waUrl;
+                    return true;
+                }
+            } catch (eTop) {}
+        }
+        try {
+            window.location.href = waUrl;
+            return true;
+        } catch (eLoc) {
+            return false;
+        }
+    }
+
+    window.shareAcceptedQuotePdfFileDirect = async function () {
+        const snap = lastAcceptedQuoteSnapshot;
+        if (!snap) return false;
+        const payload = snap.payload || collectQuoteSubmissionPayload(false);
+        const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
+        const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
+        const cliName = cleanStr(payload && payload.clientName) || 'Cliente';
+        const pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
+        if (pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+            try {
+                if (navigator.canShare({ files: [pdfFileObj] })) {
+                    await navigator.share({ files: [pdfFileObj], title: snap.pdfFileName || ('Cotización ' + folioTxt) });
+                    return true;
+                }
+            } catch (eShare) {
+                if (eShare && eShare.name === 'AbortError') return false;
+            }
+        }
+        return window.downloadAcceptedQuoteOriginalPdf(document.getElementById('btnDownloadErpPdfModal'));
+    };
+
+    window.sendAcceptedQuoteToClientWhatsApp = async function (btnEl) {
         let snap = lastAcceptedQuoteSnapshot;
         if (!snap || !snap.payload) {
             const fallbackPayload = collectQuoteSubmissionPayload(false);
@@ -1538,89 +1672,137 @@
         const payload = snap.payload || collectQuoteSubmissionPayload(false);
         const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
         const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
+        const qidTxt = cleanStr(metaObj && metaObj.quoteId);
+        const uidTxt = cleanStr((metaObj && metaObj.erpUserId) || (payload && payload.erpAdvisorId));
         const cliName = cleanStr(payload.clientName) || 'Cliente';
         const advName = cleanStr((payload.erpAdvisorLabel || payload.advisorName || '')).split('|')[0].trim() || 'Asesor CREATA';
         const storeName = cleanStr(payload.erpStore) || 'CREATA Muebles';
 
-        let phone10 = extractClientPhone10Digits(payload.clientPhone || quoteDraftMeta.clientPhone);
+        const modalEl = document.getElementById('quoteAcceptedModal');
+        const modalOpen = !!(modalEl && modalEl.classList.contains('open'));
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
+
+        let phone10 = extractClientPhone10Digits(
+            (modalPhoneInp && modalPhoneInp.value) || payload.clientPhone || quoteDraftMeta.clientPhone
+        );
         if (!phone10) {
-            const prompted = window.prompt(
-                'WhatsApp del cliente (10 dígitos):',
-                cleanStr(payload.clientPhone || quoteDraftMeta.clientPhone)
-            );
-            if (prompted === null) return;
+            if (modalPhoneInp) {
+                if (!modalOpen && modalEl) {
+                    openQuoteAcceptedModal(payload, metaObj, { isQueued: !!snap.isQueued });
+                }
+                setAcceptedModalPdfStatus('warn', '⚠️ Ingresa los 10 dígitos de WhatsApp del cliente arriba y toca Enviar.');
+                try { modalPhoneInp.focus(); } catch (eFoc) {}
+                return false;
+            }
+            const prompted = typeof window.prompt === 'function'
+                ? window.prompt('WhatsApp del cliente (10 dígitos):', cleanStr(payload.clientPhone || quoteDraftMeta.clientPhone))
+                : null;
+            if (prompted === null) return false;
             phone10 = extractClientPhone10Digits(prompted);
             if (!phone10) {
                 setAcceptedModalPdfStatus('warn', '⚠️ Ingresa 10 dígitos válidos.');
-                return;
+                return false;
             }
-            payload.clientPhone = phone10;
-            quoteDraftMeta.clientPhone = phone10;
-            const phoneInp = document.getElementById('quoteClientPhoneInput');
-            if (phoneInp) phoneInp.value = phone10;
+        }
+        persistAcceptedQuoteClientPhone(phone10, payload, folioTxt);
+
+        const activeBtn = btnEl || document.getElementById('btnSendAcceptedQuoteWhatsApp');
+        const prevBtnHtml = activeBtn ? activeBtn.innerHTML : '';
+
+        let pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
+        const hasErpRef = !snap.isQueued && !!(qidTxt || (folioTxt && !/^(En proceso|PENDIENTE)$/i.test(folioTxt)));
+
+        // Verificar que el PDF oficial esté listo para adjuntar antes de abrir WhatsApp
+        if ((!pdfFileObj && !snap.pdfBase64) && hasErpRef) {
+            if (activeBtn) {
+                activeBtn.disabled = true;
+                activeBtn.innerHTML = '⏳ Adjuntando PDF...';
+            }
+            setAcceptedModalPdfStatus('warn', '⏳ Verificando y adjuntando PDF oficial de la cotización...');
             try {
-                const jsonMeta = JSON.stringify(quoteDraftMeta);
-                localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
-                localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
-            } catch (e) {}
-            if (typeof syncActiveQuoteDraftStorage === 'function') syncActiveQuoteDraftStorage();
-            try {
-                const segPhones = JSON.parse(localStorage.getItem('creata_seg_phones_v1') || '{}');
-                if (folioTxt) segPhones[folioTxt] = phone10;
-                localStorage.setItem('creata_seg_phones_v1', JSON.stringify(segPhones));
-            } catch (ePh) {}
-            try {
-                const bridgeKey = 'creata_live_app_quotes_bridge_v1';
-                const prevList = JSON.parse(localStorage.getItem(bridgeKey) || '[]');
-                if (Array.isArray(prevList)) {
-                    prevList.forEach(item => {
-                        if (item && cleanStr(item.folio).toUpperCase() === folioTxt.toUpperCase()) {
-                            item.clientPhone = phone10;
-                        }
-                    });
-                    localStorage.setItem(bridgeKey, JSON.stringify(prevList));
-                }
-            } catch (eBr) {}
-            persistAcceptedQuoteModalCheckpoint();
+                await window.downloadOriginalErpQuotePdf({
+                    quoteId: qidTxt,
+                    folio: folioTxt,
+                    erpUserId: uidTxt,
+                    clientName: cliName,
+                    erpStore: storeName,
+                    createShareLink: true,
+                    autoTriggered: true,
+                    skipBrowserDownload: true
+                });
+            } catch (eWaitPdf) {}
+            if (activeBtn) {
+                activeBtn.disabled = false;
+                activeBtn.innerHTML = prevBtnHtml;
+            }
+            snap = lastAcceptedQuoteSnapshot || snap;
+            pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         }
 
-        // Handoff inmediato SIN texto predefinido, SIN ?text=, SIN enlaces
+        const pdfShareUrl = cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl) ||
+            buildShareableQuoteDocumentUrl(payload, metaObj, cleanStr(snap.pdfDriveUrl || snap.pdfDownloadUrl));
+        const waText = 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')\n📄 PDF adjunto: ' + pdfShareUrl;
+        const waUrl = 'https://wa.me/52' + phone10 + '?text=' + encodeURIComponent(waText);
+
         const isTouchMobile = (typeof window !== 'undefined') && (window.innerWidth < 1024) && ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
-        let pdfFileObj = snap.pdfFile || null;
-        if (!pdfFileObj && snap.pdfBlob && typeof File === 'function') {
+        let sharedViaNative = false;
+        let userAbortedShare = false;
+
+        if (isTouchMobile && pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+            let canShareFiles = false;
             try {
-                const formalName = snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName);
-                pdfFileObj = new File([snap.pdfBlob], formalName, { type: 'application/pdf' });
-                snap.pdfFile = pdfFileObj;
-            } catch (eFile) {}
+                canShareFiles = !!navigator.canShare({ files: [pdfFileObj] });
+            } catch (eCan) {
+                canShareFiles = false;
+            }
+            if (canShareFiles) {
+                try {
+                    const shareWithMeta = {
+                        files: [pdfFileObj],
+                        title: snap.pdfFileName || ('Cotización ' + folioTxt),
+                        text: 'Cotización ' + folioTxt + ' — CREATA Muebles (' + cliName + ')'
+                    };
+                    let allowMeta = false;
+                    try { allowMeta = !!navigator.canShare(shareWithMeta); } catch (eM) { allowMeta = false; }
+                    await navigator.share(allowMeta ? shareWithMeta : { files: [pdfFileObj] });
+                    sharedViaNative = true;
+                } catch (eShare) {
+                    if (eShare && eShare.name === 'AbortError') {
+                        userAbortedShare = true;
+                    }
+                    sharedViaNative = false;
+                }
+            }
         }
 
-        let sharedViaNative = false;
-        if (isTouchMobile && pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
-            try {
-                if (navigator.canShare({ files: [pdfFileObj] })) {
-                    sharedViaNative = true;
-                    navigator.share({ files: [pdfFileObj] }).catch(function () {});
-                }
-            } catch (eShare) {
-                sharedViaNative = false;
-            }
+        if (userAbortedShare) {
+            setAcceptedModalPdfStatus(
+                'warn',
+                'Envío pausado · <a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">💬 Abrir WhatsApp directo (' + escapeHtml(phone10) + ')</a>'
+            );
+            return false;
         }
 
         if (!sharedViaNative) {
-            const waUrl = 'https://wa.me/52' + phone10;
-            const isIosNav = isIosMobileDevice();
-            const openedWa = isIosNav ? null : window.open(waUrl, '_blank', 'noopener');
-            if (!openedWa) {
-                window.location.href = waUrl;
+            if (!isTouchMobile && snap.pdfBase64 && !snap.autoDownloadedForWa) {
+                try {
+                    triggerBase64PdfBrowserDownload(snap.pdfBase64, snap.pdfFileName || buildFormalQuotePdfFileName(folioTxt, cliName));
+                    snap.autoDownloadedForWa = true;
+                } catch (eAutoDl) {}
             }
+            openWhatsAppUrlSafe(waUrl);
         }
+
+        const attachBtnHtml = (pdfFileObj || snap.pdfBase64)
+            ? ' · <button type="button" onclick="shareAcceptedQuotePdfFileDirect()" class="underline font-extrabold">📎 Archivo PDF</button>'
+            : '';
+        const waDirectLinkHtml = ' · <a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">💬 Abrir WhatsApp</a>';
 
         setAcceptedModalPdfStatus(
             'ok',
             sharedViaNative
-                ? '✓ Compartiendo PDF con <strong>' + escapeHtml(cliName) + '</strong>.'
-                : '✓ Chat abierto con <strong>' + escapeHtml(cliName) + '</strong> (' + escapeHtml(phone10) + ').'
+                ? ('✓ PDF adjuntado para <strong>' + escapeHtml(cliName) + '</strong>' + waDirectLinkHtml)
+                : ('✓ WhatsApp abierto con PDF adjunto para <strong>' + escapeHtml(cliName) + '</strong> (' + escapeHtml(phone10) + ')' + attachBtnHtml + waDirectLinkHtml)
         );
 
         const nowD = new Date();
@@ -1648,6 +1830,7 @@
                 origen: 'COTIZADOR_MODAL_ENVIAR'
             }
         }, 10000).catch(() => {});
+        return true;
     };
 
     function openQuoteAcceptedModal(payload, metaObj, opts) {
@@ -1673,17 +1856,30 @@
             pdfDriveUrl: (o.pdfDriveUrl || (samePrevQuote && prevSnap.pdfDriveUrl)) || '',
             pdfDownloadUrl: (o.pdfDownloadUrl || (samePrevQuote && prevSnap.pdfDownloadUrl)) || ''
         };
+        hydrateSnapshotPdfObjects(lastAcceptedQuoteSnapshot, folioTxt || ('ID-' + qidTxt), payload && payload.clientName);
         persistAcceptedQuoteModalCheckpoint();
 
         const modalEl = document.getElementById('quoteAcceptedModal');
         const titleEl = document.getElementById('quoteAcceptedTitle');
         const sumEl = document.getElementById('quoteAcceptedSummary');
         const pdfBtn = document.getElementById('btnDownloadErpPdfModal');
+        const modalPhoneInp = document.getElementById('quoteAcceptedPhoneInput');
         if (!modalEl || !sumEl) return;
 
-        setAcceptedModalPdfStatus('', '');
+        if (modalPhoneInp) {
+            const initialPhone = cleanStr((payload && payload.clientPhone) || quoteDraftMeta.clientPhone);
+            modalPhoneInp.value = extractClientPhone10Digits(initialPhone) || initialPhone;
+        }
+
+        const hasErpRef = !o.isQueued && !!(qidTxt || folioTxt);
+        if (lastAcceptedQuoteSnapshot.pdfBase64) {
+            setAcceptedModalPdfStatus('ok', '✓ PDF listo para adjuntar: <strong>' + escapeHtml(formalFileName) + '</strong>');
+        } else if (hasErpRef) {
+            setAcceptedModalPdfStatus('warn', '⏳ Preparando PDF oficial para adjuntar...');
+        } else {
+            setAcceptedModalPdfStatus('', '');
+        }
         if (pdfBtn) {
-            const hasErpRef = !o.isQueued && !!(qidTxt || folioTxt);
             pdfBtn.classList.toggle('hidden', !hasErpRef);
             pdfBtn.disabled = false;
             pdfBtn.innerHTML = '⬇ Descargar PDF';
@@ -1797,10 +1993,6 @@
         const bd = computeQuoteBreakdown();
         if (!bd.lines.length) {
             renderQuoteStatusBanner('err', '<div>Agrega al menos un producto antes de generar o enviar la cotización.</div>');
-            return;
-        }
-        if (bd.lines.length > 15) {
-            renderQuoteStatusBanner('err', '<div>La hoja <strong>plantilla</strong> admite máximo 15 partidas por cotización (actualmente tienes ' + bd.lines.length + ').</div>');
             return;
         }
 
@@ -2023,13 +2215,14 @@
                         '</div>'
                     );
                     openQuoteAcceptedModal(payload, lastSubmittedQuoteMeta, { isQueued: false });
-                    // Pre-cargar PDF en segundo plano sin abrir descarga automática del navegador (listo para 1-tap Enviar / Descargar)
+                    // Pre-cargar PDF en segundo plano con enlace compartible listo para adjuntar en 1-tap Enviar / Descargar
                     window.downloadOriginalErpQuotePdf({
                         quoteId: qidTxt,
                         folio: folioTxt,
                         erpUserId: uidTxt,
                         clientName: payload.clientName,
                         erpStore: payload.erpStore,
+                        createShareLink: true,
                         autoTriggered: true,
                         skipBrowserDownload: true,
                         triggerBtn: document.getElementById('btnDownloadErpPdfModal')
@@ -2081,6 +2274,7 @@
                         erpUserId: uidFallback,
                         clientName: payload.clientName,
                         erpStore: payload.erpStore,
+                        createShareLink: true,
                         autoTriggered: true,
                         skipBrowserDownload: true,
                         triggerBtn: document.getElementById('btnDownloadErpPdfModal')
