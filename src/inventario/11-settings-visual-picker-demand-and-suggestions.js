@@ -366,7 +366,7 @@
     };
 
     window.openVisualPhotoLightbox = function (rawUrl, caption) {
-        const src = resolveVisualImgSrc(rawUrl, 1200);
+        const src = resolveVisualImgSrc(rawUrl, 1200) || (typeof resolveDriveOrImgUrl === 'function' ? resolveDriveOrImgUrl(rawUrl) : '');
         if (!src) return;
         const fid = extractDriveFileId(rawUrl);
         const modal = document.getElementById('visualPhotoLightboxModal');

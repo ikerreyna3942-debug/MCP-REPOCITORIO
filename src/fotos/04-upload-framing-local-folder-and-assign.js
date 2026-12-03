@@ -375,7 +375,7 @@
             showAssignFeedback('⚡ Subiendo ' + stagedEntries.length + ' ' + batchUnitLabel + '...', true);
         }
 
-        // 2) SUBIDA EN SEGUNDO PLANO (2 WORKERS EN PARALELO PARA EVITAR CONGESTIÓN / TIMEOUTS EN GAS)
+        // 2) SUBIDA EN SEGUNDO PLANO (3 WORKERS EN PARALELO PARA MÁXIMA VELOCIDAD SIN SATURAR GAS)
         let uploadedCount = 0;
         let queuedOfflineCount = 0;
         let failedCount = 0;
@@ -383,7 +383,7 @@
         let authFailed = false;
         let lastUploadError = '';
         let completedCount = 0;
-        const CONCURRENCY = 2;
+        const CONCURRENCY = 3;
         let cursor = 0;
 
         const removeFailedTempEntry = (localId, optBlobUrl) => {
@@ -565,7 +565,11 @@
         const worker = async () => {
             while (cursor < stagedEntries.length) {
                 const idx = cursor++;
-                await uploadSingleEntry(stagedEntries[idx]);
+                const upRes = await uploadSingleEntry(stagedEntries[idx]);
+                if (upRes && upRes.ok) {
+                    renderInboxGallery();
+                    updateAssignButtonState();
+                }
                 if (!uploadOpts.suppressSummaryFeedback && stagedEntries.length > 1 && completedCount < stagedEntries.length) {
                     showAssignFeedback('⚡ Subiendo ' + completedCount + '/' + stagedEntries.length + '...', true);
                 }
@@ -584,6 +588,7 @@
             }
         }
 
+        invalidateLoadedPhotosCache();
         renderInboxGallery();
         renderSelectedProductStage();
         // Liberar todos los blob: URLs temporales una vez el DOM ya usa data: / Drive URL
@@ -598,11 +603,16 @@
         updateAssignButtonState();
         if (uploadedCount > 0) {
             notifyFotosInboxChanged('upload_inbox');
+            setTimeout(() => {
+                if (state.unlocked && !state.inboxLoading) {
+                    window.refreshInboxOnly(false, { silent: true });
+                }
+            }, 350);
         }
 
         if (authFailed) {
             showAssignFeedback('❌ ' + escapeHtml(lastUploadError || 'Sesión expirada.'), false);
-            window.lockFotosPortal();
+            window.lockFotosPortal({ fromAuthError: true });
         } else if (!uploadOpts.suppressSummaryFeedback) {
             if (skippedOversize.length > 0 && uploadedCount === 0 && queuedOfflineCount === 0) {
                 showAssignFeedback('⚠️ Supera el límite de 15 MB: ' + escapeHtml(skippedOversize.join(', ')), false);

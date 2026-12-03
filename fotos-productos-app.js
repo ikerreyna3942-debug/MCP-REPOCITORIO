@@ -24,7 +24,7 @@
     const FOTOS_INBOX_SYNC_STORAGE = 'creata_fotos_inbox_sync_v1';
     const RECENT_UPLOADS_STORAGE = 'creata_fotos_recent_uploads_v1';
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-    const LIVE_INBOX_POLL_MS = 6000;
+    const LIVE_INBOX_POLL_MS = 4000;
     const LIVE_CATALOG_POLL_MS = 25000;
     const RATE_LIMIT_BACKOFF_MS = 15000;
     const pendingUploadPromises = new Map();
@@ -458,6 +458,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             if (!state.inboxLoading) {
                 runSilentFotosLiveTick('inbox');
             }
@@ -467,6 +468,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             if (!state.sheetsLoading) {
                 runSilentFotosLiveTick('catalog');
             }
@@ -486,12 +488,6 @@
         if (!n || n <= 0) return '';
         if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
         return (n / (1024 * 1024)).toFixed(1) + ' MB';
-    }
-
-    function cleanKeyCellValue(val) {
-        if (val === null || val === undefined) return '';
-        if (typeof val === 'number') return String(Math.trunc(val));
-        return String(val).trim().replace(/\.0+$/, '');
     }
 
     window.handlePhotoImgError = function (imgEl) {
@@ -1568,7 +1564,7 @@
             }
         } catch (e) {}
 
-        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY];
+        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
         let matchedOwner = false;
         let matchedEmail = OWNER_EMAIL;
         let matchedName = OWNER_DISPLAY_NAME;
@@ -1661,7 +1657,19 @@
         window.refreshAllPhotoWorkspace(false);
     }
 
-    window.lockFotosPortal = function () {
+    window.lockFotosPortal = function (opts) {
+        const isAutoAuthErr = Boolean(opts && opts.fromAuthError);
+        if (isAutoAuthErr) {
+            // Si otra pestaña ya renovó el token en localStorage, adoptarlo sin expulsar al usuario
+            const fresh = checkExistingFotosOwnerSession();
+            if (fresh && fresh.valid && fresh.authToken && fresh.authToken !== state.authToken) {
+                state.authToken = fresh.authToken;
+                state.activeEmail = fresh.email || state.activeEmail || OWNER_EMAIL;
+                state.activeDisplayName = fresh.nombre || state.activeDisplayName || OWNER_DISPLAY_NAME;
+                state.activeSheetTab = fresh.sheetTab || state.activeSheetTab || 'CUENTAS ADMINISTRATIVAS';
+                return;
+            }
+        }
         state.unlocked = false;
         stopFotosPresenceHeartbeatLoop();
         stopFotosLiveAutoSync();
@@ -1683,7 +1691,9 @@
             localStorage.removeItem(PENDING_KEYS_STORAGE);
             if (typeof sessionStorage !== 'undefined') {
                 sessionStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
-                sessionStorage.setItem(MANUAL_LOCK_FLAG, '1');
+                if (!isAutoAuthErr) {
+                    sessionStorage.setItem(MANUAL_LOCK_FLAG, '1');
+                }
             }
         } catch (e) {}
 
@@ -1792,19 +1802,22 @@
             state.activeSheetTab = resolvedTab;
 
             // P0-07: guardar únicamente token HMAC firmado (nunca contraseñas en texto plano)
-            const payload = JSON.stringify({
+            const payloadObj = {
                 correo: resolvedEmail,
                 nombre: resolvedName,
                 sheetTab: resolvedTab,
+                branchLabel: resolvedTab,
                 isAdmin: true,
                 adminPermissions: perms || undefined,
                 authToken: issuedToken,
                 verifiedAt: Date.now()
-            });
+            };
+            const payload = JSON.stringify(payloadObj);
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
                 localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
+                localStorage.setItem(INV_SESSION_KEY, payload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
                 if (typeof sessionStorage !== 'undefined') {
                     sessionStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -1860,6 +1873,7 @@
                 correo: pend.correo,
                 nombre: pend.nombre,
                 sheetTab: pend.sheetTab,
+                branchLabel: pend.sheetTab,
                 isAdmin: true,
                 adminPermissions: pend.perms,
                 authToken: finalTok,
@@ -1869,6 +1883,7 @@
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
                 localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
+                localStorage.setItem(INV_SESSION_KEY, payload);
             } catch (e) {}
             window._fotosPendingKeyUpgrade = null;
             if (nkEl) nkEl.value = '';
@@ -4152,13 +4167,13 @@
         }
 
         const loadedCountKnown = Object.keys(state.loadedFileNamesById || {}).length;
-        const needLoadedNames = Boolean(forceRefresh || loadedCountKnown === 0 || !state.inboxRev || _backendSupportsInboxRev);
+        const needLoadedNames = Boolean(forceRefresh || loadedCountKnown === 0);
         const wantDriveInventory = Boolean(
             forceRefresh ||
             (opts && opts.includeDriveInventory) ||
-            !state.loadedDriveFiles.length ||
-            state.galleryMode !== 'INBOX' ||
-            (state.driveInvPollCounter % 3 === 1)
+            (state.galleryMode !== 'INBOX' && !state.loadedDriveFiles.length) ||
+            (!isSilent && !state.loadedDriveFiles.length) ||
+            (state.driveInvPollCounter % 15 === 1 && state.galleryMode !== 'INBOX')
         );
         const inboxTimeoutMs = 75000;
         let res = null;
@@ -4271,8 +4286,8 @@
         }
 
         if (res && res.authRequired) {
-            window.lockFotosPortal();
-            setGateMessage('Ingresa tu contraseña.', 'warn');
+            window.lockFotosPortal({ fromAuthError: true });
+            if (!state.unlocked) setGateMessage('Ingresa tu contraseña.', 'warn');
             return;
         }
 
@@ -5705,7 +5720,7 @@
             showAssignFeedback('⚡ Subiendo ' + stagedEntries.length + ' ' + batchUnitLabel + '...', true);
         }
 
-        // 2) SUBIDA EN SEGUNDO PLANO (2 WORKERS EN PARALELO PARA EVITAR CONGESTIÓN / TIMEOUTS EN GAS)
+        // 2) SUBIDA EN SEGUNDO PLANO (3 WORKERS EN PARALELO PARA MÁXIMA VELOCIDAD SIN SATURAR GAS)
         let uploadedCount = 0;
         let queuedOfflineCount = 0;
         let failedCount = 0;
@@ -5713,7 +5728,7 @@
         let authFailed = false;
         let lastUploadError = '';
         let completedCount = 0;
-        const CONCURRENCY = 2;
+        const CONCURRENCY = 3;
         let cursor = 0;
 
         const removeFailedTempEntry = (localId, optBlobUrl) => {
@@ -5895,7 +5910,11 @@
         const worker = async () => {
             while (cursor < stagedEntries.length) {
                 const idx = cursor++;
-                await uploadSingleEntry(stagedEntries[idx]);
+                const upRes = await uploadSingleEntry(stagedEntries[idx]);
+                if (upRes && upRes.ok) {
+                    renderInboxGallery();
+                    updateAssignButtonState();
+                }
                 if (!uploadOpts.suppressSummaryFeedback && stagedEntries.length > 1 && completedCount < stagedEntries.length) {
                     showAssignFeedback('⚡ Subiendo ' + completedCount + '/' + stagedEntries.length + '...', true);
                 }
@@ -5914,6 +5933,7 @@
             }
         }
 
+        invalidateLoadedPhotosCache();
         renderInboxGallery();
         renderSelectedProductStage();
         // Liberar todos los blob: URLs temporales una vez el DOM ya usa data: / Drive URL
@@ -5928,11 +5948,16 @@
         updateAssignButtonState();
         if (uploadedCount > 0) {
             notifyFotosInboxChanged('upload_inbox');
+            setTimeout(() => {
+                if (state.unlocked && !state.inboxLoading) {
+                    window.refreshInboxOnly(false, { silent: true });
+                }
+            }, 350);
         }
 
         if (authFailed) {
             showAssignFeedback('❌ ' + escapeHtml(lastUploadError || 'Sesión expirada.'), false);
-            window.lockFotosPortal();
+            window.lockFotosPortal({ fromAuthError: true });
         } else if (!uploadOpts.suppressSummaryFeedback) {
             if (skippedOversize.length > 0 && uploadedCount === 0 && queuedOfflineCount === 0) {
                 showAssignFeedback('⚠️ Supera el límite de 15 MB: ' + escapeHtml(skippedOversize.join(', ')), false);
@@ -9090,7 +9115,27 @@
             _fotosSyncChannel = null;
         }
         window.addEventListener('storage', (ev) => {
-            if (!ev || !ev.key || !state.unlocked) return;
+            if (!ev || !ev.key) return;
+            const sessionKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
+            if (sessionKeys.indexOf(ev.key) !== -1) {
+                if (ev.newValue) {
+                    try {
+                        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(MANUAL_LOCK_FLAG);
+                    } catch (eClrLock) {}
+                    const fresh = checkExistingFotosOwnerSession();
+                    if (fresh && fresh.valid && fresh.authToken) {
+                        state.authToken = fresh.authToken;
+                        state.activeEmail = fresh.email || state.activeEmail || OWNER_EMAIL;
+                        state.activeDisplayName = fresh.nombre || state.activeDisplayName || OWNER_DISPLAY_NAME;
+                        state.activeSheetTab = fresh.sheetTab || state.activeSheetTab || 'CUENTAS ADMINISTRATIVAS';
+                        if (!state.unlocked) {
+                            unlockFotosPortal();
+                        }
+                    }
+                }
+                return;
+            }
+            if (!state.unlocked) return;
             if (ev.key === VISUAL_OVERRIDES_STORAGE_KEY) {
                 loadVisualOverridesFromLocalStorage();
                 if (visualState.workMode !== 'SKU') {

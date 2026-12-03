@@ -21,7 +21,7 @@
     const FOTOS_INBOX_SYNC_STORAGE = 'creata_fotos_inbox_sync_v1';
     const RECENT_UPLOADS_STORAGE = 'creata_fotos_recent_uploads_v1';
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-    const LIVE_INBOX_POLL_MS = 6000;
+    const LIVE_INBOX_POLL_MS = 4000;
     const LIVE_CATALOG_POLL_MS = 25000;
     const RATE_LIMIT_BACKOFF_MS = 15000;
     const pendingUploadPromises = new Map();
@@ -455,6 +455,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             if (!state.inboxLoading) {
                 runSilentFotosLiveTick('inbox');
             }
@@ -464,6 +465,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             if (!state.sheetsLoading) {
                 runSilentFotosLiveTick('catalog');
             }
@@ -483,12 +485,6 @@
         if (!n || n <= 0) return '';
         if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
         return (n / (1024 * 1024)).toFixed(1) + ' MB';
-    }
-
-    function cleanKeyCellValue(val) {
-        if (val === null || val === undefined) return '';
-        if (typeof val === 'number') return String(Math.trunc(val));
-        return String(val).trim().replace(/\.0+$/, '');
     }
 
     window.handlePhotoImgError = function (imgEl) {

@@ -633,7 +633,27 @@
             _fotosSyncChannel = null;
         }
         window.addEventListener('storage', (ev) => {
-            if (!ev || !ev.key || !state.unlocked) return;
+            if (!ev || !ev.key) return;
+            const sessionKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
+            if (sessionKeys.indexOf(ev.key) !== -1) {
+                if (ev.newValue) {
+                    try {
+                        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(MANUAL_LOCK_FLAG);
+                    } catch (eClrLock) {}
+                    const fresh = checkExistingFotosOwnerSession();
+                    if (fresh && fresh.valid && fresh.authToken) {
+                        state.authToken = fresh.authToken;
+                        state.activeEmail = fresh.email || state.activeEmail || OWNER_EMAIL;
+                        state.activeDisplayName = fresh.nombre || state.activeDisplayName || OWNER_DISPLAY_NAME;
+                        state.activeSheetTab = fresh.sheetTab || state.activeSheetTab || 'CUENTAS ADMINISTRATIVAS';
+                        if (!state.unlocked) {
+                            unlockFotosPortal();
+                        }
+                    }
+                }
+                return;
+            }
+            if (!state.unlocked) return;
             if (ev.key === VISUAL_OVERRIDES_STORAGE_KEY) {
                 loadVisualOverridesFromLocalStorage();
                 if (visualState.workMode !== 'SKU') {

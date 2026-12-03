@@ -2567,10 +2567,6 @@
         };
     }
 
-    function computeGroupTitle(it) {
-        return computeCategoryGroupIdentity(it).title;
-    }
-
     // ------------------------------------------------------------------------
     // CATEGORÍAS PRINCIPALES, SUBCATEGORÍAS (ORDEN COMERCIAL PROTAGONISTA) Y FILTROS DE DISPONIBILIDAD
     // ------------------------------------------------------------------------
@@ -4635,13 +4631,6 @@
         return cleanTitle + ' <span class="font-extrabold" style="color:#A38251;">— ' + escapeHtml(cleanPr) + '</span>';
     }
 
-    function formatTitleWithPricePlain(titleText, priceStr) {
-        const cleanTitle = String(titleText || '').trim();
-        const cleanPr = formatPrice(priceStr);
-        if (!cleanPr) return cleanTitle;
-        return cleanTitle + ' — ' + cleanPr;
-    }
-
     function parseSheetDate(rawStr) {
         const s = cleanStr(rawStr);
         if (!s) return null;
@@ -5696,10 +5685,6 @@
 
     function hasNonCategoryAdvancedFiltersOrSort() {
         return activeCatalogSort !== 'DEFAULT' || activeAdvFinish !== 'ALL' || activeAdvSize !== 'ALL';
-    }
-
-    function hasActiveAdvancedFiltersOrSort() {
-        return hasNonCategoryAdvancedFiltersOrSort() || (activeCategory && activeCategory !== 'ALL');
     }
 
     function resetNonCategoryAdvancedStateVars() {
@@ -8279,9 +8264,31 @@
         const driveId = extractDriveFileId(it.f);
         const driveRev = extractDrivePhotoRev(it.f);
         const photoUrl = driveId ? buildDriveLh3Url(driveId, '=w1000', driveRev) : resolveDriveOrImgUrl(it.f);
+        const photoWrapEl = document.getElementById('detPhotoWrap');
         const stageEl = document.getElementById('detPhotoCanvasStage');
         const imgEl = document.getElementById('detPhotoImg');
         const emptyEl = document.getElementById('detPhotoEmpty');
+        const setDetailPhotoEnlargeHandler = (targetUrl, targetLabel) => {
+            if (!photoWrapEl) return;
+            if (targetUrl) {
+                photoWrapEl.style.cursor = 'pointer';
+                photoWrapEl.setAttribute('title', 'Toca para ver la foto en grande');
+                photoWrapEl.setAttribute('data-det-photo-enlarge-url', targetUrl);
+                photoWrapEl.onclick = function (ev) {
+                    if (ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('button, a, input, select, label')) {
+                        return;
+                    }
+                    if (typeof window.openVisualPhotoLightbox === 'function') {
+                        window.openVisualPhotoLightbox(targetUrl, targetLabel || baseTitle);
+                    }
+                };
+            } else {
+                photoWrapEl.style.cursor = '';
+                photoWrapEl.removeAttribute('title');
+                photoWrapEl.removeAttribute('data-det-photo-enlarge-url');
+                photoWrapEl.onclick = null;
+            }
+        };
         if (imgEl) {
             imgEl.onerror = null;
             imgEl.onload = null;
@@ -8293,6 +8300,7 @@
         }
         if (photoUrl && !(driveId && failedDrivePhotoIds.has(driveId))) {
             if (emptyEl) emptyEl.classList.add('hidden');
+            setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
             if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
                 stageEl.innerHTML = '';
                 stageEl.classList.remove('hidden');
@@ -8302,6 +8310,7 @@
                         if (driveId) failedDrivePhotoIds.add(driveId);
                         stageEl.innerHTML = '';
                         stageEl.classList.add('hidden');
+                        setDetailPhotoEnlargeHandler('', '');
                         if (emptyEl) emptyEl.classList.remove('hidden');
                     }
                 }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
@@ -8349,13 +8358,15 @@
                     imgEl.onerror = null;
                     if (driveId) failedDrivePhotoIds.add(driveId);
                     imgEl.classList.add('hidden');
+                    setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
-                    window.CreataGuard.protectImages(document.getElementById('detPhotoWrap'));
+                    window.CreataGuard.protectImages(photoWrapEl);
                 }
             }
         } else {
+            setDetailPhotoEnlargeHandler('', '');
             if (stageEl) {
                 stageEl.innerHTML = '';
                 stageEl.classList.add('hidden');
@@ -10461,97 +10472,6 @@
         } catch (e) {}
     }
 
-    function checkGuestDeviceLimitClient(guestRowUser, deviceId, deviceLabel) {
-        const email = String((guestRowUser && guestRowUser.correo) || '').trim().toLowerCase();
-        const devId = cleanStr(deviceId) || getOrCreateClientDeviceId();
-        const devLbl = cleanStr(deviceLabel) || getClientDeviceLabel();
-        const reg = loadLocalGuestDeviceRegistry();
-        const maxAllowedPlaces = Math.max(1, Math.min(50, Number(guestRowUser && guestRowUser.guestMaxPlaces) || MAX_GUEST_PLACES_PER_EMAIL));
-
-        const sheetDevices = Array.isArray(guestRowUser && guestRowUser.guestDevices)
-            ? guestRowUser.guestDevices
-            : parseGuestDevicesFromTextClient(guestRowUser && guestRowUser.guestDevicesRaw, maxAllowedPlaces);
-        const placesTxt = cleanStr(guestRowUser && guestRowUser.guestPlacesText);
-        const sheetExplicitZero = /^0\s*\/\s*\d+$/.test(placesTxt) && sheetDevices.length === 0;
-        if (sheetExplicitZero && reg[email]) {
-            delete reg[email];
-            saveLocalGuestDeviceRegistry(reg);
-        }
-
-        const merged = [];
-        const seen = {};
-        const pushDev = function (d) {
-            if (!d || !d.id || seen[d.id] || merged.length >= maxAllowedPlaces) return;
-            seen[d.id] = true;
-            merged.push({
-                id: String(d.id),
-                label: cleanStr(d.label) || 'Dispositivo',
-                stamp: cleanStr(d.stamp || d.lastSeen) || ''
-            });
-        };
-
-        sheetDevices.forEach(pushDev);
-        if (Array.isArray(reg[email])) {
-            reg[email].forEach(pushDev);
-        }
-
-        let slotIdx = -1;
-        for (let i = 0; i < merged.length; i++) {
-            if (merged[i].id === devId) {
-                slotIdx = i;
-                break;
-            }
-        }
-
-        // Si en la hoja Lugares Activos dice "N/N" sin IDs explícitos y este dispositivo no estaba registrado localmente
-        const placesUsedMatch = placesTxt.match(/^(\d+)\s*\/\s*(\d+)$/);
-        const placesUsedNum = placesUsedMatch ? (parseInt(placesUsedMatch[1], 10) || 0) : 0;
-        if (slotIdx === -1 && (merged.length >= maxAllowedPlaces || (sheetDevices.length === 0 && placesUsedNum >= maxAllowedPlaces))) {
-            const usedLabels = merged.map((d, idx) => 'Lugar ' + (idx + 1) + ': ' + (d.label || 'Dispositivo')).join(' · ');
-            const pluralText = maxAllowedPlaces === 1 ? '1 dispositivo permitido' : (maxAllowedPlaces + ' dispositivos permitidos');
-            return {
-                ok: false,
-                limitReached: true,
-                activePlaces: Math.max(merged.length, maxAllowedPlaces),
-                maxPlaces: maxAllowedPlaces,
-                error: 'Este correo de Invitado (' + email + ') ya alcanzó su límite configurado de ' + pluralText +
-                    (usedLabels ? (' (' + usedLabels + ')') : '') + '. Para abrir en otro equipo, aumenta la columna "Dispositivos Permitidos" (Columna H) o borra la celda de dispositivos en la hoja INVITADOS.'
-            };
-        }
-
-        const nowStamp = new Date().toLocaleString('es-MX');
-        if (slotIdx >= 0) {
-            merged[slotIdx].label = devLbl || merged[slotIdx].label;
-            merged[slotIdx].stamp = nowStamp;
-        } else {
-            merged.push({
-                id: devId,
-                label: devLbl,
-                stamp: nowStamp
-            });
-            slotIdx = merged.length - 1;
-        }
-
-        reg[email] = merged;
-        saveLocalGuestDeviceRegistry(reg);
-
-        // Sincronizar con Apps Script en segundo plano para dejar constancia en las Columnas H, I y J de INVITADOS
-        callInvWebAppPost('inv_guest_heartbeat', {
-            authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
-            email: email,
-            deviceId: devId,
-            deviceLabel: devLbl
-        }, 9000).catch(() => {});
-
-        return {
-            ok: true,
-            slotNumber: slotIdx + 1,
-            activePlaces: merged.length,
-            maxPlaces: maxAllowedPlaces,
-            devices: merged
-        };
-    }
-
     function isGuestUserObject(u) {
         if (!u || typeof u !== 'object') return false;
         if (u.isAdmin || ADMIN_MASTER_EMAILS[String(u.correo || '').trim().toLowerCase()]) return false;
@@ -10830,15 +10750,101 @@
                 return enriched;
             }
         } catch (e) {}
+        // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Panel Privado
+        const siblingKeys = [
+            'creata_app4_pilot_session_v1',
+            'creata_private_kevin_fotos_v1',
+            'creata_private_kevin_panel_v1',
+            'creata_private_kevin_hist_v1'
+        ];
+        for (let i = 0; i < siblingKeys.length; i++) {
+            try {
+                const parsed = JSON.parse(localStorage.getItem(siblingKeys[i]) || 'null');
+                if (!parsed || typeof parsed !== 'object') continue;
+                const candidate = (parsed.invSession && typeof parsed.invSession === 'object') ? parsed.invSession : parsed;
+                const email = cleanStr(candidate.correo).toLowerCase();
+                const tok = cleanStr(candidate.authToken || parsed.authToken);
+                if (!email || !tok) continue;
+                const hydrated = enrichAdvisorLocation(Object.assign({}, candidate, {
+                    correo: email,
+                    nombre: cleanStr(candidate.nombre || parsed.nombre || email),
+                    sheetTab: cleanStr(candidate.sheetTab || parsed.sheetTab || 'CUENTAS ADMINISTRATIVAS'),
+                    branchLabel: cleanStr(candidate.branchLabel || parsed.branchLabel || candidate.erpStore || candidate.sheetTab || 'CUENTAS ADMINISTRATIVAS'),
+                    isAdmin: Boolean(candidate.isAdmin || parsed.isAdmin || email === 'kevin.reyna@grupoanipa.com'),
+                    authToken: tok
+                }));
+                if (Array.isArray(hydrated.allLocations)) {
+                    hydrated.allLocations = hydrated.allLocations.map(enrichAdvisorLocation);
+                }
+                try { localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(hydrated)); } catch (eSync) {}
+                return hydrated;
+            } catch (eSib) {}
+        }
         return null;
     }
 
     function saveAdvisorSession(sess) {
         activeAdvisorSession = sess ? enrichAdvisorLocation(sess) : null;
         try {
-            if (activeAdvisorSession) localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(activeAdvisorSession));
-            else localStorage.removeItem(AUTH_SESSION_KEY);
+            if (activeAdvisorSession) {
+                localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(activeAdvisorSession));
+                const emailNorm = cleanStr(activeAdvisorSession.correo).toLowerCase();
+                const tok = cleanStr(activeAdvisorSession.authToken);
+                if (tok && !activeAdvisorSession.isGuest && !activeAdvisorSession.mustChangeKey && (activeAdvisorSession.isAdmin || emailNorm === 'kevin.reyna@grupoanipa.com')) {
+                    const adminSyncPayload = JSON.stringify({
+                        correo: emailNorm,
+                        nombre: cleanStr(activeAdvisorSession.nombre || emailNorm),
+                        sheetTab: cleanStr(activeAdvisorSession.sheetTab || 'CUENTAS ADMINISTRATIVAS'),
+                        isAdmin: true,
+                        adminPermissions: activeAdvisorSession.adminPermissions || undefined,
+                        authToken: tok,
+                        verifiedAt: Date.now()
+                    });
+                    const adminSiblingKeys = [
+                        'creata_private_kevin_fotos_v1',
+                        'creata_private_kevin_panel_v1',
+                        'creata_private_kevin_hist_v1'
+                    ];
+                    for (let i = 0; i < adminSiblingKeys.length; i++) {
+                        try { localStorage.setItem(adminSiblingKeys[i], adminSyncPayload); } catch (eAdm) {}
+                    }
+                }
+            } else {
+                localStorage.removeItem(AUTH_SESSION_KEY);
+            }
         } catch (e) {}
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('storage', function (ev) {
+            if (!ev || !ev.key) return;
+            const authWatchKeys = [
+                AUTH_SESSION_KEY,
+                'creata_app4_pilot_session_v1',
+                'creata_private_kevin_fotos_v1',
+                'creata_private_kevin_panel_v1',
+                'creata_private_kevin_hist_v1'
+            ];
+            if (authWatchKeys.indexOf(ev.key) === -1) return;
+            if (!ev.newValue) return;
+            const freshSess = loadAdvisorSession();
+            if (!freshSess || freshSess.mustChangeKey) return;
+            const prevEmail = cleanStr(activeAdvisorSession && activeAdvisorSession.correo).toLowerCase();
+            const nextEmail = cleanStr(freshSess.correo).toLowerCase();
+            const wasUnauthenticated = !activeAdvisorSession;
+            activeAdvisorSession = freshSess;
+            const modal = typeof document !== 'undefined' ? document.getElementById('authModal') : null;
+            const modalWasOpen = Boolean(modal && modal.classList && modal.classList.contains('open'));
+            if (wasUnauthenticated || modalWasOpen || prevEmail !== nextEmail) {
+                if (modal && modal.classList) modal.classList.remove('open');
+                if (typeof renderAdvisorHeaderBar === 'function') {
+                    try { renderAdvisorHeaderBar(); } catch (eHdr) {}
+                }
+                if (typeof refreshGuestReadOnlyUIState === 'function') {
+                    try { refreshGuestReadOnlyUIState(); } catch (eGst) {}
+                }
+            }
+        });
     }
 
     function loadUpdatedKeysMap() {
@@ -14385,29 +14391,6 @@
         quoteDraftsTimer = setInterval(function () {
             pruneExpiredQuoteDrafts(true);
         }, 15000);
-    }
-
-    function purgeCompletedQuoteDraftsOnExit() {
-        const hadCompleted = quoteDrafts.some(d => d && d.completed);
-        if (!hadCompleted) return;
-        const now = Date.now();
-        quoteDrafts = quoteDrafts.filter(d => d && !d.completed && isQuoteDraftStillValid(d, now));
-        if (!quoteDrafts.some(d => isDraftUntouchedBlank(d))) {
-            const fresh = buildFreshDraftObject({}, createBlankQuoteMeta());
-            quoteDrafts.push(fresh);
-            activeQuoteDraftId = fresh.id;
-        } else {
-            const blank = quoteDrafts.find(d => isDraftUntouchedBlank(d)) || quoteDrafts[0];
-            activeQuoteDraftId = blank.id;
-        }
-        const activeNow = getActiveQuoteDraft();
-        try {
-            const jsonMeta = JSON.stringify((activeNow && activeNow.meta) || createBlankQuoteMeta());
-            localStorage.setItem(CART_KEY, JSON.stringify((activeNow && activeNow.cart) || {}));
-            localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
-            localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
-        } catch (e) {}
-        persistQuoteDraftsToStorage();
     }
 
     function purgeCompletedAndActivateBlankDraft() {
@@ -21290,7 +21273,7 @@
     };
 
     window.openVisualPhotoLightbox = function (rawUrl, caption) {
-        const src = resolveVisualImgSrc(rawUrl, 1200);
+        const src = resolveVisualImgSrc(rawUrl, 1200) || (typeof resolveDriveOrImgUrl === 'function' ? resolveDriveOrImgUrl(rawUrl) : '');
         if (!src) return;
         const fid = extractDriveFileId(rawUrl);
         const modal = document.getElementById('visualPhotoLightboxModal');

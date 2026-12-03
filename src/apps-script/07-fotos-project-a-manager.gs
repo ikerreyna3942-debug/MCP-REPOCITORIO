@@ -1087,7 +1087,7 @@ function collectProjectADriveInventory_(forceRefresh) {
     if (namesLen < 95000) cache.put(PROJECT_A_LOADED_NAMES_CACHE_KEY_, namesJson, 120);
     const invJson = JSON.stringify(result);
     const invLen = (typeof utf8ByteLength_ === 'function') ? utf8ByteLength_(invJson) : invJson.length;
-    if (invLen < 95000) cache.put(PROJECT_A_DRIVE_INV_CACHE_KEY_, invJson, 20);
+    if (invLen < 95000) cache.put(PROJECT_A_DRIVE_INV_CACHE_KEY_, invJson, 90);
   } catch (ePutInv) {}
 
   return result;

@@ -1897,7 +1897,7 @@ test('UX-6c: Upload reliability, full offline phone queuing (SKUs + Portadas + T
   assert.match(FOTOS_APP_SRC, /if \(res && res\.authRequired\)/);
   assert.match(FOTOS_APP_SRC, /suppressSummaryFeedback:\s*true/);
   assert.match(FOTOS_APP_SRC, /pendingUploadRes && !pendingUploadRes\.ok && !pendingUploadRes\.offlineQueued/);
-  assert.match(FOTOS_APP_SRC, /const CONCURRENCY = 2;/);
+  assert.match(FOTOS_APP_SRC, /const CONCURRENCY = [23];/);
   assert.match(FOTOS_APP_SRC, /function updateOfflineSyncBanner\(/);
   assert.match(FOTOS_APP_SRC, /type:\s*'visual_override_upload'/);
   assert.match(FOTOS_APP_SRC, /type:\s*'direct_upload_assign'/);

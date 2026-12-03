@@ -501,7 +501,7 @@
             }
         } catch (e) {}
 
-        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY];
+        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
         let matchedOwner = false;
         let matchedEmail = OWNER_EMAIL;
         let matchedName = OWNER_DISPLAY_NAME;
@@ -594,7 +594,19 @@
         window.refreshAllPhotoWorkspace(false);
     }
 
-    window.lockFotosPortal = function () {
+    window.lockFotosPortal = function (opts) {
+        const isAutoAuthErr = Boolean(opts && opts.fromAuthError);
+        if (isAutoAuthErr) {
+            // Si otra pestaña ya renovó el token en localStorage, adoptarlo sin expulsar al usuario
+            const fresh = checkExistingFotosOwnerSession();
+            if (fresh && fresh.valid && fresh.authToken && fresh.authToken !== state.authToken) {
+                state.authToken = fresh.authToken;
+                state.activeEmail = fresh.email || state.activeEmail || OWNER_EMAIL;
+                state.activeDisplayName = fresh.nombre || state.activeDisplayName || OWNER_DISPLAY_NAME;
+                state.activeSheetTab = fresh.sheetTab || state.activeSheetTab || 'CUENTAS ADMINISTRATIVAS';
+                return;
+            }
+        }
         state.unlocked = false;
         stopFotosPresenceHeartbeatLoop();
         stopFotosLiveAutoSync();
@@ -616,7 +628,9 @@
             localStorage.removeItem(PENDING_KEYS_STORAGE);
             if (typeof sessionStorage !== 'undefined') {
                 sessionStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
-                sessionStorage.setItem(MANUAL_LOCK_FLAG, '1');
+                if (!isAutoAuthErr) {
+                    sessionStorage.setItem(MANUAL_LOCK_FLAG, '1');
+                }
             }
         } catch (e) {}
 
@@ -725,19 +739,22 @@
             state.activeSheetTab = resolvedTab;
 
             // P0-07: guardar únicamente token HMAC firmado (nunca contraseñas en texto plano)
-            const payload = JSON.stringify({
+            const payloadObj = {
                 correo: resolvedEmail,
                 nombre: resolvedName,
                 sheetTab: resolvedTab,
+                branchLabel: resolvedTab,
                 isAdmin: true,
                 adminPermissions: perms || undefined,
                 authToken: issuedToken,
                 verifiedAt: Date.now()
-            });
+            };
+            const payload = JSON.stringify(payloadObj);
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
                 localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
+                localStorage.setItem(INV_SESSION_KEY, payload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
                 if (typeof sessionStorage !== 'undefined') {
                     sessionStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -793,6 +810,7 @@
                 correo: pend.correo,
                 nombre: pend.nombre,
                 sheetTab: pend.sheetTab,
+                branchLabel: pend.sheetTab,
                 isAdmin: true,
                 adminPermissions: pend.perms,
                 authToken: finalTok,
@@ -802,6 +820,7 @@
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
                 localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
+                localStorage.setItem(INV_SESSION_KEY, payload);
             } catch (e) {}
             window._fotosPendingKeyUpgrade = null;
             if (nkEl) nkEl.value = '';

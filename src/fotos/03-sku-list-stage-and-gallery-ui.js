@@ -876,13 +876,13 @@
         }
 
         const loadedCountKnown = Object.keys(state.loadedFileNamesById || {}).length;
-        const needLoadedNames = Boolean(forceRefresh || loadedCountKnown === 0 || !state.inboxRev || _backendSupportsInboxRev);
+        const needLoadedNames = Boolean(forceRefresh || loadedCountKnown === 0);
         const wantDriveInventory = Boolean(
             forceRefresh ||
             (opts && opts.includeDriveInventory) ||
-            !state.loadedDriveFiles.length ||
-            state.galleryMode !== 'INBOX' ||
-            (state.driveInvPollCounter % 3 === 1)
+            (state.galleryMode !== 'INBOX' && !state.loadedDriveFiles.length) ||
+            (!isSilent && !state.loadedDriveFiles.length) ||
+            (state.driveInvPollCounter % 15 === 1 && state.galleryMode !== 'INBOX')
         );
         const inboxTimeoutMs = 75000;
         let res = null;
@@ -995,8 +995,8 @@
         }
 
         if (res && res.authRequired) {
-            window.lockFotosPortal();
-            setGateMessage('Ingresa tu contraseña.', 'warn');
+            window.lockFotosPortal({ fromAuthError: true });
+            if (!state.unlocked) setGateMessage('Ingresa tu contraseña.', 'warn');
             return;
         }
 

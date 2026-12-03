@@ -1692,7 +1692,3 @@
             typeRank: furnInfo.typeRank
         };
     }
-
-    function computeGroupTitle(it) {
-        return computeCategoryGroupIdentity(it).title;
-    }

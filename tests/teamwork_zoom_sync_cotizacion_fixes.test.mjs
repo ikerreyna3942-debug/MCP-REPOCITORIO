@@ -171,7 +171,7 @@ test('Alta de Fotos + Apps Script: cross-device photo & document staging, rev/si
 
   // Frontend Alta de Fotos supports both photos & documents + 6s sinceRev polling + clipboard bridge + rateLimited guard
   assert.match(fotosHtml, /id="pcUploadToSubirInput"[^>]+accept="image\/\*,\.pdf/, 'SUBIR PREN input must accept both images and documents');
-  assert.match(fotosJs, /LIVE_INBOX_POLL_MS\s*=\s*6000/, 'Alta de Fotos must poll every 6s for multi-device sync');
+  assert.match(fotosJs, /LIVE_INBOX_POLL_MS\s*=\s*(?:4000|6000)/, 'Alta de Fotos must poll every <=6s for multi-device sync');
   assert.match(fotosJs, /sinceRev/, 'Alta de Fotos must send sinceRev for 0-DriveApp unchanged polls');
   assert.match(fotosJs, /rateLimited/, 'Alta de Fotos must handle rateLimited without logging out');
   assert.match(fotosJs, /URL\.revokeObjectURL/, 'Alta de Fotos must revoke object URLs to prevent memory leaks');

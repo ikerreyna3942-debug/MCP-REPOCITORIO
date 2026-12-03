@@ -477,13 +477,6 @@
         return cleanTitle + ' <span class="font-extrabold" style="color:#A38251;">— ' + escapeHtml(cleanPr) + '</span>';
     }
 
-    function formatTitleWithPricePlain(titleText, priceStr) {
-        const cleanTitle = String(titleText || '').trim();
-        const cleanPr = formatPrice(priceStr);
-        if (!cleanPr) return cleanTitle;
-        return cleanTitle + ' — ' + cleanPr;
-    }
-
     function parseSheetDate(rawStr) {
         const s = cleanStr(rawStr);
         if (!s) return null;
@@ -1538,10 +1531,6 @@
 
     function hasNonCategoryAdvancedFiltersOrSort() {
         return activeCatalogSort !== 'DEFAULT' || activeAdvFinish !== 'ALL' || activeAdvSize !== 'ALL';
-    }
-
-    function hasActiveAdvancedFiltersOrSort() {
-        return hasNonCategoryAdvancedFiltersOrSort() || (activeCategory && activeCategory !== 'ALL');
     }
 
     function resetNonCategoryAdvancedStateVars() {

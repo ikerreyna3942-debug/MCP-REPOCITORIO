@@ -1089,29 +1089,6 @@
         }, 15000);
     }
 
-    function purgeCompletedQuoteDraftsOnExit() {
-        const hadCompleted = quoteDrafts.some(d => d && d.completed);
-        if (!hadCompleted) return;
-        const now = Date.now();
-        quoteDrafts = quoteDrafts.filter(d => d && !d.completed && isQuoteDraftStillValid(d, now));
-        if (!quoteDrafts.some(d => isDraftUntouchedBlank(d))) {
-            const fresh = buildFreshDraftObject({}, createBlankQuoteMeta());
-            quoteDrafts.push(fresh);
-            activeQuoteDraftId = fresh.id;
-        } else {
-            const blank = quoteDrafts.find(d => isDraftUntouchedBlank(d)) || quoteDrafts[0];
-            activeQuoteDraftId = blank.id;
-        }
-        const activeNow = getActiveQuoteDraft();
-        try {
-            const jsonMeta = JSON.stringify((activeNow && activeNow.meta) || createBlankQuoteMeta());
-            localStorage.setItem(CART_KEY, JSON.stringify((activeNow && activeNow.cart) || {}));
-            localStorage.setItem(QUOTE_META_STORAGE, jsonMeta);
-            localStorage.setItem(QUOTE_META_STORAGE_ALT, jsonMeta);
-        } catch (e) {}
-        persistQuoteDraftsToStorage();
-    }
-
     function purgeCompletedAndActivateBlankDraft() {
         const prevAdminStore = (activeAdvisorSession && activeAdvisorSession.isAdmin) ? cleanStr(quoteDraftMeta.erpStore) : '';
         const prevAdminAdvId = (activeAdvisorSession && activeAdvisorSession.isAdmin) ? cleanStr(quoteDraftMeta.erpAdvisorId) : '';

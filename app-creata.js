@@ -377,17 +377,39 @@
             let rawInv = null;
             try { rawInv = JSON.parse(localStorage.getItem(INV_SESSION_KEY) || 'null'); } catch (e2) { rawInv = null; }
 
-            const candidateEmail = normalizeEmail((parsed && parsed.correo) || (rawInv && rawInv.correo) || '');
+            let fallbackSibling = null;
+            const siblingKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+            for (let i = 0; i < siblingKeys.length; i++) {
+                try {
+                    const sRaw = JSON.parse(localStorage.getItem(siblingKeys[i]) || 'null');
+                    if (sRaw && sRaw.correo && cleanStr(sRaw.authToken)) {
+                        fallbackSibling = sRaw;
+                        break;
+                    }
+                } catch (eSib) {}
+            }
+
+            const candidateEmail = normalizeEmail(
+                (parsed && parsed.correo) ||
+                (rawInv && rawInv.correo) ||
+                (fallbackSibling && fallbackSibling.correo) ||
+                ''
+            );
             const profile = candidateEmail ? getPilotProfile(candidateEmail) : null;
             if (!profile) {
                 if (rawApp4) localStorage.removeItem(APP4_SESSION_KEY);
                 return false;
             }
 
-            const bestToken = cleanStr((rawInv && rawInv.authToken) || (parsed && parsed.authToken) || '');
+            const bestToken = cleanStr(
+                (rawInv && rawInv.authToken) ||
+                (parsed && parsed.authToken) ||
+                (fallbackSibling && fallbackSibling.authToken) ||
+                ''
+            );
             const baseUser = (rawInv && normalizeEmail(rawInv.correo) === candidateEmail)
                 ? rawInv
-                : ((parsed && parsed.invSession) || parsed || { correo: candidateEmail, nombre: profile.displayName });
+                : ((parsed && parsed.invSession) || parsed || fallbackSibling || { correo: candidateEmail, nombre: profile.displayName });
 
             const invSessionObj = buildInvSessionObject(baseUser, baseUser.allLocations, bestToken, profile);
             const mergedApp4 = Object.assign({}, parsed || {}, {
@@ -714,16 +736,22 @@
         }
     };
 
-    // Sincronizar token renovado desde el módulo embebido y detectar cierre de sesión explícito
+    // Sincronizar token renovado desde el módulo embebido / otras pestañas y detectar cierre de sesión explícito
     setInterval(() => {
         if (!activeSession) return;
         try {
             const rawInv = localStorage.getItem(INV_SESSION_KEY);
-            if (!rawInv) {
+            const rawApp4 = localStorage.getItem(APP4_SESSION_KEY);
+            const rawFotos = localStorage.getItem(FOTOS_SESSION_KEY);
+            if (!rawInv && !rawApp4 && !rawFotos) {
                 window.logoutCreataApp();
                 return;
             }
-            const parsedInv = JSON.parse(rawInv);
+            if (!rawInv && activeSession.invSession) {
+                localStorage.setItem(INV_SESSION_KEY, JSON.stringify(activeSession.invSession));
+                return;
+            }
+            const parsedInv = rawInv ? JSON.parse(rawInv) : null;
             if (parsedInv && parsedInv.authToken && parsedInv.authToken !== activeSession.authToken) {
                 activeSession.authToken = cleanStr(parsedInv.authToken);
                 activeSession.invSession = parsedInv;
@@ -732,6 +760,26 @@
             }
         } catch (e) {}
     }, 1500);
+
+    window.addEventListener('storage', (ev) => {
+        if (!ev || !ev.key) return;
+        const watchedKeys = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+        if (watchedKeys.indexOf(ev.key) === -1) return;
+        if (!activeSession && ev.newValue) {
+            restoreExistingSession();
+            return;
+        }
+        if (activeSession && ev.newValue) {
+            try {
+                const parsed = JSON.parse(ev.newValue);
+                if (parsed && cleanStr(parsed.authToken) && cleanStr(parsed.authToken) !== activeSession.authToken) {
+                    activeSession.authToken = cleanStr(parsed.authToken);
+                    activeSession.verifiedAt = Date.now();
+                    localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(activeSession));
+                }
+            } catch (eTok) {}
+        }
+    });
 
     // Notificaciones nativas del dispositivo (Android, Windows, Mac y PWA iPhone)
     function requestAppNotificationPermission() {

@@ -1410,9 +1410,31 @@
         const driveId = extractDriveFileId(it.f);
         const driveRev = extractDrivePhotoRev(it.f);
         const photoUrl = driveId ? buildDriveLh3Url(driveId, '=w1000', driveRev) : resolveDriveOrImgUrl(it.f);
+        const photoWrapEl = document.getElementById('detPhotoWrap');
         const stageEl = document.getElementById('detPhotoCanvasStage');
         const imgEl = document.getElementById('detPhotoImg');
         const emptyEl = document.getElementById('detPhotoEmpty');
+        const setDetailPhotoEnlargeHandler = (targetUrl, targetLabel) => {
+            if (!photoWrapEl) return;
+            if (targetUrl) {
+                photoWrapEl.style.cursor = 'pointer';
+                photoWrapEl.setAttribute('title', 'Toca para ver la foto en grande');
+                photoWrapEl.setAttribute('data-det-photo-enlarge-url', targetUrl);
+                photoWrapEl.onclick = function (ev) {
+                    if (ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('button, a, input, select, label')) {
+                        return;
+                    }
+                    if (typeof window.openVisualPhotoLightbox === 'function') {
+                        window.openVisualPhotoLightbox(targetUrl, targetLabel || baseTitle);
+                    }
+                };
+            } else {
+                photoWrapEl.style.cursor = '';
+                photoWrapEl.removeAttribute('title');
+                photoWrapEl.removeAttribute('data-det-photo-enlarge-url');
+                photoWrapEl.onclick = null;
+            }
+        };
         if (imgEl) {
             imgEl.onerror = null;
             imgEl.onload = null;
@@ -1424,6 +1446,7 @@
         }
         if (photoUrl && !(driveId && failedDrivePhotoIds.has(driveId))) {
             if (emptyEl) emptyEl.classList.add('hidden');
+            setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
             if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
                 stageEl.innerHTML = '';
                 stageEl.classList.remove('hidden');
@@ -1433,6 +1456,7 @@
                         if (driveId) failedDrivePhotoIds.add(driveId);
                         stageEl.innerHTML = '';
                         stageEl.classList.add('hidden');
+                        setDetailPhotoEnlargeHandler('', '');
                         if (emptyEl) emptyEl.classList.remove('hidden');
                     }
                 }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
@@ -1480,13 +1504,15 @@
                     imgEl.onerror = null;
                     if (driveId) failedDrivePhotoIds.add(driveId);
                     imgEl.classList.add('hidden');
+                    setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
-                    window.CreataGuard.protectImages(document.getElementById('detPhotoWrap'));
+                    window.CreataGuard.protectImages(photoWrapEl);
                 }
             }
         } else {
+            setDetailPhotoEnlargeHandler('', '');
             if (stageEl) {
                 stageEl.innerHTML = '';
                 stageEl.classList.add('hidden');
