@@ -486,7 +486,7 @@
                 accessKey: typedKey,
                 sheetTab: profile.sheetTab || '',
                 deviceId: getDeviceId(),
-                deviceLabel: 'CREATA App'
+                deviceLabel: 'CREATA Muebles'
             }, 14000);
 
             if (!cloudRes || !cloudRes.ok) {
@@ -802,15 +802,15 @@
             if (navigator.serviceWorker && navigator.serviceWorker.ready) {
                 navigator.serviceWorker.ready.then((reg) => {
                     if (reg && typeof reg.showNotification === 'function') {
-                        reg.showNotification(cleanStr(title) || 'CREATA App', opts);
+                        reg.showNotification(cleanStr(title) || 'CREATA Muebles', opts);
                     } else {
-                        new Notification(cleanStr(title) || 'CREATA App', opts);
+                        new Notification(cleanStr(title) || 'CREATA Muebles', opts);
                     }
                 }).catch(() => {
-                    try { new Notification(cleanStr(title) || 'CREATA App', opts); } catch (e2) {}
+                    try { new Notification(cleanStr(title) || 'CREATA Muebles', opts); } catch (e2) {}
                 });
             } else {
-                new Notification(cleanStr(title) || 'CREATA App', opts);
+                new Notification(cleanStr(title) || 'CREATA Muebles', opts);
             }
         } catch (e) {}
     }
@@ -819,7 +819,7 @@
         const d = ev && ev.data;
         if (!d || typeof d !== 'object') return;
         if (d.type === 'CREATA_LIVE_ALERT' || d.type === 'CREATA_NATIVE_NOTIFY') {
-            showNativeAppNotification(d.title || 'CREATA App', d.body || d.message || '');
+            showNativeAppNotification(d.title || 'CREATA Muebles', d.body || d.message || '');
         }
     });
 
@@ -834,6 +834,11 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        if (window.CREATA_LOGO_B64) {
+            document.querySelectorAll('[data-creata-logo]').forEach((img) => {
+                if (!img.getAttribute('src')) img.src = window.CREATA_LOGO_B64;
+            });
+        }
         initShellBackNav();
         fillRememberedCredentials();
         restoreExistingSession();

@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#252C32">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="CREATA App">
-    <title>Descargar CREATA App — Acceso Directo Oficial</title>
+    <meta name="apple-mobile-web-app-title" content="CREATA Muebles">
+    <title>Descargar CREATA Muebles — Acceso Directo Oficial</title>
     <link rel="icon" type="image/png" sizes="192x192" href="inventario-icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="inventario-apple-icon.png">
     <script src="./creata-back-nav.js?v=2"></script>
@@ -187,10 +187,10 @@
 </head>
 <body>
     <main class="inst-shell">
-        <section class="inst-card" aria-label="Descargar CREATA App">
+        <section class="inst-card" aria-label="Descargar CREATA Muebles">
             <header class="inst-header">
-                <img src="inventario-apple-icon.png" alt="CREATA App" width="72" height="72" decoding="async" fetchpriority="high" class="inst-icon">
-                <h1 class="inst-title">Descargar CREATA App</h1>
+                <img src="inventario-apple-icon.png" alt="CREATA Muebles" width="72" height="72" decoding="async" fetchpriority="high" class="inst-icon">
+                <h1 class="inst-title">Descargar CREATA Muebles</h1>
                 <p class="inst-subtitle">Inventario en Vivo y Cotizador S Mueblería</p>
             </header>
 
@@ -215,7 +215,7 @@
                             <div class="inst-step-num">2</div>
                             <div class="inst-step-text">
                                 Abre la app <strong>Configuración ⚙️</strong> de tu iPhone → hasta arriba toca <strong>«Perfil descargado»</strong> → toca <strong>«Instalar»</strong> arriba a la derecha.<br>
-                                <strong>¡Listo!</strong> El icono <strong>CREATA App</strong> aparecerá en tu pantalla de inicio.
+                                <strong>¡Listo!</strong> El icono <strong>CREATA Muebles</strong> aparecerá en tu pantalla de inicio.
                             </div>
                         </div>
                     </div>
@@ -253,14 +253,14 @@
                         <div class="inst-step">
                             <div class="inst-step-num">1</div>
                             <div class="inst-step-text" id="txtStepAndroidOrPc">
-                                Toca el botón dorado arriba y confirma <strong>«Instalar»</strong> para agregar el icono <strong>CREATA App</strong> directo a tu pantalla.
+                                Toca el botón dorado arriba y confirma <strong>«Instalar»</strong> para agregar el icono <strong>CREATA Muebles</strong> directo a tu pantalla.
                             </div>
                         </div>
                     </div>
                 </div>
 
                 <footer class="inst-footer">
-                    <a href="./inventario.html" class="inst-open-link">Entrar directo a CREATA App →</a>
+                    <a href="./inventario.html" class="inst-open-link">Entrar directo a CREATA Muebles →</a>
                 </footer>
             </div>
         </section>
@@ -316,11 +316,11 @@
                 '            <key>IsRemovable</key>',
                 '            <true/>',
                 '            <key>Label</key>',
-                '            <string>CREATA App</string>',
+                '            <string>CREATA Muebles</string>',
                 '            <key>PayloadDescription</key>',
-                '            <string>Crea el acceso directo de CREATA App en la pantalla de inicio.</string>',
+                '            <string>Crea el acceso directo de CREATA Muebles en la pantalla de inicio.</string>',
                 '            <key>PayloadDisplayName</key>',
-                '            <string>CREATA App</string>',
+                '            <string>CREATA Muebles</string>',
                 '            <key>PayloadIdentifier</key>',
                 '            <string>com.creatamuebles.cotizador.webclip</string>',
                 '            <key>PayloadOrganization</key>',
@@ -340,7 +340,7 @@
                 '    <key>PayloadDescription</key>',
                 '    <string>Instala el icono directo de CREATA Inventario y Cotizador en tu pantalla de inicio.</string>',
                 '    <key>PayloadDisplayName</key>',
-                '    <string>CREATA App — Acceso Directo</string>',
+                '    <string>CREATA Muebles — Acceso Directo</string>',
                 '    <key>PayloadIdentifier</key>',
                 '    <string>com.creatamuebles.cotizador.profile</string>',
                 '    <key>PayloadOrganization</key>',
@@ -408,7 +408,7 @@
             var blobUrl = URL.createObjectURL(blob);
             var a = document.createElement('a');
             a.href = blobUrl;
-            a.download = 'CREATA App.url';
+            a.download = 'CREATA Muebles.url';
             a.style.display = 'none';
             document.body.appendChild(a);
             a.click();
@@ -416,7 +416,7 @@
             setTimeout(function () {
                 try { URL.revokeObjectURL(blobUrl); } catch (e) {}
             }, 30000);
-            setStatus('✓ Acceso directo descargado («CREATA App.url»)');
+            setStatus('✓ Acceso directo descargado («CREATA Muebles.url»)');
         }
 
         window.downloadCreataAppleWebClipProfile = triggerAppleWebClipDownload;
@@ -513,7 +513,7 @@
         }
 
         if (isChromiumBrowser && !stayOnPage) {
-            setStatus('Preparando instalador directo de CREATA App…');
+            setStatus('Preparando instalador directo de CREATA Muebles…');
             setTimeout(function () {
                 window.location.replace('./inventario.html?instalar=1');
             }, 120);

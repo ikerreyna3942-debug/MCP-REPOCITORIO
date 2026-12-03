@@ -1,6 +1,6 @@
 {
-  "name": "CREATA App",
-  "short_name": "CREATA App",
+  "name": "CREATA Muebles",
+  "short_name": "CREATA Muebles",
   "description": "Cotización, Seguimiento, Subida de Fotos e Historial en vivo de CREATA Muebles.",
   "start_url": "./app-creata.html",
   "scope": "./app-creata.html",

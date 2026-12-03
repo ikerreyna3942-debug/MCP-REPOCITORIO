@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow, noarchive">
     <meta name="theme-color" content="#252C32">
-    <meta property="og:title" content="Descargar CREATA App">
-    <meta property="og:description" content="Descarga directa de CREATA App para Android, iPhone/iPad, Windows y Mac.">
-    <title>Descargar CREATA App</title>
+    <meta property="og:title" content="Descargar CREATA Muebles">
+    <meta property="og:description" content="Descarga directa de CREATA Muebles para Android, iPhone/iPad, Windows y Mac.">
+    <title>Descargar CREATA Muebles</title>
     <link rel="icon" type="image/png" sizes="192x192" href="./inventario-icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -163,7 +163,7 @@
     <div class="wrap">
         <header class="hero">
             <img data-creata-logo alt="CREATA MUEBLES" width="140" height="48">
-            <h1>CREATA App</h1>
+            <h1>CREATA Muebles</h1>
             <p>Cotización, Seguimiento, Subida de Fotos e Historial en vivo.</p>
             <span id="detectedBadge" class="detected-pill">Detectando tu dispositivo...</span>
         </header>
@@ -190,7 +190,7 @@
                     <span class="badge">Sin App Store</span>
                 </div>
                 <a class="btn btn-gold" href="./app-creata.html">
-                    📲 Abrir CREATA App en Safari
+                    📲 Abrir CREATA Muebles en Safari
                 </a>
                 <ol class="steps">
                     <li>Abre este enlace en <strong>Safari</strong> (no desde WhatsApp directo).</li>
@@ -212,7 +212,7 @@
                 </a>
                 <ol class="steps">
                     <li>Abre el archivo descargado (si aparece Windows SmartScreen, toca <strong>Más información → Ejecutar de todas formas</strong>).</li>
-                    <li>Finaliza la instalación y abre <strong>CREATA App</strong> desde tu escritorio.</li>
+                    <li>Finaliza la instalación y abre <strong>CREATA Muebles</strong> desde tu escritorio.</li>
                 </ol>
             </section>
 
@@ -228,7 +228,7 @@
                     ⬇️ Descargar Mac Intel
                 </a>
                 <ol class="steps">
-                    <li>Abre el archivo <strong>.dmg</strong> y arrastra <strong>CREATA App</strong> a <em>Aplicaciones</em>.</li>
+                    <li>Abre el archivo <strong>.dmg</strong> y arrastra <strong>CREATA Muebles</strong> a <em>Aplicaciones</em>.</li>
                     <li>La primera vez haz <strong>clic derecho → Abrir</strong> para autorizarla.</li>
                 </ol>
             </section>
@@ -237,6 +237,9 @@
 
     <script src="./creata-logo.js?v=4"></script>
     <script>
+        if (window.CREATA_LOGO_B64) {
+            document.querySelectorAll('[data-creata-logo]').forEach(function (el) { el.src = window.CREATA_LOGO_B64; });
+        }
         (function () {
             const ua = navigator.userAgent || '';
             let os = 'windows';

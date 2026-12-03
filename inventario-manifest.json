@@ -1,6 +1,6 @@
 {
   "name": "CREATA — Inventario & Cotizador ERP",
-  "short_name": "CREATA App",
+  "short_name": "CREATA Muebles",
   "description": "Sistema de Inventario en Vivo, Disponibilidad por Ubicación y Cotizador S Mueblería de CREATA Collection.",
   "id": "./inventario.html",
   "start_url": "./inventario.html",

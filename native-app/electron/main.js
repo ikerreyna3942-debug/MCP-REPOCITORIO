@@ -22,7 +22,7 @@ function createWindow() {
     height: 840,
     minWidth: 390,
     minHeight: 660,
-    title: 'CREATA App',
+    title: 'CREATA Muebles',
     backgroundColor: '#11161D',
     icon: iconPath,
     autoHideMenuBar: true,

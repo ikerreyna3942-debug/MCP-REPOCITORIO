@@ -1,7 +1,7 @@
 {
   "name": "creata-app-native",
   "version": "1.0.0",
-  "description": "CREATA App nativa para Android, iOS, Windows y macOS (Cotización, Seguimiento, Fotos e Historial en vivo).",
+  "description": "CREATA Muebles nativa para Android, iOS, Windows y macOS (Cotización, Seguimiento, Fotos e Historial en vivo).",
   "main": "electron/main.js",
   "scripts": {
     "desktop:start": "electron .",
@@ -21,7 +21,7 @@
   },
   "build": {
     "appId": "com.creata.muebles.app",
-    "productName": "CREATA App",
+    "productName": "CREATA Muebles",
     "directories": {
       "output": "dist"
     },
