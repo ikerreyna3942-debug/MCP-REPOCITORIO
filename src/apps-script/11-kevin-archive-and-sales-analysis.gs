@@ -1623,6 +1623,9 @@ function handleHistAdminUserSave_(body) {
     const descRaw = String(u.descuento !== undefined ? u.descuento : '30%').trim();
     const descVal = descRaw ? (/%$/.test(descRaw) ? descRaw : (descRaw + '%')) : '0%';
 
+    const prevClaveTemp = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 6).getDisplayValue()) : '';
+    const prevClaveDef = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 7).getDisplayValue()) : '';
+
     if (isNew) {
       sh.getRange(targetRow, 1).setValue(targetRow - hdrRow);
     }
@@ -1654,7 +1657,10 @@ function handleHistAdminUserSave_(body) {
       }
     }
 
-    bumpKeyEpochForEmail_(correo);
+    const pwChanged = (claveTempVal !== prevClaveTemp) || (claveDefVal !== prevClaveDef);
+    if (correo !== KEVIN_EXCLUSIVE_EMAIL_ || pwChanged) {
+      bumpKeyEpochForEmail_(correo);
+    }
     SpreadsheetApp.flush();
 
     return {

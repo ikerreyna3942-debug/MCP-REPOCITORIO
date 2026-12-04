@@ -2686,13 +2686,19 @@
       const permCells = ADMIN_PERM_UI_META.map(p => {
         const on = Boolean(u.perms && u.perms[p.key]);
         return `<td style="text-align:center;padding:4px 3px;">
-          <button type="button" class="cm-btn" data-hist-action="toggle-user-perm" data-user-idx="${realIdx}" data-perm-key="${p.key}" style="min-width:34px;padding:2px 6px;font-size:11px;font-weight:700;border-radius:6px;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">${on ? 'SI' : 'NO'}</button>
+          <select class="cm-select" data-hist-change="user-perm" data-user-idx="${realIdx}" data-perm-key="${p.key}" style="min-width:48px;width:48px;padding:2px 4px;font-size:11px;font-weight:700;border-radius:6px;text-align:center;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">
+            <option value="SI"${on ? ' selected' : ''}>SI</option>
+            <option value="NO"${!on ? ' selected' : ''}>NO</option>
+          </select>
         </td>`;
       }).join('');
       const storeCells = ADMIN_STORE_UI_TABS.map(stName => {
         const on = Boolean(u.stores && u.stores[stName]);
         return `<td style="text-align:center;padding:4px 3px;">
-          <button type="button" class="cm-btn" data-hist-action="toggle-user-store" data-user-idx="${realIdx}" data-store-tab="${escapeHtml(stName)}" style="min-width:34px;padding:2px 6px;font-size:11px;font-weight:700;border-radius:6px;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(148,163,184,0.12)'};color:${on ? '#16a34a' : 'var(--cm-muted)'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(148,163,184,0.28)'};">${on ? 'SI' : 'NO'}</button>
+          <select class="cm-select" data-hist-change="user-store" data-user-idx="${realIdx}" data-store-tab="${escapeHtml(stName)}" style="min-width:48px;width:48px;padding:2px 4px;font-size:11px;font-weight:700;border-radius:6px;text-align:center;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">
+            <option value="SI"${on ? ' selected' : ''}>SI</option>
+            <option value="NO"${!on ? ' selected' : ''}>NO</option>
+          </select>
         </td>`;
       }).join('');
 
@@ -2701,7 +2707,12 @@
           <td style="font-size:11px;white-space:nowrap;">${escapeHtml(u.area)}</td>
           <td><strong>${escapeHtml(u.nombre)}</strong><div style="font-size:11px;color:var(--cm-muted);">${escapeHtml(u.puesto)}</div></td>
           <td class="cm-mono" style="font-size:11px;">${escapeHtml(u.correo)}</td>
-          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">${tmpPw ? escapeHtml(tmpPw) : '<span style="color:var(--cm-muted);">—</span>'}</td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">
+            <div style="display:flex;align-items:center;gap:3px;">
+              <input type="text" class="cm-input cm-mono" id="hist_tmpPw_${realIdx}" data-hist-temp-pw-idx="${realIdx}" value="${escapeHtml(tmpPw)}" placeholder="Clave temp." style="width:92px;padding:2px 5px;font-size:11px;height:24px;">
+              <button type="button" class="cm-btn" data-hist-action="save-user-temp-pw" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;" title="Guardar contraseña temporal en Google Sheets">💾</button>
+            </div>
+          </td>
           <td class="cm-mono" style="font-size:11px;white-space:nowrap;">
             <span>${pwDisplay}</span>
             ${defPw ? `<button type="button" class="cm-btn" data-hist-action="toggle-user-pw-vis" data-user-email="${escapeHtml(u.correo)}" style="padding:1px 5px;font-size:11px;margin-left:4px;" title="Ver / ocultar contraseña">${pwVisible ? '🙈' : '👁️'}</button>` : ''}
@@ -2720,7 +2731,7 @@
 
     container.innerHTML = `
       <div style="display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--cm-surface);border:1px solid var(--cm-border);border-radius:var(--cm-radius);">
-        <table class="cm-hist-table" style="min-width:1180px;width:100%;">
+        <table class="cm-hist-table" style="min-width:1280px;width:100%;">
           <thead>
             <tr>
               <th>Área</th>
@@ -2740,25 +2751,56 @@
     `;
   }
 
-  async function toggleAdminUserFlag(userIdx, fieldType, keyName) {
+  async function toggleAdminUserFlag(userIdx, fieldType, keyName, explicitVal) {
     const u = state.adminUsers[userIdx];
-    if (!u) return;
+    if (!u || !keyName) return;
+    const prevSnapshot = JSON.parse(JSON.stringify(u));
     const clone = JSON.parse(JSON.stringify(u));
+    let nextBool = false;
     if (fieldType === 'perm') {
       clone.perms = clone.perms || {};
-      clone.perms[keyName] = !clone.perms[keyName];
+      nextBool = (explicitVal !== undefined) ? Boolean(explicitVal) : !clone.perms[keyName];
+      clone.perms[keyName] = nextBool;
     } else {
       clone.stores = clone.stores || {};
-      clone.stores[keyName] = !clone.stores[keyName];
+      nextBool = (explicitVal !== undefined) ? Boolean(explicitVal) : !clone.stores[keyName];
+      clone.stores[keyName] = nextBool;
     }
-    const res = await callKevinAdminPost('hist_admin_user_save', { user: clone });
-    if (!res || !res.ok) {
-      showToast((res && res.error) || 'No se pudo guardar el permiso en Google Sheets.');
-      return;
-    }
+    // Actualización optimista inmediata para respuesta instantánea al seleccionar SI/NO
     state.adminUsers[userIdx] = clone;
     renderAdminUsersTab();
-    showToast(`✅ ${clone.nombre}: ${keyName} → ${(fieldType === 'perm' ? clone.perms[keyName] : clone.stores[keyName]) ? 'SI' : 'NO'}`);
+    showToast(`⏳ Guardando ${clone.nombre}: ${keyName} → ${nextBool ? 'SI' : 'NO'}...`);
+    const res = await callKevinAdminPost('hist_admin_user_save', { user: clone });
+    if (!res || !res.ok) {
+      state.adminUsers[userIdx] = prevSnapshot;
+      renderAdminUsersTab();
+      showToast((res && res.error) || 'No se pudo guardar el cambio en Google Sheets.');
+      return;
+    }
+    showToast(`✅ ${clone.nombre}: ${keyName} → ${nextBool ? 'SI' : 'NO'} guardado en Google Sheets`);
+  }
+
+  async function saveInlineTempPassword(userIdx) {
+    const u = state.adminUsers[userIdx];
+    if (!u) return;
+    const inp = $('hist_tmpPw_' + userIdx);
+    const nextTemp = inp ? String(inp.value || '').trim() : '';
+    const prevSnapshot = JSON.parse(JSON.stringify(u));
+    const clone = JSON.parse(JSON.stringify(u));
+    clone.claveTemp = nextTemp;
+    state.adminUsers[userIdx] = clone;
+    showToast(`⏳ Guardando clave temporal de ${clone.nombre}...`);
+    const res = await callKevinAdminPost('hist_admin_user_save', { user: clone });
+    if (!res || !res.ok) {
+      state.adminUsers[userIdx] = prevSnapshot;
+      renderAdminUsersTab();
+      showToast((res && res.error) || 'No se pudo guardar la contraseña temporal.');
+      return;
+    }
+    renderAdminUsersTab();
+    showToast(nextTemp
+      ? `✅ Contraseña temporal guardada para ${clone.nombre}: ${nextTemp}`
+      : `✅ Contraseña temporal limpiada para ${clone.nombre}`);
   }
 
   function openUserEditModal(userIdx) {
@@ -4553,6 +4595,8 @@
           'store',
           actBtn.getAttribute('data-store-tab')
         );
+      } else if (action === 'save-user-temp-pw') {
+        saveInlineTempPassword(parseInt(actBtn.getAttribute('data-user-idx'), 10));
       } else if (action === 'toggle-user-pw-vis') {
         const em = cleanStr(actBtn.getAttribute('data-user-email'));
         if (em) {
@@ -4605,6 +4649,20 @@
         if (state.stockSugStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderStockSugTab();
         saveHistCheckpointNow();
+      } else if (kind === 'user-perm') {
+        toggleAdminUserFlag(
+          parseInt(el.getAttribute('data-user-idx'), 10),
+          'perm',
+          el.getAttribute('data-perm-key'),
+          String(el.value || '').toUpperCase() === 'SI'
+        );
+      } else if (kind === 'user-store') {
+        toggleAdminUserFlag(
+          parseInt(el.getAttribute('data-user-idx'), 10),
+          'store',
+          el.getAttribute('data-store-tab'),
+          String(el.value || '').toUpperCase() === 'SI'
+        );
       }
     };
 
@@ -4625,6 +4683,17 @@
           renderAll();
           saveHistCheckpointNow();
         }, 120);
+      }
+    };
+
+    const onRootKeyDown = (ev) => {
+      if (!ev || ev.key !== 'Enter') return;
+      const el = ev.target;
+      if (!el || !el.getAttribute) return;
+      const tmpIdxAttr = el.getAttribute('data-hist-temp-pw-idx');
+      if (tmpIdxAttr !== null && tmpIdxAttr !== '') {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        saveInlineTempPassword(parseInt(tmpIdxAttr, 10));
       }
     };
 
@@ -4658,6 +4727,7 @@
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('change', onChange);
     rootEl.addEventListener('input', onInput);
+    rootEl.addEventListener('keydown', onRootKeyDown);
     rootEl.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('pagehide', onPageHide);
@@ -4667,7 +4737,7 @@
     document.addEventListener('keydown', onKeyDown);
 
     boundHandlers = {
-      onClick, onChange, onInput, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
+      onClick, onChange, onInput, onRootKeyDown, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
     };
   }
 
@@ -4677,6 +4747,7 @@
       rootEl.removeEventListener('click', boundHandlers.onClick);
       rootEl.removeEventListener('change', boundHandlers.onChange);
       rootEl.removeEventListener('input', boundHandlers.onInput);
+      rootEl.removeEventListener('keydown', boundHandlers.onRootKeyDown);
       rootEl.removeEventListener('scroll', boundHandlers.onScroll);
     }
     global.removeEventListener('scroll', boundHandlers.onScroll);
