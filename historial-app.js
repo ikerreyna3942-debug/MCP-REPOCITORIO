@@ -2641,7 +2641,8 @@
       }
       state.adminUsers = Array.isArray(res.users) ? res.users : [];
       state.adminUsersLoaded = true;
-      setT('hist_tabCountUsers', String(state.adminUsers.length));
+      const cntEl = $('hist_tabCountUsers');
+      if (cntEl) cntEl.textContent = String(state.adminUsers.length);
     } catch (err) {
       state.adminUsersError = (err && err.message) || 'Error cargando usuarios.';
     } finally {
