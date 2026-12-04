@@ -815,12 +815,17 @@
     return merged;
   }
 
+  function isAutoErpSeguimientoClosure(motivo, comentarios) {
+    const txt = (cleanStr(motivo) + ' ' + cleanStr(comentarios));
+    return /Archivado autom[aá]ticamente|Venta concretada en S\s*Muebler[ií]a|Cancelada en S\s*Muebler[ií]a|<b:[A-Za-z_]/i.test(txt);
+  }
+
   function buildUnifiedSeguimientoData(quotes, cierresRows, histMovRows, histInvRows) {
     const closuresByFolio = Object.assign({}, readJsonStorage(SEG_CLOSURES_CACHE_KEY, {}));
     const lastContactByFolio = {};
     const timeline = [];
 
-    // 1) CIERRES_COTIZACIONES (1_XBm...)
+    // 1) CIERRES_COTIZACIONES (1_XBm...) — solo cierres reales hechos por asesores en la App de Seguimiento
     for (let i = 1; i < (cierresRows || []).length; i++) {
       const r = cierresRows[i] || [];
       if (!r[1]) continue;
@@ -845,6 +850,9 @@
         Motivo_Cierre: motivo,
         Comentarios: comentarios
       };
+
+      // Excluir cierres automáticos del bot ERP para que Seguimiento muestre SOLO lo hecho en la App de Seguimiento
+      if (isAutoErpSeguimientoClosure(motivo, comentarios)) continue;
 
       timeline.push({
         id: `cie_${i}`,
@@ -2604,7 +2612,10 @@
       status: nextStatus
     });
     if (!res || !res.ok) {
-      showToast((res && res.error) || 'No se pudo actualizar el estatus (verifica despliegue de Apps Script).');
+      const msg = (res && res.needsRedeploy)
+        ? 'Falta publicar la nueva versión de AppsScript_Creata_Drive_Sheets.gs en Control de Productos → Extensiones → Apps Script → Implementar → Nueva versión.'
+        : ((res && res.error) || 'No se pudo actualizar el estatus.');
+      showToast(msg);
       return;
     }
     const arr = kind === 'SUGERENCIA' ? state.suggestionRows : state.demandRows;
@@ -2623,7 +2634,9 @@
     try {
       const res = await callKevinAdminPost('hist_admin_users_list', {}, 25000);
       if (!res || !res.ok) {
-        state.adminUsersError = (res && res.error) || 'No se pudo cargar CUENTAS ADMINISTRATIVAS (redespliega Apps Script con la versión nueva).';
+        state.adminUsersError = (res && res.needsRedeploy)
+          ? 'Falta actualizar tu Apps Script en Google Sheets: pega AppsScript_Creata_Drive_Sheets.gs en Control de Productos → Extensiones → Apps Script → Implementar → Administrar implementaciones → Editar (✏️) → Nueva versión → Implementar.'
+          : ((res && res.error) || 'No se pudo cargar CUENTAS ADMINISTRATIVAS.');
         return;
       }
       state.adminUsers = Array.isArray(res.users) ? res.users : [];
