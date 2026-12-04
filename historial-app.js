@@ -2906,26 +2906,60 @@
     `;
   }
 
+  function normalizeNtfyTopicInput(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^(?:www\.)?ntfy\.sh\/+/i, '')
+      .replace(/^ntfysh(?=creata)/i, '')
+      .replace(/[^A-Za-z0-9_-]/g, '');
+  }
+
   async function savePush247Config() {
-    const topic = ($('hist_pushTopicInput') && $('hist_pushTopicInput').value || '').trim();
+    const inp = $('hist_pushTopicInput');
+    const topic = normalizeNtfyTopicInput(inp ? inp.value : '');
+    if (inp && topic) inp.value = topic;
     const enabled = Boolean($('hist_pushEnabledCheck') && $('hist_pushEnabledCheck').checked);
     const res = await callKevinAdminPost('hist_admin_push_config', { subAction: 'save', topic, enabled });
     if (!res || !res.ok) {
       showToast((res && res.error) || 'No se pudo guardar el canal Push 24/7.');
-      return;
+      return false;
     }
     state.pushConfig = { topic: res.topic, enabled: res.enabled, loaded: true };
-    showToast(`✅ Push 24/7 guardado (${res.topic}). Suscríbete en la app ntfy de tu celular.`);
+    if (inp && res.topic) inp.value = res.topic;
+    showToast(`✅ Push 24/7 guardado (${res.topic}). Suscríbete en la app ntfy a ese nombre exacto.`);
+    return true;
   }
 
   async function testPush247Config() {
-    await savePush247Config();
+    const saved = await savePush247Config();
+    if (!saved) return;
     const res = await callKevinAdminPost('hist_admin_push_config', { subAction: 'test' });
-    if (!res || !res.ok) {
-      showToast((res && res.error) || 'No se pudo enviar la prueba.');
+    if (res && res.ok) {
+      showToast(`📲 ¡Prueba enviada al canal ${res.topic || state.pushConfig.topic}!`);
       return;
     }
-    showToast('📲 ¡Notificación de prueba enviada! Debe llegar en 1–2 segundos a tu celular y PC.');
+    // Respaldo directo si ntfy.sh limitó temporalmente la IP compartida de Google Apps Script
+    const topic = (state.pushConfig && state.pushConfig.topic) || '';
+    if (topic && typeof fetch === 'function') {
+      try {
+        const rDirect = await fetch('https://ntfy.sh/' + encodeURIComponent(topic), {
+          method: 'POST',
+          headers: {
+            'Title': 'CREATA · Prueba Push 24/7 OK',
+            'Priority': 'high',
+            'Tags': 'white_check_mark'
+          },
+          body: 'Prueba directa OK desde Historial CREATA (canal: ' + topic + ').'
+        });
+        if (rDirect && rDirect.ok) {
+          showToast(`📲 ¡Prueba enviada al canal ${topic}! (Revisa tu app ntfy)`);
+          return;
+        }
+      } catch (eDir) {}
+    }
+    const codeTxt = (res && res.statusCode) ? ` (HTTP ${res.statusCode})` : '';
+    showToast(((res && res.error) || 'No se pudo enviar la notificación de prueba.') + codeTxt);
   }
 
   function renderAll() {
