@@ -2712,7 +2712,7 @@
           ${storeCells}
           <td style="white-space:nowrap;">
             <button type="button" class="cm-btn" data-hist-action="edit-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;">✏️</button>
-            ${u.correo !== KEVIN_EXCLUSIVE_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;color:#dc2626;" title="Eliminar">🗑️</button>` : ''}
+            ${u.correo !== OWNER_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;color:#dc2626;" title="Eliminar">🗑️</button>` : ''}
           </td>
         </tr>
       `;
@@ -2858,7 +2858,7 @@
 
   async function deleteAdminUserByIdx(userIdx) {
     const u = state.adminUsers[userIdx];
-    if (!u || u.correo === KEVIN_EXCLUSIVE_EMAIL) return;
+    if (!u || u.correo === OWNER_EMAIL) return;
     if (typeof global.confirm === 'function' && !global.confirm(`¿Eliminar al usuario ${u.nombre} (${u.correo}) de CUENTAS ADMINISTRATIVAS?`)) {
       return;
     }

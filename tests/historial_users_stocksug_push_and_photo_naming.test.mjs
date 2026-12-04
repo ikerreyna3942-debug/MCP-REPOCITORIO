@@ -430,3 +430,154 @@ test('historial-app.js & Electron PC main.js expose Sin Stock/Sugerencias, Usuar
   assert.match(ELECTRON_MAIN, /ev\.preventDefault\(\)[\s\S]*mainWindow\.hide\(\)/);
   assert.match(ELECTRON_MAIN, /ntfy\.sh/);
 });
+
+test('historial-app.js VM Runtime: Usuarios tab renders full CUENTAS ADMINISTRATIVAS table, reveals passwords, opens edit & Push 24/7 modals with ZERO ReferenceErrors', async () => {
+  const vm = await import('node:vm');
+  const byId = new Map();
+  function makeEl(tag, id = '') {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    let _html = '';
+    let _text = '';
+    const el = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      id,
+      value: '',
+      checked: false,
+      disabled: false,
+      dataset: {},
+      style: {},
+      options: [],
+      get innerHTML() { return _html; },
+      set innerHTML(val) {
+        _html = String(val || '');
+        for (const m of _html.matchAll(/<([a-z0-9-]+)\b[^>]*?\bid="([^"]+)"/gi)) {
+          const cid = m[2];
+          if (!byId.has(cid)) byId.set(cid, makeEl(m[1], cid));
+        }
+      },
+      get textContent() { return _text; },
+      set textContent(v) { _text = String(v ?? ''); },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, f) { if (f === undefined) { if (classes.has(c)) { classes.delete(c); return false; } classes.add(c); return true; } if (f) classes.add(c); else classes.delete(c); return !!f; },
+        contains(c) { return classes.has(c); }
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      addEventListener(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); },
+      removeEventListener() {},
+      dispatchClick(targetEl) { for (const fn of listeners.get('click') || []) fn({ target: targetEl }); },
+      querySelector(sel) { return sel && sel.startsWith('#') ? (byId.get(sel.slice(1)) || null) : null; },
+      querySelectorAll() { return []; }
+    };
+    if (id) byId.set(id, el);
+    return el;
+  }
+
+  const rootEl = makeEl('DIV', 'inAppHistorialRoot');
+  const storage = new Map();
+  const session = {
+    correo: 'kevin.reyna@grupoanipa.com',
+    nombre: 'IRVIN KEVIN REYNA VALDEZ',
+    puesto: 'Administrador General',
+    isAdmin: true,
+    isExclusiveKevin: true,
+    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+    authToken: 'tok_kevin_runtime_test'
+  };
+  storage.set('creata_inv_advisor_session_v1', JSON.stringify(session));
+
+  const mockUsers = [
+    {
+      rowNum: 3, area: 'ADMINISTRACIÓN GENERAL', nombre: 'Irvin Kevin Reyna', puesto: 'ADMINISTRADOR GENERAL',
+      correo: 'kevin.reyna@grupoanipa.com', claveTemp: '', claveDefinitiva: 'KevinSecret1', asesorErp: '', descuento: '100%',
+      perms: { cotizador: true, seguimiento: true, historial: true, fotosApp: true, equipoInvitados: true, cambiarRol: true, gestionProductos: true, subirFoto: true, cambiarTienda: true },
+      stores: { COLOCIO: true, PLAYA: true, PTC: true, 'CASA CREATA': true, PROYECTOS: true }
+    },
+    {
+      rowNum: 4, area: 'SUC. PLAYA', nombre: 'JULIO CRUZ', puesto: 'Asesor',
+      correo: 'juliocruz@creatamuebles.com', claveTemp: '', claveDefinitiva: 'JulioPass2026', asesorErp: 'JULIO', descuento: '24%',
+      perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false },
+      stores: { COLOCIO: false, PLAYA: true, PTC: false, 'CASA CREATA': false, PROYECTOS: false }
+    }
+  ];
+
+  const win = {
+    document: {
+      visibilityState: 'visible',
+      head: { appendChild() {}, removeChild() {} },
+      body: { appendChild() {}, removeChild() {} },
+      createElement(tag) { return makeEl(tag); },
+      addEventListener() {},
+      removeEventListener() {}
+    },
+    navigator: { userAgent: 'Mozilla/5.0' },
+    localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
+    sessionStorage: { getItem: () => null, setItem: () => {} },
+    location: { href: '' },
+    fetch: async (_url, opts) => {
+      if (opts && opts.method === 'POST') {
+        const parsed = JSON.parse(opts.body || '{}');
+        if (parsed.action === 'hist_admin_users_list') {
+          return { ok: true, json: async () => ({ ok: true, users: mockUsers }) };
+        }
+        if (parsed.action === 'hist_admin_push_config') {
+          return { ok: true, json: async () => ({ ok: true, topic: 'creata-kevin-ok', enabled: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true, users: [], guests: [], sheets: {} }) };
+      }
+      return { ok: false, text: async () => '' };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (fn) => { const t = setTimeout(fn, 0); if (t.unref) t.unref(); return t; },
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return t; },
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    AbortController,
+    console
+  };
+  win.window = win;
+  win.globalThis = win;
+
+  vm.runInNewContext(HIST_JS, win, { filename: 'historial-app.js' });
+  win.CreataHistorialModule.mount(rootEl, { session });
+
+  // 1) Click Usuarios tab -> must load & render full table without ANY ReferenceError
+  const tabUsers = byId.get('hist_tabBtn_users');
+  tabUsers.setAttribute('data-hist-tab', 'users');
+  tabUsers.closest = (s) => (s === '[data-hist-tab]' ? tabUsers : null);
+  rootEl.dispatchClick(tabUsers);
+  await new Promise((r) => setTimeout(r, 30));
+
+  const usersHtml = byId.get('hist_adminUsersContainer').innerHTML;
+  assert.match(usersHtml, /<table class="cm-hist-table"/, 'Must render the full Usuarios table');
+  assert.match(usersHtml, /Irvin Kevin Reyna/, 'Must display Kevin row');
+  assert.match(usersHtml, /JULIO CRUZ/, 'Must display Julio row');
+  assert.match(usersHtml, /••••••/, 'Password must be masked before reveal');
+  assert.doesNotMatch(usersHtml, /⚠️/, 'Must NOT show any error message');
+  assert.equal(byId.get('hist_tabCountUsers').textContent, '2', 'Users badge count must show 2');
+
+  // 2) Click eye icon to reveal Julio's password
+  const eyeBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'toggle-user-pw-vis' : (k === 'data-user-email' ? 'juliocruz@creatamuebles.com' : null)) };
+  eyeBtn.closest = (s) => (s === '[data-hist-action]' ? eyeBtn : null);
+  rootEl.dispatchClick(eyeBtn);
+  assert.match(byId.get('hist_adminUsersContainer').innerHTML, /JulioPass2026/, 'Must reveal advisor password cleanly');
+
+  // 3) Click edit button -> opens user edit modal with Julio's fields
+  const editBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'edit-admin-user' : (k === 'data-user-idx' ? '1' : null)) };
+  editBtn.closest = (s) => (s === '[data-hist-action]' ? editBtn : null);
+  rootEl.dispatchClick(editBtn);
+  assert.match(byId.get('hist_userEditBody').innerHTML, /JulioPass2026/, 'Edit modal must populate password field');
+
+  // 4) Click Push 24/7 button -> opens modal with saved topic
+  const pushBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'open-push247' : null) };
+  pushBtn.closest = (s) => (s === '[data-hist-action]' ? pushBtn : null);
+  rootEl.dispatchClick(pushBtn);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(byId.get('hist_push247Body').innerHTML, /creata-kevin-ok/, 'Push 24/7 modal must render channel');
+});
