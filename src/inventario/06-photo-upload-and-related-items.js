@@ -1281,12 +1281,20 @@
                 }
 
                 const buildInvUploadPayload = function (tok) {
+                    const cleanSkuPart = String(targetSku || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                    const cleanNameRaw = String(targetName || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    const cleanNamePart = (cleanSkuPart && cleanNameRaw.toUpperCase().indexOf(cleanSkuPart) === 0)
+                        ? cleanNameRaw.slice(cleanSkuPart.length).replace(/^[\s\-–—_]+/, '').trim()
+                        : cleanNameRaw;
+                    const canonicalName = cleanSkuPart
+                        ? (cleanSkuPart + (cleanNamePart ? (' - ' + cleanNamePart.slice(0, 80)) : '') + '.jpg')
+                        : (file.name || 'foto.jpg');
                     return {
                         authToken: tok || (activeAdvisorSession && activeAdvisorSession.authToken) || '',
                         sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
                         advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
                         advisorName: (activeAdvisorSession && activeAdvisorSession.nombre) || '',
-                        fileName: file.name || '',
+                        fileName: canonicalName,
                         sku: targetSku,
                         productName: targetName,
                         categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,

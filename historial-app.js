@@ -73,7 +73,17 @@
     presenceGuestOnlineCount: 0,
     presenceGuestOfflineCount: 0,
     presenceServerTimeMs: 0,
-    presenceError: ''
+    presenceError: '',
+    demandRows: [],
+    suggestionRows: [],
+    stockSugFilter: 'ALL',
+    stockSugStatusFilter: 'ALL',
+    adminUsers: [],
+    adminUsersLoaded: false,
+    adminUsersLoading: false,
+    adminUsersError: '',
+    showUserPasswords: {},
+    pushConfig: { topic: '', enabled: false, loaded: false }
   };
 
   // ============================================================================
@@ -1424,6 +1434,100 @@
     return `${dd}/${mo} ${hh}:${mm}`;
   }
 
+  function parseDemandSinStockRows(rawRows) {
+    if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
+    let hdrIdx = 0;
+    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+      const r = rawRows[i] || [];
+      if (/ID_SOLICITUD|PIEZAS_SOLICITADAS|COMENTARIOS/i.test(cleanStr(r[1]) + ' ' + cleanStr(r[6]) + ' ' + cleanStr(r[7]))) {
+        hdrIdx = i;
+        break;
+      }
+    }
+    const out = [];
+    for (let i = hdrIdx + 1; i < rawRows.length; i++) {
+      const r = rawRows[i] || [];
+      const fecha = cleanStr(r[0]);
+      const id = cleanStr(r[1]);
+      const sku = cleanStr(r[2]).replace(/^'/, '');
+      const modelo = cleanStr(r[3]).replace(/^'/, '');
+      const categoria = cleanStr(r[4]).replace(/^'/, '');
+      const variante = cleanStr(r[5]).replace(/^'/, '');
+      const piezas = parseInt(cleanStr(r[6]), 10) || 1;
+      const comentarios = cleanStr(r[7]).replace(/^'/, '');
+      const stockActual = cleanStr(r[8]).replace(/^'/, '');
+      const sucursal = cleanStr(r[9]).replace(/^'/, '');
+      const asesor = cleanStr(r[10]).replace(/^'/, '');
+      const correo = normalizeEmail(cleanStr(r[11]).replace(/^'/, ''));
+      const estatus = (cleanStr(r[12]) || 'PENDIENTE').toUpperCase();
+      if (!fecha && !id && !sku && !comentarios) continue;
+      out.push({
+        kind: 'DEMANDA',
+        idx: i + 1,
+        fecha,
+        ts: parseMxDateTime(fecha),
+        id,
+        sku,
+        modelo,
+        categoria,
+        variante,
+        piezas,
+        comentarios,
+        stockActual,
+        sucursal,
+        asesor,
+        correo,
+        estatus,
+        _search: normalizeSearchText([fecha, id, sku, modelo, categoria, variante, comentarios, sucursal, asesor, correo, estatus].join(' '))
+      });
+    }
+    out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return out;
+  }
+
+  function parseSuggestionsCompraRows(rawRows) {
+    if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
+    let hdrIdx = 0;
+    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+      const r = rawRows[i] || [];
+      if (/ID_SUGERENCIA|TIPO_DE_PRODUCTO|COMENTARIOS/i.test(cleanStr(r[1]) + ' ' + cleanStr(r[3]) + ' ' + cleanStr(r[4]))) {
+        hdrIdx = i;
+        break;
+      }
+    }
+    const out = [];
+    for (let i = hdrIdx + 1; i < rawRows.length; i++) {
+      const r = rawRows[i] || [];
+      const fecha = cleanStr(r[0]);
+      const id = cleanStr(r[1]);
+      const ambiente = cleanStr(r[2]).replace(/^'/, '');
+      const tipoProducto = cleanStr(r[3]).replace(/^'/, '');
+      const comentarios = cleanStr(r[4]).replace(/^'/, '');
+      const asesor = cleanStr(r[5]).replace(/^'/, '');
+      const puesto = cleanStr(r[6]).replace(/^'/, '');
+      const sucursal = cleanStr(r[7]).replace(/^'/, '');
+      const estatus = (cleanStr(r[8]) || 'PENDIENTE').toUpperCase();
+      if (!fecha && !id && !tipoProducto && !comentarios) continue;
+      out.push({
+        kind: 'SUGERENCIA',
+        idx: i + 1,
+        fecha,
+        ts: parseMxDateTime(fecha),
+        id,
+        ambiente,
+        tipoProducto,
+        comentarios,
+        asesor,
+        puesto,
+        sucursal,
+        estatus,
+        _search: normalizeSearchText([fecha, id, ambiente, tipoProducto, comentarios, asesor, puesto, sucursal, estatus].join(' '))
+      });
+    }
+    out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return out;
+  }
+
   // ============================================================================
   // SINCRONIZACIÓN EN VIVO
   // ============================================================================
@@ -1457,6 +1561,19 @@
         fetchPresenceList()
       ];
 
+      if (isAdmin) {
+        Promise.all([
+          fetchSheetRows('DEMANDA_SIN_STOCK', 'A:M', SHEET_ID).catch(() => null),
+          fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null)
+        ]).then(([demandRawBg, sugRawBg]) => {
+          if (!mounted || seq !== _histSyncSeq) return;
+          state.demandRows = parseDemandSinStockRows(demandRawBg);
+          state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
+          renderKpisAndCounts();
+          renderStockSugTab();
+        }).catch(() => {});
+      }
+
       const [quotesRaw, histRaw, segStateRes, photosRaw, presenceRes] = await Promise.all(jobs);
       if (!mounted || seq !== _histSyncSeq) return;
 
@@ -1484,6 +1601,10 @@
       state.quoteRows = allQuotes.filter(isRecordInRoleScope);
       state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
       state.historialRows = isAdmin ? parsedHist.filter(isCommercialHistorialEntry) : [];
+      if (!isAdmin) {
+        state.demandRows = [];
+        state.suggestionRows = [];
+      }
       ingestPresencePayload(presenceRes);
       if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
         try { global.CreataLiveAlerts.ingestPresenceSnapshot(presenceRes); } catch (ePresAlert) {}
@@ -1565,7 +1686,9 @@
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
+        ${isKevinExclusive ? `<button type="button" id="hist_tabBtn_users" class="cm-hist-tab" data-hist-tab="users">👥 Usuarios <span id="hist_tabCountUsers" class="cm-hist-tab-count">0</span></button>` : ''}
       `
       : `
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
@@ -1584,6 +1707,7 @@
           <div class="cm-topbar-right">
             <span id="hist_liveSyncText" class="cm-subtitle-chip cm-mono"></span>
             ${isKevinExclusive ? `<button type="button" id="hist_btnKevinArchiveAnalyze" class="cm-btn cm-btn-primary" data-hist-action="kevin-archive-analyze" title="Archivar cerradas/canceladas, respaldar hojas y llenar correo con análisis de por qué no se cierran las ventas">📦 Archivar y Analizar</button>` : ''}
+            ${isKevinExclusive ? `<button type="button" id="hist_btnPush247" class="cm-btn" data-hist-action="open-push247" title="Configurar notificaciones 24/7 en celular y PC incluso con la app cerrada">📲 Push 24/7</button>` : ''}
             <button type="button" id="hist_btnLiveAlerts" class="cm-btn" data-hist-action="live-alerts" title="Activar avisos en vivo de cotizaciones y fallas">🔔 Alertas</button>
             <button type="button" id="hist_btnRefreshLive" class="cm-btn cm-btn-icon" data-hist-action="refresh" aria-label="Actualizar"><span id="hist_syncIcon">↻</span></button>
             <button type="button" class="cm-btn" data-hist-action="export-csv">CSV</button>
@@ -1750,10 +1874,44 @@
           <div id="hist_historialEntriesContainer" class="cm-hist-audit-list"></div>
         </section>` : ''}
 
+        <!-- TAB: SIN STOCK Y SUGERENCIAS DE PRODUCTOS (ADMIN) -->
+        ${isAdmin ? `
+        <section id="hist_tabPanel_stocksug" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <button type="button" class="cm-hist-filter-pill is-active" data-hist-stocksug-kind="ALL">Todos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-stocksug-kind="DEMANDA">📦 Sin Stock</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-stocksug-kind="SUGERENCIA">💡 Sugerencias</button>
+            </div>
+            <select id="hist_stockSugStatusSelect" class="cm-select" data-hist-change="stocksug-status">
+              <option value="ALL">Todos los estatus</option>
+              <option value="PENDIENTE">Pendientes</option>
+              <option value="EN REVISIÓN">En revisión</option>
+              <option value="ATENDIDO">Atendidos</option>
+            </select>
+          </div>
+          <div id="hist_stockSugContainer" class="cm-hist-audit-list"></div>
+        </section>` : ''}
+
         <!-- TAB: FOTOS (ADMIN — PROTEGIDAS SIN ENLACES DRIVE NI DESCARGA) -->
         ${isAdmin ? `
         <section id="hist_tabPanel_photos" class="cm-hidden">
           <div id="hist_photosGalleryContainer" class="cm-hist-photos-grid"></div>
+        </section>` : ''}
+
+        <!-- TAB: USUARIOS Y PERMISOS — CUENTAS ADMINISTRATIVAS (EXCLUSIVO KEVIN) -->
+        ${isKevinExclusive ? `
+        <section id="hist_tabPanel_users" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <strong style="font-size:12px;">CUENTAS ADMINISTRATIVAS (Permisos J:T · Tiendas V:Z · Contraseñas)</strong>
+            </div>
+            <div class="cm-hist-subbar-group">
+              <button type="button" id="hist_btnReloadUsers" class="cm-btn" data-hist-action="reload-admin-users">↻ Recargar hoja</button>
+              <button type="button" id="hist_btnNewAdminUser" class="cm-btn cm-btn-primary" data-hist-action="new-admin-user">➕ Nuevo usuario</button>
+            </div>
+          </div>
+          <div id="hist_adminUsersContainer"></div>
         </section>` : ''}
       </main>
 
@@ -1788,6 +1946,28 @@
             <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="kevin-archive" aria-label="Cerrar">&times;</button>
           </div>
           <div id="hist_kevinArchiveBody" class="cm-hist-exec-body"></div>
+        </div>
+      </div>
+
+      <!-- MODAL EXCLUSIVO KEVIN: EDITAR / CREAR USUARIO EN CUENTAS ADMINISTRATIVAS -->
+      <div id="hist_userEditModal" class="cm-modal-backdrop cm-hidden" data-hist-backdrop="user-edit">
+        <div class="cm-modal-card cm-modal-lg" role="dialog" aria-modal="true" aria-labelledby="hist_userEditTitle">
+          <div class="cm-modal-head">
+            <h2 id="hist_userEditTitle" class="cm-modal-title">👥 Editar usuario y permisos</h2>
+            <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="user-edit" aria-label="Cerrar">&times;</button>
+          </div>
+          <div id="hist_userEditBody"></div>
+        </div>
+      </div>
+
+      <!-- MODAL EXCLUSIVO KEVIN: NOTIFICACIONES PUSH 24/7 CON APP CERRADA (CELULAR Y PC) -->
+      <div id="hist_push247Modal" class="cm-modal-backdrop cm-hidden" data-hist-backdrop="push247">
+        <div class="cm-modal-card" role="dialog" aria-modal="true" aria-labelledby="hist_push247Title">
+          <div class="cm-modal-head">
+            <h2 id="hist_push247Title" class="cm-modal-title">📲 Notificaciones 24/7 (App Cerrada · Celular y PC)</h2>
+            <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="push247" aria-label="Cerrar">&times;</button>
+          </div>
+          <div id="hist_push247Body"></div>
         </div>
       </div>` : ''}
 
@@ -1895,6 +2075,8 @@
     setT('hist_tabCountHistorial', String(state.historialRows.length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountPresence', String(state.presenceOnlineCount));
+    setT('hist_tabCountStockSug', String((state.demandRows || []).length + (state.suggestionRows || []).length));
+    setT('hist_tabCountUsers', String((state.adminUsers || []).length));
   }
 
   function getFilteredPresenceUsers() {
@@ -2266,6 +2448,425 @@
     applySilentImageProtection(grid);
   }
 
+  const ADMIN_PERM_UI_META = [
+    { key: 'cotizador', short: 'Cotiz.', header: 'VER_COTIZADOR' },
+    { key: 'seguimiento', short: 'Seg.', header: 'VER_SEGUIMIENTO' },
+    { key: 'historial', short: 'Hist.', header: 'VER_HISTORIAL' },
+    { key: 'fotosApp', short: 'Fotos', header: 'VER_FOTOS_APP' },
+    { key: 'equipoInvitados', short: 'Equipo', header: 'VER_EQUIPO_Y_INVITADOS' },
+    { key: 'cambiarRol', short: 'Rol', header: 'VER_CAMBIAR_ROL' },
+    { key: 'gestionProductos', short: 'Prod.', header: 'VER_GESTION_PRODUCTOS' },
+    { key: 'subirFoto', short: 'Sub.Foto', header: 'VER_SUBIR_FOTO' },
+    { key: 'cambiarTienda', short: 'Tienda', header: 'VER_CAMBIAR_TIENDA' }
+  ];
+  const ADMIN_STORE_UI_TABS = ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'];
+
+  async function callKevinAdminPost(action, extraPayload, timeoutMs) {
+    let token = tryRecoverSessionAuthToken();
+    const fallbackKey = readStoredAccessKeyFallback(state.session && state.session.correo);
+    if (!token && fallbackKey) {
+      token = await renewSessionAuthToken(false);
+    }
+    const buildBody = (tok, includeKey) => {
+      const p = Object.assign({
+        authToken: tok || '',
+        advisorEmail: (state.session && state.session.correo) || '',
+        sheetTab: (state.session && state.session.sheetTab) || 'CUENTAS ADMINISTRATIVAS'
+      }, extraPayload || {});
+      if (includeKey && fallbackKey) p.accessKey = fallbackKey;
+      return p;
+    };
+    let res = await callWebAppPost(action, buildBody(token, !token), timeoutMs || 25000);
+    if (res && !res.ok && res.authRequired) {
+      const renewed = await renewSessionAuthToken(true);
+      if (renewed || fallbackKey) {
+        res = await callWebAppPost(action, buildBody(renewed || token, true), timeoutMs || 25000);
+      }
+    }
+    return res;
+  }
+
+  function getFilteredStockSugItems() {
+    const q = normalizeSearchText(state.searchQuery);
+    const kindF = state.stockSugFilter || 'ALL';
+    const statF = state.stockSugStatusFilter || 'ALL';
+    const combined = []
+      .concat(kindF === 'SUGERENCIA' ? [] : (state.demandRows || []))
+      .concat(kindF === 'DEMANDA' ? [] : (state.suggestionRows || []));
+    combined.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return combined.filter(it => {
+      if (statF !== 'ALL' && (it.estatus || 'PENDIENTE') !== statF) return false;
+      if (q && !(it._search || '').includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderStockSugTab() {
+    const container = $('hist_stockSugContainer');
+    if (!container) return;
+    const rows = getFilteredStockSugItems();
+    const isKevin = isExclusiveKevinSession();
+    if (!rows.length) {
+      container.innerHTML = '<div class="cm-empty-state">No hay comentarios de Sin Stock ni Sugerencias de Productos con ese filtro.</div>';
+      return;
+    }
+    container.innerHTML = rows.map(r => {
+      const isSug = r.kind === 'SUGERENCIA';
+      const badgeTone = isSug ? 'cm-hist-badge-info' : 'cm-hist-badge-warn';
+      const badgeLabel = isSug ? '💡 SUGERENCIA' : '📦 SIN STOCK';
+      const stTone = r.estatus === 'ATENDIDO' ? 'cm-hist-badge-ok' : (r.estatus === 'EN REVISIÓN' ? 'cm-hist-badge-info' : 'cm-hist-badge-err');
+      const nextStatus = r.estatus === 'ATENDIDO' ? 'PENDIENTE' : 'ATENDIDO';
+      const nextLabel = r.estatus === 'ATENDIDO' ? '↩️ Reabrir' : '✅ Marcar Atendido';
+      const headerTitle = isSug
+        ? `${escapeHtml(r.tipoProducto || 'Producto')} · ${escapeHtml(r.ambiente || '')}`
+        : `${escapeHtml(r.sku || r.id)} · ${escapeHtml(r.modelo || '')} (${r.piezas} pza${r.piezas === 1 ? '' : 's'})`;
+      const metaSub = isSug
+        ? `${escapeHtml(r.asesor || 'Asesor')}${r.puesto ? ' (' + escapeHtml(r.puesto) + ')' : ''} · ${escapeHtml(r.sucursal || '—')}`
+        : `${escapeHtml(r.asesor || 'Asesor')} · ${escapeHtml(r.sucursal || '—')}${r.variante ? ' · ' + escapeHtml(r.variante) : ''}${r.stockActual ? ' · Stock: ' + escapeHtml(r.stockActual) : ''}`;
+      return `
+        <article class="cm-hist-audit-card">
+          <div class="cm-hist-audit-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="cm-hist-badge ${badgeTone}">${badgeLabel}</span>
+              <span class="cm-hist-badge ${stTone}">${escapeHtml(r.estatus || 'PENDIENTE')}</span>
+              <strong>${headerTitle}</strong>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fecha)}</time>
+              ${isKevin && r.id ? `<button type="button" class="cm-btn" style="padding:3px 8px;font-size:11px;" data-hist-action="toggle-stocksug-status" data-kind="${escapeHtml(r.kind)}" data-record-id="${escapeHtml(r.id)}" data-next-status="${nextStatus}">${nextLabel}</button>` : ''}
+            </div>
+          </div>
+          <div style="margin-top:6px;font-size:11px;line-height:1.45;padding:8px 10px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.18);">
+            “${escapeHtml(r.comentarios || 'Sin comentario')}”
+          </div>
+          <div style="margin-top:6px;font-size:11px;color:var(--cm-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+            <span>👤 ${metaSub}</span>
+            <span class="cm-mono">${escapeHtml(r.id || '')}</span>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  async function updateStockSugStatus(kind, recordId, nextStatus) {
+    if (!isExclusiveKevinSession() || !recordId) return;
+    showToast(`Actualizando ${recordId} → ${nextStatus}...`);
+    const res = await callKevinAdminPost('hist_update_stock_sug_status', {
+      kind: kind,
+      recordId: recordId,
+      status: nextStatus
+    });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'No se pudo actualizar el estatus (verifica despliegue de Apps Script).');
+      return;
+    }
+    const arr = kind === 'SUGERENCIA' ? state.suggestionRows : state.demandRows;
+    const target = (arr || []).find(x => x.id === recordId);
+    if (target) target.estatus = nextStatus;
+    renderStockSugTab();
+    showToast(`✅ ${recordId} marcado como ${nextStatus}`);
+  }
+
+  async function loadAdminUsersFromServer(force) {
+    if (!isExclusiveKevinSession()) return;
+    if (state.adminUsersLoading || (!force && state.adminUsersLoaded)) return;
+    state.adminUsersLoading = true;
+    state.adminUsersError = '';
+    renderAdminUsersTab();
+    try {
+      const res = await callKevinAdminPost('hist_admin_users_list', {}, 25000);
+      if (!res || !res.ok) {
+        state.adminUsersError = (res && res.error) || 'No se pudo cargar CUENTAS ADMINISTRATIVAS (redespliega Apps Script con la versión nueva).';
+        return;
+      }
+      state.adminUsers = Array.isArray(res.users) ? res.users : [];
+      state.adminUsersLoaded = true;
+      setT('hist_tabCountUsers', String(state.adminUsers.length));
+    } catch (err) {
+      state.adminUsersError = (err && err.message) || 'Error cargando usuarios.';
+    } finally {
+      state.adminUsersLoading = false;
+      renderAdminUsersTab();
+    }
+  }
+
+  function renderAdminUsersTab() {
+    const container = $('hist_adminUsersContainer');
+    if (!container) return;
+    if (state.adminUsersLoading) {
+      container.innerHTML = '<div class="cm-empty-state">⏳ Cargando tabla CUENTAS ADMINISTRATIVAS...</div>';
+      return;
+    }
+    if (state.adminUsersError) {
+      container.innerHTML = `<div class="cm-empty-state">⚠️ ${escapeHtml(state.adminUsersError)}</div>`;
+      return;
+    }
+    const q = normalizeSearchText(state.searchQuery);
+    const list = (state.adminUsers || []).filter(u => {
+      if (!q) return true;
+      return normalizeSearchText([u.area, u.nombre, u.puesto, u.correo, u.asesorErp].join(' ')).includes(q);
+    });
+    if (!list.length) {
+      container.innerHTML = '<div class="cm-empty-state">No hay usuarios que coincidan. Pulsa "↻ Recargar hoja" o "➕ Nuevo usuario".</div>';
+      return;
+    }
+
+    const permHeaders = ADMIN_PERM_UI_META.map(p => `<th title="${escapeHtml(p.header)}" style="text-align:center;font-size:11px;">${escapeHtml(p.short)}</th>`).join('');
+    const storeHeaders = ADMIN_STORE_UI_TABS.map(s => `<th style="text-align:center;font-size:11px;">${escapeHtml(s.replace('CASA CREATA', 'CREATA'))}</th>`).join('');
+
+    const rowsHtml = list.map((u) => {
+      const realIdx = state.adminUsers.indexOf(u);
+      const pwVisible = Boolean(state.showUserPasswords && state.showUserPasswords[u.correo]);
+      const defPw = u.claveDefinitiva || '';
+      const tmpPw = u.claveTemp || '';
+      const pwDisplay = defPw
+        ? (pwVisible ? escapeHtml(defPw) : '••••••')
+        : '<span style="color:var(--cm-muted);">—</span>';
+      const permCells = ADMIN_PERM_UI_META.map(p => {
+        const on = Boolean(u.perms && u.perms[p.key]);
+        return `<td style="text-align:center;padding:4px 3px;">
+          <button type="button" class="cm-btn" data-hist-action="toggle-user-perm" data-user-idx="${realIdx}" data-perm-key="${p.key}" style="min-width:34px;padding:2px 6px;font-size:11px;font-weight:700;border-radius:6px;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">${on ? 'SI' : 'NO'}</button>
+        </td>`;
+      }).join('');
+      const storeCells = ADMIN_STORE_UI_TABS.map(stName => {
+        const on = Boolean(u.stores && u.stores[stName]);
+        return `<td style="text-align:center;padding:4px 3px;">
+          <button type="button" class="cm-btn" data-hist-action="toggle-user-store" data-user-idx="${realIdx}" data-store-tab="${escapeHtml(stName)}" style="min-width:34px;padding:2px 6px;font-size:11px;font-weight:700;border-radius:6px;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(148,163,184,0.12)'};color:${on ? '#16a34a' : 'var(--cm-muted)'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(148,163,184,0.28)'};">${on ? 'SI' : 'NO'}</button>
+        </td>`;
+      }).join('');
+
+      return `
+        <tr>
+          <td style="font-size:11px;white-space:nowrap;">${escapeHtml(u.area)}</td>
+          <td><strong>${escapeHtml(u.nombre)}</strong><div style="font-size:11px;color:var(--cm-muted);">${escapeHtml(u.puesto)}</div></td>
+          <td class="cm-mono" style="font-size:11px;">${escapeHtml(u.correo)}</td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">${tmpPw ? escapeHtml(tmpPw) : '<span style="color:var(--cm-muted);">—</span>'}</td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">
+            <span>${pwDisplay}</span>
+            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="toggle-user-pw-vis" data-user-email="${escapeHtml(u.correo)}" style="padding:1px 5px;font-size:11px;margin-left:4px;" title="Ver / ocultar contraseña">${pwVisible ? '🙈' : '👁️'}</button>` : ''}
+            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="copy-user-pw" data-user-idx="${realIdx}" style="padding:1px 5px;font-size:11px;margin-left:2px;" title="Copiar contraseña">📋</button>` : ''}
+          </td>
+          <td class="cm-tabular" style="text-align:center;font-weight:700;">${escapeHtml(u.descuento || '0%')}</td>
+          ${permCells}
+          ${storeCells}
+          <td style="white-space:nowrap;">
+            <button type="button" class="cm-btn" data-hist-action="edit-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;">✏️</button>
+            ${u.correo !== KEVIN_EXCLUSIVE_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;color:#dc2626;" title="Eliminar">🗑️</button>` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="cm-hist-table-wrap" style="overflow-x:auto;">
+        <table class="cm-hist-table" style="min-width:1180px;">
+          <thead>
+            <tr>
+              <th>Área</th>
+              <th>Nombre / Puesto</th>
+              <th>Correo</th>
+              <th>Clave Temp.</th>
+              <th>Contraseña</th>
+              <th style="text-align:center;">Desc.</th>
+              ${permHeaders}
+              ${storeHeaders}
+              <th>Acc.</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function toggleAdminUserFlag(userIdx, fieldType, keyName) {
+    const u = state.adminUsers[userIdx];
+    if (!u) return;
+    const clone = JSON.parse(JSON.stringify(u));
+    if (fieldType === 'perm') {
+      clone.perms = clone.perms || {};
+      clone.perms[keyName] = !clone.perms[keyName];
+    } else {
+      clone.stores = clone.stores || {};
+      clone.stores[keyName] = !clone.stores[keyName];
+    }
+    const res = await callKevinAdminPost('hist_admin_user_save', { user: clone });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'No se pudo guardar el permiso en Google Sheets.');
+      return;
+    }
+    state.adminUsers[userIdx] = clone;
+    renderAdminUsersTab();
+    showToast(`✅ ${clone.nombre}: ${keyName} → ${(fieldType === 'perm' ? clone.perms[keyName] : clone.stores[keyName]) ? 'SI' : 'NO'}`);
+  }
+
+  function openUserEditModal(userIdx) {
+    const modal = $('hist_userEditModal');
+    const body = $('hist_userEditBody');
+    const title = $('hist_userEditTitle');
+    if (!modal || !body) return;
+    const isNew = (userIdx === null || userIdx === undefined || userIdx < 0 || !state.adminUsers[userIdx]);
+    const u = isNew
+      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
+      : state.adminUsers[userIdx];
+    if (title) title.textContent = isNew ? '➕ Nuevo usuario en CUENTAS ADMINISTRATIVAS' : `✏️ Editar: ${u.nombre}`;
+
+    const permChecks = ADMIN_PERM_UI_META.map(p => `
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
+        <input type="checkbox" id="hist_ue_perm_${p.key}" ${(u.perms && u.perms[p.key]) ? 'checked' : ''}>
+        <span>${escapeHtml(p.header)}</span>
+      </label>
+    `).join('');
+
+    const storeChecks = ADMIN_STORE_UI_TABS.map(st => `
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
+        <input type="checkbox" id="hist_ue_store_${st.replace(/\s+/g, '_')}" ${(u.stores && u.stores[st]) ? 'checked' : ''}>
+        <span>${escapeHtml(st)}</span>
+      </label>
+    `).join('');
+
+    body.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+        <input type="hidden" id="hist_ue_rowNum" value="${u.rowNum || 0}">
+        <input type="hidden" id="hist_ue_origCorreo" value="${escapeHtml(u.correo || '')}">
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Área / Sucursal<input id="hist_ue_area" class="cm-input" value="${escapeHtml(u.area || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Nombre<input id="hist_ue_nombre" class="cm-input" value="${escapeHtml(u.nombre || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Puesto<input id="hist_ue_puesto" class="cm-input" value="${escapeHtml(u.puesto || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Correo<input id="hist_ue_correo" class="cm-input" value="${escapeHtml(u.correo || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Contraseña Temporal (Col F)<input id="hist_ue_claveTemp" class="cm-input" value="${escapeHtml(u.claveTemp || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Contraseña Definitiva (Col G)<input id="hist_ue_claveDef" class="cm-input" value="${escapeHtml(u.claveDefinitiva || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Asesor ERP (Col H)<input id="hist_ue_asesorErp" class="cm-input" value="${escapeHtml(u.asesorErp || '')}"></label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;">Descuento (Col I)<input id="hist_ue_descuento" class="cm-input" value="${escapeHtml(u.descuento || '30%')}"></label>
+      </div>
+      <div style="margin-top:12px;">
+        <strong style="font-size:12px;">Permisos (Columnas J:T · SI / NO):</strong>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:6px;margin-top:6px;">${permChecks}</div>
+      </div>
+      <div style="margin-top:12px;">
+        <strong style="font-size:12px;">Tiendas asignadas (Columnas V:Z · SI / NO):</strong>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-top:6px;">${storeChecks}</div>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="cm-btn" data-hist-action="close-modal" data-modal="user-edit">Cancelar</button>
+        <button type="button" id="hist_btnSaveAdminUser" class="cm-btn cm-btn-primary" data-hist-action="save-admin-user">💾 Guardar en Google Sheets</button>
+      </div>
+    `;
+    modal.classList.remove('cm-hidden');
+  }
+
+  async function saveAdminUserFromModal() {
+    const btn = $('hist_btnSaveAdminUser');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Guardando...'; }
+    try {
+      const perms = {};
+      ADMIN_PERM_UI_META.forEach(p => {
+        const cb = $('hist_ue_perm_' + p.key);
+        perms[p.key] = Boolean(cb && cb.checked);
+      });
+      const stores = {};
+      ADMIN_STORE_UI_TABS.forEach(st => {
+        const cb = $('hist_ue_store_' + st.replace(/\s+/g, '_'));
+        stores[st] = Boolean(cb && cb.checked);
+      });
+      const payloadUser = {
+        rowNum: parseInt(($('hist_ue_rowNum') && $('hist_ue_rowNum').value) || '0', 10) || 0,
+        origCorreo: ($('hist_ue_origCorreo') && $('hist_ue_origCorreo').value) || '',
+        area: ($('hist_ue_area') && $('hist_ue_area').value) || '',
+        nombre: ($('hist_ue_nombre') && $('hist_ue_nombre').value) || '',
+        puesto: ($('hist_ue_puesto') && $('hist_ue_puesto').value) || '',
+        correo: ($('hist_ue_correo') && $('hist_ue_correo').value) || '',
+        claveTemp: ($('hist_ue_claveTemp') && $('hist_ue_claveTemp').value) || '',
+        claveDefinitiva: ($('hist_ue_claveDef') && $('hist_ue_claveDef').value) || '',
+        asesorErp: ($('hist_ue_asesorErp') && $('hist_ue_asesorErp').value) || '',
+        descuento: ($('hist_ue_descuento') && $('hist_ue_descuento').value) || '0%',
+        perms: perms,
+        stores: stores
+      };
+      const res = await callKevinAdminPost('hist_admin_user_save', { user: payloadUser });
+      if (!res || !res.ok) {
+        showToast((res && res.error) || 'No se pudo guardar el usuario.');
+        return;
+      }
+      closeModal('user-edit');
+      showToast(`✅ Usuario guardado en CUENTAS ADMINISTRATIVAS (${payloadUser.correo})`);
+      await loadAdminUsersFromServer(true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '💾 Guardar en Google Sheets'; }
+    }
+  }
+
+  async function deleteAdminUserByIdx(userIdx) {
+    const u = state.adminUsers[userIdx];
+    if (!u || u.correo === KEVIN_EXCLUSIVE_EMAIL) return;
+    if (typeof global.confirm === 'function' && !global.confirm(`¿Eliminar al usuario ${u.nombre} (${u.correo}) de CUENTAS ADMINISTRATIVAS?`)) {
+      return;
+    }
+    const res = await callKevinAdminPost('hist_admin_user_delete', { rowNum: u.rowNum, correo: u.correo });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'No se pudo eliminar el usuario.');
+      return;
+    }
+    showToast(`🗑️ Usuario eliminado: ${u.correo}`);
+    await loadAdminUsersFromServer(true);
+  }
+
+  async function openPush247Modal() {
+    const modal = $('hist_push247Modal');
+    const body = $('hist_push247Body');
+    if (!modal || !body) return;
+    body.innerHTML = '<div class="cm-empty-state">⏳ Cargando configuración de Push 24/7...</div>';
+    modal.classList.remove('cm-hidden');
+    const res = await callKevinAdminPost('hist_admin_push_config', { subAction: 'get' });
+    const topic = (res && res.ok && res.topic) ? res.topic : ('creata-kevin-' + Math.random().toString(36).slice(2, 10));
+    const enabled = (res && res.ok) ? Boolean(res.enabled) : true;
+    state.pushConfig = { topic, enabled, loaded: true };
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:10px;font-size:11px;line-height:1.45;">
+        <p style="margin:0;">Recibe notificaciones instantáneas en <strong>iPhone, Android y PC incluso con la app y el navegador cerrados</strong> cuando ocurra una cotización, seguimiento, Sin Stock, sugerencia, foto de asesor o cambio de contraseña.</p>
+        <label style="display:flex;flex-direction:column;gap:4px;">
+          <strong>Canal privado (ntfy.sh):</strong>
+          <input id="hist_pushTopicInput" class="cm-input cm-mono" value="${escapeHtml(topic)}" placeholder="ej. creata-kevin-privado-8429">
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="hist_pushEnabledCheck" ${enabled ? 'checked' : ''}>
+          <span>Activar envío automático 24/7 desde el servidor</span>
+        </label>
+        <div style="padding:10px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.2);font-size:12px;">
+          <strong>Cómo activarlo en 30 segundos (gratis):</strong><br>
+          1. Guarda tu canal privado abajo.<br>
+          2. En tu <strong>iPhone / Android</strong> instala la app gratuita <strong>ntfy</strong> y suscríbete a ese mismo nombre de canal.<br>
+          3. En tu <strong>PC</strong>, abre <a href="https://ntfy.sh/app" target="_blank" rel="noopener">ntfy.sh/app</a> con el mismo canal (y además la app CREATA de Windows ahora se queda activa en la bandeja del sistema al cerrarla).
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="cm-btn" data-hist-action="test-push247">🔔 Enviar prueba</button>
+          <button type="button" class="cm-btn cm-btn-primary" data-hist-action="save-push247">💾 Guardar canal 24/7</button>
+        </div>
+      </div>
+    `;
+  }
+
+  async function savePush247Config() {
+    const topic = ($('hist_pushTopicInput') && $('hist_pushTopicInput').value || '').trim();
+    const enabled = Boolean($('hist_pushEnabledCheck') && $('hist_pushEnabledCheck').checked);
+    const res = await callKevinAdminPost('hist_admin_push_config', { subAction: 'save', topic, enabled });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'No se pudo guardar el canal Push 24/7.');
+      return;
+    }
+    state.pushConfig = { topic: res.topic, enabled: res.enabled, loaded: true };
+    showToast(`✅ Push 24/7 guardado (${res.topic}). Suscríbete en la app ntfy de tu celular.`);
+  }
+
+  async function testPush247Config() {
+    await savePush247Config();
+    const res = await callKevinAdminPost('hist_admin_push_config', { subAction: 'test' });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'No se pudo enviar la prueba.');
+      return;
+    }
+    showToast('📲 ¡Notificación de prueba enviada! Debe llegar en 1–2 segundos a tu celular y PC.');
+  }
+
   function renderAll() {
     if (!mounted) return;
     renderKpisAndCounts();
@@ -2274,7 +2875,9 @@
     renderQuotesTab();
     renderSeguimientoTab();
     renderHistorialTab();
+    renderStockSugTab();
     renderPhotosTab();
+    if (isExclusiveKevinSession()) renderAdminUsersTab();
   }
 
   // ============================================================================
@@ -2559,6 +3162,10 @@
       activeInspectedPhoto = null;
     } else if (kind === 'kevin-archive') {
       $('hist_kevinArchiveModal')?.classList.add('cm-hidden');
+    } else if (kind === 'user-edit') {
+      $('hist_userEditModal')?.classList.add('cm-hidden');
+    } else if (kind === 'push247') {
+      $('hist_push247Modal')?.classList.add('cm-hidden');
     }
     saveHistCheckpointNow();
   }
@@ -3457,13 +4064,16 @@
       }
     }
     state.activeTab = tabName;
-    const allTabs = ['overview', 'quotes', 'seguimiento', 'historial', 'photos', 'presence'];
+    const allTabs = ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos', 'users', 'presence'];
     allTabs.forEach(t => {
       const btn = $('hist_tabBtn_' + t);
       const panel = $('hist_tabPanel_' + t);
       if (btn) btn.classList.toggle('is-active', t === tabName);
       if (panel) panel.classList.toggle('cm-hidden', t !== tabName);
     });
+    if (tabName === 'users' && isExclusiveKevinSession()) {
+      loadAdminUsersFromServer(false);
+    }
     if (!options.fromBack && !options.silent && !_histRestoringCheckpoint && prevTab !== tabName) {
       notifyHistBackStatePush('hist_tab');
     }
@@ -3488,6 +4098,26 @@
       headers = ['FECHA', 'TIPO', 'ESTADO', 'FOLIO', 'SUCURSAL', 'ASESOR', 'CLIENTE', 'ACCION', 'DETALLE'];
       rows = getFilteredSeguimiento().map(e => [
         e.fecha, e.kind, e.status, e.folio, e.sucursal, e.asesor, e.cliente, e.accion, e.detalle
+      ]);
+    } else if (state.activeTab === 'stocksug') {
+      filename = 'CREATA_SinStock_y_Sugerencias.csv';
+      headers = ['FECHA', 'TIPO', 'ESTATUS', 'SUCURSAL', 'ASESOR', 'SKU', 'PRODUCTO_O_TIPO', 'PIEZAS_O_AMBIENTE', 'COMENTARIO'];
+      rows = getFilteredStockSugItems().map(r => [
+        r.fecha,
+        r.kind === 'DEMANDA' ? 'SIN STOCK' : 'SUGERENCIA',
+        r.estatus,
+        r.sucursal,
+        r.asesor,
+        r.sku || '',
+        r.kind === 'DEMANDA' ? (r.modelo || '') : (r.tipoProducto || ''),
+        r.kind === 'DEMANDA' ? String(r.piezas || 1) : (r.ambiente || ''),
+        r.comentarios || ''
+      ]);
+    } else if (state.activeTab === 'users' && isExclusiveKevinSession()) {
+      filename = 'CREATA_Cuentas_Administrativas.csv';
+      headers = ['AREA', 'NOMBRE', 'PUESTO', 'CORREO', 'CLAVE_TEMP', 'CONTRASENA', 'ASESOR_ERP', 'DESCUENTO'];
+      rows = (state.adminUsers || []).map(u => [
+        u.area, u.nombre, u.puesto, u.correo, u.claveTemp, u.claveDefinitiva, u.asesorErp, u.descuento
       ]);
     } else if (state.activeTab === 'photos') {
       filename = 'CREATA_Historial_Fotos.csv';
@@ -3731,6 +4361,18 @@
         return;
       }
 
+      const stockSugKindBtn = target.closest ? target.closest('[data-hist-stocksug-kind]') : null;
+      if (stockSugKindBtn) {
+        state.stockSugFilter = stockSugKindBtn.getAttribute('data-hist-stocksug-kind') || 'ALL';
+        rootEl.querySelectorAll('[data-hist-stocksug-kind]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-stocksug-kind') === state.stockSugFilter);
+        });
+        if (state.stockSugFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderStockSugTab();
+        saveHistCheckpointNow();
+        return;
+      }
+
       const quoteTrigger = target.closest ? target.closest('[data-hist-open-quote]') : null;
       if (quoteTrigger) {
         const idx = parseInt(quoteTrigger.getAttribute('data-hist-open-quote'), 10);
@@ -3788,6 +4430,54 @@
         copyKevinAnalysisReport();
       } else if (action === 'kevin-download-csv') {
         downloadKevinAnalysisCsv();
+      } else if (action === 'toggle-stocksug-status') {
+        updateStockSugStatus(
+          actBtn.getAttribute('data-kind'),
+          actBtn.getAttribute('data-record-id'),
+          actBtn.getAttribute('data-next-status')
+        );
+      } else if (action === 'reload-admin-users') {
+        loadAdminUsersFromServer(true);
+      } else if (action === 'new-admin-user') {
+        openUserEditModal(-1);
+      } else if (action === 'edit-admin-user') {
+        openUserEditModal(parseInt(actBtn.getAttribute('data-user-idx'), 10));
+      } else if (action === 'save-admin-user') {
+        saveAdminUserFromModal();
+      } else if (action === 'delete-admin-user') {
+        deleteAdminUserByIdx(parseInt(actBtn.getAttribute('data-user-idx'), 10));
+      } else if (action === 'toggle-user-perm') {
+        toggleAdminUserFlag(
+          parseInt(actBtn.getAttribute('data-user-idx'), 10),
+          'perm',
+          actBtn.getAttribute('data-perm-key')
+        );
+      } else if (action === 'toggle-user-store') {
+        toggleAdminUserFlag(
+          parseInt(actBtn.getAttribute('data-user-idx'), 10),
+          'store',
+          actBtn.getAttribute('data-store-tab')
+        );
+      } else if (action === 'toggle-user-pw-vis') {
+        const em = cleanStr(actBtn.getAttribute('data-user-email'));
+        if (em) {
+          state.showUserPasswords = state.showUserPasswords || {};
+          state.showUserPasswords[em] = !state.showUserPasswords[em];
+          renderAdminUsersTab();
+        }
+      } else if (action === 'copy-user-pw') {
+        const idx = parseInt(actBtn.getAttribute('data-user-idx'), 10);
+        const u = (!isNaN(idx) && state.adminUsers && state.adminUsers[idx]) ? state.adminUsers[idx] : null;
+        if (u && u.claveDefinitiva) {
+          copyTextSilent(u.claveDefinitiva);
+          showToast('📋 Contraseña copiada');
+        }
+      } else if (action === 'open-push247') {
+        openPush247Modal();
+      } else if (action === 'save-push247') {
+        savePush247Config();
+      } else if (action === 'test-push247') {
+        testPush247Config();
       }
     };
 
@@ -3814,6 +4504,11 @@
         state.historialBranchFilter = el.value || 'ALL';
         if (state.historialBranchFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderHistorialTab();
+        saveHistCheckpointNow();
+      } else if (kind === 'stocksug-status') {
+        state.stockSugStatusFilter = el.value || 'ALL';
+        if (state.stockSugStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderStockSugTab();
         saveHistCheckpointNow();
       }
     };
@@ -3858,7 +4553,9 @@
     const onKeyDown = (ev) => {
       if (!mounted || ev.key !== 'Escape' || ev.__creataEscapeHandled) return;
       if ((mountOpts && mountOpts.backNavManaged) || Boolean(global.__CREATA_INV_BACK_NAV__)) return;
-      if (!$('hist_kevinArchiveModal')?.classList.contains('cm-hidden')) closeModal('kevin-archive');
+      if (!$('hist_push247Modal')?.classList.contains('cm-hidden')) closeModal('push247');
+      else if (!$('hist_userEditModal')?.classList.contains('cm-hidden')) closeModal('user-edit');
+      else if (!$('hist_kevinArchiveModal')?.classList.contains('cm-hidden')) closeModal('kevin-archive');
       else if (!$('hist_photoPreviewModal')?.classList.contains('cm-hidden')) closeModal('photo');
       else if (!$('hist_quoteInspectModal')?.classList.contains('cm-hidden')) closeModal('quote');
     };
@@ -3903,6 +4600,10 @@
     state.quoteRows = [];
     state.seguimientoEntries = [];
     state.historialRows = [];
+    state.demandRows = [];
+    state.suggestionRows = [];
+    state.adminUsers = [];
+    state.showUserPasswords = {};
     state.photoRows = [];
     state.presenceUsers = [];
     state.presenceGuests = [];
@@ -3929,7 +4630,9 @@
 
   function hasActiveOverlay() {
     if (!mounted) return false;
-    return isHistModalVisible('hist_kevinArchiveModal') ||
+    return isHistModalVisible('hist_push247Modal') ||
+      isHistModalVisible('hist_userEditModal') ||
+      isHistModalVisible('hist_kevinArchiveModal') ||
       isHistModalVisible('hist_photoPreviewModal') ||
       isHistModalVisible('hist_quoteInspectModal');
   }
@@ -3952,6 +4655,12 @@
       return Boolean(
         (state.historialClassFilter && state.historialClassFilter !== 'ALL') ||
         (state.historialBranchFilter && state.historialBranchFilter !== 'ALL')
+      );
+    }
+    if (state.activeTab === 'stocksug') {
+      return Boolean(
+        (state.stockSugFilter && state.stockSugFilter !== 'ALL') ||
+        (state.stockSugStatusFilter && state.stockSugStatusFilter !== 'ALL')
       );
     }
     if (state.activeTab === 'presence') {
@@ -4000,6 +4709,20 @@
       saveHistCheckpointNow();
       return true;
     }
+    if (state.activeTab === 'stocksug') {
+      state.stockSugFilter = 'ALL';
+      state.stockSugStatusFilter = 'ALL';
+      if (rootEl) {
+        rootEl.querySelectorAll('[data-hist-stocksug-kind]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-stocksug-kind') === 'ALL');
+        });
+      }
+      const stSel = $('hist_stockSugStatusSelect');
+      if (stSel) stSel.value = 'ALL';
+      renderStockSugTab();
+      saveHistCheckpointNow();
+      return true;
+    }
     if (state.activeTab === 'presence') {
       state.presenceFilter = 'ALL';
       renderPresencePanel();
@@ -4027,6 +4750,14 @@
     const phase = options.phase || 'all';
 
     if (phase === 'overlay' || phase === 'all') {
+      if (isHistModalVisible('hist_push247Modal')) {
+        closeModal('push247');
+        return { handled: true, action: 'hist_push247_modal' };
+      }
+      if (isHistModalVisible('hist_userEditModal')) {
+        closeModal('user-edit');
+        return { handled: true, action: 'hist_user_edit_modal' };
+      }
       if (isHistModalVisible('hist_kevinArchiveModal')) {
         closeModal('kevin-archive');
         return { handled: true, action: 'hist_kevin_archive_modal' };
@@ -4138,7 +4869,9 @@
     state.session = adopted;
     state.role = adopted.role;
     state.allowedTabs = adopted.isAdmin
-      ? ['overview', 'quotes', 'seguimiento', 'historial', 'photos']
+      ? (isExclusiveKevinSession()
+        ? ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos', 'users']
+        : ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos'])
       : ['quotes', 'seguimiento', 'presence'];
     state.activeTab = adopted.isAdmin ? 'overview' : 'quotes';
     state.searchQuery = '';
@@ -4148,6 +4881,8 @@
     state.quotesStatusFilter = 'ALL';
     state.segKindFilter = 'ALL';
     state.segStatusFilter = 'ALL';
+    state.stockSugFilter = 'ALL';
+    state.stockSugStatusFilter = 'ALL';
     state.presenceFilter = 'ALL';
 
     rootEl.innerHTML = buildModuleMarkup();

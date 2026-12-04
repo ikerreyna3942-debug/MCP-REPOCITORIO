@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, session, Menu } = require('electron');
+const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage } = require('electron');
 const path = require('path');
 
 const APP_URL = 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html';
@@ -9,13 +9,72 @@ const ALLOWED_HOSTS = new Set([
   'docs.google.com',
   'drive.google.com',
   'lh3.googleusercontent.com',
-  'accounts.google.com'
+  'accounts.google.com',
+  'ntfy.sh'
 ]);
 
 let mainWindow = null;
+let appTray = null;
+let isQuitting = false;
+
+const gotLock = app.requestSingleInstanceLock ? app.requestSingleInstanceLock() : true;
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
+function setupTray(iconPath) {
+  if (appTray) return;
+  try {
+    const img = nativeImage.createFromPath(iconPath);
+    appTray = new Tray(img.isEmpty() ? iconPath : img.resize({ width: 16, height: 16 }));
+    appTray.setToolTip('CREATA Muebles — Notificaciones activas en segundo plano');
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Abrir CREATA Muebles',
+        click: () => {
+          if (mainWindow) {
+            mainWindow.show();
+            mainWindow.focus();
+          } else {
+            createWindow();
+          }
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Salir por completo',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        }
+      }
+    ]);
+    appTray.setContextMenu(contextMenu);
+    appTray.on('click', () => {
+      if (!mainWindow) {
+        createWindow();
+        return;
+      }
+      if (mainWindow.isVisible()) mainWindow.focus();
+      else {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+  } catch (_) {}
+}
 
 function createWindow() {
   const iconPath = path.join(__dirname, '..', 'build-assets', 'icon.png');
+  setupTray(iconPath);
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -31,7 +90,8 @@ function createWindow() {
       partition: 'persist:creata_app',
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
 
@@ -44,6 +104,14 @@ function createWindow() {
   appSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
     callback(allowed.includes(permission));
+  });
+
+  // Al cerrar la ventana, ocultar en la bandeja del sistema para seguir recibiendo notificaciones 24/7
+  mainWindow.on('close', (ev) => {
+    if (!isQuitting && appTray) {
+      ev.preventDefault();
+      mainWindow.hide();
+    }
   });
 
   // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado
@@ -70,14 +138,23 @@ function createWindow() {
   mainWindow.loadURL(APP_URL);
 }
 
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
 app.whenReady().then(() => {
   createWindow();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    } else {
+      createWindow();
+    }
   });
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (isQuitting && process.platform !== 'darwin') app.quit();
 });

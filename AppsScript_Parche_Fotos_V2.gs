@@ -301,6 +301,71 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al archivar y analizar ventas.' });
       }
     }
+    if (action === 'hist_admin_users_list' && typeof handleHistAdminUsersList_ === 'function') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_users', maxHits: 30, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistAdminUsersList_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al listar usuarios.' });
+      }
+    }
+    if (action === 'hist_admin_user_save' && typeof handleHistAdminUserSave_ === 'function') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_users_w', maxHits: 30, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistAdminUserSave_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al guardar usuario.' });
+      }
+    }
+    if (action === 'hist_admin_user_delete' && typeof handleHistAdminUserDelete_ === 'function') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_users_d', maxHits: 15, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistAdminUserDelete_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al eliminar usuario.' });
+      }
+    }
+    if (action === 'hist_update_stock_sug_status' && typeof handleHistUpdateStockSugStatus_ === 'function') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_stksug', maxHits: 30, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistUpdateStockSugStatus_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al actualizar estatus.' });
+      }
+    }
+    if (action === 'hist_admin_push_config' && typeof handleHistAdminPushConfig_ === 'function') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_push', maxHits: 20, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistAdminPushConfig_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al configurar notificaciones 24/7.' });
+      }
+    }
     if (action === 'inv_ensure_invitados') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'post_maint', maxHits: 20, windowSec: 60 });
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });

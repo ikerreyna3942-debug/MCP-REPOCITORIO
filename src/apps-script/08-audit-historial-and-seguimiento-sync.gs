@@ -100,6 +100,20 @@ function registrarEventoHistorial_(ss, opts) {
       detalle,
       analisis
     ]]);
+    try {
+      if (typeof dispatchKevinBackgroundPushForHistorialEvent_ === 'function') {
+        dispatchKevinBackgroundPushForHistorialEvent_({
+          clasificacion: clasificacion,
+          modulo: modulo,
+          evento: evento,
+          estado: estado,
+          usuario: usuario,
+          sucursal: sucursal,
+          referencia: referencia,
+          detalle: detalle
+        });
+      }
+    } catch (ePush) {}
     return true;
   } catch (eHist) {
     Logger.log('Aviso HISTORIAL: ' + eHist);

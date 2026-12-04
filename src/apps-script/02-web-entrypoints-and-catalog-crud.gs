@@ -481,6 +481,29 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al archivar y analizar ventas.' });
       }
     }
+    if (
+      action === 'hist_admin_users_list' ||
+      action === 'hist_admin_user_save' ||
+      action === 'hist_admin_user_delete' ||
+      action === 'hist_update_stock_sug_status' ||
+      action === 'hist_admin_push_config'
+    ) {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_hist_admin', maxHits: 60, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión de administrador requerida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        if (action === 'hist_admin_users_list') return jsonResponse_(handleHistAdminUsersList_(body));
+        if (action === 'hist_admin_user_save') return jsonResponse_(handleHistAdminUserSave_(body));
+        if (action === 'hist_admin_user_delete') return jsonResponse_(handleHistAdminUserDelete_(body));
+        if (action === 'hist_update_stock_sug_status') return jsonResponse_(handleHistUpdateStockSugStatus_(body));
+        return jsonResponse_(handleHistAdminPushConfig_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en administración de Historial.' });
+      }
+    }
     if (action === 'inv_ensure_invitados') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'post_maint', maxHits: 20, windowSec: 60 });
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });

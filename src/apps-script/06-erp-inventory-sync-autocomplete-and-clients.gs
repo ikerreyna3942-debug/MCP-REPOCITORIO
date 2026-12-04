@@ -2536,18 +2536,24 @@ function handleInvUploadProductPhoto_(body) {
 
     const mime = m[1];
     const base64Body = String(m[2] || '').replace(/\s+/g, '');
+    const isVisualAsset = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     const ext = mime.indexOf('webp') !== -1 ? 'webp' : (mime.indexOf('png') !== -1 ? 'png' : 'jpg');
     const safeSku = skuUpper.replace(/[^A-Z0-9_-]/g, '');
-    const safeProd = productName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const safeProdRaw = productName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // Evitar duplicar el SKU si el nombre del producto ya empieza con el SKU
+    const safeProdClean = (safeSku && safeProdRaw.toUpperCase().indexOf(safeSku) === 0)
+      ? safeProdRaw.slice(safeSku.length).replace(/^[\s\-–—_]+/, '').trim()
+      : safeProdRaw;
+    const safeProd = safeProdClean.slice(0, 80);
     const providedOrigName = String((body && body.fileName) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const fileName = providedOrigName
+    const canonicalProductFileName = safeSku + (safeProd && safeProd.toUpperCase() !== safeSku ? (' - ' + safeProd) : '') + '.' + ext;
+    const fileName = isVisualAsset && providedOrigName
       ? (/\.[a-z0-9]{2,5}$/i.test(providedOrigName) ? providedOrigName : (providedOrigName + '.' + ext))
-      : (safeSku + (safeProd && safeProd.toUpperCase() !== safeSku ? (' - ' + safeProd) : '') + '.' + ext);
+      : canonicalProductFileName;
 
     const bytes = Utilities.base64Decode(base64Body);
     const blob = Utilities.newBlob(bytes, mime, fileName);
 
-    const isVisualAsset = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     let uploaded = null;
     let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : SUBIDA_DE_FOTOS_FOLDER_ID_;
     const primaryFolderCandidates = isVisualAsset
