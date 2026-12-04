@@ -420,6 +420,10 @@ test('historial-app.js & Electron PC main.js expose Sin Stock/Sugerencias, Usuar
   assert.match(HIST_JS, /data-hist-action="toggle-stocksug-status"/);
   assert.match(HIST_JS, /loadAdminUsersFromServer\(false\)/);
 
+  // Historial Cotizaciones strictly filters out ERP desktop-only quotes (ORIGEN_CREACION != APP)
+  assert.match(HIST_JS, /function isAppCreatedQuoteOrigin\(/);
+  assert.match(HIST_JS, /if \(!isAppCreatedQuoteOrigin\(origenRow\)\) continue;/);
+
   // Electron PC tray & background notifications when window is closed
   assert.match(ELECTRON_MAIN, /Tray/);
   assert.match(ELECTRON_MAIN, /backgroundThrottling:\s*false/);

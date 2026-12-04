@@ -604,6 +604,20 @@
     return false;
   }
 
+  function isAppCreatedQuoteOrigin(rawOrigin) {
+    const o = cleanStr(rawOrigin).toUpperCase();
+    return /^APP(?:\b|_|\s|-|$)/.test(o);
+  }
+
+  function findHeaderColIndex(headerRow, regex, fallbackIdx) {
+    if (Array.isArray(headerRow)) {
+      for (let c = 0; c < headerRow.length; c++) {
+        if (regex.test(cleanStr(headerRow[c]))) return c;
+      }
+    }
+    return fallbackIdx;
+  }
+
   function parseQuotesSheetRows(rawRows) {
     if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
     let headerIdx = 0;
@@ -614,6 +628,8 @@
         break;
       }
     }
+    const hdrRow = rawRows[headerIdx] || [];
+    const origenIdx = findHeaderColIndex(hdrRow, /^ORIGEN_CREACION$/i, 24);
     const out = [];
     for (let i = headerIdx + 1; i < rawRows.length; i++) {
       const r = rawRows[i] || [];
@@ -622,6 +638,8 @@
       const idErp = cleanStr(r[2]);
       const fechaHora = cleanStr(r[3]);
       if (!folioErp && !idErp && !fechaHora) continue;
+      const origenCreacion = cleanStr(r[origenIdx]).toUpperCase();
+      if (origenCreacion && /^ERP(?:\b|_|\s|-|$)|^SMUEBLER/i.test(origenCreacion)) continue;
 
       const modalidadOrigen = cleanStr(r[4]) || 'SUCURSAL';
       const hojaUbicacion = cleanStr(r[5]);
@@ -674,6 +692,7 @@
         totalNum,
         estadoErp,
         notas,
+        origenCreacion: origenCreacion || 'APP_COTIZACION',
         segStatus: 'ABIERTA',
         segMotivo: '',
         segComentarios: '',
@@ -693,12 +712,38 @@
     const byFolio = new Map();
     baseQuotes.forEach(q => byFolio.set(q.folioErp, q));
 
+    const hdrRow = cotCreataRows[0] || [];
+    const origenIdx = findHeaderColIndex(hdrRow, /^ORIGEN_CREACION$/i, 26);
+
     const groupedExtra = new Map();
     for (let i = 1; i < cotCreataRows.length; i++) {
       const r = cotCreataRows[i] || [];
       if (!r[0] || !r[1]) continue;
       const folio = cleanStr(r[1]).toUpperCase();
-      if (!folio || byFolio.has(folio)) continue;
+      if (!folio) continue;
+      const aviso = cleanStr(r[25]);
+      const estatusErpRow = cleanStr(r[24]);
+
+      // Si ya viene en COTIZACIONES_EN_VIVO (creada en la App), solo enriquecer seguimiento/estado
+      if (byFolio.has(folio)) {
+        const existing = byFolio.get(folio);
+        if (aviso && !existing.segLastContact) {
+          existing.segLastContact = aviso;
+          if (existing.segStatus === 'ABIERTA') existing.segStatus = 'CONTACTADA';
+        }
+        if (estatusErpRow && /VENDID/i.test(estatusErpRow)) {
+          existing.estadoErp = estatusErpRow;
+          existing.segStatus = 'GANADA';
+        } else if (estatusErpRow && /CANCEL/i.test(estatusErpRow) && existing.segStatus !== 'GANADA') {
+          existing.estadoErp = estatusErpRow;
+          existing.segStatus = 'CANCELADA';
+        }
+        continue;
+      }
+
+      // Historial SOLO muestra cotizaciones creadas en la App (excluye sincronizadas del ERP de escritorio)
+      const origenRow = cleanStr(r[origenIdx]).toUpperCase();
+      if (!isAppCreatedQuoteOrigin(origenRow)) continue;
 
       const fecha = cleanStr(r[2]);
       const sucursal = cleanStr(r[3]) || 'PROYECTOS';
@@ -709,7 +754,6 @@
       const sku = cleanStr(r[9]).toUpperCase();
       const qty = Math.max(1, parseInt(cleanStr(r[13]), 10) || 1);
       const price = parseMoneyMXN(r[12]);
-      const aviso = cleanStr(r[25]);
 
       if (!groupedExtra.has(folio)) {
         groupedExtra.set(folio, {
@@ -737,9 +781,12 @@
           ivaNum: 0,
           descuentoExtraNum: 0,
           totalNum: 0,
-          estadoErp: 'Cotizada',
+          estadoErp: estatusErpRow || 'Cotizada',
           notas: '',
-          segStatus: aviso ? 'CONTACTADA' : 'ABIERTA',
+          origenCreacion: origenRow,
+          segStatus: /VENDID/i.test(estatusErpRow)
+            ? 'GANADA'
+            : (/CANCEL/i.test(estatusErpRow) ? 'CANCELADA' : (aviso ? 'CONTACTADA' : 'ABIERTA')),
           segMotivo: '',
           segComentarios: '',
           segLastContact: aviso
