@@ -2719,8 +2719,8 @@
     }).join('');
 
     container.innerHTML = `
-      <div class="cm-hist-table-wrap" style="overflow-x:auto;">
-        <table class="cm-hist-table" style="min-width:1180px;">
+      <div style="display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--cm-surface);border:1px solid var(--cm-border);border-radius:var(--cm-radius);">
+        <table class="cm-hist-table" style="min-width:1180px;width:100%;">
           <thead>
             <tr>
               <th>Área</th>
@@ -4664,6 +4664,9 @@
     state.demandRows = [];
     state.suggestionRows = [];
     state.adminUsers = [];
+    state.adminUsersLoaded = false;
+    state.adminUsersLoading = false;
+    state.adminUsersError = '';
     state.showUserPasswords = {};
     state.photoRows = [];
     state.presenceUsers = [];
