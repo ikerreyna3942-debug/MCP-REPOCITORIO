@@ -148,37 +148,49 @@ self.addEventListener('fetch', (event) => {
     if (req.mode === 'navigate' || url.pathname.endsWith('/fotos-productos.html')) {
         event.respondWith((async () => {
             const cache = await caches.open(CACHE_NAME);
-            if (isOfflineNow()) {
-                const offCached = (await cache.match(req, { ignoreSearch: true })) || (await cache.match(PAGE_URL));
-                if (offCached) return offCached;
+            const cached = (await cache.match(req, { ignoreSearch: true })) || (await cache.match(PAGE_URL));
+            if (isOfflineNow() && cached) {
+                return cached;
             }
             try {
-                const netRes = await fetchWithTimeout(req, NETWORK_TIMEOUT_MS);
+                // Solo aplicar timeout corto si YA tenemos copia en caché; si no hay caché, esperar la red lenta sin matar la carga
+                const netRes = cached
+                    ? await fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+                    : await fetch(req);
                 if (netRes && netRes.ok) {
                     cache.put(PAGE_URL, netRes.clone()).catch(() => {});
                     return netRes;
                 }
             } catch (e) {}
-            const cached = (await cache.match(req, { ignoreSearch: true })) || (await cache.match(PAGE_URL));
-            return cached || Response.error();
+            if (cached) return cached;
+            try {
+                return await fetch(req);
+            } catch (e2) {
+                return Response.error();
+            }
         })());
         return;
     }
 
+    // CSS, JS, fuentes e íconos: Stale-While-Revalidate (instantáneo desde caché y nunca abortar a los 4.5s si aún no está cacheado)
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
-        if (isOfflineNow()) {
-            const offCached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
-            if (offCached) return offCached;
+        const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+        if (isOfflineNow() && cached) {
+            return cached;
         }
-        try {
-            const netRes = await fetchWithTimeout(req, NETWORK_TIMEOUT_MS);
+        const networkPromise = fetch(req).then((netRes) => {
             if (netRes && (netRes.ok || netRes.type === 'opaque')) {
                 cache.put(req, netRes.clone()).catch(() => {});
-                return netRes;
             }
-        } catch (e) {}
-        const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
-        return cached || Response.error();
+            return netRes;
+        }).catch(() => null);
+
+        if (cached) {
+            networkPromise.catch(() => {});
+            return cached;
+        }
+        const netRes = await networkPromise;
+        return netRes || Response.error();
     })());
 });

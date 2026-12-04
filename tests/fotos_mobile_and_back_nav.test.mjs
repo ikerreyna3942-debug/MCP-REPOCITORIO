@@ -1804,6 +1804,18 @@ test('UX-6: Cache version consistency (v33/img-v33, CSS?v=31, JS?v=41, manifest?
   assert.equal(await checkFetch('https://lh3.googleusercontent.com/d/abc12345=w400', 'GET'), true);
   assert.ok(openedCaches.includes('creata-fotos-app-img-v33'));
   assert.ok(openedCaches.includes('creata-fotos-app-v33'));
+
+  // Slow mobile network regression: static CSS/JS must NEVER be aborted with AbortController timeout when uncached,
+  // and fotos-productos.html must include critical failsafe styles + self-heal watchdog
+  let usedSignalOnUncachedCss = false;
+  swSandbox.fetch = async (_r, opts) => {
+    if (opts && opts.signal) usedSignalOnUncachedCss = true;
+    return { ok: true, type: 'basic', headers: { get: () => 'text/css' }, clone: () => ({ ok: true }) };
+  };
+  await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos-styles.css?v=31', 'GET');
+  assert.equal(usedSignalOnUncachedCss, false, 'Uncached CSS must never be killed by short AbortController timeout on slow mobile Wi-Fi');
+  assert.match(FOTOS_HTML_SRC, /id="fotosCriticalFailsafe"/, 'fotos-productos.html must include critical inline failsafe styles');
+  assert.match(FOTOS_HTML_SRC, /creata_fotos_selfheal_v1/, 'fotos-productos.html must include self-healing SW recovery script');
 });
 
 test('UX-6d: Compact editorial studio redesign (body.fotos-studio-v2): non-overlapping SKU flex rows, 1-col mobile grid <=1024px, 4-col mode switcher, and balanced CSS braces', () => {

@@ -22,8 +22,9 @@
     <link rel="preconnect" href="https://docs.google.com" crossorigin>
     <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
     <link rel="preconnect" href="https://script.google.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./fotos-productos-styles.css?v=31">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <style id="fotosCriticalFailsafe">.hidden{display:none!important}body{background:#14161a;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;margin:0}svg{max-width:24px;max-height:24px}</style>
+    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=31">
     <script src="./creata-guard.js?v=3"></script>
 </head>
 <body class="fotos-studio-v2">
@@ -538,5 +539,54 @@
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
     <script src="./fotos-productos-app.js?v=41"></script>
+    <script>
+    (function () {
+        function isMainCssLoaded() {
+            try {
+                const lnk = document.getElementById('fotosMainStylesheet');
+                if (lnk && lnk.sheet && lnk.sheet.cssRules && lnk.sheet.cssRules.length > 10) return true;
+            } catch (e) { return true; }
+            return false;
+        }
+        window.addEventListener('load', function () {
+            const jsBooted = typeof window.submitOwnerFotosLogin === 'function';
+            const cssLoaded = isMainCssLoaded();
+            if (jsBooted && cssLoaded) {
+                try { sessionStorage.removeItem('creata_fotos_selfheal_v1'); } catch (e) {}
+                return;
+            }
+            if (!cssLoaded && jsBooted) {
+                try {
+                    const retryLink = document.createElement('link');
+                    retryLink.rel = 'stylesheet';
+                    retryLink.href = './fotos-productos-styles.css?v=31&retry=' + Date.now();
+                    document.head.appendChild(retryLink);
+                } catch (e) {}
+            }
+            let tries = 0;
+            try { tries = parseInt(sessionStorage.getItem('creata_fotos_selfheal_v1') || '0', 10) || 0; } catch (e) {}
+            if (tries >= 2) return;
+            try { sessionStorage.setItem('creata_fotos_selfheal_v1', String(tries + 1)); } catch (e) {}
+            const jobs = [];
+            try {
+                if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+                    jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+                        return Promise.all((regs || []).map(function (r) {
+                            return (r && r.scope && r.scope.indexOf('fotos-productos') !== -1) ? r.unregister().catch(function () {}) : null;
+                        }));
+                    }).catch(function () {}));
+                }
+                if (typeof caches !== 'undefined' && caches.keys) {
+                    jobs.push(caches.keys().then(function (keys) {
+                        return Promise.all((keys || []).filter(function (k) { return k.indexOf('creata-fotos-app-') === 0; }).map(function (k) { return caches.delete(k).catch(function () {}); }));
+                    }).catch(function () {}));
+                }
+            } catch (e) {}
+            Promise.all(jobs).finally(function () {
+                try { window.location.reload(); } catch (e) {}
+            });
+        });
+    })();
+    </script>
 </body>
 </html>
