@@ -14,7 +14,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Fotos | CREATA</title>
-    <link rel="manifest" href="./fotos-manifest.json?v=3">
+    <link rel="manifest" href="./fotos-manifest.json?v=4">
     <link rel="icon" type="image/png" sizes="192x192" href="./inventario-icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,7 +23,7 @@
     <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./fotos-productos-styles.css?v=30">
+    <link rel="stylesheet" href="./fotos-productos-styles.css?v=31">
     <script src="./creata-guard.js?v=3"></script>
 </head>
 <body class="fotos-studio-v2">
@@ -98,8 +98,7 @@
 
                 <div class="header-actions">
                     <button type="button" id="btnInstallFotosApp" class="hdr-btn is-accent suite-hide-in-embed hidden" onclick="triggerInstallFotosApp()">📲 App</button>
-                    <button type="button" id="btnSplitWithCotizador" class="hdr-btn is-split-btn hide-on-xs suite-hide-in-embed" onclick="toggleSplitCotizadorInFotos()" title="Dividir">⬛⬜ Dividir</button>
-                    <a class="hdr-btn suite-hide-in-embed" href="./inventario.html">Cotizador</a>
+                    <a id="hdrCotizadorLink" class="hdr-btn" href="./inventario.html" onclick="event.preventDefault(); goToCotizadorFromFotosLogo();">Cotizador</a>
                     <button type="button" id="btnRepairReorganizeFotos" class="hdr-btn" onclick="reorganizeAndRepairFotosNow()" title="Reubicar según Sheets y reparar permisos de fotos">🔧 Reparar</button>
                     <button type="button" class="hdr-btn suite-hide-in-embed" onclick="lockFotosPortal()">Salir</button>
                 </div>
@@ -497,28 +496,6 @@
         </nav>
     </div>
 
-    <!-- PANEL DIVIDIDO REDIMENSIONABLE: COTIZADOR + APP DE FOTOS EN UNA SOLA APLICACIÓN -->
-    <div id="fotosSplitCotizadorDock" class="fotos-split-dock hidden" aria-label="Pantalla dividida con Cotizador">
-        <div id="fotosSplitResizerBar" class="fotos-split-resizer" title="Arrastra para acomodar el espacio entre Subir Fotos y Cotizador">
-            <div class="fotos-split-grip" aria-hidden="true">
-                <span class="fotos-split-grip-dots">⋮⋮</span>
-                <span id="fotosSplitRatioBadge" class="fotos-split-ratio-lbl">50% / 50%</span>
-            </div>
-            <div class="fotos-split-presets" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()">
-                <button type="button" id="btnFotosSplitTargetCotizador" class="fotos-split-chip active" onclick="setFotosSplitTarget('cotizador')" title="Mostrar Cotizador en pantalla dividida">Cotizador</button>
-                <button type="button" id="btnFotosSplitTargetPrompts" class="fotos-split-chip" onclick="setFotosSplitTarget('prompts')" title="Mostrar Prompts IA en pantalla dividida">Prompts</button>
-                <button type="button" class="fotos-split-chip" onclick="setFotosSplitPreset(68)" title="Más espacio para Fotos (68% / 32%)">70/30</button>
-                <button type="button" class="fotos-split-chip" onclick="setFotosSplitPreset(50)" title="Mitad y mitad (50% / 50%)">50/50</button>
-                <button type="button" class="fotos-split-chip" onclick="setFotosSplitPreset(32)" title="Más espacio para el panel derecho (32% / 68%)">30/70</button>
-                <button type="button" id="btnFotosSplitAxis" class="fotos-split-chip" onclick="toggleFotosSplitAxis()" title="Cambiar orientación (Lado a lado / Arriba y abajo)">↔ / ↕</button>
-                <button type="button" class="fotos-split-chip is-close" onclick="closeFotosSplitCotizador()" title="Cerrar pantalla dividida">✕</button>
-            </div>
-        </div>
-        <div class="fotos-split-frame-wrap">
-            <iframe id="fotosSplitCotizadorFrame" class="fotos-split-iframe" title="Cotizador CREATA" src="about:blank" allow="clipboard-read; clipboard-write; camera; microphone; fullscreen; display-capture"></iframe>
-        </div>
-    </div>
-
     <!-- MODAL DE DESCARGA COMO APLICACIÓN (PWA) -->
     <div id="fotosInstallModal" class="lightbox-backdrop hidden" onclick="if(event.target===this) closeFotosInstallModal()">
         <div class="fotos-install-card" onclick="event.stopPropagation()">
@@ -530,7 +507,7 @@
                 <button type="button" id="btnCloseFotosInstallModal" class="hdr-btn modal-close-btn" aria-label="Cerrar" onclick="closeFotosInstallModal()">✕</button>
             </div>
             <div class="fotos-install-body">
-                <p>Instala la aplicación en tu celular o computadora para abrirla directo desde tu pantalla de inicio y usar la pantalla dividida con el Cotizador:</p>
+                <p>Instala la aplicación en tu celular o computadora para abrirla directo desde tu pantalla de inicio:</p>
                 <div class="fotos-install-steps">
                     <div class="fotos-install-step">
                         <strong>📱 En Android / Chrome / PC:</strong>
@@ -550,7 +527,7 @@
 
     <div id="photoLightbox" class="lightbox-backdrop hidden" onclick="closePhotoLightbox()">
         <button type="button" id="btnClosePhotoLightbox" class="lightbox-close-btn" aria-label="Cerrar vista previa" onclick="event.stopPropagation(); closePhotoLightbox()">✕ Cerrar</button>
-        <img id="photoLightboxImg" src="" alt="Vista" width="800" height="600" fetchpriority="high" decoding="async" style="width:auto;height:auto;" referrerpolicy="no-referrer" draggable="false" data-drive-id="" onerror="handlePhotoImgError(this)" onclick="event.stopPropagation()">
+        <img id="photoLightboxImg" alt="Vista" width="800" height="600" fetchpriority="high" decoding="async" style="width:auto;height:auto;" referrerpolicy="no-referrer" draggable="false" data-drive-id="" onerror="if(window.handlePhotoImgError)handlePhotoImgError(this)" onclick="event.stopPropagation()">
     </div>
 
     <script src="./creata-logo.js?v=33"></script>
@@ -560,6 +537,6 @@
     <script src="./inventario-data-3.js?v=45"></script>
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
-    <script src="./fotos-productos-app.js?v=40"></script>
+    <script src="./fotos-productos-app.js?v=41"></script>
 </body>
 </html>

@@ -33,7 +33,6 @@
     ALL_MODULES.forEach((m) => { MODULES_BY_ID[m.id] = m; });
 
     const APP4_SESSION_KEY = 'creata_app4_pilot_session_v1';
-    const PANEL_SESSION_KEY = 'creata_private_kevin_panel_v1';
     const FOTOS_SESSION_KEY = 'creata_private_kevin_fotos_v1';
     const FOTOS_SECRET_SESSION_KEY = 'creata_private_kevin_fotos_sec_v1';
     const HIST_SESSION_KEY = 'creata_private_kevin_hist_v1';
@@ -174,12 +173,11 @@
                     authToken: tok,
                     verifiedAt: Date.now()
                 });
-                localStorage.setItem(PANEL_SESSION_KEY, adminPayload);
                 localStorage.setItem(FOTOS_SESSION_KEY, adminPayload);
                 localStorage.setItem(HIST_SESSION_KEY, adminPayload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
             } else {
-                localStorage.removeItem(PANEL_SESSION_KEY);
+                localStorage.removeItem('creata_private_kevin_panel_v1');
                 localStorage.removeItem(FOTOS_SESSION_KEY);
                 localStorage.removeItem(HIST_SESSION_KEY);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -378,7 +376,7 @@
             try { rawInv = JSON.parse(localStorage.getItem(INV_SESSION_KEY) || 'null'); } catch (e2) { rawInv = null; }
 
             let fallbackSibling = null;
-            const siblingKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+            const siblingKeys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY];
             for (let i = 0; i < siblingKeys.length; i++) {
                 try {
                     const sRaw = JSON.parse(localStorage.getItem(siblingKeys[i]) || 'null');
@@ -609,7 +607,7 @@
         clearMountedFrames();
         try {
             localStorage.removeItem(APP4_SESSION_KEY);
-            localStorage.removeItem(PANEL_SESSION_KEY);
+            localStorage.removeItem('creata_private_kevin_panel_v1');
             localStorage.removeItem(FOTOS_SESSION_KEY);
             localStorage.removeItem(HIST_SESSION_KEY);
             localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -642,7 +640,7 @@
     function getDeepestEmbeddedBackController(rootWin) {
         if (!rootWin) return null;
         try {
-            // Si el iframe tiene un sub-iframe activo (ej. Fotos abierto en pantalla dividida), priorizarlo
+            // Si el iframe tiene un sub-iframe activo, priorizarlo
             const doc = rootWin.document;
             if (doc) {
                 const subFrames = doc.querySelectorAll('iframe');
@@ -763,7 +761,7 @@
 
     window.addEventListener('storage', (ev) => {
         if (!ev || !ev.key) return;
-        const watchedKeys = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+        const watchedKeys = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, HIST_SESSION_KEY];
         if (watchedKeys.indexOf(ev.key) === -1) return;
         if (!activeSession && ev.newValue) {
             restoreExistingSession();

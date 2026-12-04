@@ -1,7 +1,31 @@
     const THUMB_PLACEHOLDER_SVG =
         '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>';
 
-    const failedDrivePhotoIds = new Set();
+    const FAILED_DRIVE_PHOTO_COOLDOWN_MS = 15000;
+    const _failedDrivePhotoTs = new Map();
+    const failedDrivePhotoIds = {
+        add(id) {
+            if (id) _failedDrivePhotoTs.set(String(id), Date.now());
+            return this;
+        },
+        has(id) {
+            if (!id) return false;
+            const k = String(id);
+            const ts = _failedDrivePhotoTs.get(k);
+            if (!ts) return false;
+            if ((Date.now() - ts) > FAILED_DRIVE_PHOTO_COOLDOWN_MS) {
+                _failedDrivePhotoTs.delete(k);
+                return false;
+            }
+            return true;
+        },
+        delete(id) {
+            return id ? _failedDrivePhotoTs.delete(String(id)) : false;
+        },
+        clear() {
+            _failedDrivePhotoTs.clear();
+        },
+    };
     const OPTFIT_STORAGE_KEY = 'creata_optfit_bbox_v2';
     const OPTFIT_MAX_ENTRIES = 800;
     const OPTFIT_TARGET_FILL = 0.78;
@@ -363,22 +387,31 @@
         const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+            imgEl.crossOrigin = null;
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.crossOrigin = null;
                 imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w600', rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800' + revAmp;
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w400', rev);
                 return;
             }
             if (step === 2) {
                 imgEl.setAttribute('data-fb-step', '3');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800' + revAmp;
+                return;
+            }
+            if (step === 3) {
+                imgEl.setAttribute('data-fb-step', '4');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w400' + revAmp;
+                return;
+            }
+            if (step === 4) {
+                imgEl.setAttribute('data-fb-step', '5');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
@@ -397,14 +430,21 @@
         const fid = imgEl.getAttribute('data-fid') || '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+            imgEl.crossOrigin = null;
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320';
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                return;
+            }
+            if (step === 2) {
+                imgEl.setAttribute('data-fb-step', '3');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid);
                 return;
             }

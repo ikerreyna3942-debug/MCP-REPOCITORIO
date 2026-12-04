@@ -5,16 +5,16 @@
  * - Estrategia "red primero" para HTML/JS/CSS y caché rápida para miniaturas de Google Drive.
  */
 const CACHE_PREFIX = 'creata-fotos-app-';
-const CACHE_NAME = CACHE_PREFIX + 'v32';
-const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v32';
+const CACHE_NAME = CACHE_PREFIX + 'v33';
+const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v33';
 const MAX_CACHED_IMAGES = 350;
 const PAGE_URL = './fotos-productos.html';
 const NETWORK_TIMEOUT_MS = 4500;
 const SHELL_PRECACHE_ASSETS = [
-    './fotos-productos-styles.css?v=30',
+    './fotos-productos-styles.css?v=31',
     './creata-back-nav.js?v=2',
-    './fotos-productos-app.js?v=40',
-    './fotos-manifest.json?v=3'
+    './fotos-productos-app.js?v=41',
+    './fotos-manifest.json?v=4'
 ];
 
 function isOfflineNow() {

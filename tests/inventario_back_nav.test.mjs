@@ -647,8 +647,8 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
     '/MCP-REPOCITORIO/creata-back-nav.js?v=2',
     '/MCP-REPOCITORIO/seguimiento-app.js?v=17',
     '/MCP-REPOCITORIO/historial-app.js?v=15',
-    '/MCP-REPOCITORIO/inventario-app.js?v=119',
-    '/MCP-REPOCITORIO/inventario-ui.css?v=33',
+    '/MCP-REPOCITORIO/inventario-app.js?v=120',
+    '/MCP-REPOCITORIO/inventario-ui.css?v=34',
     '/MCP-REPOCITORIO/creata-modules.css?v=13'
   ];
   for (const asset of requiredAssets) {
@@ -659,7 +659,7 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
   const idxBackNav = INV_HTML_SRC.indexOf('./creata-back-nav.js?v=2');
   const idxSeg = INV_HTML_SRC.indexOf('./seguimiento-app.js?v=17');
   const idxHist = INV_HTML_SRC.indexOf('./historial-app.js?v=15');
-  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=119');
+  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=120');
   assert.ok(idxBackNav > 0 && idxBackNav < idxSeg && idxSeg < idxHist && idxHist < idxInv, 'Script order must load creata-back-nav.js before module scripts and inventario-app.js');
 });
 
@@ -942,7 +942,7 @@ test('Priority 0: Mandatory #authModal (login and mustChangeKey) is never bypass
   assert.equal(keyModal.classList.contains('open'), true);
 });
 
-test('17-level unwind order: scan -> install -> authBranch -> uploadDropdown -> uploadInFlightBlock -> uploadClose -> fab -> cartNewClient -> cart -> detail 3-step -> splitDock (replaceIframeUrl) -> home search/subcat/cat -> 2.5s exit guard', async () => {
+test('Full unwind order: scan -> install -> authBranch -> uploadDropdown -> uploadInFlightBlock -> uploadClose -> fab -> cartNewClient -> cart -> detail 3-step -> home search/subcat/cat -> 2.5s exit guard', async () => {
   const sb = await bootInventarioApp({ advisorSession: makeAdminSession() });
   const { win, doc, clock, mockHist } = sb;
 
@@ -958,13 +958,6 @@ test('17-level unwind order: scan -> install -> authBranch -> uploadDropdown -> 
   searchInp.value = 'ROMA';
   searchInp.dispatchEvent({ type: 'input' });
   clock.advanceTime(100);
-
-  // Open split dock -> verify replaceIframeUrl used and dataset.loadedSrc populated
-  win.toggleInvSplitFotosDock();
-  clock.advanceTime(100);
-  const splitFrame = doc.getElementById('invSplitFotosFrame');
-  assert.deepEqual(splitFrame._replaceCalls, ['./fotos-productos.html?embed=1'], 'Split dock must use replaceIframeUrl instead of pushing iframe history');
-  assert.equal(splitFrame.dataset.loadedSrc, './fotos-productos.html?embed=1');
 
   // Open multi-variant group -> single variant -> related in-stock panel
   assert.equal(win.openGroupModal(Object.keys ? undefined : ''), false);
@@ -1071,11 +1064,6 @@ test('17-level unwind order: scan -> install -> authBranch -> uploadDropdown -> 
   // Priority 12c: #productDetailModal -> close detail modal
   mockHist.pressHardwareBack();
   assert.equal(doc.getElementById('productDetailModal').classList.contains('open'), false, 'P12c must close productDetailModal');
-  assert.equal(doc.getElementById('invSplitFotosDock').classList.contains('hidden'), false);
-
-  // Priority 13: #invSplitFotosDock -> close split dock
-  mockHist.pressHardwareBack();
-  assert.equal(doc.getElementById('invSplitFotosDock').classList.contains('hidden'), true, 'P13 must close split fotos dock');
 
   // Priority 16a: Home search
   const searchFocusBefore = searchInp.focusCalls;

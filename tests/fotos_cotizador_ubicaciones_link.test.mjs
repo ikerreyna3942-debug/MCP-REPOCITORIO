@@ -895,8 +895,13 @@ test('LINK-2: App de Fotos unpacks real top-level 21-column window.CREATA_INV_GZ
     fetch: async () => ({ ok: false, status: 503, text: async () => '', json: async () => ({ ok: false }) })
   });
 
-  // Allow Web Streams DecompressionStream('gzip') promise pipeline to settle
-  await new Promise((r) => setTimeout(r, 30));
+  // Poll deterministically until Web Streams DecompressionStream('gzip') hydrates SKU-GZ-100
+  const hydrateDeadline = Date.now() + 2000;
+  while (Date.now() < hydrateDeadline) {
+    fotosVm.clock.advanceTime(25);
+    if (fotosVm.doc.getElementById('skuResultsList').innerHTML.includes('SKU-GZ-100')) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
   fotosVm.clock.advanceTime(300);
 
   fotosVm.win.selectSkuProduct('SKU-GZ-100');
@@ -1024,64 +1029,69 @@ test('LINK-3: Real-time photo save & delete in App de Fotos immediately updates 
   );
 });
 
-test('LINK-4: Bidirectional SKU selection works in BOTH split-screen directions without history bloat or ping-pong loops, plus ?sku= deep link and storage sync', async () => {
+test('LINK-4: Deep link ?sku=, upload modal App Fotos link, cross-tab storage sync, and split-screen docks removed', async () => {
   const clock = createFakeClock();
   const sharedStorage = createSharedStorage();
   const BroadcastChannel = createSharedBroadcastBus();
 
-  // Case A: App de Fotos is PARENT, Cotizador is CHILD iframe (?embed=1, _invSplitActive === false)
-  let embeddedCotizador;
-  let parentFotos;
-  let messagesCount = 0;
-
-  parentFotos = createFotosVm({
+  const parentFotos = createFotosVm({
     clock,
     sharedStorage,
     BroadcastChannel,
-    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos.html?sku=SKU-COM-02',
-    onPostToSplitChild: (msg) => {
-      messagesCount++;
-      assert.ok(messagesCount < 10, 'Must never enter a postMessage ping-pong loop');
-      if (embeddedCotizador) embeddedCotizador.win.postMessage(msg);
-    }
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos.html?sku=SKU-COM-02'
   });
 
-  // Verify ?sku=SKU-COM-02 pre-selected SKU-COM-02 on boot in App de Fotos
+  // 1) Verify ?sku=SKU-COM-02 pre-selected SKU-COM-02 on boot in App de Fotos
   assert.equal(parentFotos.doc.getElementById('selColASku').textContent, 'SKU-COM-02');
+  assert.equal(typeof parentFotos.win.openSelectedSkuInCotizador, 'undefined', 'Split-screen openSelectedSkuInCotizador must be removed');
+  assert.equal(typeof parentFotos.win.toggleSplitCotizadorInFotos, 'undefined', 'Split-screen toggleSplitCotizadorInFotos must be removed');
 
-  embeddedCotizador = await createCotizadorVm({
+  const cotizadorVm = await createCotizadorVm({
+    clock,
+    sharedStorage,
+    BroadcastChannel,
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html'
+  });
+  assert.equal(typeof cotizadorVm.win.toggleInvSplitFotosDock, 'undefined', 'Split-screen toggleInvSplitFotosDock must be removed');
+  assert.equal(typeof cotizadorVm.win.openFotosAppFromCotizador, 'function', 'Direct openFotosAppFromCotizador must be exposed');
+
+  // 2) Upload modal link in Cotizador includes ?sku=SKU-SALA-01 standalone, and preserves ?embed=1 when embedded or inside an iframe
+  cotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
+  const appFotosLink = cotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
+  assert.equal(appFotosLink.getAttribute('href'), './fotos-productos.html?sku=SKU-SALA-01');
+  cotizadorVm.win.openUploadPhotoModal();
+  assert.equal(appFotosLink.getAttribute('href'), './fotos-productos.html');
+
+  const embedCotizadorVm = await createCotizadorVm({
+    clock,
+    sharedStorage,
+    BroadcastChannel,
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1'
+  });
+  const embedFotosLink = embedCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
+  embedCotizadorVm.win.openUploadPhotoModal();
+  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
+  embedCotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
+  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-SALA-01');
+  embedCotizadorVm.win.selectUploadPhotoModelOption('SKU-COM-02');
+  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-COM-02');
+  embedCotizadorVm.win.selectUploadPhotoModelOption('');
+  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
+
+  const iframeCotizadorVm = await createCotizadorVm({
     clock,
     sharedStorage,
     BroadcastChannel,
     embeddedInParent: true,
-    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1',
-    onPostToParent: (msg) => {
-      messagesCount++;
-      assert.ok(messagesCount < 10, 'Must never enter a postMessage ping-pong loop');
-      parentFotos.win.postMessage(msg);
-    }
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html'
   });
+  const iframeFotosLink = iframeCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
+  iframeCotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
+  assert.equal(iframeFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-SALA-01');
+  iframeCotizadorVm.win.openUploadPhotoModal();
+  assert.equal(iframeFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
 
-  // 1) Clicking "Ver en Cotizador" in App de Fotos opens split dock AND opens SKU-COM-02 detail in embedded Cotizador
-  parentFotos.win.openSelectedSkuInCotizador();
-  clock.advanceTime(550);
-  assert.equal(parentFotos.doc.getElementById('fotosSplitCotizadorDock').classList.contains('hidden'), false, 'Split Cotizador dock must open');
-  assert.equal(embeddedCotizador.doc.getElementById('productDetailModal').classList.contains('open'), true, 'Cotizador detail modal must open on SKU from App de Fotos');
-  assert.match(embeddedCotizador.doc.getElementById('detSku').textContent, /SKU-COM-02/);
-
-  // 2) Now user clicks SKU-SALA-01 inside embedded Cotizador -> parent App de Fotos receives SKU + 11-warehouse meta and updates stage with 0 history pushes
-  const pushBefore = parentFotos.mockHist.getStats().pushCount;
-  assert.equal(embeddedCotizador.win.openProductDetail('SKU-SALA-01', false), true);
-  assert.equal(parentFotos.doc.getElementById('selColASku').textContent, 'SKU-SALA-01', 'Embedded Cotizador must sync selected SKU up to parent App de Fotos');
-  assert.match(parentFotos.doc.getElementById('selLocationsSummaryBadge').textContent, /Bodega\/Piso: 11/, 'Live 11-location stock meta from Cotizador must hydrate into App de Fotos');
-  assert.equal(parentFotos.mockHist.getStats().pushCount, pushBefore, 'Incoming peer SKU sync must not bloat browser history');
-
-  // 3) Upload modal link in Cotizador includes ?sku=SKU-SALA-01
-  embeddedCotizador.win.openUploadPhotoModal('SKU-SALA-01');
-  const appFotosLink = embeddedCotizador.doc.getElementById('uploadPhotoAppFotosLink');
-  assert.equal(appFotosLink.getAttribute('href'), './fotos-productos.html?sku=SKU-SALA-01');
-
-  // 4) Cross-tab storage event updates standalone Cotizador immediately when creata_fotos_saved_overrides_v1 changes
+  // 3) Cross-tab storage event updates standalone Cotizador immediately when creata_fotos_saved_overrides_v1 changes
   const standaloneStorage = createSharedStorage();
   const standaloneCotizador = await createCotizadorVm({
     clock,

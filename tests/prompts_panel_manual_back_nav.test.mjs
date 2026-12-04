@@ -6,7 +6,6 @@ import vm from 'node:vm';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const BACK_NAV_SRC = fs.readFileSync(path.join(REPO_ROOT, 'creata-back-nav.js'), 'utf8');
-const PANEL_APP_SRC = fs.readFileSync(path.join(REPO_ROOT, 'panel-app.js'), 'utf8');
 const MANUAL_HTML_SRC = fs.readFileSync(path.join(REPO_ROOT, 'seguimiento-manual.html'), 'utf8');
 
 function createFakeClock(startMs = 1_700_000_000_000) {
@@ -445,102 +444,6 @@ function createBaseSandbox({ pathname, search = '', hash = '', initialStorage = 
   };
 }
 
-test('Panel + CreataBackNav: locked login gate never traps Back; unlocked double-back exit guard warns then exits; lockHubPortal resets to base(0)', async () => {
-  const env = createBaseSandbox({
-    pathname: '/MCP-REPOCITORIO/panel.html',
-    initialStorage: {},
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => ({ ok: true, authToken: 'OWNER_TOK_123' })
-    })
-  });
-
-  const { sandbox, clock, pressPhoneBack, getStats } = env;
-  const doc = sandbox.document;
-  for (const id of ['hubGateBackdrop', 'hubMainShell', 'hubGateAlert', 'hubOwnerEmail', 'hubOwnerPassword', 'btnToggleHubPwd', 'btnHubLoginSubmit', 'projectsGridContainer', 'sheetsGridContainer']) {
-    const el = createDomElement('DIV', id);
-    if (id === 'hubMainShell' || id === 'hubGateAlert') el.classList.add('hidden');
-    if (id === 'hubOwnerEmail') el.value = 'kevin.reyna@grupoanipa.com';
-    doc.body.appendChild(el);
-  }
-
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext(BACK_NAV_SRC, ctx, { filename: 'creata-back-nav.js' });
-  vm.runInContext(PANEL_APP_SRC, ctx, { filename: 'panel-app.js' });
-
-  const ctrl = sandbox.__CREATA_PANEL_BACK_NAV__;
-  assert.ok(ctrl, 'window.__CREATA_PANEL_BACK_NAV__ must be exposed');
-  assert.equal(typeof sandbox.handlePanelBackAction, 'function');
-
-  // 1) Locked gate: interacting on login form must NOT push history or trap Back
-  assert.equal(ctrl.getDebugState().enabled, false);
-  doc.dispatchEvent({ type: 'click' });
-  assert.equal(ctrl.getDebugState().currentDepth, 0, 'Locked panel must remain at depth 0');
-
-  // 2) Unlock via user login -> arms back guard immediately
-  doc.getElementById('hubOwnerPassword').value = 'valid_key';
-  await sandbox.submitHubOwnerLogin({ preventDefault: () => {} });
-  assert.equal(ctrl.getDebugState().enabled, true);
-  assert.equal(ctrl.getDebugState().currentDepth, 1, 'User login syncs depth to 1');
-
-  // Back #1 while unlocked -> warns with exit guard toast, does NOT exit
-  pressPhoneBack();
-  const toast = doc.getElementById('creataBackNavToast');
-  assert.equal(getStats().exitedApp, false);
-  assert.equal(toast.textContent, 'Presiona Atrás otra vez para salir');
-  assert.equal(toast.classList.contains('is-visible'), true);
-
-  // Let exit guard expire (> 2500ms), then lockHubPortal() -> resets to base(0)
-  clock.advance(2600);
-  assert.equal(ctrl.getDebugState().exitArmedUntil, 0);
-  doc.dispatchEvent({ type: 'click' });
-  assert.equal(ctrl.getDebugState().currentDepth, 1);
-
-  sandbox.lockHubPortal();
-  assert.equal(ctrl.getDebugState().enabled, false);
-  assert.equal(ctrl.getDebugState().currentDepth, 0, 'lockHubPortal must call resetToBase() to collapse depth to 0');
-
-  // Pressing Back on locked login gate exits immediately with NO toast
-  pressPhoneBack();
-  assert.equal(getStats().exitedApp, true, 'Locked login gate must never trap Back');
-});
-
-test('Panel + CreataBackNav: unlocked Back #1 warns and Back #2 within 2.5s exits natively', async () => {
-  const env = createBaseSandbox({
-    pathname: '/MCP-REPOCITORIO/panel.html',
-    initialStorage: {
-      creata_private_kevin_panel_v1: JSON.stringify({ correo: 'kevin.reyna@grupoanipa.com', verifiedAt: Date.now() })
-    }
-  });
-  const { sandbox, clock, pressPhoneBack, getStats } = env;
-  const doc = sandbox.document;
-  for (const id of ['hubGateBackdrop', 'hubMainShell', 'hubGateAlert', 'hubOwnerEmail', 'hubOwnerPassword', 'projectsGridContainer', 'sheetsGridContainer']) {
-    doc.body.appendChild(createDomElement('DIV', id));
-  }
-
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext(BACK_NAV_SRC, ctx, { filename: 'creata-back-nav.js' });
-  vm.runInContext(PANEL_APP_SRC, ctx, { filename: 'panel-app.js' });
-
-  const ctrl = sandbox.__CREATA_PANEL_BACK_NAV__;
-  assert.equal(ctrl.getDebugState().enabled, true);
-  assert.equal(ctrl.getDebugState().currentDepth, 0, 'Auto-unlock waits for user gesture (no push without gesture)');
-
-  // User taps hub -> arms guard
-  doc.dispatchEvent({ type: 'click' });
-  assert.equal(ctrl.getDebugState().currentDepth, 1);
-
-  // Back #1 -> warns
-  pressPhoneBack();
-  assert.equal(getStats().exitedApp, false);
-  assert.equal(doc.getElementById('creataBackNavToast').textContent, 'Presiona Atrás otra vez para salir');
-
-  // Back #2 within 2.5s -> exits natively
-  clock.advance(500);
-  pressPhoneBack();
-  assert.equal(getStats().exitedApp, true);
-});
-
 test('Seguimiento Manual + CreataBackNav: unwinds async fullscreen -> edit_mode -> slides backward stopping at Slide 1 (never wrapping to Slide 15) -> exit_guard -> exit, plus Escape exits edit_mode', async () => {
   // Extract the inline <script> block from seguimiento-manual.html
   const scriptMatches = [...MANUAL_HTML_SRC.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
@@ -673,10 +576,9 @@ test('Seguimiento Manual + CreataBackNav: slideHistory is bounded (<= 20) and Ba
   assert.ok(env.getStats().entries.length <= 13, `History stack must stay <= 13 entries, got ${env.getStats().entries.length}`);
 });
 
-test('Static coverage check: fotos-productos.html, panel.html, and seguimiento-manual.html load ./creata-back-nav.js?v=2 before app logic', () => {
+test('Static coverage check: fotos-productos.html and seguimiento-manual.html load ./creata-back-nav.js?v=2 before app logic', () => {
   const checks = [
-    { file: 'fotos-productos.html', appPattern: /fotos-productos-app\.js\?v=40/ },
-    { file: 'panel.html', appPattern: /panel-app\.js\?v=15/ },
+    { file: 'fotos-productos.html', appPattern: /fotos-productos-app\.js\?v=41/ },
     { file: 'seguimiento-manual.html', appPattern: /<script>\s*\r?\n\s*let isEditMode/ }
   ];
 

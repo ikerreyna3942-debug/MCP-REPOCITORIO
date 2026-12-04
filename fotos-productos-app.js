@@ -9,7 +9,6 @@
 
     const FOTOS_SESSION_KEY = 'creata_private_kevin_fotos_v1';
     const FOTOS_SECRET_SESSION_KEY = 'creata_private_kevin_fotos_sec_v1';
-    const PANEL_SESSION_KEY = 'creata_private_kevin_panel_v1';
     const HIST_SESSION_KEY = 'creata_private_kevin_hist_v1';
     const INV_SESSION_KEY = 'creata_inv_advisor_session_v1';
     const PENDING_KEYS_STORAGE = 'creata_inv_updated_keys_v1';
@@ -503,6 +502,7 @@
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && !isLocalTempPhotoId(fid) && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
             try { imgEl.removeAttribute('crossorigin'); } catch (eCr) {}
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
                 imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w800' + revQ;
@@ -520,6 +520,11 @@
             }
             if (step === 3) {
                 imgEl.setAttribute('data-fb-step', '4');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w400' + revAmp;
+                return;
+            }
+            if (step === 4) {
+                imgEl.setAttribute('data-fb-step', '5');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
@@ -778,7 +783,7 @@
         const activeEmail = normalizeEmailInput(state.activeEmail) || OWNER_EMAIL;
         const activeName = cleanStr(state.activeDisplayName) || OWNER_DISPLAY_NAME;
         const activeTab = cleanStr(state.activeSheetTab) || 'CUENTAS ADMINISTRATIVAS';
-        const keys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+        const keys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY];
         for (let i = 0; i < keys.length; i++) {
             try {
                 const raw = localStorage.getItem(keys[i]);
@@ -1564,7 +1569,7 @@
             }
         } catch (e) {}
 
-        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
+        const candidateKeys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
         let matchedOwner = false;
         let matchedEmail = OWNER_EMAIL;
         let matchedName = OWNER_DISPLAY_NAME;
@@ -1677,14 +1682,13 @@
         state.accessKey = '';
         if (typeof window.closePhotoLightbox === 'function') window.closePhotoLightbox();
         if (typeof window.closeFotosInstallModal === 'function') window.closeFotosInstallModal();
-        if (typeof window.closeFotosSplitCotizador === 'function') window.closeFotosSplitCotizador();
         if (_fotosBackNav && typeof _fotosBackNav.resetToBase === 'function') {
             _fotosBackNav.resetToBase();
         }
         try {
             // P0-07: purgar todas las sesiones hermanas y secretos al cerrar sesión
             localStorage.removeItem(FOTOS_SESSION_KEY);
-            localStorage.removeItem(PANEL_SESSION_KEY);
+            localStorage.removeItem('creata_private_kevin_panel_v1');
             localStorage.removeItem(HIST_SESSION_KEY);
             localStorage.removeItem(INV_SESSION_KEY);
             localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -1815,7 +1819,6 @@
             const payload = JSON.stringify(payloadObj);
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
-                localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
                 localStorage.setItem(INV_SESSION_KEY, payload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -1881,7 +1884,6 @@
             });
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
-                localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
                 localStorage.setItem(INV_SESSION_KEY, payload);
             } catch (e) {}
@@ -3652,12 +3654,6 @@
         if (!(opts && opts.skipBackSync)) {
             syncFotosBackNav('selected_sku');
         }
-        if (!(opts && opts.fromPeerSync) && !_fotosRestoringCheckpoint) {
-            const isEmbedded = !!(window.parent && window.parent !== window);
-            if (_fotosSplitActive || isEmbedded) {
-                notifySplitPeerOfSkuSelect(sku, false);
-            }
-        }
     };
 
     window.clearSelectedSku = function () {
@@ -4081,7 +4077,7 @@
         const quickBar = document.getElementById('mobileQuickSaveBar');
         const quickSku = document.getElementById('mobileQuickSaveSku');
         const quickBtn = document.getElementById('btnMobileQuickSaveNow');
-        const showQuick = isSkuMode && canAssign && !_fotosSplitActive;
+        const showQuick = isSkuMode && canAssign;
         if (quickBar) quickBar.classList.toggle('hidden', !showQuick);
         if (quickSku) quickSku.textContent = state.selectedSku || '—';
         if (quickBtn) quickBtn.disabled = !canAssign;
@@ -5306,38 +5302,7 @@
             }
         } catch (e) {}
         try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-        try {
             if (_fotosSyncChannel && cleanUrl.indexOf('blob:') !== 0) {
-                _fotosSyncChannel.postMessage(msg);
-            }
-        } catch (e3) {}
-    }
-
-    function notifySplitPeerOfSkuSelect(sku, openDetail) {
-        const msg = {
-            type: 'CREATA_SPLIT_SELECT_SKU',
-            sku: cleanStr(sku).toUpperCase(),
-            openDetail: !!openDetail,
-            source: 'fotos'
-        };
-        try {
-            if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
-                window.parent.postMessage(msg, '*');
-            }
-        } catch (e) {}
-        try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-        try {
-            if (_fotosSyncChannel && openDetail) {
                 _fotosSyncChannel.postMessage(msg);
             }
         } catch (e3) {}
@@ -8481,218 +8446,8 @@
     }
 
     // =========================================================================
-    // PANTALLA DIVIDIDA REDIMENSIONABLE (APP FOTOS + COTIZADOR EN UNA SOLA APP)
+    // NAVEGACIÓN BOTÓN ATRÁS Y SINCRONIZACIÓN EN VIVO (ALTA DE FOTOS)
     // =========================================================================
-    const FOTOS_SPLIT_PCT_STORAGE = 'creata_unified_split_pct_v1';
-    const FOTOS_SPLIT_AXIS_STORAGE = 'creata_unified_split_axis_v1';
-    let _fotosSplitActive = false;
-    let _fotosSplitPct = 50;
-    let _fotosSplitVertical = false;
-    let _fotosSplitTarget = 'cotizador';
-
-    function getFotosSplitTargetUrl(target) {
-        return target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './inventario.html?embed=1';
-    }
-
-    function loadFotosSplitPrefs() {
-        try {
-            const savedPct = parseFloat(localStorage.getItem(FOTOS_SPLIT_PCT_STORAGE) || '');
-            if (Number.isFinite(savedPct) && savedPct >= 20 && savedPct <= 80) {
-                _fotosSplitPct = Math.round(savedPct);
-            } else {
-                _fotosSplitPct = 50;
-            }
-            const savedAxis = localStorage.getItem(FOTOS_SPLIT_AXIS_STORAGE) || '';
-            if (savedAxis === 'vertical' || savedAxis === 'horizontal') {
-                _fotosSplitVertical = savedAxis === 'vertical';
-            } else {
-                _fotosSplitVertical = window.innerWidth < 768;
-            }
-        } catch (e) {
-            _fotosSplitPct = 50;
-            _fotosSplitVertical = window.innerWidth < 768;
-        }
-    }
-
-    function applyFotosSplitDomState() {
-        const dock = document.getElementById('fotosSplitCotizadorDock');
-        const btn = document.getElementById('btnSplitWithCotizador');
-        const badge = document.getElementById('fotosSplitRatioBadge');
-        const frame = document.getElementById('fotosSplitCotizadorFrame');
-        const btnCot = document.getElementById('btnFotosSplitTargetCotizador');
-        const btnPrompts = document.getElementById('btnFotosSplitTargetPrompts');
-
-        document.body.classList.toggle('fotos-split-active', _fotosSplitActive);
-        document.body.classList.toggle('fotos-split-vertical', _fotosSplitActive && _fotosSplitVertical);
-        document.documentElement.style.setProperty('--fotos-split-pct', _fotosSplitPct + '%');
-        document.body.style.setProperty('--fotos-split-pct', _fotosSplitPct + '%');
-
-        if (dock) dock.classList.toggle('hidden', !_fotosSplitActive);
-        if (btn) {
-            btn.classList.toggle('active', _fotosSplitActive);
-            btn.textContent = _fotosSplitActive ? '✕ Dividir' : '⬛⬜ Dividir';
-        }
-        if (badge) {
-            badge.textContent = _fotosSplitPct + '% / ' + (100 - _fotosSplitPct) + '%';
-        }
-        if (btnCot) btnCot.classList.toggle('active', _fotosSplitTarget !== 'prompts');
-        if (btnPrompts) btnPrompts.classList.toggle('active', _fotosSplitTarget === 'prompts');
-        if (_fotosSplitActive && frame) {
-            const targetUrl = getFotosSplitTargetUrl(_fotosSplitTarget);
-            const loadedSrc = (frame.dataset && frame.dataset.loadedSrc) || frame.getAttribute('src') || '';
-            if (!loadedSrc || loadedSrc === 'about:blank' || loadedSrc !== targetUrl) {
-                if (typeof frame.setAttribute === 'function') {
-                    frame.setAttribute('title', _fotosSplitTarget === 'prompts' ? 'Generador de Prompts IA' : 'Cotizador CREATA');
-                }
-                if (window.CreataBackNav && typeof window.CreataBackNav.replaceIframeUrl === 'function') {
-                    window.CreataBackNav.replaceIframeUrl(frame, targetUrl);
-                } else if (typeof frame.setAttribute === 'function') {
-                    frame.setAttribute('src', targetUrl);
-                }
-                try {
-                    if (frame.dataset) frame.dataset.loadedSrc = targetUrl;
-                } catch (e) {}
-            }
-        }
-        updateAssignButtonState();
-    }
-
-    window.setFotosSplitTarget = function (target) {
-        const nextTarget = target === 'prompts' ? 'prompts' : 'cotizador';
-        _fotosSplitTarget = nextTarget;
-        if (!_fotosSplitActive) {
-            loadFotosSplitPrefs();
-            _fotosSplitActive = true;
-            applyFotosSplitDomState();
-            syncFotosBackNav('split_cotizador');
-        } else {
-            applyFotosSplitDomState();
-        }
-        if (_fotosSplitTarget === 'cotizador' && state.selectedSku) {
-            setTimeout(() => notifySplitPeerOfSkuSelect(state.selectedSku, true), 450);
-        }
-    };
-
-    window.setFotosSplitPreset = function (pctVal) {
-        const p = Math.max(20, Math.min(80, Math.round(Number(pctVal) || 50)));
-        _fotosSplitPct = p;
-        try { localStorage.setItem(FOTOS_SPLIT_PCT_STORAGE, String(p)); } catch (e) {}
-        applyFotosSplitDomState();
-    };
-
-    window.toggleFotosSplitAxis = function () {
-        _fotosSplitVertical = !_fotosSplitVertical;
-        try { localStorage.setItem(FOTOS_SPLIT_AXIS_STORAGE, _fotosSplitVertical ? 'vertical' : 'horizontal'); } catch (e) {}
-        applyFotosSplitDomState();
-    };
-
-    window.closeFotosSplitCotizador = function () {
-        _fotosSplitActive = false;
-        applyFotosSplitDomState();
-    };
-
-    window.toggleSplitCotizadorInFotos = function () {
-        // Si esta ventana ya está embebida dentro del Cotizador en modo pantalla dividida, pedirle al padre ajustar/cerrar
-        const isEmbedded = (window.parent && window.parent !== window);
-        if (isEmbedded) {
-            try {
-                if (typeof window.parent.postMessage === 'function') {
-                    window.parent.postMessage({ type: 'CREATA_SPLIT_TOGGLE_FROM_CHILD' }, '*');
-                }
-                return;
-            } catch (e) {}
-        }
-        if (!_fotosSplitActive) {
-            loadFotosSplitPrefs();
-            _fotosSplitActive = true;
-        } else {
-            _fotosSplitActive = false;
-        }
-        applyFotosSplitDomState();
-        if (_fotosSplitActive) {
-            syncFotosBackNav('split_cotizador');
-            if (state.selectedSku) {
-                setTimeout(() => notifySplitPeerOfSkuSelect(state.selectedSku, true), 450);
-            }
-        }
-    };
-
-    window.openSelectedSkuInCotizador = function () {
-        if (!state.selectedSku) return;
-        const targetSku = state.selectedSku;
-        const isEmbedded = !!(window.parent && window.parent !== window);
-        if (isEmbedded) {
-            notifySplitPeerOfSkuSelect(targetSku, true);
-            return;
-        }
-        if (!_fotosSplitActive) {
-            loadFotosSplitPrefs();
-            _fotosSplitActive = true;
-            applyFotosSplitDomState();
-            syncFotosBackNav('split_cotizador');
-            setTimeout(() => notifySplitPeerOfSkuSelect(targetSku, true), 500);
-        } else {
-            notifySplitPeerOfSkuSelect(targetSku, true);
-        }
-    };
-
-    function bindFotosSplitResizerDrag() {
-        const bar = document.getElementById('fotosSplitResizerBar');
-        if (!bar) return;
-
-        let dragging = false;
-
-        const updateFromPointer = (clientX, clientY) => {
-            if (!dragging || !_fotosSplitActive) return;
-            const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-            const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
-            const rawPct = _fotosSplitVertical ? ((clientY / vh) * 100) : ((clientX / vw) * 100);
-            const clamped = Math.max(20, Math.min(80, Math.round(rawPct)));
-            _fotosSplitPct = clamped;
-            document.documentElement.style.setProperty('--fotos-split-pct', clamped + '%');
-            document.body.style.setProperty('--fotos-split-pct', clamped + '%');
-            const badge = document.getElementById('fotosSplitRatioBadge');
-            if (badge) badge.textContent = clamped + '% / ' + (100 - clamped) + '%';
-        };
-
-        const stopDrag = () => {
-            if (!dragging) return;
-            dragging = false;
-            document.body.classList.remove('fotos-split-dragging');
-            try { localStorage.setItem(FOTOS_SPLIT_PCT_STORAGE, String(_fotosSplitPct)); } catch (e) {}
-        };
-
-        bar.addEventListener('mousedown', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.fotos-split-presets')) return;
-            dragging = true;
-            document.body.classList.add('fotos-split-dragging');
-            ev.preventDefault();
-        });
-
-        window.addEventListener('mousemove', (ev) => {
-            if (!dragging) return;
-            updateFromPointer(ev.clientX, ev.clientY);
-        });
-
-        window.addEventListener('mouseup', stopDrag);
-
-        bar.addEventListener('touchstart', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.fotos-split-presets')) return;
-            if (!ev.touches || !ev.touches.length) return;
-            dragging = true;
-            document.body.classList.add('fotos-split-dragging');
-        }, { passive: true });
-
-        window.addEventListener('touchmove', (ev) => {
-            if (!dragging || !ev.touches || !ev.touches.length) return;
-            const t = ev.touches[0];
-            updateFromPointer(t.clientX, t.clientY);
-        }, { passive: true });
-
-        window.addEventListener('touchend', stopDrag);
-        window.addEventListener('touchcancel', stopDrag);
-    }
-
     function initFotosBackNav() {
         const factory = (window.CreataBackNav && typeof window.CreataBackNav.createController === 'function')
             ? window.CreataBackNav.createController
@@ -8718,13 +8473,6 @@
                     isActive: () => !isElHidden('fotosInstallModal'),
                     undo: () => window.closeFotosInstallModal(),
                     escapeAllowed: true
-                },
-                {
-                    id: 'split_cotizador',
-                    isActive: () => _fotosSplitActive === true,
-                    undo: () => window.closeFotosSplitCotizador(),
-                    escapeAllowed: true,
-                    toast: 'Pantalla dividida cerrada'
                 },
                 {
                     id: 'selected_photo',
@@ -8891,21 +8639,6 @@
             }
             return;
         }
-        if (d.type === 'CREATA_SPLIT_SELECT_SKU' && d.source !== 'fotos' && d.sku) {
-            const targetSku = cleanStr(d.sku).toUpperCase();
-            if (!targetSku) return;
-            if (!state.productBySku.has(targetSku) || (d.meta && Array.isArray(d.meta.st))) {
-                upsertProductFromCotizadorPeer(targetSku, d.meta || null);
-                renderSkuCategoryFilterRow();
-                renderSkuLocationFilterRow();
-                applySkuFiltersAndRender();
-            }
-            if (state.selectedSku !== targetSku) {
-                window.selectSkuProduct(targetSku, { skipBackSync: true, fromPeerSync: true });
-            } else if (d.meta && Array.isArray(d.meta.st)) {
-                renderSelectedProductStage();
-            }
-        }
     }
 
     function handleDelegatedFotosClick(ev) {
@@ -9030,78 +8763,16 @@
             window.closeFotosInstallModal();
         });
         syncFotosInstallAppBtn();
-        bindFotosSplitResizerDrag();
         initFotosBackNav();
 
-        // Sincronización en vivo con el Cotizador, pestañas hermanas y puente de portapapeles con Prompts IA (P1-20 / P1-28)
-        window.addEventListener('message', async (ev) => {
+        // Sincronización en vivo con el Cotizador y pestañas hermanas (P1-20)
+        window.addEventListener('message', (ev) => {
             if (!ev) return;
             const curOrigin = (window.location && window.location.origin) || '';
             const isSameOrigin = (ev.origin === curOrigin) || (!ev.origin && window.location && window.location.protocol === 'file:');
-            const isPromptsOrigin = ev.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(ev.origin || '');
-            if (!isSameOrigin && !isPromptsOrigin) return;
+            if (!isSameOrigin) return;
             const data = ev.data;
             if (!data || typeof data !== 'object') return;
-            if (data.type === 'CREATA_PROMPTS_COPY_IMAGE') {
-                const reqId = String(data.requestId || '');
-                const rawUri = (typeof data.dataUri === 'string' && data.dataUri.trim())
-                    ? data.dataUri
-                    : (typeof data.dataUrl === 'string' ? data.dataUrl : '');
-                const dataUri = rawUri.trim();
-                let ok = false;
-                if (/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(dataUri)) {
-                    try {
-                        let pngBlob = null;
-                        if (dataUri.indexOf('data:image/png;base64,') === 0) {
-                            const bin = atob(dataUri.slice('data:image/png;base64,'.length).replace(/\s+/g, ''));
-                            const bytes = new Uint8Array(bin.length);
-                            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                            pngBlob = new Blob([bytes], { type: 'image/png' });
-                        } else if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
-                            pngBlob = await new Promise((resolve, reject) => {
-                                const img = new Image();
-                                img.onload = () => {
-                                    let c = null;
-                                    try {
-                                        c = document.createElement('canvas');
-                                        c.width = img.naturalWidth || img.width || 1;
-                                        c.height = img.naturalHeight || img.height || 1;
-                                        const ctx = c.getContext('2d');
-                                        ctx.drawImage(img, 0, 0);
-                                        c.toBlob((b) => {
-                                            try { c.width = 0; c.height = 0; } catch (eRel) {}
-                                            if (b) resolve(b);
-                                            else reject(new Error('toBlob'));
-                                        }, 'image/png');
-                                    } catch (eCanvas) {
-                                        if (c) { try { c.width = 0; c.height = 0; } catch (eRel2) {} }
-                                        reject(eCanvas);
-                                    }
-                                };
-                                img.onerror = () => reject(new Error('img'));
-                                img.src = dataUri;
-                            });
-                        }
-                        if (pngBlob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
-                            await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
-                            ok = true;
-                        }
-                    } catch (eClip) {
-                        ok = false;
-                    }
-                }
-                try {
-                    if (ev.source && typeof ev.source.postMessage === 'function') {
-                        ev.source.postMessage({
-                            type: 'CREATA_PROMPTS_COPY_IMAGE_RESULT',
-                            ok: ok,
-                            requestId: reqId
-                        }, ev.origin || '*');
-                    }
-                } catch (eReply) {}
-                return;
-            }
-            if (isPromptsOrigin) return;
             handleIncomingPeerMessageInFotos(data);
         });
         try {
@@ -9116,7 +8787,7 @@
         }
         window.addEventListener('storage', (ev) => {
             if (!ev || !ev.key) return;
-            const sessionKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
+            const sessionKeys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
             if (sessionKeys.indexOf(ev.key) !== -1) {
                 if (ev.newValue) {
                     try {
@@ -9343,11 +9014,6 @@
             if (document.body) {
                 if (isInSuiteEmbed) document.body.classList.add('is-suite-embed');
                 if (typeof window.showDirectoryPicker !== 'function') document.body.classList.add('no-local-fs');
-            }
-            if (urlParams.get('split') === '1') {
-                loadFotosSplitPrefs();
-                _fotosSplitActive = true;
-                applyFotosSplitDomState();
             }
             const initialSkuParam = cleanStr(urlParams.get('sku')).toUpperCase();
             if (initialSkuParam) {
@@ -9633,12 +9299,6 @@
                 window.parent.postMessage(msg, '*');
             }
         } catch (e) {}
-        try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
         try {
             if (_fotosSyncChannel) _fotosSyncChannel.postMessage(msg);
         } catch (e3) {}

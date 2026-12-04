@@ -361,12 +361,6 @@
         if (!(opts && opts.skipBackSync)) {
             syncFotosBackNav('selected_sku');
         }
-        if (!(opts && opts.fromPeerSync) && !_fotosRestoringCheckpoint) {
-            const isEmbedded = !!(window.parent && window.parent !== window);
-            if (_fotosSplitActive || isEmbedded) {
-                notifySplitPeerOfSkuSelect(sku, false);
-            }
-        }
     };
 
     window.clearSelectedSku = function () {
@@ -790,7 +784,7 @@
         const quickBar = document.getElementById('mobileQuickSaveBar');
         const quickSku = document.getElementById('mobileQuickSaveSku');
         const quickBtn = document.getElementById('btnMobileQuickSaveNow');
-        const showQuick = isSkuMode && canAssign && !_fotosSplitActive;
+        const showQuick = isSkuMode && canAssign;
         if (quickBar) quickBar.classList.toggle('hidden', !showQuick);
         if (quickSku) quickSku.textContent = state.selectedSku || '—';
         if (quickBtn) quickBtn.disabled = !canAssign;
@@ -2015,38 +2009,7 @@
             }
         } catch (e) {}
         try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-        try {
             if (_fotosSyncChannel && cleanUrl.indexOf('blob:') !== 0) {
-                _fotosSyncChannel.postMessage(msg);
-            }
-        } catch (e3) {}
-    }
-
-    function notifySplitPeerOfSkuSelect(sku, openDetail) {
-        const msg = {
-            type: 'CREATA_SPLIT_SELECT_SKU',
-            sku: cleanStr(sku).toUpperCase(),
-            openDetail: !!openDetail,
-            source: 'fotos'
-        };
-        try {
-            if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
-                window.parent.postMessage(msg, '*');
-            }
-        } catch (e) {}
-        try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-        try {
-            if (_fotosSyncChannel && openDetail) {
                 _fotosSyncChannel.postMessage(msg);
             }
         } catch (e3) {}

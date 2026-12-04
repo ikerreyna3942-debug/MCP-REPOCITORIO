@@ -30,7 +30,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="./creata-modules.css?v=13">
-    <link rel="stylesheet" href="./inventario-ui.css?v=33">
+    <link rel="stylesheet" href="./inventario-ui.css?v=34">
 </head>
 <body>
 
@@ -177,25 +177,11 @@
                 <span class="inv-fab-item-label">Subir foto</span>
             </button>
 
-            <button type="button" id="fabSplitFotosBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); toggleInvSplitFotosDock();">
+            <button type="button" id="fabFotosAppBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); openFotosAppFromCotizador();">
                 <span class="inv-fab-item-ico" aria-hidden="true">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4H5a2 2 0 00-2 2v12a2 2 0 002 2h4m6-16h4a2 2 0 012 2v12a2 2 0 01-2 2h-4m-3-16v16"></path></svg>
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h3.172a2 2 0 011.414.586l1.828 1.828A2 2 0 0012.828 8H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path><circle cx="12" cy="13.5" r="2.75" stroke-width="2"></circle></svg>
                 </span>
-                <span id="fabSplitFotosBtnLabel" class="inv-fab-item-label">Dividir: Cotizador + Fotos</span>
-            </button>
-
-            <button type="button" id="fabPromptsBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); openPromptsFromCotizador();">
-                <span class="inv-fab-item-ico" aria-hidden="true">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
-                </span>
-                <span class="inv-fab-item-label">Prompts IA</span>
-            </button>
-
-            <button type="button" id="fabPanelSuiteBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); openPanelFromCotizador();">
-                <span class="inv-fab-item-ico" aria-hidden="true">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
-                </span>
-                <span class="inv-fab-item-label">Panel Suite</span>
+                <span class="inv-fab-item-label">Alta de Fotos</span>
             </button>
 
             <button type="button" id="fabSettingsBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); openSettingsModal();">
@@ -1029,35 +1015,12 @@
                 </div>
                 <div id="uploadPhotoStatus" class="hidden rounded-xl border px-3 py-2 text-[11px] font-bold"></div>
             </div>
-            <div class="inv-modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                <button type="button" id="uploadPhotoSplitBtn" onclick="closeUploadPhotoModal(); toggleInvSplitFotosDock();" class="inv-btn-secondary hidden" style="border-color:#A38251;color:#8C6D3F;font-weight:800;">⬛⬜ Dividir pantalla</button>
+            <div class="inv-modal-foot" style="justify-content:flex-end;flex-wrap:wrap;gap:6px;">
                 <div style="display:inline-flex;gap:8px;margin-left:auto;">
                     <button type="button" onclick="closeUploadPhotoModal()" class="inv-btn-secondary">Cancelar</button>
                     <button type="button" id="uploadPhotoSubmitBtn" onclick="submitMultiProductPhotos()" class="inv-btn-primary">Subir a categoría</button>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <!-- PANEL DIVIDIDO REDIMENSIONABLE: COTIZADOR + APP DE SUBIR FOTOS EN UNA SOLA APLICACIÓN -->
-    <div id="invSplitFotosDock" class="inv-split-dock hidden" aria-label="Pantalla dividida con App de Subir Fotos">
-        <div id="invSplitResizerBar" class="inv-split-resizer" title="Arrastra para acomodar el espacio entre el Cotizador y la App de Subir Fotos">
-            <div class="inv-split-grip" aria-hidden="true">
-                <span class="inv-split-grip-dots">⋮⋮</span>
-                <span id="invSplitRatioBadge" class="inv-split-ratio-lbl">50% / 50%</span>
-            </div>
-            <div class="inv-split-presets" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()">
-                <button type="button" id="btnInvSplitTargetFotos" class="inv-split-chip active" onclick="setInvSplitTarget('fotos')" title="Mostrar App de Subir Fotos en el panel dividido">Fotos</button>
-                <button type="button" id="btnInvSplitTargetPrompts" class="inv-split-chip" onclick="setInvSplitTarget('prompts')" title="Mostrar Prompts IA en el panel dividido">Prompts</button>
-                <button type="button" class="inv-split-chip" onclick="setInvSplitPreset(68)" title="Más espacio para Cotizador (68% / 32%)">70/30</button>
-                <button type="button" class="inv-split-chip" onclick="setInvSplitPreset(50)" title="Mitad y mitad (50% / 50%)">50/50</button>
-                <button type="button" class="inv-split-chip" onclick="setInvSplitPreset(32)" title="Más espacio para el panel derecho (32% / 68%)">30/70</button>
-                <button type="button" id="btnInvSplitAxis" class="inv-split-chip" onclick="toggleInvSplitAxis()" title="Cambiar orientación (Lado a lado / Arriba y abajo)">↔ / ↕</button>
-                <button type="button" class="inv-split-chip is-close" onclick="closeInvSplitFotosDock()" title="Cerrar pantalla dividida">✕</button>
-            </div>
-        </div>
-        <div class="inv-split-frame-wrap">
-            <iframe id="invSplitFotosFrame" class="inv-split-iframe" title="App de Subir Fotos por Categoría" src="about:blank" allow="clipboard-read; clipboard-write; camera; microphone; fullscreen"></iframe>
         </div>
     </div>
 
@@ -1600,6 +1563,6 @@
     <script src="./creata-live-alerts.js"></script>
     <script src="./seguimiento-app.js?v=17"></script>
     <script src="./historial-app.js?v=15"></script>
-    <script src="inventario-app.js?v=119"></script>
+    <script src="inventario-app.js?v=120"></script>
 </body>
 </html>

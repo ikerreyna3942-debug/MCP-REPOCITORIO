@@ -20,7 +20,6 @@
 
   const SESSION_KEYS = [
     'creata_inv_advisor_session_v1',
-    'creata_private_kevin_panel_v1',
     'creata_private_kevin_fotos_v1',
     'creata_private_kevin_hist_v1'
   ];

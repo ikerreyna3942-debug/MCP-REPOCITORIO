@@ -188,9 +188,9 @@ test('GAS CUENTAS ADMINISTRATIVAS: per-column SI/NO controls for Kevin & Santy a
   assert.equal(santyLogin.user.adminPermissions.historial, true);
   assert.equal(santyLogin.user.adminPermissions.equipoInvitados, true);
   assert.equal(santyLogin.user.adminPermissions.fotosApp, false);
-  assert.equal(santyLogin.user.adminPermissions.promptsIa, false);
-  assert.equal(santyLogin.user.adminPermissions.panelSuite, false);
   assert.equal(santyLogin.user.adminPermissions.gestionProductos, false);
+  assert.equal(santyLogin.user.adminPermissions.promptsIa, undefined);
+  assert.equal(santyLogin.user.adminPermissions.panelSuite, undefined);
 
   const santyToken = santyLogin.authToken || (santyLogin.user && santyLogin.user.authToken);
   assert.ok(santyToken, 'santyLogin must issue an authToken');
@@ -358,7 +358,6 @@ test('Frontend HTML/JS contracts: CUENTAS ADMINISTRATIVAS chips, Invitados filte
   const invHtml = fs.readFileSync('inventario.html', 'utf8');
   const invJs = fs.readFileSync('inventario-app.js', 'utf8');
   const histJs = fs.readFileSync('historial-app.js', 'utf8');
-  const panelJs = fs.readFileSync('panel-app.js', 'utf8');
   const fotosJs = fs.readFileSync('fotos-productos-app.js', 'utf8');
 
   // HTML hooks for live guests & admin per-column permissions
@@ -367,33 +366,31 @@ test('Frontend HTML/JS contracts: CUENTAS ADMINISTRATIVAS chips, Invitados filte
   assert.ok(invHtml.includes('id="settingsAdminPermsChips"'), 'Missing #settingsAdminPermsChips container');
   assert.ok(invHtml.includes('id="settingsAdminPermsCountBadge"'), 'Missing #settingsAdminPermsCountBadge');
   assert.ok(invHtml.includes('id="btnSettingsOpenHistorialLink"'), 'Missing #btnSettingsOpenHistorialLink');
+  assert.ok(invHtml.includes('id="fabFotosAppBtn"'), 'Missing direct #fabFotosAppBtn in inventario.html');
 
-  // JS contracts across inventario, historial, panel, fotos
+  // JS contracts across inventario, historial, fotos
   assert.ok(invJs.includes('CANONICAL_SQUARE_UPLOAD_PX = 2048'), 'inventario-app.js must normalize square uploads to 2048px');
   assert.ok(invJs.includes("setSettingsTeamPresenceFilter = function (mode)"), 'Missing setSettingsTeamPresenceFilter');
   assert.ok(invJs.includes("mode === 'GUESTS'"), 'Settings presence filter must support GUESTS');
   assert.ok(histJs.includes('data-hist-presence-filter="GUESTS"'), 'Historial must include Invitados filter button');
   assert.ok(histJs.includes('id="hist_presenceGuestOnlineCount"'), 'Historial must display live connected guests count');
   assert.ok(histJs.includes('adminPermissions.equipoInvitados === false'), 'Historial must hide presence panel when VER_EQUIPO_Y_INVITADOS=NO');
-  assert.ok(panelJs.includes('perms.panelSuite === true'), 'panel-app.js must honor VER_PANEL_SUITE=SI for admins');
   assert.ok(fotosJs.includes('perms.fotosApp === true'), 'fotos-productos-app.js must honor VER_FOTOS_APP=SI for admins');
-  assert.ok(invJs.includes("hasAdminPerm('promptsIa')"), 'inventario-app.js must gate Prompts IA launcher on VER_PROMPTS_IA');
 });
 
-test('Official Prompts routing: prompts.html & suite/ removed, launchers point to https://buena-espero.onrender.com/, and AppsScript_Prompts_Odoo.gs uses =s2048', () => {
+test('Prompts IA, Panel Suite, and Project B AppsScript_Prompts_Odoo.gs fully decoupled & removed from MCP-REPOCITORIO (M4)', () => {
   assert.equal(fs.existsSync('prompts.html'), false, 'Deprecated prompts.html must stay removed');
   assert.equal(fs.existsSync('prompts-app.js'), false, 'Deprecated prompts-app.js must stay removed');
   assert.equal(fs.existsSync('prompts-studio-v8.js'), false, 'Deprecated prompts-studio-v8.js must stay removed');
   assert.equal(fs.existsSync('suite/index.html'), false, 'Deprecated suite/index.html must stay removed');
+  assert.equal(fs.existsSync('panel.html'), false, 'Deleted panel.html must not exist');
+  assert.equal(fs.existsSync('panel-app.js'), false, 'Deleted panel-app.js must not exist');
+  assert.equal(fs.existsSync('AppsScript_Prompts_Odoo.gs'), false, 'Migrated AppsScript_Prompts_Odoo.gs must be removed in M4');
 
   const invJs = fs.readFileSync('inventario-app.js', 'utf8');
   const fotosJs = fs.readFileSync('fotos-productos-app.js', 'utf8');
-  const panelJs = fs.readFileSync('panel-app.js', 'utf8');
-  const promptsGs = fs.readFileSync('AppsScript_Prompts_Odoo.gs', 'utf8');
 
-  assert.ok(!/=s2054/.test(promptsGs), 'AppsScript_Prompts_Odoo.gs must use =s2048 instead of =s2054');
   const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
-  assert.ok(invJs.includes(PROMPTS_GAS_URL), 'Cotizador split prompts must target official Prompts IA Apps Script URL');
-  assert.ok(fotosJs.includes(PROMPTS_GAS_URL), 'Fotos split prompts must target official Prompts IA Apps Script URL');
-  assert.ok(panelJs.includes(PROMPTS_GAS_URL), 'Panel Suite prompts must target official Prompts IA Apps Script URL');
+  assert.ok(!invJs.includes(PROMPTS_GAS_URL), 'Cotizador must not route to external Prompts IA URL');
+  assert.ok(!fotosJs.includes(PROMPTS_GAS_URL), 'Fotos must not route to external Prompts IA URL');
 });

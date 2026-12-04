@@ -15,7 +15,6 @@ test('Zoom Lock: all active non-locked HTML apps enforce maximum-scale=1.0, user
   const htmlFiles = [
     'inventario.html',
     'fotos-productos.html',
-    'panel.html',
     'seguimiento.html',
     'historial.html',
     'seguimiento-manual.html'
@@ -125,10 +124,10 @@ test('Cotización UI: removes Vaciar/Vista-PDF/Copiar/Solo-Revisar, adds "Ver pd
   assert.match(html, /<span id="quoteErpUserIdBadge"[^>]*class="[^"]*\bhidden\b[^"]*"[^>]*aria-hidden="true"/, '#quoteErpUserIdBadge must be hidden');
   assert.match(css, /#quoteOriginTypeBadge,\s*#quoteNextOrderBadge,\s*#quoteErpUserIdBadge\s*\{\s*display:\s*none\s*!important;/, 'CSS must force-hide all 3 quote badges');
 
-  // 4) Scanner remains intact + submit timeout increased to 65000ms + Prompts clipboard bridge accepts dataUri
+  // 4) Scanner remains intact + submit timeout increased to 65000ms + Prompts clipboard bridge removed
   assert.ok(html.includes('id="fabScanBtn"') && html.includes('id="scanModal"'), 'Camera scanner button and modal must remain intact');
   assert.match(js, /callInvWebAppPost\('inv_submit_quote',\s*payload,\s*65000\)/, 'Quote submission timeout must be raised to 65000ms');
-  assert.match(js, /CREATA_PROMPTS_COPY_IMAGE[\s\S]{0,260}data\.dataUri[\s\S]{0,160}data\.dataUrl/, 'inventario-app.js Prompts clipboard bridge must accept dataUri and dataUrl');
+  assert.ok(!js.includes('CREATA_PROMPTS_COPY_IMAGE'), 'inventario-app.js must not retain Prompts clipboard bridge after decoupling');
 });
 
 // ============================================================================
@@ -175,7 +174,7 @@ test('Alta de Fotos + Apps Script: cross-device photo & document staging, rev/si
   assert.match(fotosJs, /sinceRev/, 'Alta de Fotos must send sinceRev for 0-DriveApp unchanged polls');
   assert.match(fotosJs, /rateLimited/, 'Alta de Fotos must handle rateLimited without logging out');
   assert.match(fotosJs, /URL\.revokeObjectURL/, 'Alta de Fotos must revoke object URLs to prevent memory leaks');
-  assert.match(fotosJs, /CREATA_PROMPTS_COPY_IMAGE[\s\S]{0,260}data\.dataUri[\s\S]{0,160}data\.dataUrl/, 'Alta de Fotos Prompts clipboard bridge must accept dataUri and dataUrl');
+  assert.ok(!fotosJs.includes('CREATA_PROMPTS_COPY_IMAGE'), 'Alta de Fotos must not retain Prompts clipboard bridge after decoupling');
 
   // Backend Creata GAS + Parche V2 parity
   assert.match(creataGas, /action\s*===\s*'cm_inventory'/, 'AppsScript_Creata_Drive_Sheets.gs must handle cm_inventory in doPost');
@@ -215,19 +214,6 @@ test('Alta de Fotos + Apps Script: cross-device photo & document staging, rev/si
   env.context.cleanDuplicatesInSubirInbox_('ios_img_1', 'image.jpg', '');
   const img2After = env.context.DriveApp.getFileById('ios_img_2');
   assert.equal(img2After.isTrashed(), false, 'Distinct iOS photo #2 named image.jpg MUST NOT be trashed');
-
-  // Verify Prompts_Odoo doPost prompts_health fullScan:true enforces owner auth
-  const envB = createMockGasEnvironment({
-    activeSpreadsheetId: '1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg',
-    scriptProperties: { PROMPTS_PIN: '1234' }
-  });
-  envB.loadScript(path.join(REPO_ROOT, 'AppsScript_Prompts_Odoo.gs'));
-  const unauthRes = JSON.parse(
-    envB.context.doPost({
-      postData: { contents: JSON.stringify({ action: 'prompts_health', fullScan: true }) }
-    }).getContent()
-  );
-  assert.equal(unauthRes.ok, false, 'Unauthenticated doPost prompts_health fullScan:true must be rejected');
 });
 
 // ============================================================================

@@ -6,7 +6,6 @@
 
     const FOTOS_SESSION_KEY = 'creata_private_kevin_fotos_v1';
     const FOTOS_SECRET_SESSION_KEY = 'creata_private_kevin_fotos_sec_v1';
-    const PANEL_SESSION_KEY = 'creata_private_kevin_panel_v1';
     const HIST_SESSION_KEY = 'creata_private_kevin_hist_v1';
     const INV_SESSION_KEY = 'creata_inv_advisor_session_v1';
     const PENDING_KEYS_STORAGE = 'creata_inv_updated_keys_v1';
@@ -500,6 +499,7 @@
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && !isLocalTempPhotoId(fid) && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
             try { imgEl.removeAttribute('crossorigin'); } catch (eCr) {}
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
                 imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w800' + revQ;
@@ -517,6 +517,11 @@
             }
             if (step === 3) {
                 imgEl.setAttribute('data-fb-step', '4');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w400' + revAmp;
+                return;
+            }
+            if (step === 4) {
+                imgEl.setAttribute('data-fb-step', '5');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
@@ -775,7 +780,7 @@
         const activeEmail = normalizeEmailInput(state.activeEmail) || OWNER_EMAIL;
         const activeName = cleanStr(state.activeDisplayName) || OWNER_DISPLAY_NAME;
         const activeTab = cleanStr(state.activeSheetTab) || 'CUENTAS ADMINISTRATIVAS';
-        const keys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY];
+        const keys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY];
         for (let i = 0; i < keys.length; i++) {
             try {
                 const raw = localStorage.getItem(keys[i]);

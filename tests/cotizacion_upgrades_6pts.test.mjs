@@ -223,7 +223,7 @@ async function bootCotizacionFrontend({
     reload() {}
   };
   const topLocationObj = {
-    href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/panel.html'
+    href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html'
   };
 
   const win = {

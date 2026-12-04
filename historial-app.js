@@ -192,6 +192,34 @@
     return '';
   }
 
+  global.__histHandleImgError = function (imgEl) {
+    if (!imgEl) return;
+    const src = imgEl.getAttribute('src') || '';
+    const m = src.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || src.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    const fid = m ? m[1] : '';
+    const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
+    if (fid) {
+      imgEl.referrerPolicy = 'no-referrer';
+      try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+      if (step === 0) {
+        imgEl.setAttribute('data-fb-step', '1');
+        imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w400';
+        return;
+      }
+      if (step === 1) {
+        imgEl.setAttribute('data-fb-step', '2');
+        imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800';
+        return;
+      }
+      if (step === 2) {
+        imgEl.setAttribute('data-fb-step', '3');
+        imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid);
+        return;
+      }
+    }
+    imgEl.onerror = null;
+  };
+
   function readJsonStorage(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -1043,7 +1071,6 @@
     if (!emailNorm) return '';
     const candidateKeys = [
       INV_SESSION_KEY,
-      'creata_private_kevin_panel_v1',
       'creata_private_kevin_fotos_v1',
       'creata_private_kevin_hist_v1'
     ];
@@ -1080,7 +1107,6 @@
     if (!targetEmail) return;
     const candidateKeys = [
       INV_SESSION_KEY,
-      'creata_private_kevin_panel_v1',
       'creata_private_kevin_fotos_v1',
       'creata_private_kevin_hist_v1'
     ];
@@ -1100,7 +1126,6 @@
     if (!targetEmail) return '';
     const candidateKeys = [
       INV_SESSION_KEY,
-      'creata_private_kevin_panel_v1',
       'creata_private_kevin_fotos_v1',
       'creata_private_kevin_hist_v1'
     ];
@@ -1124,7 +1149,6 @@
       const targetEmail = normalizeEmail(state.session.correo);
       const candidateKeys = [
         INV_SESSION_KEY,
-        'creata_private_kevin_panel_v1',
         'creata_private_kevin_fotos_v1',
         'creata_private_kevin_hist_v1'
       ];
@@ -2227,7 +2251,7 @@
       <article class="cm-hist-photo-card" data-hist-open-photo="${idx}">
         <div class="cm-img-stage cm-hist-photo-stage">
           ${p.previewUrl
-            ? `<img width="240" height="240" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">`
+            ? `<img width="240" height="240" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
             : '<div class="cm-empty" style="border:none;">—</div>'}
           <span class="creata-img-shield" aria-hidden="true"></span>
         </div>
@@ -2494,7 +2518,7 @@
     bodyEl.innerHTML = `
       <div id="hist_photoCanvasHost" class="cm-img-stage cm-hist-lightbox-stage" style="margin-bottom:10px;">
         ${p.previewUrl
-          ? `<img width="640" height="480" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">`
+          ? `<img width="640" height="480" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
           : '<div class="cm-empty" style="border:none;">—</div>'}
         <span class="creata-img-shield" aria-hidden="true"></span>
       </div>
@@ -2509,11 +2533,17 @@
     modal.classList.remove('cm-hidden');
     if (!_histRestoringCheckpoint) notifyHistBackStatePush('hist_photo_modal');
 
-    // Use canvas rendering via CreataGuard when available (silent protection, #15)
+    // Use canvas rendering via CreataGuard when available (silent protection, #15), with guaranteed img fallback on CORS error
     const canvasHost = $('hist_photoCanvasHost');
     if (canvasHost && p.previewUrl && global.CreataGuard && typeof global.CreataGuard.renderCanvasImage === 'function') {
       try {
-        global.CreataGuard.renderCanvasImage(canvasHost, p.previewUrl, p.nombreProducto);
+        const fallbackMarkup = canvasHost.innerHTML;
+        global.CreataGuard.renderCanvasImage(canvasHost, p.previewUrl, p.nombreProducto, function (reason) {
+          const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
+          if (reasonMsg === 'image_load_error' && canvasHost) {
+            canvasHost.innerHTML = fallbackMarkup;
+          }
+        });
       } catch (e) {}
     }
     applySilentImageProtection(modal);

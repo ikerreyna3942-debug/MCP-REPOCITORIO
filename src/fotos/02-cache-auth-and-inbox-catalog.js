@@ -501,7 +501,7 @@
             }
         } catch (e) {}
 
-        const candidateKeys = [FOTOS_SESSION_KEY, PANEL_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
+        const candidateKeys = [FOTOS_SESSION_KEY, HIST_SESSION_KEY, INV_SESSION_KEY, 'creata_app4_pilot_session_v1'];
         let matchedOwner = false;
         let matchedEmail = OWNER_EMAIL;
         let matchedName = OWNER_DISPLAY_NAME;
@@ -614,14 +614,13 @@
         state.accessKey = '';
         if (typeof window.closePhotoLightbox === 'function') window.closePhotoLightbox();
         if (typeof window.closeFotosInstallModal === 'function') window.closeFotosInstallModal();
-        if (typeof window.closeFotosSplitCotizador === 'function') window.closeFotosSplitCotizador();
         if (_fotosBackNav && typeof _fotosBackNav.resetToBase === 'function') {
             _fotosBackNav.resetToBase();
         }
         try {
             // P0-07: purgar todas las sesiones hermanas y secretos al cerrar sesión
             localStorage.removeItem(FOTOS_SESSION_KEY);
-            localStorage.removeItem(PANEL_SESSION_KEY);
+            localStorage.removeItem('creata_private_kevin_panel_v1');
             localStorage.removeItem(HIST_SESSION_KEY);
             localStorage.removeItem(INV_SESSION_KEY);
             localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -752,7 +751,6 @@
             const payload = JSON.stringify(payloadObj);
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
-                localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
                 localStorage.setItem(INV_SESSION_KEY, payload);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
@@ -818,7 +816,6 @@
             });
             try {
                 localStorage.setItem(FOTOS_SESSION_KEY, payload);
-                localStorage.setItem(PANEL_SESSION_KEY, payload);
                 localStorage.setItem(HIST_SESSION_KEY, payload);
                 localStorage.setItem(INV_SESSION_KEY, payload);
             } catch (e) {}

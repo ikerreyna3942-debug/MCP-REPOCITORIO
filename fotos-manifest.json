@@ -1,7 +1,7 @@
 {
-  "name": "CREATA · App de Fotos y Cotizador",
+  "name": "CREATA · Alta de Fotos",
   "short_name": "Fotos CREATA",
-  "description": "Aplicación instalable para subir, organizar y vincular fotos de productos CREATA por categoría con pantalla dividida.",
+  "description": "Aplicación instalable para subir, organizar y vincular fotos de productos CREATA por categoría.",
   "id": "./fotos-productos.html",
   "start_url": "./fotos-productos.html",
   "scope": "./fotos-productos",

@@ -434,11 +434,10 @@ test('GAS Unified CUENTAS ADMINISTRATIVAS (ZERO legacy store tabs): admins, sing
   assert.equal(ctx.keysEqualNormalized_('MariaNueva2026!', sheetsData['CUENTAS ADMINISTRATIVAS'][5][6]), true, 'Setup safeguard must preserve Maria password validity');
 });
 
-test('Frontend Unified Directory Contracts: inventario-app.js, seguimiento-app.js, fotos-productos-app.js, panel-app.js, historial-app.js', () => {
+test('Frontend Unified Directory Contracts: inventario-app.js, seguimiento-app.js, fotos-productos-app.js, historial-app.js', () => {
   const invJs = fs.readFileSync('inventario-app.js', 'utf8');
   const segJs = fs.readFileSync('seguimiento-app.js', 'utf8');
   const fotosJs = fs.readFileSync('fotos-productos-app.js', 'utf8');
-  const panelJs = fs.readFileSync('panel-app.js', 'utf8');
   const histJs = fs.readFileSync('historial-app.js', 'utf8');
 
   // inventario-app.js: fetchAllAdvisorRowsLiveGviz prefers role-scoped inv_my_directory and only queries CUENTAS ADMINISTRATIVAS + INVITADOS as fallback
@@ -468,11 +467,9 @@ test('Frontend Unified Directory Contracts: inventario-app.js, seguimiento-app.j
   assert.match(segDirBody, /const invTabs = \[\s*\{\s*tab:\s*'CUENTAS ADMINISTRATIVAS',\s*branch:\s*'UNIFIED',\s*range:\s*'A1:Z100'\s*\}\s*\]/);
   assert.match(segDirBody, /UNIFIED_SEG_STORE_COLS/);
 
-  // fotos-productos-app.js, panel-app.js, historial-app.js use CUENTAS ADMINISTRATIVAS without public GViz password fallback or legacy PROYECTOS tab
+  // fotos-productos-app.js and historial-app.js use CUENTAS ADMINISTRATIVAS without public GViz password fallback
   assert.match(fotosJs, /'CUENTAS ADMINISTRATIVAS':\s*'1488878870'/);
   assert.ok(!/fetchSheetRows\('CUENTAS ADMINISTRATIVAS',\s*'A1:Z60'\)/.test(fotosJs), 'fotos-productos-app.js must NOT verify passwords via public GViz (P0-01)');
-  assert.ok(!panelJs.includes("'PROYECTOS'"), 'panel-app.js must NOT reference deleted PROYECTOS tab (P2-11)');
-  assert.match(panelJs, /sheetTab:\s*'CUENTAS ADMINISTRATIVAS'/);
   assert.match(histJs, /isAdmin \? 'CUENTAS ADMINISTRATIVAS'/);
 });
 

@@ -1444,32 +1444,32 @@
             imgEl.style.removeProperty('--opt-ty');
             imgEl.classList.add('hidden');
         }
-        if (photoUrl && !(driveId && failedDrivePhotoIds.has(driveId))) {
+        if (driveId) failedDrivePhotoIds.delete(driveId);
+        if (photoUrl) {
             if (emptyEl) emptyEl.classList.add('hidden');
             setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
-            if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
-                stageEl.innerHTML = '';
-                stageEl.classList.remove('hidden');
-                window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
-                    const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
-                    if (reasonMsg === 'image_load_error') {
-                        if (driveId) failedDrivePhotoIds.add(driveId);
-                        stageEl.innerHTML = '';
-                        stageEl.classList.add('hidden');
-                        setDetailPhotoEnlargeHandler('', '');
-                        if (emptyEl) emptyEl.classList.remove('hidden');
-                    }
-                }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
-            } else if (imgEl) {
+            const attachResilientDetailImg = function (startStep) {
+                if (!imgEl) {
+                    setDetailPhotoEnlargeHandler('', '');
+                    if (emptyEl) emptyEl.classList.remove('hidden');
+                    return;
+                }
                 if (stageEl) {
                     stageEl.innerHTML = '';
                     stageEl.classList.add('hidden');
                 }
                 imgEl.setAttribute('referrerpolicy', 'no-referrer');
-                imgEl.setAttribute('crossorigin', 'anonymous');
+                imgEl.referrerPolicy = 'no-referrer';
+                if (startStep > 0) {
+                    try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                    imgEl.crossOrigin = null;
+                } else {
+                    imgEl.setAttribute('crossorigin', 'anonymous');
+                }
                 imgEl.setAttribute('draggable', 'false');
                 imgEl.setAttribute('data-card-img', '1');
                 imgEl.setAttribute('data-box-ratio', (4 / 3).toFixed(4));
+                imgEl.setAttribute('data-fb-step', String(startStep || 0));
                 if (driveId) imgEl.setAttribute('data-fid', driveId);
                 else if (typeof imgEl.removeAttribute === 'function') imgEl.removeAttribute('data-fid');
                 else imgEl.setAttribute('data-fid', '');
@@ -1479,25 +1479,29 @@
                 imgEl.onload = function () {
                     if (typeof window.__invOnCardImgLoad === 'function') window.__invOnCardImgLoad(imgEl);
                 };
-                imgEl.src = photoUrl;
-                imgEl.classList.remove('hidden');
                 imgEl.onerror = function () {
                     const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
                     const revAmp = driveRev ? ('&v=' + encodeURIComponent(driveRev)) : '';
+                    imgEl.referrerPolicy = 'no-referrer';
+                    try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                    imgEl.crossOrigin = null;
                     if (driveId && step === 0) {
                         imgEl.setAttribute('data-fb-step', '1');
-                        try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                        imgEl.crossOrigin = null;
                         imgEl.src = buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev);
                         return;
                     }
                     if (driveId && step === 1) {
                         imgEl.setAttribute('data-fb-step', '2');
-                        imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000' + revAmp;
+                        imgEl.src = buildDriveLh3Url(encodeURIComponent(driveId), '=w600', driveRev);
                         return;
                     }
                     if (driveId && step === 2) {
                         imgEl.setAttribute('data-fb-step', '3');
+                        imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000' + revAmp;
+                        return;
+                    }
+                    if (driveId && step === 3) {
+                        imgEl.setAttribute('data-fb-step', '4');
                         imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(driveId) + revAmp;
                         return;
                     }
@@ -1507,9 +1511,34 @@
                     setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
+                imgEl.src = (startStep > 0 && driveId)
+                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
+                    : photoUrl;
+                imgEl.classList.remove('hidden');
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
                     window.CreataGuard.protectImages(photoWrapEl);
                 }
+            };
+
+            if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
+                stageEl.innerHTML = '';
+                stageEl.classList.remove('hidden');
+                window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
+                    const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
+                    if (reasonMsg === 'image_load_error') {
+                        stageEl.innerHTML = '';
+                        stageEl.classList.add('hidden');
+                        if (imgEl) {
+                            attachResilientDetailImg(1);
+                        } else {
+                            if (driveId) failedDrivePhotoIds.add(driveId);
+                            setDetailPhotoEnlargeHandler('', '');
+                            if (emptyEl) emptyEl.classList.remove('hidden');
+                        }
+                    }
+                }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
+            } else if (imgEl) {
+                attachResilientDetailImg(0);
             }
         } else {
             setDetailPhotoEnlargeHandler('', '');
@@ -1636,9 +1665,6 @@
         if (specsWrap) specsWrap.classList.toggle('hidden', specRows.length === 0 && !matchedDetailFabric && !matchedDetailWood);
 
         prepareRelatedInStockSection(it, sameSkuRefresh ? relatedStockExpanded : false);
-        if (typeof notifyInvSplitFotosOfSku === 'function' && it && it.s) {
-            notifyInvSplitFotosOfSku(it.s);
-        }
     }
 
     function buildCleanProductSpecRows(it) {

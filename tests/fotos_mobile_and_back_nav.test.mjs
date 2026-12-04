@@ -862,8 +862,8 @@ test('Core Engine: exports CreataBackNav API, self-contained safe-area toast CSS
 
   // replaceIframeUrl: minimal mock fallback sets src attribute
   const minimalFrame = makeMockElement('f3', 'IFRAME');
-  sandbox.window.CreataBackNav.replaceIframeUrl(minimalFrame, './panel.html');
-  assert.equal(minimalFrame.getAttribute('src'), './panel.html');
+  sandbox.window.CreataBackNav.replaceIframeUrl(minimalFrame, './inventario.html');
+  assert.equal(minimalFrame.getAttribute('src'), './inventario.html');
 });
 
 test('Core Engine: Chrome 124+ skippable-entry simulation unwinds 4 consecutive Back taps without premature exit', () => {
@@ -1150,8 +1150,6 @@ test('BN-1: Priority 1 — Photo lightbox (including data: URL) closes first wit
   h.clock.advanceTime(100);
   h.window.selectInboxPhoto('InboxFileDriveId_0001');
   h.clock.advanceTime(100);
-  h.window.toggleSplitCotizadorInFotos();
-  h.clock.advanceTime(100);
   h.window.triggerInstallFotosApp();
   h.clock.advanceTime(100);
   h.window.openPhotoLightbox('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB');
@@ -1164,17 +1162,14 @@ test('BN-1: Priority 1 — Photo lightbox (including data: URL) closes first wit
   assert.equal(h.mockHist.getStats().exitedApp, false);
   // Underlying layers remain active
   assert.equal(h.els.get('fotosInstallModal').classList.contains('hidden'), false);
-  assert.equal(h.els.get('fotosSplitCotizadorDock').classList.contains('hidden'), false);
   assert.equal(h.els.get('selColASku').textContent, 'SKU-SALA-01');
   assert.equal(h.els.get('clearSelectedInboxBtn').classList.contains('hidden'), false);
 });
 
-test('BN-2: Priority 2 — Install modal closes before split dock and selections', () => {
+test('BN-2: Priority 2 — Install modal closes before selections', () => {
   const h = createFotosAppHarness();
 
   h.window.selectSkuProduct('SKU-SALA-01');
-  h.clock.advanceTime(100);
-  h.window.toggleSplitCotizadorInFotos();
   h.clock.advanceTime(100);
   h.window.triggerInstallFotosApp();
   assert.equal(h.els.get('fotosInstallModal').classList.contains('hidden'), false);
@@ -1182,31 +1177,21 @@ test('BN-2: Priority 2 — Install modal closes before split dock and selections
   h.pressHardwareBack();
 
   assert.equal(h.els.get('fotosInstallModal').classList.contains('hidden'), true);
-  assert.equal(h.els.get('fotosSplitCotizadorDock').classList.contains('hidden'), false);
   assert.equal(h.els.get('selColASku').textContent, 'SKU-SALA-01');
   assert.equal(h.mockHist.getStats().exitedApp, false);
 });
 
-test('BN-3: Priority 3 — Split-screen Cotizador dock closes before selection, uses replaceIframeUrl, and toggles mobileQuickSaveBar', () => {
+test('BN-3: Split-screen Cotizador dock is completely removed while mobileQuickSaveBar stays visible for SKU+photo selection', () => {
   const h = createFotosAppHarness();
 
+  assert.equal(typeof h.window.toggleSplitCotizadorInFotos, 'undefined');
+  assert.equal(typeof h.window.closeFotosSplitCotizador, 'undefined');
   h.window.selectSkuProduct('SKU-SALA-01');
   h.clock.advanceTime(100);
   h.window.selectInboxPhoto('InboxFileDriveId_0001');
   h.clock.advanceTime(100);
   assert.equal(h.els.get('mobileQuickSaveBar').classList.contains('hidden'), false);
-
-  h.window.toggleSplitCotizadorInFotos();
-  assert.deepEqual(h.iframeReplaceCalls, ['./inventario.html?embed=1']);
-  assert.equal(h.els.get('fotosSplitCotizadorDock').classList.contains('hidden'), false);
-  assert.equal(h.document.body.classList.contains('fotos-split-active'), true);
-  assert.equal(h.els.get('mobileQuickSaveBar').classList.contains('hidden'), true);
-
-  h.pressHardwareBack();
-
-  assert.equal(h.els.get('fotosSplitCotizadorDock').classList.contains('hidden'), true);
   assert.equal(h.document.body.classList.contains('fotos-split-active'), false);
-  assert.equal(h.els.get('mobileQuickSaveBar').classList.contains('hidden'), false);
   assert.equal(h.els.get('selColASku').textContent, 'SKU-SALA-01');
   assert.equal(h.mockHist.getStats().exitedApp, false);
 });
@@ -1300,7 +1285,7 @@ test('BN-6: Priorities 9-11 — SKU search (blur, no focus), category filter, an
   assert.equal(h.mockHist.getStats().exitedApp, false);
 });
 
-test('BN-7: Full stacked end-to-end 11-layer monotonic unwind under Chrome 124+ skippable-entry simulation', () => {
+test('BN-7: Full stacked end-to-end 10-layer monotonic unwind under Chrome 124+ skippable-entry simulation', () => {
   const h = createFotosAppHarness({ chrome124Skippable: true, innerWidth: 390 });
 
   h.withUserGesture(() => {
@@ -1324,8 +1309,6 @@ test('BN-7: Full stacked end-to-end 11-layer monotonic unwind under Chrome 124+ 
     h.clock.advanceTime(100);
     h.window.selectInboxPhoto('InboxFileDriveId_0001');
     h.clock.advanceTime(100);
-    h.window.toggleSplitCotizadorInFotos();
-    h.clock.advanceTime(100);
     h.window.triggerInstallFotosApp();
     h.clock.advanceTime(100);
     h.window.openPhotoLightbox('https://lh3.googleusercontent.com/d/abc123456789012345=w800');
@@ -1334,7 +1317,6 @@ test('BN-7: Full stacked end-to-end 11-layer monotonic unwind under Chrome 124+ 
   const expectedOrder = [
     'lightbox',
     'install_modal',
-    'split_cotizador',
     'selected_photo',
     'inbox_search',
     'gallery_mode',
@@ -1463,7 +1445,7 @@ test('BN-10: Bounded MAX_DEPTH=12 under 50 mutations + Locked gate Escape safety
   assert.equal(embH.els.get('photoLightbox').classList.contains('hidden'), true);
 });
 
-test('BN-11 (Item 6): CREATA_SPLIT_SELECT_SKU postMessage selects SKU with skipBackSync and emits 0 history.pushState calls', () => {
+test('BN-11 (Item 6): CREATA_SPLIT_PHOTO_SAVED postMessage syncs photo without emitting history.pushState calls', () => {
   const h = createFotosAppHarness();
   const pushesBefore = h.mockHist.getStats().pushCount;
   assert.equal(pushesBefore, 0);
@@ -1471,11 +1453,16 @@ test('BN-11 (Item 6): CREATA_SPLIT_SELECT_SKU postMessage selects SKU with skipB
   h.dispatchWindowEvent({
     type: 'message',
     origin: 'https://ikerreyna3942-debug.github.io',
-    data: { type: 'CREATA_SPLIT_SELECT_SKU', source: 'cotizador', sku: 'SKU-SALA-01' }
+    data: {
+      type: 'CREATA_SPLIT_PHOTO_SAVED',
+      source: 'cotizador',
+      sku: 'SKU-SALA-01',
+      photoUrl: 'https://drive.google.com/file/d/PeerSaved123/view?usp=sharing',
+      fileId: 'PeerSaved123'
+    }
   });
 
-  assert.equal(h.els.get('selColASku').textContent, 'SKU-SALA-01', 'postMessage must still select target SKU');
-  assert.equal(h.mockHist.getStats().pushCount, 0, 'CREATA_SPLIT_SELECT_SKU postMessage MUST emit 0 history.pushState calls');
+  assert.equal(h.mockHist.getStats().pushCount, 0, 'CREATA_SPLIT_PHOTO_SAVED postMessage MUST emit 0 history.pushState calls');
 });
 
 test('BN-12 (Item 9): uploadLocalFilesToSubir syncs selected_photo back-nav depth once even without suggested SKU', () => {
@@ -1589,12 +1576,12 @@ test('UX-3: Mobile touch targets >= 44px, 1024px jump-bar parity (Item 5), 768px
   assert.ok(!/class="hdr-btn[^"]*"\s+style="height:(?:24|28|30)px/.test(FOTOS_APP_SRC), 'Dynamic JS .hdr-btn elements must use semantic classes instead of inline height locks');
 });
 
-test('UX-4: 100dvh, overflow-x: clip, hover guard, split selector fix, and ZERO undefined CSS custom properties', () => {
+test('UX-4: 100dvh, overflow-x: clip, hover guard, split CSS removed, and ZERO undefined CSS custom properties', () => {
   assert.match(FOTOS_CSS_SRC, /min-height:\s*100dvh/);
   assert.match(FOTOS_CSS_SRC, /overflow-x:\s*clip/);
   assert.match(FOTOS_CSS_SRC, /touch-action:\s*manipulation/);
   assert.match(FOTOS_CSS_SRC, /@media\s*\(\s*hover:\s*hover\s*\)/);
-  assert.match(FOTOS_CSS_SRC, /body\.fotos-split-active:not\(\.fotos-split-vertical\)\s+\.workbench-grid/);
+  assert.ok(!/\.fotos-split-/.test(FOTOS_CSS_SRC), 'Removed .fotos-split-* CSS rules must not remain');
   assert.match(FOTOS_CSS_SRC, /\.lightbox-backdrop\s*\{[^}]*z-index:\s*1200/);
 
   // Extract all :root defined custom properties
@@ -1623,13 +1610,13 @@ test('UX-5: Mobile inputs & selects enforce font-size: 16px (anti-iOS auto-zoom)
   assert.ok(!/<(?:input|select)\b[^>]*style=["'][^"']*font-size/i.test(FOTOS_HTML_SRC));
 });
 
-test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?v=3, back-nav?v=2) & fotos-sw.js VM lifecycle', async () => {
-  assert.match(FOTOS_HTML_SRC, /fotos-manifest\.json\?v=3/);
-  assert.match(FOTOS_HTML_SRC, /fotos-productos-styles\.css\?v=30/);
+test('UX-6: Cache version consistency (v33/img-v33, CSS?v=31, JS?v=41, manifest?v=4, back-nav?v=2) & fotos-sw.js VM lifecycle', async () => {
+  assert.match(FOTOS_HTML_SRC, /fotos-manifest\.json\?v=4/);
+  assert.match(FOTOS_HTML_SRC, /fotos-productos-styles\.css\?v=31/);
   assert.match(FOTOS_HTML_SRC, /creata-back-nav\.js\?v=2/);
-  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=40/);
-  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]v32['"]/);
-  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]img-v32['"]/);
+  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=41/);
+  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]v33['"]/);
+  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]img-v33['"]/);
   assert.match(FOTOS_APP_SRC, /register\(['"]\.\/fotos-sw\.js['"],\s*\{\s*scope:\s*['"]\.\/fotos-productos['"](?:,\s*updateViaCache:\s*['"]none['"])?\s*\}/);
 
   // Execute fotos-sw.js inside node:vm
@@ -1693,6 +1680,8 @@ test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?
     'creata-fotos-app-img-v31',
     'creata-fotos-app-v32',
     'creata-fotos-app-img-v32',
+    'creata-fotos-app-v33',
+    'creata-fotos-app-img-v33',
     'creata-inventario-v1'
   ];
 
@@ -1730,7 +1719,7 @@ test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?
   };
   vm.runInNewContext(FOTOS_SW_SRC, swSandbox, { filename: 'fotos-sw.js' });
 
-  // Activate evicts v5..v31 while preserving v32, img-v32, and sibling app caches
+  // Activate evicts v5..v32 while preserving v33, img-v33, and sibling app caches
   let activatePromise;
   listeners.activate({ waitUntil: (p) => { activatePromise = p; } });
   await activatePromise;
@@ -1757,6 +1746,7 @@ test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?
     'creata-fotos-app-img-v29',
     'creata-fotos-app-img-v30',
     'creata-fotos-app-img-v31',
+    'creata-fotos-app-img-v32',
     'creata-fotos-app-img-v5',
     'creata-fotos-app-img-v6',
     'creata-fotos-app-img-v7',
@@ -1784,6 +1774,7 @@ test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?
     'creata-fotos-app-v29',
     'creata-fotos-app-v30',
     'creata-fotos-app-v31',
+    'creata-fotos-app-v32',
     'creata-fotos-app-v5',
     'creata-fotos-app-v6',
     'creata-fotos-app-v7',
@@ -1808,11 +1799,11 @@ test('UX-6: Cache version consistency (v32/img-v32, CSS?v=30, JS?v=40, manifest?
 
   assert.equal(await checkFetch('https://script.google.com/macros/s/ABC/exec', 'GET'), false);
   assert.equal(await checkFetch('https://script.google.com/macros/s/ABC/exec', 'POST'), false);
-  assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos-app.js?v=40', 'POST'), false);
+  assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos-app.js?v=41', 'POST'), false);
   assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/creata-back-nav.js?v=2', 'GET'), true);
   assert.equal(await checkFetch('https://lh3.googleusercontent.com/d/abc12345=w400', 'GET'), true);
-  assert.ok(openedCaches.includes('creata-fotos-app-img-v32'));
-  assert.ok(openedCaches.includes('creata-fotos-app-v32'));
+  assert.ok(openedCaches.includes('creata-fotos-app-img-v33'));
+  assert.ok(openedCaches.includes('creata-fotos-app-v33'));
 });
 
 test('UX-6d: Compact editorial studio redesign (body.fotos-studio-v2): non-overlapping SKU flex rows, 1-col mobile grid <=1024px, 4-col mode switcher, and balanced CSS braces', () => {
@@ -1832,8 +1823,9 @@ test('UX-6d: Compact editorial studio redesign (body.fotos-studio-v2): non-overl
 });
 
 test('UX-6b: Streamlined Fotos UI (100% live without manual refresh buttons, recent uploads reuse strip, clear selection, auto-dest pill, repair button, offline status bar, and intact product DOM IDs)', () => {
-  // Desktop-only controls hidden on mobile <=640px via hide-on-xs
-  assert.match(FOTOS_HTML_SRC, /id="btnSplitWithCotizador"[^>]*class="[^"]*hide-on-xs/);
+  // Split button removed; Cotizador header link stays visible even inside app-creata.html embed
+  assert.ok(!FOTOS_HTML_SRC.includes('btnSplitWithCotizador'), 'Removed #btnSplitWithCotizador must not exist');
+  assert.match(FOTOS_HTML_SRC, /<a id="hdrCotizadorLink" class="hdr-btn" href="\.\/inventario\.html" onclick="event\.preventDefault\(\); goToCotizadorFromFotosLogo\(\);">Cotizador<\/a>/);
 
   // Concise labels & streamlined buttons requested by user (no bottom history, no manual refresh buttons)
   assert.match(FOTOS_HTML_SRC, /<h1>Fotos<\/h1>/);

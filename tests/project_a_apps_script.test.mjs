@@ -576,7 +576,7 @@ test('Project A Performance & Timeout Fix: listSubirInboxFilesInternal_ memoizes
   assert.match(fotosAppSrc, /const inboxTimeoutMs\s*=\s*75000;/, 'fotos_subir_list timeout must be raised to 75s to prevent aborting large Drive folders');
   assert.match(fotosAppSrc, /const needLoadedNames\s*=\s*Boolean\(/, 'Silent polls must evaluate conditional includeLoadedNames with rev sync');
   assert.match(fotosAppSrc, /_inboxConsecutiveSyncFails\+\+;\s*setFotosLiveStatus\('offline',\s*'Reconectando'\);/, 'Inbox timeout must surface Reconectando status instead of silently staying En vivo');
-  assert.ok(fotosHtmlSrc.includes('./fotos-productos-app.js?v=40'), 'fotos-productos.html must load fotos-productos-app.js?v=40');
+  assert.ok(fotosHtmlSrc.includes('./fotos-productos-app.js?v=41'), 'fotos-productos.html must load fotos-productos-app.js?v=41');
   assert.ok(docAnipa && fotosGen && fotosProy);
 });
 

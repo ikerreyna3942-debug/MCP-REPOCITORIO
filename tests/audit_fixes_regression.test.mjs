@@ -101,25 +101,14 @@ test('Project A Apps Script: ERP sync uses CacheService lease (never ScriptLock)
   assert.match(quoteFn, /safeSheetCellText_\(/);
 });
 
-test('Project B Apps Script: HEIC support, safe ScriptLock, TELAS cache invalidation, and FOTOS NORMALIZADAS fallback when SKU is missing from DATOS GENERAL', () => {
-  const gsB = readRepo('AppsScript_Prompts_Odoo.gs');
-  new vm.Script(gsB, { filename: 'AppsScript_Prompts_Odoo.gs' });
-
-  assert.match(gsB, /'image\/heic':\s*'heic'/);
-  assert.match(gsB, /'image\/heif':\s*'heif'/);
-  assert.ok(!/lock\.waitLock\(25000\)/.test(gsB), 'All bare lock.waitLock(25000) calls must be replaced with acquirePromptsScriptLockSafe_');
-
-  const directFn = extractFunctionSource(gsB, 'handleOdooDirectUploadAndRegister_');
-  assert.match(directFn, /PROMPTS_MATERIALS_CACHE_KEY_/, 'Uploading to TELAS must invalidate materials cache');
-  assert.match(directFn, /updateDatosGeneral:\s*false/, 'Must fallback to FOTOS NORMALIZADAS when SKU is missing in DATOS GENERAL');
-  assert.match(directFn, /promptsPin/, 'Must forward promptsPin alias to handleOdooRegisterFoto_');
+test('Project B Apps Script migrated out of MCP-REPOCITORIO (M4 separation)', () => {
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'AppsScript_Prompts_Odoo.gs')), false, 'AppsScript_Prompts_Odoo.gs must be migrated to BUENA-ESPERO');
 });
 
-test('Cotizador, Historial & Panel fixes: no password self-lockout, ev.key guard, btnSend restore, override re-index, GUESTS filter, dual Render origins', () => {
+test('Cotizador & Historial fixes: no password self-lockout, ev.key guard, btnSend restore, override re-index, GUESTS filter', () => {
   const invJs = readRepo('inventario-app.js');
   const invHtml = readRepo('inventario.html');
   const histJs = readRepo('historial-app.js');
-  const panelJs = readRepo('panel-app.js');
 
   assert.ok(!/pMap\[activeAdvisorSession\.correo\]\s*=\s*\{\s*newKey:\s*newPass/.test(invJs), 'inventario-app.js must NOT persist plaintext passwords in localStorage (SEC-01)');
   assert.match(invJs, /purgeLegacySyncedPendingKeys\(\)/);
@@ -137,7 +126,6 @@ test('Cotizador, Historial & Panel fixes: no password self-lockout, ev.key guard
 
   const guestMatches = histJs.match(/presenceFilter === 'GUESTS'/g) || [];
   assert.ok(guestMatches.length >= 2, 'historial-app.js must allow GUESTS in both presenceFilter whitelists');
-  assert.match(panelJs, /https:\/\/script\.google\.com/);
 });
 
 test('Fotos SW & App fixes: opaque lh3.googleusercontent.com images cache properly, rollback on visual error, 80-batch repair cap', async () => {
@@ -686,11 +674,12 @@ test('Turn 6 — Strict Single-Source-of-Truth from CONTROL DE PRODUCTOS PRESENT
   assert.notEqual(bySku.get('ARMMAR2PKECO')._singleTitle, bySku.get('ARMMAR3PKECO')._singleTitle);
 });
 
-test('Turn 8 — Deprecated prompts.html & suite/ removed; Cotizador, Fotos, and Panel cleanly route Prompts IA to official https://buena-espero.onrender.com/ with zero dead links', () => {
+test('Turn 8 / M2 — Deprecated prompts.html, suite/, and panel.* removed with zero dead links in Cotizador & Fotos', () => {
   const removedFiles = [
     'prompts.html', 'prompts-app.js', 'prompts-studio-v8.js', 'prompts-styles.css', 'prompts-sw.js',
     'prompts-manifest.json', 'prompts-icon-192.png', 'prompts-icon-512.png', 'prompts-apple-icon.png',
-    'suite/index.html', 'suite/manifest.json', 'suite/sw.js', 'suite/icon-192.png', 'suite/icon-512.png', 'suite/apple-icon.png'
+    'suite/index.html', 'suite/manifest.json', 'suite/sw.js', 'suite/icon-192.png', 'suite/icon-512.png', 'suite/apple-icon.png',
+    'panel.html', 'panel-app.js', 'panel-styles.css', 'panel-manifest.json', 'panel-sw.js'
   ];
   for (const rel of removedFiles) {
     assert.equal(fs.existsSync(path.join(REPO_ROOT, rel)), false, `Removed file must not exist: ${rel}`);
@@ -698,28 +687,20 @@ test('Turn 8 — Deprecated prompts.html & suite/ removed; Cotizador, Fotos, and
 
   const invJs = readRepo('inventario-app.js');
   const fotosJs = readRepo('fotos-productos-app.js');
-  const panelJs = readRepo('panel-app.js');
-  const panelHtml = readRepo('panel.html');
-  const panelManifest = readRepo('panel-manifest.json');
 
   for (const [label, src] of [
     ['inventario-app.js', invJs],
-    ['fotos-productos-app.js', fotosJs],
-    ['panel-app.js', panelJs],
-    ['panel.html', panelHtml],
-    ['panel-manifest.json', panelManifest]
+    ['fotos-productos-app.js', fotosJs]
   ]) {
     assert.ok(!src.includes('prompts.html'), `${label} must have zero dead links to prompts.html`);
     assert.ok(!src.includes('./suite/'), `${label} must have zero dead links to ./suite/`);
+    assert.ok(!src.includes('panel.html'), `${label} must have zero dead links to panel.html`);
   }
 
   const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
-  assert.ok(invJs.includes(PROMPTS_GAS_URL));
-  assert.ok(invJs.includes("window.open(promptsUrl"));
-  assert.ok(invJs.includes("window.open('./panel.html'"));
-  assert.ok(fotosJs.includes(PROMPTS_GAS_URL));
-  assert.ok(panelJs.includes(PROMPTS_GAS_URL));
-  assert.ok(panelJs.includes('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/panel.html'));
+  assert.ok(!invJs.includes(PROMPTS_GAS_URL));
+  assert.ok(!fotosJs.includes(PROMPTS_GAS_URL));
+  assert.ok(invJs.includes('window.openFotosAppFromCotizador'));
 });
 
 test('Turn 9 — SALA ASHA classifies as FUTONES & SOFÁ CAMAS (SOFÁ CAMA ASHA) and manual _INV_PRODUCT_OVERRIDES category edits are honored immediately', () => {

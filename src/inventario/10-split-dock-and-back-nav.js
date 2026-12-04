@@ -1,207 +1,18 @@
     // =========================================================================
-    // PANTALLA DIVIDIDA REDIMENSIONABLE: COTIZADOR + APP DE SUBIR FOTOS
+    // NAVEGACIÓN DIRECTA A ALTA DE FOTOS
     // =========================================================================
-    const INV_SPLIT_PCT_STORAGE = 'creata_unified_split_pct_v1';
-    const INV_SPLIT_AXIS_STORAGE = 'creata_unified_split_axis_v1';
-    let _invSplitActive = false;
-    let _invSplitPct = 50;
-    let _invSplitVertical = false;
-    let _invSplitTarget = 'fotos';
-
-    function getInvSplitTargetUrl(target) {
-        return target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './fotos-productos.html?embed=1';
-    }
-
-    function loadInvSplitPrefs() {
+    window.openFotosAppFromCotizador = function () {
+        if (!isFotosAppOwner()) return;
+        let isEmbed = false;
         try {
-            const savedPct = parseFloat(localStorage.getItem(INV_SPLIT_PCT_STORAGE) || '');
-            if (Number.isFinite(savedPct) && savedPct >= 20 && savedPct <= 80) {
-                _invSplitPct = Math.round(savedPct);
-            } else {
-                _invSplitPct = 50;
-            }
-            const savedAxis = localStorage.getItem(INV_SPLIT_AXIS_STORAGE) || '';
-            if (savedAxis === 'vertical' || savedAxis === 'horizontal') {
-                _invSplitVertical = savedAxis === 'vertical';
-            } else {
-                _invSplitVertical = window.innerWidth < 768;
-            }
-        } catch (e) {
-            _invSplitPct = 50;
-            _invSplitVertical = window.innerWidth < 768;
-        }
-    }
-
-    function applyInvSplitDomState() {
-        const dock = document.getElementById('invSplitFotosDock');
-        const badge = document.getElementById('invSplitRatioBadge');
-        const fabLbl = document.getElementById('fabSplitFotosBtnLabel');
-        const frame = document.getElementById('invSplitFotosFrame');
-        const btnFotos = document.getElementById('btnInvSplitTargetFotos');
-        const btnPrompts = document.getElementById('btnInvSplitTargetPrompts');
-
-        document.body.classList.toggle('inv-split-active', _invSplitActive);
-        document.body.classList.toggle('inv-split-vertical', _invSplitActive && _invSplitVertical);
-        document.documentElement.style.setProperty('--inv-split-pct', _invSplitPct + '%');
-        document.body.style.setProperty('--inv-split-pct', _invSplitPct + '%');
-
-        if (dock) dock.classList.toggle('hidden', !_invSplitActive);
-        if (fabLbl) {
-            fabLbl.textContent = _invSplitActive ? 'Cerrar Pantalla Dividida' : 'Dividir: Cotizador + Fotos';
-        }
-        if (badge) {
-            badge.textContent = _invSplitPct + '% / ' + (100 - _invSplitPct) + '%';
-        }
-        if (btnFotos) btnFotos.classList.toggle('active', _invSplitTarget !== 'prompts');
-        if (btnPrompts) btnPrompts.classList.toggle('active', _invSplitTarget === 'prompts');
-        if (_invSplitActive && frame) {
-            const targetUrl = getInvSplitTargetUrl(_invSplitTarget);
-            const loadedSrc = (frame.dataset && frame.dataset.loadedSrc) || frame.getAttribute('src') || '';
-            if (!loadedSrc || loadedSrc === 'about:blank' || loadedSrc !== targetUrl) {
-                if (typeof frame.setAttribute === 'function') {
-                    frame.setAttribute('title', _invSplitTarget === 'prompts' ? 'Generador de Prompts IA' : 'App de Subir Fotos por Categoría');
-                }
-                if (window.CreataBackNav && typeof window.CreataBackNav.replaceIframeUrl === 'function') {
-                    window.CreataBackNav.replaceIframeUrl(frame, targetUrl);
-                } else {
-                    try {
-                        if (frame.contentWindow && frame.contentWindow.location && typeof frame.contentWindow.location.replace === 'function') {
-                            frame.contentWindow.location.replace(targetUrl);
-                        } else {
-                            frame.setAttribute('src', targetUrl);
-                        }
-                    } catch (eFrame) {
-                        frame.setAttribute('src', targetUrl);
-                    }
-                }
-                try {
-                    if (frame.dataset) frame.dataset.loadedSrc = targetUrl;
-                } catch (eDs) {}
-            }
-        }
-    }
-
-    let _suppressInvPeerSkuNotifyOnce = false;
-
-    function notifyInvSplitFotosOfSku(skuRaw) {
-        if (_suppressInvPeerSkuNotifyOnce) {
-            _suppressInvPeerSkuNotifyOnce = false;
-            return;
-        }
-        if (!skuRaw) return;
-        const isEmbeddedInParent = !!(typeof window !== 'undefined' && window.parent && window.parent !== window);
-        if (!_invSplitActive && !isEmbeddedInParent) return;
-
-        const targetSku = cleanStr(skuRaw).toUpperCase();
-        const it = bySkuMap.get(targetSku) || null;
-        const msg = {
-            type: 'CREATA_SPLIT_SELECT_SKU',
-            sku: targetSku,
-            source: 'cotizador',
-            meta: it ? {
-                n: it.n || '',
-                c: it.c || it._cat || '',
-                tp: it.tp || '',
-                mo: it.mo || '',
-                vr: it.vr || '',
-                m: it.m || '',
-                st: Array.isArray(it.st) ? it.st.slice() : null,
-                pr: it.pr || '',
-                fe: it.fe || '',
-                f: it.f || ''
-            } : null
-        };
-
-        try {
-            if (_invSplitActive && _invSplitTarget === 'fotos') {
-                const frame = document.getElementById('invSplitFotosFrame');
-                if (frame && frame.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
-                    frame.contentWindow.postMessage(msg, '*');
-                }
-            }
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            isEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
         } catch (e) {}
-
-        try {
-            if (isEmbeddedInParent && typeof window.parent.postMessage === 'function') {
-                window.parent.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-    }
-
-    window.setInvSplitTarget = function (target) {
-        if (!isFotosAppOwner()) {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-            return;
-        }
-        const nextTarget = target === 'prompts' ? 'prompts' : 'fotos';
-        _invSplitTarget = nextTarget;
-        if (!_invSplitActive) {
-            loadInvSplitPrefs();
-            _invSplitActive = true;
-            applyInvSplitDomState();
-            notifyInvBackStatePush('split_fotos_dock');
-        } else {
-            applyInvSplitDomState();
-        }
-        if (_invSplitTarget === 'fotos' && currentDetailItem && currentDetailItem.s) {
-            setTimeout(() => notifyInvSplitFotosOfSku(currentDetailItem.s), 450);
-        }
-    };
-
-    window.openPromptsFromCotizador = function () {
-        if (!isEffectiveAdminSession() || !hasAdminPerm('promptsIa')) return;
-        const promptsUrl = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
-        const opened = window.open(promptsUrl, '_blank', 'noopener');
-        if (!opened) window.location.href = promptsUrl;
-    };
-
-    window.openPanelFromCotizador = function () {
-        if (!isEffectiveAdminSession() || !hasAdminPerm('panelSuite')) return;
-        const opened = window.open('./panel.html', '_blank', 'noopener');
-        if (!opened) window.location.href = './panel.html';
-    };
-
-    window.setInvSplitPreset = function (pctVal) {
-        const p = Math.max(20, Math.min(80, Math.round(Number(pctVal) || 50)));
-        _invSplitPct = p;
-        try { localStorage.setItem(INV_SPLIT_PCT_STORAGE, String(p)); } catch (e) {}
-        applyInvSplitDomState();
-    };
-
-    window.toggleInvSplitAxis = function () {
-        _invSplitVertical = !_invSplitVertical;
-        try { localStorage.setItem(INV_SPLIT_AXIS_STORAGE, _invSplitVertical ? 'vertical' : 'horizontal'); } catch (e) {}
-        applyInvSplitDomState();
-    };
-
-    window.closeInvSplitFotosDock = function () {
-        _invSplitActive = false;
-        applyInvSplitDomState();
-    };
-
-    window.toggleInvSplitFotosDock = function () {
-        if (!isFotosAppOwner()) {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-            return;
-        }
-        if (!_invSplitActive) {
-            loadInvSplitPrefs();
-            _invSplitActive = true;
-            applyInvSplitDomState();
-            notifyInvBackStatePush('split_fotos_dock');
-            if (_invSplitTarget === 'fotos' && currentDetailItem && currentDetailItem.s) {
-                setTimeout(() => notifyInvSplitFotosOfSku(currentDetailItem.s), 450);
-            }
-        } else {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-        }
+        window.location.href = isEmbed ? './fotos-productos.html?embed=1' : './fotos-productos.html';
     };
 
     // =========================================================================
-    // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API — 17 NIVELES)
+    // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API)
     // =========================================================================
     let _invBackNav = null;
     let _invPrevSearchNonEmpty = false;
@@ -522,16 +333,6 @@
                     undo: function () { window.closeProductDetail(); },
                     escapeAllowed: true
                 },
-                // Priority 13: Split-Screen Fotos Dock (z-index: 65)
-                {
-                    id: 'split_fotos_dock',
-                    isActive: function () {
-                        return Boolean(_invSplitActive || isElVisibleById('invSplitFotosDock'));
-                    },
-                    undo: function () { window.closeInvSplitFotosDock(); },
-                    escapeAllowed: true,
-                    toast: 'Pantalla dividida cerrada'
-                },
                 // Priority 14: Seguimiento Module View Unwind (search -> filters -> close module)
                 {
                     id: 'seg_view',
@@ -638,63 +439,6 @@
         return { handled: false, blocked: false, stepId: null, toast: '', source: o.source || 'manual' };
     };
 
-    function bindInvSplitResizerDrag() {
-        const bar = document.getElementById('invSplitResizerBar');
-        if (!bar) return;
-
-        let dragging = false;
-
-        const updateFromPointer = (clientX, clientY) => {
-            if (!dragging || !_invSplitActive) return;
-            const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-            const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
-            const rawPct = _invSplitVertical ? ((clientY / vh) * 100) : ((clientX / vw) * 100);
-            const clamped = Math.max(20, Math.min(80, Math.round(rawPct)));
-            _invSplitPct = clamped;
-            document.documentElement.style.setProperty('--inv-split-pct', clamped + '%');
-            document.body.style.setProperty('--inv-split-pct', clamped + '%');
-            const badge = document.getElementById('invSplitRatioBadge');
-            if (badge) badge.textContent = clamped + '% / ' + (100 - clamped) + '%';
-        };
-
-        const stopDrag = () => {
-            if (!dragging) return;
-            dragging = false;
-            document.body.classList.remove('inv-split-dragging');
-            try { localStorage.setItem(INV_SPLIT_PCT_STORAGE, String(_invSplitPct)); } catch (e) {}
-        };
-
-        bar.addEventListener('mousedown', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.inv-split-presets')) return;
-            dragging = true;
-            document.body.classList.add('inv-split-dragging');
-            ev.preventDefault();
-        });
-
-        window.addEventListener('mousemove', (ev) => {
-            if (!dragging) return;
-            updateFromPointer(ev.clientX, ev.clientY);
-        });
-
-        window.addEventListener('mouseup', stopDrag);
-
-        bar.addEventListener('touchstart', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.inv-split-presets')) return;
-            if (!ev.touches || !ev.touches.length) return;
-            dragging = true;
-            document.body.classList.add('inv-split-dragging');
-        }, { passive: true });
-
-        window.addEventListener('touchmove', (ev) => {
-            if (!dragging || !ev.touches || !ev.touches.length) return;
-            const t = ev.touches[0];
-            updateFromPointer(t.clientX, t.clientY);
-        }, { passive: true });
-
-        window.addEventListener('touchend', stopDrag);
-        window.addEventListener('touchcancel', stopDrag);
-    }
-
     function applyRealtimePhotoUpdateInCotizador(skuRaw, rawPhotoUrl, rawFileId) {
         const targetSku = cleanStr(skuRaw).toUpperCase();
         if (!targetSku) return false;
@@ -734,9 +478,7 @@
             if (currentDetailItem && cleanStr(currentDetailItem.s).toUpperCase() === targetSku) {
                 const crumbEl = document.getElementById('detGroupCrumb');
                 const crumbVisible = !!(crumbEl && !crumbEl.classList.contains('hidden'));
-                _suppressInvPeerSkuNotifyOnce = true;
                 renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
-                _suppressInvPeerSkuNotifyOnce = false;
             } else if (currentGroup && Array.isArray(currentGroup.items) && currentGroup.items.some(function (x) { return cleanStr(x && x.s).toUpperCase() === targetSku; })) {
                 const varStep = document.getElementById('detVariantsStep');
                 if (varStep && !varStep.classList.contains('hidden') && typeof renderGroupVariantsStep === 'function') {
@@ -749,10 +491,6 @@
 
     function handleIncomingFotosPeerMessageInCotizador(d) {
         if (!d || typeof d !== 'object') return;
-        if (d.type === 'CREATA_SPLIT_TOGGLE_FROM_CHILD') {
-            window.closeInvSplitFotosDock();
-            return;
-        }
         if (d.type === 'CREATA_SPLIT_PHOTO_SAVED' && d.sku) {
             const nextUrl = d.deleted ? '' : (d.photoUrl || '');
             applyRealtimePhotoUpdateInCotizador(d.sku, nextUrl, d.fileId || '');
@@ -780,23 +518,9 @@
             rerenderCatalogAfterOverrideChange();
             return;
         }
-        if (d.type === 'CREATA_SPLIT_SELECT_SKU' && d.source === 'fotos' && d.sku) {
-            const targetSku = cleanStr(d.sku).toUpperCase();
-            if (!targetSku || !bySkuMap.has(targetSku)) return;
-            const detailModal = document.getElementById('productDetailModal');
-            const detailAlreadyOpen = !!(detailModal && detailModal.classList.contains('open'));
-            if (d.openDetail || detailAlreadyOpen) {
-                if (!currentDetailItem || cleanStr(currentDetailItem.s).toUpperCase() !== targetSku) {
-                    _suppressInvPeerSkuNotifyOnce = true;
-                    window.openProductDetail(targetSku, false, true);
-                    _suppressInvPeerSkuNotifyOnce = false;
-                }
-            }
-        }
     }
 
     if (typeof window !== 'undefined') {
-        bindInvSplitResizerDrag();
 
         // P0-08: Delegación segura de clics/cambios para elementos renderizados dinámicamente (sin onclick inline interpolado)
         if (typeof document !== 'undefined' && document.addEventListener) {
@@ -836,64 +560,14 @@
             });
         }
 
-        // P1-20 / P1-28: Validar ev.origin en postMessage + puente de portapapeles PNG para Prompts IA embebido
-        window.addEventListener('message', async function (ev) {
+        // P1-20: Validar ev.origin en postMessage para mensajes del mismo origen (sincronización entre módulos)
+        window.addEventListener('message', function (ev) {
             if (!ev) return;
             const curOrigin = (window.location && window.location.origin) || '';
             const isSameOrigin = (ev.origin === curOrigin) || (!ev.origin && window.location && window.location.protocol === 'file:');
-            const isPromptsOrigin = ev.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(ev.origin || '');
-            if (!isSameOrigin && !isPromptsOrigin) return;
+            if (!isSameOrigin) return;
             const data = ev.data;
             if (!data || typeof data !== 'object') return;
-            if (isPromptsOrigin) {
-                if (data.type === 'CREATA_PROMPTS_COPY_IMAGE') {
-                    const reqId = String(data.requestId || '');
-                    const rawUri = (typeof data.dataUri === 'string' && data.dataUri.trim())
-                        ? data.dataUri
-                        : (typeof data.dataUrl === 'string' ? data.dataUrl : '');
-                    const dataUri = rawUri.trim();
-                    let ok = false;
-                    if (/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(dataUri)) {
-                        try {
-                            let pngBlob = null;
-                            if (dataUri.indexOf('data:image/png;base64,') === 0) {
-                                const bin = atob(dataUri.slice('data:image/png;base64,'.length).replace(/\s+/g, ''));
-                                const bytes = new Uint8Array(bin.length);
-                                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                                pngBlob = new Blob([bytes], { type: 'image/png' });
-                            } else if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
-                                pngBlob = await new Promise(function (resolve, reject) {
-                                    const img = new Image();
-                                    img.onload = function () {
-                                        try {
-                                            const c = document.createElement('canvas');
-                                            c.width = img.naturalWidth || img.width || 1;
-                                            c.height = img.naturalHeight || img.height || 1;
-                                            const ctx = c.getContext('2d');
-                                            ctx.drawImage(img, 0, 0);
-                                            c.toBlob(function (b) { return b ? resolve(b) : reject(new Error('toBlob')); }, 'image/png');
-                                        } catch (eC) { reject(eC); }
-                                    };
-                                    img.onerror = function () { reject(new Error('img')); };
-                                    img.src = dataUri;
-                                });
-                            }
-                            if (pngBlob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
-                                await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
-                                ok = true;
-                            }
-                        } catch (eClip) {
-                            ok = false;
-                        }
-                    }
-                    try {
-                        if (ev.source && typeof ev.source.postMessage === 'function') {
-                            ev.source.postMessage({ type: 'CREATA_PROMPTS_COPY_IMAGE_RESULT', ok: ok, requestId: reqId }, ev.origin);
-                        }
-                    } catch (eReply) {}
-                }
-                return;
-            }
             handleIncomingFotosPeerMessageInCotizador(data);
         });
 
@@ -932,19 +606,8 @@
                 if (detailModal && detailModal.classList.contains('open') && currentDetailItem) {
                     const crumbEl = document.getElementById('detGroupCrumb');
                     const crumbVisible = !!(crumbEl && !crumbEl.classList.contains('hidden'));
-                    _suppressInvPeerSkuNotifyOnce = true;
                     renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
-                    _suppressInvPeerSkuNotifyOnce = false;
                 }
             }
         });
-
-        try {
-            const urlParams = new URLSearchParams(window.location.search || '');
-            if (urlParams.get('splitFotos') === '1' && isFotosAppOwner()) {
-                loadInvSplitPrefs();
-                _invSplitActive = true;
-                applyInvSplitDomState();
-            }
-        } catch (eParam) {}
     }

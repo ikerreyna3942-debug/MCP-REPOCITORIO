@@ -337,7 +337,7 @@
     if (APP_STATE.user) APP_STATE.user.authToken = tok;
     const targetEmail = normalizeEmail((APP_STATE.user && APP_STATE.user.correo) || '');
     if (!targetEmail) return;
-    const keys = [INV_SESSION_KEY, 'creata_private_kevin_panel_v1', 'creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1'];
+    const keys = [INV_SESSION_KEY, 'creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1'];
     for (let i = 0; i < keys.length; i++) {
       const obj = readJsonStorage(keys[i], null);
       if (obj && normalizeEmail(obj.correo) === targetEmail) {

@@ -189,7 +189,7 @@ test('P0-01: Salted SHA-256 hashing, private AUTH_SPREADSHEET_ID migration, cons
   assert.equal(sessRes.ok, true, 'Authenticated POST actions must resolve users from private auth workbook after public tabs are deleted');
 
   // 4) Zero public GViz plaintext password fallback across frontends
-  for (const rel of ['panel-app.js', 'fotos-productos-app.js', 'inventario-app.js']) {
+  for (const rel of ['fotos-productos-app.js', 'inventario-app.js']) {
     const src = readRepo(rel);
     assert.ok(!/checkKeyMatch\([^)]*tempKey/.test(src), `${rel} must not verify passwords client-side against GViz`);
   }
@@ -223,7 +223,7 @@ test('P0-02: creata-cloud.js ignores URL query overrides (?webapp/?api/?pin/?gem
   }
   assert.match(cloudSrc, /headers=1/, 'P1-16: gvizJsonpQuery must append &headers=1 on non-_CREATA_CONFIG sheets');
 
-  for (const rel of ['panel-app.js', 'fotos-productos-app.js', 'inventario-app.js', 'seguimiento-app.js', 'historial-app.js']) {
+  for (const rel of ['fotos-productos-app.js', 'inventario-app.js', 'seguimiento-app.js', 'historial-app.js']) {
     const src = readRepo(rel);
     assert.match(src, /CANONICAL_WEBAPP_URL/, `${rel} must define and use CANONICAL_WEBAPP_URL`);
   }
@@ -441,10 +441,9 @@ test('P1-04, P1-08, P1-09: Subir foto permission check, equipoInvitados presence
   assert.equal(lastRow[5], '\'=HYPERLINK("http://evil")', 'Client cell formula must be sanitized');
 });
 
-test('P1-02, P1-17, P1-18, P1-22, P1-23, P1-24: Internal _skipLock blocked externally, advisor match scoring, WCF token scope, unitList ignored, Parche safe cache getters, Prompts PIN rate-limit & fullScan auth', () => {
+test('P1-02, P1-17, P1-18, P1-22, P1-23, M4: Internal _skipLock blocked externally, advisor match scoring, WCF token scope, unitList ignored, Parche safe cache getters, Project B migrated out', () => {
   const creataSrc = readRepo('AppsScript_Creata_Drive_Sheets.gs');
   const parcheSrc = readRepo('AppsScript_Parche_Fotos_V2.gs');
-  const promptsSrc = readRepo('AppsScript_Prompts_Odoo.gs');
 
   // P1-02: handleInvProductOverrideSave_ uses internal 2nd arg (optsInternal), never trusting body._skipLock
   assert.match(creataSrc, /function handleInvProductOverrideSave_\(body,\s*optsInternal\)/);
@@ -472,32 +471,13 @@ test('P1-02, P1-17, P1-18, P1-22, P1-23, P1-24: Internal _skipLock blocked exter
   assert.match(parcheSrc, /function getProjectAPublicFoldersCacheKey_\(/);
   assert.match(parcheSrc, /function getProjectALoadedNamesCacheKey_\(/);
 
-  // P1-24: Project B Prompts PIN rate limiting (8 failures -> locked) and fullScan requires auth
-  const envB = createMockGasEnvironment({
-    activeSpreadsheetId: '1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg',
-    scriptProperties: { PROMPTS_PIN: '7788' }
-  });
-  envB.loadScript(PROMPTS_GS);
-  const postB = (p) => JSON.parse(envB.context.doPost({ postData: { contents: JSON.stringify(p) } }).getContent());
-  const getB = (params) => JSON.parse(envB.context.doGet({ parameter: params }).getContent());
-
-  const unauthFullScan = getB({ action: 'prompts_health', fullScan: 'true' });
-  assert.equal(unauthFullScan.ok, false, 'prompts_health?fullScan=true must require owner auth (P1-24)');
-
-  for (let i = 0; i < 8; i++) {
-    const bad = postB({ action: 'prompts_materials_list', ownerEmail: 'kevin.reyna@grupoanipa.com', pin: '0000' });
-    assert.equal(bad.ok, false);
-  }
-  const lockedOut = postB({ action: 'prompts_materials_list', ownerEmail: 'kevin.reyna@grupoanipa.com', pin: '7788' });
-  assert.equal(lockedOut.ok, false, 'Correct PIN must be rate-limited after 8 consecutive failed attempts (P1-24)');
-  assert.match(String(lockedOut.error || ''), /intentos|bloquead|espera/i);
-  assert.match(promptsSrc, /timeBudgetMs/, 'handlePromptsRepairPermissions_ must enforce a time budget cap');
+  // M4: Project B Prompts/Odoo migrated to BUENA-ESPERO and removed from MCP-REPOCITORIO
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'AppsScript_Prompts_Odoo.gs')), false, 'AppsScript_Prompts_Odoo.gs must be removed in M4');
 });
 
 test('P0-07, P0-08, P1-07, P1-11, P1-12, P1-13, P1-20, P1-28, P1-29, P2-01, P2-02, P2-12, P2-13, P2-22, P2-23: Frontend security & stability invariants', () => {
   const fotosJs = readRepo('fotos-productos-app.js');
   const invJs = readRepo('inventario-app.js');
-  const panelJs = readRepo('panel-app.js');
   const segJs = readRepo('seguimiento-app.js');
   const histJs = readRepo('historial-app.js');
 
@@ -506,11 +486,10 @@ test('P0-07, P0-08, P1-07, P1-11, P1-12, P1-13, P1-20, P1-28, P1-29, P2-01, P2-0
   assert.match(fotosJs, /data-fotos-act/);
   assert.match(invJs, /replace\(\/'\/g,\s*'&#39;'\)/, 'inventario-app.js escapeHtml must escape single quotes (P0-08)');
 
-  // P0-07: Logout purges all sibling session keys + secret session key
-  assert.match(panelJs, /creata_private_kevin_fotos_v1/);
-  assert.match(fotosJs, /creata_private_kevin_panel_v1/);
+  // P0-07: Logout purges all sibling session keys + legacy panel key + secret session key
+  assert.match(fotosJs, /localStorage\.removeItem\('creata_private_kevin_panel_v1'\)/);
   assert.match(invJs, /creata_private_kevin_fotos_v1/);
-  assert.match(invJs, /creata_private_kevin_panel_v1/);
+  assert.match(invJs, /localStorage\.removeItem\('creata_private_kevin_panel_v1'\)/);
 
   // P1-07: seguimiento-app.js must NOT escalate multi-store advisors to esGerente via allBranches.length > 1
   assert.ok(!/allBranches\.length\s*>\s*1\s*&&\s*!esAdmin/.test(segJs), 'seguimiento-app.js must not escalate multi-store advisors to manager');
@@ -530,9 +509,9 @@ test('P0-07, P0-08, P1-07, P1-11, P1-12, P1-13, P1-20, P1-28, P1-29, P2-01, P2-0
   assert.ok(histJs.includes('/^[=+\\-@\\t\\r]/'), 'P2-13: historial-app.js sanitizes CSV formula injection');
   assert.ok(segJs.includes('escCsv') && segJs.includes('/^[=+\\-@\\t\\r]/'), 'P2-13: seguimiento-app.js sanitizes CSV formula injection');
 
-  // P1-20 & P1-28 & P1-29: postMessage origin check, dark_theme embed, clipboard bridge, shared quote URL sanitization
-  assert.match(fotosJs, /CREATA_PROMPTS_COPY_IMAGE/);
-  assert.match(invJs, /CREATA_PROMPTS_COPY_IMAGE/);
+  // P1-20 & P1-29: postMessage origin check, shared quote URL sanitization, and zero Prompts clipboard bridge
+  assert.ok(!fotosJs.includes('CREATA_PROMPTS_COPY_IMAGE'), 'M2: Prompts copy bridge removed from fotos-productos-app.js');
+  assert.ok(!invJs.includes('CREATA_PROMPTS_COPY_IMAGE'), 'M2: Prompts copy bridge removed from inventario-app.js');
   assert.match(fotosJs, /ev\.origin/);
   assert.match(invJs, /ev\.origin/);
   assert.match(invJs, /sanitizeVisualOverrideUrl\([^)]*doc\.u/, 'P1-29: shared quote doc.u must be sanitized');

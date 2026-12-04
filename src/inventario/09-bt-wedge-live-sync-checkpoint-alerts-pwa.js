@@ -99,7 +99,6 @@
                 return;
             }
             if (isModalOpenById('productDetailModal')) { ev.__creataEscapeHandled = true; closeProductDetail(); return; }
-            if (_invSplitActive) { ev.__creataEscapeHandled = true; window.closeInvSplitFotosDock(); return; }
             return;
         }
         const authModalEl = document.getElementById('authModal');
@@ -2525,12 +2524,6 @@
                 return false;
             }
             return window.downloadCreataAppleWebClipProfile();
-        }
-        if (window.parent && window.parent !== window && typeof window.parent.triggerPanelInstall === 'function') {
-            try {
-                window.parent.triggerPanelInstall();
-                return true;
-            } catch (eParentInst) {}
         }
         window.openInstallAppModal();
         return false;

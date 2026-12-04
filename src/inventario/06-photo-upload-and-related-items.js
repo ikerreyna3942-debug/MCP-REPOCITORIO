@@ -15,8 +15,7 @@
         { colIndex: 10, header: 'VER_SEGUIMIENTO',        key: 'seguimiento',      label: 'Seguimiento' },
         { colIndex: 11, header: 'VER_HISTORIAL',          key: 'historial',        label: 'Historial' },
         { colIndex: 12, header: 'VER_FOTOS_APP',          key: 'fotosApp',         label: 'App Fotos / Portadas' },
-        { colIndex: 13, header: 'VER_PROMPTS_IA',         key: 'promptsIa',        label: 'Prompts IA' },
-        { colIndex: 14, header: 'VER_PANEL_SUITE',        key: 'panelSuite',       label: 'Panel Suite' },
+        // Columnas 13-14 reservadas en Sheets para no desplazar los índices 15..25
         { colIndex: 15, header: 'VER_EQUIPO_Y_INVITADOS', key: 'equipoInvitados',  label: 'Equipo e Invitados' },
         { colIndex: 16, header: 'VER_CAMBIAR_ROL',        key: 'cambiarRol',       label: 'Modo Admin/Asesor' },
         { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos', label: 'Gestionar SKUs' },
@@ -32,8 +31,6 @@
             seguimiento: true,
             historial: true,
             fotosApp: isOwnerKevin,
-            promptsIa: isOwnerKevin,
-            panelSuite: isOwnerKevin,
             equipoInvitados: true,
             cambiarRol: true,
             gestionProductos: isOwnerKevin,
@@ -589,6 +586,19 @@
         }
     };
 
+    function buildFotosAppHref(sku) {
+        let inEmbed = false;
+        try {
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            inEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
+        } catch (e) {}
+        const cleanSku = String(sku || '').trim();
+        const params = [];
+        if (inEmbed) params.push('embed=1');
+        if (cleanSku) params.push('sku=' + encodeURIComponent(cleanSku));
+        return params.length ? ('./fotos-productos.html?' + params.join('&')) : './fotos-productos.html';
+    }
+
     window.selectUploadPhotoModelOption = function (skuVal) {
         const sku = String(skuVal || '').trim().toUpperCase();
         const it = bySkuMap.get(sku);
@@ -599,7 +609,7 @@
         const catSel = document.getElementById('uploadPhotoCategorySelect');
         const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
         if (appFotosLinkEl) {
-            appFotosLinkEl.setAttribute('href', sku ? ('./fotos-productos.html?sku=' + encodeURIComponent(sku)) : './fotos-productos.html');
+            appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
         }
         if (it) {
             const cleanName = stripDimensionsFromProductText(it.n) || it.mo || it.s;
@@ -805,12 +815,6 @@
             source: 'cotizador'
         };
         try {
-            if (_invSplitActive) {
-                const frame = document.getElementById('invSplitFotosFrame');
-                if (frame && frame.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
-                    frame.contentWindow.postMessage(msg, '*');
-                }
-            }
             if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
                 window.parent.postMessage(msg, '*');
             }
@@ -914,7 +918,7 @@
             const isSel = fid && fid === uploadPhotoSelectedDriveFileId;
             const thumb = cleanStr(f.thumbDataUrl || f.thumbUrl) || ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320');
             return '<button type="button" class="inv-subir-pren-item' + (isSel ? ' is-selected' : '') + '" data-inv-act="subir-pren-pick" data-fid="' + escapeHtml(fid) + '">' +
-                '<img width="96" height="62" src="' + escapeHtml(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' +
+                '<img width="96" height="62" src="' + escapeHtml(thumb) + '" data-fid="' + escapeHtml(fid) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
                 '<span class="inv-subir-pren-item-name">' + escapeHtml(f.name || fid) + '</span>' +
             '</button>';
         }).join('');
@@ -1091,7 +1095,7 @@
             if (inp) inp.value = nm;
             if (hiddenSku) hiddenSku.value = sku;
             if (catSel && catFolder) catSel.value = catFolder.id;
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', './fotos-productos.html?sku=' + encodeURIComponent(sku));
+            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
             if (badge) {
                 badge.textContent = sku + ' · ' + nm + ' · ' + catFolder.name;
                 badge.classList.remove('hidden');
@@ -1101,7 +1105,7 @@
             if (inp) inp.value = '';
             if (hiddenSku) hiddenSku.value = '';
             if (catSel) catSel.value = 'AUTO';
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', './fotos-productos.html');
+            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(''));
             if (badge) badge.classList.add('hidden');
             renderUploadPhotoProductInfoCard(null);
         }

@@ -257,86 +257,30 @@ test('Fotos App Mobile CSS & Live Auto-Sync: balanced braces, authoritative phon
 // ============================================================================
 // 3. OFFICIAL PROMPTS ROUTING (https://buena-espero.onrender.com/) & PROJECT B BACKEND
 // ============================================================================
-test('Official Prompts IA consolidated to https://buena-espero.onrender.com/ (deprecated prompts.html & suite/ removed)', () => {
-  for (const removed of ['prompts.html', 'prompts-app.js', 'prompts-studio-v8.js', 'prompts-styles.css', 'prompts-sw.js', 'suite/index.html', 'suite/sw.js']) {
+test('Prompts IA & Panel Suite decoupled from Cotizador & Fotos (deprecated prompts.html, suite/, panel.* removed)', () => {
+  for (const removed of ['prompts.html', 'prompts-app.js', 'prompts-studio-v8.js', 'prompts-styles.css', 'prompts-sw.js', 'suite/index.html', 'suite/sw.js', 'panel.html', 'panel-app.js', 'panel-styles.css', 'panel-manifest.json', 'panel-sw.js']) {
     assert.equal(fs.existsSync(path.join(REPO_ROOT, removed)), false, `Deprecated file must stay removed: ${removed}`);
   }
   const invJs = readRepoFile('inventario-app.js');
   const fotosJs = readRepoFile('fotos-productos-app.js');
-  const panelJs = readRepoFile('panel-app.js');
   const PROMPTS_GAS_URL = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
-  assert.ok(invJs.includes("target === 'prompts' ? '" + PROMPTS_GAS_URL + "'"));
-  assert.ok(fotosJs.includes("target === 'prompts' ? '" + PROMPTS_GAS_URL + "'"));
-  assert.ok(panelJs.includes("id: 'prompts'") && panelJs.includes(PROMPTS_GAS_URL));
+  assert.ok(!invJs.includes(PROMPTS_GAS_URL), 'inventario-app.js must not reference Prompts URL');
+  assert.ok(!fotosJs.includes(PROMPTS_GAS_URL), 'fotos-productos-app.js must not reference Prompts URL');
 });
 
-test('Project B Backend: prompts_materials_list scans TELAS + FOTOS TELAS + MADERAS strictly read-only with cache, and prompts_fetch_image_b64 blocks Project A files', () => {
-  const PROJ_B_GS = path.join(REPO_ROOT, 'AppsScript_Prompts_Odoo.gs');
-  const IDS = {
-    PROMPTS_SHEET: '1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg',
-    SUBIR_PROPT: '1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX',
-    FOTOS_ODOO: '1lfq8VBF1q-Kg9m6_qd2GU5zxwEywYw_B',
-    ODOO_TELAS: '12gsKZVs6rFonOO8CIxokuE73bxhq8tS9',
-    TELAS: '1JKJPXcnPFPeoUOo_mBIUyl_KXM0Fn3Ul',
-    MADERAS: '1Jq2u1A6-xKi1YigUYSIzLauUww_RJ5Lx',
-    SUBIR_PREN: '11_rR-qhgM02Sfx9zw7uHU5AwXvTpKD4p'
-  };
-
-  const env = createMockGasEnvironment({
-    activeSpreadsheetId: IDS.PROMPTS_SHEET,
-    scriptProperties: { PROMPTS_PIN: '4321' }
-  });
-  env.makeFolder(IDS.SUBIR_PROPT, 'SUBIR PROPT');
-  env.makeFolder(IDS.FOTOS_ODOO, 'fotos odoo');
-  env.makeFolder(IDS.ODOO_TELAS, 'FOTOS TELAS', { parentId: IDS.FOTOS_ODOO });
-  env.makeFolder(IDS.TELAS, 'TELAS', { parentId: IDS.ODOO_TELAS });
-  env.makeFolder('sub_telas_linos', 'LINOS', { parentId: IDS.TELAS });
-  env.makeFolder(IDS.MADERAS, 'MADERAS', { parentId: IDS.ODOO_TELAS });
-  env.makeFolder(IDS.SUBIR_PREN, 'SUBIR PREN');
-
-  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
-  env.makeFile('tela_root_id_12345', 'ATLAS SAND.jpg', { parentId: IDS.TELAS, bytes: jpegBytes });
-  env.makeFile('tela_sub_id_123456', 'LINO ARENA.jpg', { parentId: 'sub_telas_linos', bytes: jpegBytes });
-  env.makeFile('tela_ft_id_1234567', 'DIRECTA FOTO TELA.jpg', { parentId: IDS.ODOO_TELAS, bytes: jpegBytes });
-  env.makeFile('madera_id_12345678', 'TEKA NATURAL.jpg', { parentId: IDS.MADERAS, bytes: jpegBytes });
-  env.makeFile('proj_a_secret_1234', 'FORBIDDEN.jpg', { parentId: IDS.SUBIR_PREN, bytes: jpegBytes });
-
-  env.loadScript(PROJ_B_GS);
-  const post = (p) => JSON.parse(env.context.doPost({ postData: { contents: JSON.stringify(p) } }).getContent());
-  const AUTH = { ownerEmail: 'kevin.reyna@grupoanipa.com', pin: '4321' };
-
-  const mat1 = post({ action: 'prompts_materials_list', ...AUTH });
-  assert.equal(mat1.ok, true);
-  assert.equal(mat1.readOnly, true);
-  assert.equal(mat1.counts.telas, 3, 'Must include TELAS root + LINOS subfolder + direct FOTOS TELAS swatch');
-  assert.equal(mat1.counts.maderas, 1);
-
-  // Second call hits 10-min CacheService
-  const mat2 = post({ action: 'prompts_materials_list', ...AUTH });
-  assert.equal(mat2.ok, true);
-  assert.equal(mat2.fromCache, true);
-
-  // prompts_fetch_image_b64 returns base64 dataUri for read-only material image
-  const imgOk = post({ action: 'prompts_fetch_image_b64', ...AUTH, fileId: 'tela_root_id_12345' });
-  assert.equal(imgOk.ok, true);
-  assert.equal(imgOk.readOnly, true);
-  assert.match(imgOk.dataUri, /^data:image\/jpeg;base64,/);
-
-  // prompts_fetch_image_b64 strictly blocks Project A files (SUBIR PREN)
-  const imgBlocked = post({ action: 'prompts_fetch_image_b64', ...AUTH, fileId: 'proj_a_secret_1234' });
-  assert.equal(imgBlocked.ok, false);
-  assert.equal(imgBlocked.forbiddenFolder, true);
+test('Project B Backend migrated to BUENA-ESPERO (M4 separation)', () => {
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'AppsScript_Prompts_Odoo.gs')), false, 'AppsScript_Prompts_Odoo.gs must be removed from MCP-REPOCITORIO in M4');
 });
 
 // ============================================================================
 // 4. ADVISOR SAFETY, PANEL TEARDOWN & DEAD FILE CLEANUP
 // ============================================================================
-test('Ecosystem Safety & Cleanup: orphaned historial-styles.css deleted, advisor bugs fixed in inventario-app.js, and panel-app.js tears down iframes on lock', () => {
+test('Ecosystem Safety & Cleanup: orphaned historial-styles.css deleted, advisor bugs fixed in inventario-app.js, and Panel Suite removed', () => {
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'historial-styles.css')), false, 'Orphaned historial-styles.css must stay deleted');
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'panel-app.js')), false, 'Deleted panel-app.js must stay removed');
 
   const invJs = readRepoFile('inventario-app.js');
   const histJs = readRepoFile('historial-app.js');
-  const panelJs = readRepoFile('panel-app.js');
 
   // Password change uses declared AUTH_SESSION_KEY (never undeclared INV_SESSION_KEY)
   assert.ok(!/\bINV_SESSION_KEY\b/.test(invJs), 'inventario-app.js must not reference undeclared INV_SESSION_KEY');
@@ -344,14 +288,10 @@ test('Ecosystem Safety & Cleanup: orphaned historial-styles.css deleted, advisor
   assert.match(invJs, /it\.pr\s*=\s*formatPrice\(/);
   // CreataLiveAlerts restricted to authorized admin
   assert.match(invJs, /if\s*\(!\(typeof isFotosAppOwner === 'function' && isFotosAppOwner\(\)\)\)\s*return;/);
-  // Split target for Prompts points to official Prompts IA Google Apps Script app
-  assert.ok(invJs.includes("target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec'"));
   // Logout clears creata_seg_* keys to prevent shared-device bleed
   assert.match(invJs, /creata_seg_/);
   // Historial skips admin-only CSV for non-admin advisors
   assert.match(histJs, /isAdmin\s*\?\s*fetchSheetRows\('HISTORIAL'/);
-  // Panel lockHubPortal destroys mounted iframes
-  assert.match(panelJs, /Object\.keys\(liveFramesById\)\.forEach/);
 });
 
 // ============================================================================

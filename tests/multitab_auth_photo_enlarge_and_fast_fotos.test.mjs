@@ -18,7 +18,7 @@ test('Multi-tab auth sync: app-creata.js, inventario-app.js, and fotos-productos
   const fotosJs = readRepo('fotos-productos-app.js');
 
   // app-creata.js checks sibling keys and listens to storage events for cross-tab auto-unlock
-  assert.match(appCreata, /siblingKeys\s*=\s*\[FOTOS_SESSION_KEY,\s*PANEL_SESSION_KEY,\s*HIST_SESSION_KEY\]/);
+  assert.match(appCreata, /siblingKeys\s*=\s*\[FOTOS_SESSION_KEY,\s*HIST_SESSION_KEY\]/);
   assert.match(appCreata, /window\.addEventListener\('storage'/);
 
   // inventario-app.js falls back to sibling keys, syncs admin keys on save, and listens to storage events
@@ -29,7 +29,7 @@ test('Multi-tab auth sync: app-creata.js, inventario-app.js, and fotos-productos
   // fotos-productos-app.js syncs INV_SESSION_KEY on login, checks sibling keys, adopts fresher token before locking, and unlocks on storage event
   assert.match(fotosJs, /localStorage\.setItem\(INV_SESSION_KEY,\s*payload\)/);
   assert.match(fotosJs, /fromAuthError/);
-  assert.match(fotosJs, /sessionKeys\s*=\s*\[FOTOS_SESSION_KEY,\s*PANEL_SESSION_KEY,\s*HIST_SESSION_KEY,\s*INV_SESSION_KEY,\s*'creata_app4_pilot_session_v1'\]/);
+  assert.match(fotosJs, /sessionKeys\s*=\s*\[FOTOS_SESSION_KEY,\s*HIST_SESSION_KEY,\s*INV_SESSION_KEY,\s*'creata_app4_pilot_session_v1'\]/);
 });
 
 test('Product detail photo enlarge: #detPhotoWrap opens openVisualPhotoLightbox on click without magnifying glass icon', () => {

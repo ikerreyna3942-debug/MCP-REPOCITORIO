@@ -2727,8 +2727,7 @@ const ADMIN_PERM_COLUMNS_ = [
   { colIndex: 10, header: 'VER_SEGUIMIENTO',        key: 'seguimiento' },
   { colIndex: 11, header: 'VER_HISTORIAL',          key: 'historial' },
   { colIndex: 12, header: 'VER_FOTOS_APP',          key: 'fotosApp' },
-  { colIndex: 13, header: 'VER_PROMPTS_IA',         key: 'promptsIa' },
-  { colIndex: 14, header: 'VER_PANEL_SUITE',        key: 'panelSuite' },
+  // Columnas 13-14 reservadas en Sheets (VER_PROMPTS_IA / VER_PANEL_SUITE) para no desplazar índices 15..25
   { colIndex: 15, header: 'VER_EQUIPO_Y_INVITADOS', key: 'equipoInvitados' },
   { colIndex: 16, header: 'VER_CAMBIAR_ROL',        key: 'cambiarRol' },
   { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos' },
@@ -2744,8 +2743,6 @@ function defaultAdminPermissionsForEmail_(emailRaw) {
     seguimiento: true,
     historial: true,
     fotosApp: isOwnerKevin,
-    promptsIa: isOwnerKevin,
-    panelSuite: isOwnerKevin,
     equipoInvitados: true,
     cambiarRol: true,
     gestionProductos: isOwnerKevin,

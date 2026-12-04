@@ -4155,7 +4155,31 @@
     const THUMB_PLACEHOLDER_SVG =
         '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>';
 
-    const failedDrivePhotoIds = new Set();
+    const FAILED_DRIVE_PHOTO_COOLDOWN_MS = 15000;
+    const _failedDrivePhotoTs = new Map();
+    const failedDrivePhotoIds = {
+        add(id) {
+            if (id) _failedDrivePhotoTs.set(String(id), Date.now());
+            return this;
+        },
+        has(id) {
+            if (!id) return false;
+            const k = String(id);
+            const ts = _failedDrivePhotoTs.get(k);
+            if (!ts) return false;
+            if ((Date.now() - ts) > FAILED_DRIVE_PHOTO_COOLDOWN_MS) {
+                _failedDrivePhotoTs.delete(k);
+                return false;
+            }
+            return true;
+        },
+        delete(id) {
+            return id ? _failedDrivePhotoTs.delete(String(id)) : false;
+        },
+        clear() {
+            _failedDrivePhotoTs.clear();
+        },
+    };
     const OPTFIT_STORAGE_KEY = 'creata_optfit_bbox_v2';
     const OPTFIT_MAX_ENTRIES = 800;
     const OPTFIT_TARGET_FILL = 0.78;
@@ -4517,22 +4541,31 @@
         const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+            imgEl.crossOrigin = null;
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.crossOrigin = null;
                 imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w600', rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800' + revAmp;
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w400', rev);
                 return;
             }
             if (step === 2) {
                 imgEl.setAttribute('data-fb-step', '3');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800' + revAmp;
+                return;
+            }
+            if (step === 3) {
+                imgEl.setAttribute('data-fb-step', '4');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w400' + revAmp;
+                return;
+            }
+            if (step === 4) {
+                imgEl.setAttribute('data-fb-step', '5');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
@@ -4551,14 +4584,21 @@
         const fid = imgEl.getAttribute('data-fid') || '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+            imgEl.crossOrigin = null;
+            imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320';
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                return;
+            }
+            if (step === 2) {
+                imgEl.setAttribute('data-fb-step', '3');
                 imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid);
                 return;
             }
@@ -8298,32 +8338,32 @@
             imgEl.style.removeProperty('--opt-ty');
             imgEl.classList.add('hidden');
         }
-        if (photoUrl && !(driveId && failedDrivePhotoIds.has(driveId))) {
+        if (driveId) failedDrivePhotoIds.delete(driveId);
+        if (photoUrl) {
             if (emptyEl) emptyEl.classList.add('hidden');
             setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
-            if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
-                stageEl.innerHTML = '';
-                stageEl.classList.remove('hidden');
-                window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
-                    const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
-                    if (reasonMsg === 'image_load_error') {
-                        if (driveId) failedDrivePhotoIds.add(driveId);
-                        stageEl.innerHTML = '';
-                        stageEl.classList.add('hidden');
-                        setDetailPhotoEnlargeHandler('', '');
-                        if (emptyEl) emptyEl.classList.remove('hidden');
-                    }
-                }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
-            } else if (imgEl) {
+            const attachResilientDetailImg = function (startStep) {
+                if (!imgEl) {
+                    setDetailPhotoEnlargeHandler('', '');
+                    if (emptyEl) emptyEl.classList.remove('hidden');
+                    return;
+                }
                 if (stageEl) {
                     stageEl.innerHTML = '';
                     stageEl.classList.add('hidden');
                 }
                 imgEl.setAttribute('referrerpolicy', 'no-referrer');
-                imgEl.setAttribute('crossorigin', 'anonymous');
+                imgEl.referrerPolicy = 'no-referrer';
+                if (startStep > 0) {
+                    try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                    imgEl.crossOrigin = null;
+                } else {
+                    imgEl.setAttribute('crossorigin', 'anonymous');
+                }
                 imgEl.setAttribute('draggable', 'false');
                 imgEl.setAttribute('data-card-img', '1');
                 imgEl.setAttribute('data-box-ratio', (4 / 3).toFixed(4));
+                imgEl.setAttribute('data-fb-step', String(startStep || 0));
                 if (driveId) imgEl.setAttribute('data-fid', driveId);
                 else if (typeof imgEl.removeAttribute === 'function') imgEl.removeAttribute('data-fid');
                 else imgEl.setAttribute('data-fid', '');
@@ -8333,25 +8373,29 @@
                 imgEl.onload = function () {
                     if (typeof window.__invOnCardImgLoad === 'function') window.__invOnCardImgLoad(imgEl);
                 };
-                imgEl.src = photoUrl;
-                imgEl.classList.remove('hidden');
                 imgEl.onerror = function () {
                     const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
                     const revAmp = driveRev ? ('&v=' + encodeURIComponent(driveRev)) : '';
+                    imgEl.referrerPolicy = 'no-referrer';
+                    try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
+                    imgEl.crossOrigin = null;
                     if (driveId && step === 0) {
                         imgEl.setAttribute('data-fb-step', '1');
-                        try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
-                        imgEl.crossOrigin = null;
                         imgEl.src = buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev);
                         return;
                     }
                     if (driveId && step === 1) {
                         imgEl.setAttribute('data-fb-step', '2');
-                        imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000' + revAmp;
+                        imgEl.src = buildDriveLh3Url(encodeURIComponent(driveId), '=w600', driveRev);
                         return;
                     }
                     if (driveId && step === 2) {
                         imgEl.setAttribute('data-fb-step', '3');
+                        imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000' + revAmp;
+                        return;
+                    }
+                    if (driveId && step === 3) {
+                        imgEl.setAttribute('data-fb-step', '4');
                         imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(driveId) + revAmp;
                         return;
                     }
@@ -8361,9 +8405,34 @@
                     setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
+                imgEl.src = (startStep > 0 && driveId)
+                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
+                    : photoUrl;
+                imgEl.classList.remove('hidden');
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
                     window.CreataGuard.protectImages(photoWrapEl);
                 }
+            };
+
+            if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
+                stageEl.innerHTML = '';
+                stageEl.classList.remove('hidden');
+                window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
+                    const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
+                    if (reasonMsg === 'image_load_error') {
+                        stageEl.innerHTML = '';
+                        stageEl.classList.add('hidden');
+                        if (imgEl) {
+                            attachResilientDetailImg(1);
+                        } else {
+                            if (driveId) failedDrivePhotoIds.add(driveId);
+                            setDetailPhotoEnlargeHandler('', '');
+                            if (emptyEl) emptyEl.classList.remove('hidden');
+                        }
+                    }
+                }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
+            } else if (imgEl) {
+                attachResilientDetailImg(0);
             }
         } else {
             setDetailPhotoEnlargeHandler('', '');
@@ -8490,9 +8559,6 @@
         if (specsWrap) specsWrap.classList.toggle('hidden', specRows.length === 0 && !matchedDetailFabric && !matchedDetailWood);
 
         prepareRelatedInStockSection(it, sameSkuRefresh ? relatedStockExpanded : false);
-        if (typeof notifyInvSplitFotosOfSku === 'function' && it && it.s) {
-            notifyInvSplitFotosOfSku(it.s);
-        }
     }
 
     function buildCleanProductSpecRows(it) {
@@ -8659,8 +8725,7 @@
         { colIndex: 10, header: 'VER_SEGUIMIENTO',        key: 'seguimiento',      label: 'Seguimiento' },
         { colIndex: 11, header: 'VER_HISTORIAL',          key: 'historial',        label: 'Historial' },
         { colIndex: 12, header: 'VER_FOTOS_APP',          key: 'fotosApp',         label: 'App Fotos / Portadas' },
-        { colIndex: 13, header: 'VER_PROMPTS_IA',         key: 'promptsIa',        label: 'Prompts IA' },
-        { colIndex: 14, header: 'VER_PANEL_SUITE',        key: 'panelSuite',       label: 'Panel Suite' },
+        // Columnas 13-14 reservadas en Sheets para no desplazar los índices 15..25
         { colIndex: 15, header: 'VER_EQUIPO_Y_INVITADOS', key: 'equipoInvitados',  label: 'Equipo e Invitados' },
         { colIndex: 16, header: 'VER_CAMBIAR_ROL',        key: 'cambiarRol',       label: 'Modo Admin/Asesor' },
         { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos', label: 'Gestionar SKUs' },
@@ -8676,8 +8741,6 @@
             seguimiento: true,
             historial: true,
             fotosApp: isOwnerKevin,
-            promptsIa: isOwnerKevin,
-            panelSuite: isOwnerKevin,
             equipoInvitados: true,
             cambiarRol: true,
             gestionProductos: isOwnerKevin,
@@ -9233,6 +9296,19 @@
         }
     };
 
+    function buildFotosAppHref(sku) {
+        let inEmbed = false;
+        try {
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            inEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
+        } catch (e) {}
+        const cleanSku = String(sku || '').trim();
+        const params = [];
+        if (inEmbed) params.push('embed=1');
+        if (cleanSku) params.push('sku=' + encodeURIComponent(cleanSku));
+        return params.length ? ('./fotos-productos.html?' + params.join('&')) : './fotos-productos.html';
+    }
+
     window.selectUploadPhotoModelOption = function (skuVal) {
         const sku = String(skuVal || '').trim().toUpperCase();
         const it = bySkuMap.get(sku);
@@ -9243,7 +9319,7 @@
         const catSel = document.getElementById('uploadPhotoCategorySelect');
         const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
         if (appFotosLinkEl) {
-            appFotosLinkEl.setAttribute('href', sku ? ('./fotos-productos.html?sku=' + encodeURIComponent(sku)) : './fotos-productos.html');
+            appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
         }
         if (it) {
             const cleanName = stripDimensionsFromProductText(it.n) || it.mo || it.s;
@@ -9449,12 +9525,6 @@
             source: 'cotizador'
         };
         try {
-            if (_invSplitActive) {
-                const frame = document.getElementById('invSplitFotosFrame');
-                if (frame && frame.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
-                    frame.contentWindow.postMessage(msg, '*');
-                }
-            }
             if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
                 window.parent.postMessage(msg, '*');
             }
@@ -9558,7 +9628,7 @@
             const isSel = fid && fid === uploadPhotoSelectedDriveFileId;
             const thumb = cleanStr(f.thumbDataUrl || f.thumbUrl) || ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320');
             return '<button type="button" class="inv-subir-pren-item' + (isSel ? ' is-selected' : '') + '" data-inv-act="subir-pren-pick" data-fid="' + escapeHtml(fid) + '">' +
-                '<img width="96" height="62" src="' + escapeHtml(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' +
+                '<img width="96" height="62" src="' + escapeHtml(thumb) + '" data-fid="' + escapeHtml(fid) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
                 '<span class="inv-subir-pren-item-name">' + escapeHtml(f.name || fid) + '</span>' +
             '</button>';
         }).join('');
@@ -9735,7 +9805,7 @@
             if (inp) inp.value = nm;
             if (hiddenSku) hiddenSku.value = sku;
             if (catSel && catFolder) catSel.value = catFolder.id;
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', './fotos-productos.html?sku=' + encodeURIComponent(sku));
+            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
             if (badge) {
                 badge.textContent = sku + ' · ' + nm + ' · ' + catFolder.name;
                 badge.classList.remove('hidden');
@@ -9745,7 +9815,7 @@
             if (inp) inp.value = '';
             if (hiddenSku) hiddenSku.value = '';
             if (catSel) catSel.value = 'AUTO';
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', './fotos-productos.html');
+            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(''));
             if (badge) badge.classList.add('hidden');
             renderUploadPhotoProductInfoCard(null);
         }
@@ -10750,11 +10820,10 @@
                 return enriched;
             }
         } catch (e) {}
-        // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Panel Privado
+        // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Historial
         const siblingKeys = [
             'creata_app4_pilot_session_v1',
             'creata_private_kevin_fotos_v1',
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_hist_v1'
         ];
         for (let i = 0; i < siblingKeys.length; i++) {
@@ -10802,7 +10871,6 @@
                     });
                     const adminSiblingKeys = [
                         'creata_private_kevin_fotos_v1',
-                        'creata_private_kevin_panel_v1',
                         'creata_private_kevin_hist_v1'
                     ];
                     for (let i = 0; i < adminSiblingKeys.length; i++) {
@@ -10822,7 +10890,6 @@
                 AUTH_SESSION_KEY,
                 'creata_app4_pilot_session_v1',
                 'creata_private_kevin_fotos_v1',
-                'creata_private_kevin_panel_v1',
                 'creata_private_kevin_hist_v1'
             ];
             if (authWatchKeys.indexOf(ev.key) === -1) return;
@@ -11232,7 +11299,6 @@
         if (!targetEmail) return '';
         const candidateKeys = [
             AUTH_SESSION_KEY,
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -11258,7 +11324,6 @@
         if (!targetEmail) return '';
         const candidateKeys = [
             AUTH_SESSION_KEY,
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -11296,7 +11361,6 @@
         }
         if (!targetEmail) return;
         const syncKeys = [
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -11329,7 +11393,6 @@
             const targetEmail = cleanStr(s.correo).toLowerCase().replace(/,/g, '.');
             const candidateKeys = [
                 AUTH_SESSION_KEY,
-                'creata_private_kevin_panel_v1',
                 'creata_private_kevin_fotos_v1',
                 'creata_private_kevin_hist_v1'
             ];
@@ -12451,16 +12514,13 @@
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
         const fabUploadPhotoBtn = document.getElementById('fabUploadPhotoBtn');
-        const fabSplitFotosBtn = document.getElementById('fabSplitFotosBtn');
-        const fabPromptsBtn = document.getElementById('fabPromptsBtn');
-        const fabPanelSuiteBtn = document.getElementById('fabPanelSuiteBtn');
+        const fabFotosAppBtn = document.getElementById('fabFotosAppBtn');
         const fabSettingsBtn = document.getElementById('fabSettingsBtn');
         const fabGuestSessionsBtn = document.getElementById('fabGuestSessionsBtn');
         const fabGuestPasswordBtn = document.getElementById('fabGuestPasswordBtn');
         const fabLogoutBtn = document.getElementById('fabLogoutBtn');
         const headerRoleModePill = document.getElementById('headerRoleModePill');
         const uploadPhotoAppFotosLink = document.getElementById('uploadPhotoAppFotosLink');
-        const uploadPhotoSplitBtn = document.getElementById('uploadPhotoSplitBtn');
 
         const isAuthed = !!(activeAdvisorSession && !activeAdvisorSession.mustChangeKey);
         const guestMode = isGuestSession();
@@ -12475,8 +12535,6 @@
         const canSeeCotizador = !guestMode && (effectiveAdmin ? hasAdminPerm('cotizador') : (!nonAdminUserPerms || nonAdminUserPerms.cotizador !== false));
         const canSeeSeguimiento = !guestMode && (effectiveAdmin ? hasAdminPerm('seguimiento') : (!nonAdminUserPerms || nonAdminUserPerms.seguimiento !== false));
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
-        const canSeePromptsIa = isAuthed && !guestMode && effectiveAdmin && hasAdminPerm('promptsIa');
-        const canSeePanelSuite = isAuthed && !guestMode && effectiveAdmin && hasAdminPerm('panelSuite');
 
         if (headerHistBtn) {
             headerHistBtn.classList.toggle('hidden', !canSeeHistorial);
@@ -12500,17 +12558,16 @@
         if (fabSeguimientoBtn) fabSeguimientoBtn.classList.toggle('hidden', !canSeeSeguimiento);
         if (fabPurchaseSuggestionBtn) fabPurchaseSuggestionBtn.classList.toggle('hidden', !isAuthed);
         if (fabUploadPhotoBtn) fabUploadPhotoBtn.classList.toggle('hidden', !canUploadDrivePhotos);
-        if (fabSplitFotosBtn) fabSplitFotosBtn.classList.toggle('hidden', !isOwnerFotos);
-        if (fabPromptsBtn) fabPromptsBtn.classList.toggle('hidden', !canSeePromptsIa);
-        if (fabPanelSuiteBtn) fabPanelSuiteBtn.classList.toggle('hidden', !canSeePanelSuite);
+        if (fabFotosAppBtn) fabFotosAppBtn.classList.toggle('hidden', !isOwnerFotos);
         if (fabSettingsBtn) fabSettingsBtn.classList.toggle('hidden', !isAuthed || guestMode);
         if (fabGuestSessionsBtn) fabGuestSessionsBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabGuestPasswordBtn) fabGuestPasswordBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabLogoutBtn) fabLogoutBtn.classList.toggle('hidden', !isAuthed);
-        if (uploadPhotoAppFotosLink) uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
-        if (uploadPhotoSplitBtn) uploadPhotoSplitBtn.classList.toggle('hidden', !isOwnerFotos);
-        if (!isOwnerFotos && _invSplitActive && typeof window.closeInvSplitFotosDock === 'function') {
-            window.closeInvSplitFotosDock();
+        if (uploadPhotoAppFotosLink) {
+            uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
+            const curUploadSkuEl = document.getElementById('uploadPhotoSelectedSku');
+            const curUploadSku = curUploadSkuEl ? String(curUploadSkuEl.value || '').trim().toUpperCase() : '';
+            uploadPhotoAppFotosLink.setAttribute('href', buildFotosAppHref(curUploadSku));
         }
 
         let showRolePill = false;
@@ -17517,7 +17574,6 @@
                 return;
             }
             if (isModalOpenById('productDetailModal')) { ev.__creataEscapeHandled = true; closeProductDetail(); return; }
-            if (_invSplitActive) { ev.__creataEscapeHandled = true; window.closeInvSplitFotosDock(); return; }
             return;
         }
         const authModalEl = document.getElementById('authModal');
@@ -19944,220 +20000,25 @@
             }
             return window.downloadCreataAppleWebClipProfile();
         }
-        if (window.parent && window.parent !== window && typeof window.parent.triggerPanelInstall === 'function') {
-            try {
-                window.parent.triggerPanelInstall();
-                return true;
-            } catch (eParentInst) {}
-        }
         window.openInstallAppModal();
         return false;
     };
 
     // =========================================================================
-    // PANTALLA DIVIDIDA REDIMENSIONABLE: COTIZADOR + APP DE SUBIR FOTOS
+    // NAVEGACIÓN DIRECTA A ALTA DE FOTOS
     // =========================================================================
-    const INV_SPLIT_PCT_STORAGE = 'creata_unified_split_pct_v1';
-    const INV_SPLIT_AXIS_STORAGE = 'creata_unified_split_axis_v1';
-    let _invSplitActive = false;
-    let _invSplitPct = 50;
-    let _invSplitVertical = false;
-    let _invSplitTarget = 'fotos';
-
-    function getInvSplitTargetUrl(target) {
-        return target === 'prompts' ? 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec' : './fotos-productos.html?embed=1';
-    }
-
-    function loadInvSplitPrefs() {
+    window.openFotosAppFromCotizador = function () {
+        if (!isFotosAppOwner()) return;
+        let isEmbed = false;
         try {
-            const savedPct = parseFloat(localStorage.getItem(INV_SPLIT_PCT_STORAGE) || '');
-            if (Number.isFinite(savedPct) && savedPct >= 20 && savedPct <= 80) {
-                _invSplitPct = Math.round(savedPct);
-            } else {
-                _invSplitPct = 50;
-            }
-            const savedAxis = localStorage.getItem(INV_SPLIT_AXIS_STORAGE) || '';
-            if (savedAxis === 'vertical' || savedAxis === 'horizontal') {
-                _invSplitVertical = savedAxis === 'vertical';
-            } else {
-                _invSplitVertical = window.innerWidth < 768;
-            }
-        } catch (e) {
-            _invSplitPct = 50;
-            _invSplitVertical = window.innerWidth < 768;
-        }
-    }
-
-    function applyInvSplitDomState() {
-        const dock = document.getElementById('invSplitFotosDock');
-        const badge = document.getElementById('invSplitRatioBadge');
-        const fabLbl = document.getElementById('fabSplitFotosBtnLabel');
-        const frame = document.getElementById('invSplitFotosFrame');
-        const btnFotos = document.getElementById('btnInvSplitTargetFotos');
-        const btnPrompts = document.getElementById('btnInvSplitTargetPrompts');
-
-        document.body.classList.toggle('inv-split-active', _invSplitActive);
-        document.body.classList.toggle('inv-split-vertical', _invSplitActive && _invSplitVertical);
-        document.documentElement.style.setProperty('--inv-split-pct', _invSplitPct + '%');
-        document.body.style.setProperty('--inv-split-pct', _invSplitPct + '%');
-
-        if (dock) dock.classList.toggle('hidden', !_invSplitActive);
-        if (fabLbl) {
-            fabLbl.textContent = _invSplitActive ? 'Cerrar Pantalla Dividida' : 'Dividir: Cotizador + Fotos';
-        }
-        if (badge) {
-            badge.textContent = _invSplitPct + '% / ' + (100 - _invSplitPct) + '%';
-        }
-        if (btnFotos) btnFotos.classList.toggle('active', _invSplitTarget !== 'prompts');
-        if (btnPrompts) btnPrompts.classList.toggle('active', _invSplitTarget === 'prompts');
-        if (_invSplitActive && frame) {
-            const targetUrl = getInvSplitTargetUrl(_invSplitTarget);
-            const loadedSrc = (frame.dataset && frame.dataset.loadedSrc) || frame.getAttribute('src') || '';
-            if (!loadedSrc || loadedSrc === 'about:blank' || loadedSrc !== targetUrl) {
-                if (typeof frame.setAttribute === 'function') {
-                    frame.setAttribute('title', _invSplitTarget === 'prompts' ? 'Generador de Prompts IA' : 'App de Subir Fotos por Categoría');
-                }
-                if (window.CreataBackNav && typeof window.CreataBackNav.replaceIframeUrl === 'function') {
-                    window.CreataBackNav.replaceIframeUrl(frame, targetUrl);
-                } else {
-                    try {
-                        if (frame.contentWindow && frame.contentWindow.location && typeof frame.contentWindow.location.replace === 'function') {
-                            frame.contentWindow.location.replace(targetUrl);
-                        } else {
-                            frame.setAttribute('src', targetUrl);
-                        }
-                    } catch (eFrame) {
-                        frame.setAttribute('src', targetUrl);
-                    }
-                }
-                try {
-                    if (frame.dataset) frame.dataset.loadedSrc = targetUrl;
-                } catch (eDs) {}
-            }
-        }
-    }
-
-    let _suppressInvPeerSkuNotifyOnce = false;
-
-    function notifyInvSplitFotosOfSku(skuRaw) {
-        if (_suppressInvPeerSkuNotifyOnce) {
-            _suppressInvPeerSkuNotifyOnce = false;
-            return;
-        }
-        if (!skuRaw) return;
-        const isEmbeddedInParent = !!(typeof window !== 'undefined' && window.parent && window.parent !== window);
-        if (!_invSplitActive && !isEmbeddedInParent) return;
-
-        const targetSku = cleanStr(skuRaw).toUpperCase();
-        const it = bySkuMap.get(targetSku) || null;
-        const msg = {
-            type: 'CREATA_SPLIT_SELECT_SKU',
-            sku: targetSku,
-            source: 'cotizador',
-            meta: it ? {
-                n: it.n || '',
-                c: it.c || it._cat || '',
-                tp: it.tp || '',
-                mo: it.mo || '',
-                vr: it.vr || '',
-                m: it.m || '',
-                st: Array.isArray(it.st) ? it.st.slice() : null,
-                pr: it.pr || '',
-                fe: it.fe || '',
-                f: it.f || ''
-            } : null
-        };
-
-        try {
-            if (_invSplitActive && _invSplitTarget === 'fotos') {
-                const frame = document.getElementById('invSplitFotosFrame');
-                if (frame && frame.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
-                    frame.contentWindow.postMessage(msg, '*');
-                }
-            }
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            isEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
         } catch (e) {}
-
-        try {
-            if (isEmbeddedInParent && typeof window.parent.postMessage === 'function') {
-                window.parent.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-    }
-
-    window.setInvSplitTarget = function (target) {
-        if (!isFotosAppOwner()) {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-            return;
-        }
-        const nextTarget = target === 'prompts' ? 'prompts' : 'fotos';
-        _invSplitTarget = nextTarget;
-        if (!_invSplitActive) {
-            loadInvSplitPrefs();
-            _invSplitActive = true;
-            applyInvSplitDomState();
-            notifyInvBackStatePush('split_fotos_dock');
-        } else {
-            applyInvSplitDomState();
-        }
-        if (_invSplitTarget === 'fotos' && currentDetailItem && currentDetailItem.s) {
-            setTimeout(() => notifyInvSplitFotosOfSku(currentDetailItem.s), 450);
-        }
-    };
-
-    window.openPromptsFromCotizador = function () {
-        if (!isEffectiveAdminSession() || !hasAdminPerm('promptsIa')) return;
-        const promptsUrl = 'https://script.google.com/macros/s/AKfycby9Sz6cwKuolyh3etBgmAbVLvbyCTTmLISjf_n7CxJoheMPaMNWsk7fP17mz5yzk0kR/exec';
-        const opened = window.open(promptsUrl, '_blank', 'noopener');
-        if (!opened) window.location.href = promptsUrl;
-    };
-
-    window.openPanelFromCotizador = function () {
-        if (!isEffectiveAdminSession() || !hasAdminPerm('panelSuite')) return;
-        const opened = window.open('./panel.html', '_blank', 'noopener');
-        if (!opened) window.location.href = './panel.html';
-    };
-
-    window.setInvSplitPreset = function (pctVal) {
-        const p = Math.max(20, Math.min(80, Math.round(Number(pctVal) || 50)));
-        _invSplitPct = p;
-        try { localStorage.setItem(INV_SPLIT_PCT_STORAGE, String(p)); } catch (e) {}
-        applyInvSplitDomState();
-    };
-
-    window.toggleInvSplitAxis = function () {
-        _invSplitVertical = !_invSplitVertical;
-        try { localStorage.setItem(INV_SPLIT_AXIS_STORAGE, _invSplitVertical ? 'vertical' : 'horizontal'); } catch (e) {}
-        applyInvSplitDomState();
-    };
-
-    window.closeInvSplitFotosDock = function () {
-        _invSplitActive = false;
-        applyInvSplitDomState();
-    };
-
-    window.toggleInvSplitFotosDock = function () {
-        if (!isFotosAppOwner()) {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-            return;
-        }
-        if (!_invSplitActive) {
-            loadInvSplitPrefs();
-            _invSplitActive = true;
-            applyInvSplitDomState();
-            notifyInvBackStatePush('split_fotos_dock');
-            if (_invSplitTarget === 'fotos' && currentDetailItem && currentDetailItem.s) {
-                setTimeout(() => notifyInvSplitFotosOfSku(currentDetailItem.s), 450);
-            }
-        } else {
-            _invSplitActive = false;
-            applyInvSplitDomState();
-        }
+        window.location.href = isEmbed ? './fotos-productos.html?embed=1' : './fotos-productos.html';
     };
 
     // =========================================================================
-    // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API — 17 NIVELES)
+    // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API)
     // =========================================================================
     let _invBackNav = null;
     let _invPrevSearchNonEmpty = false;
@@ -20478,16 +20339,6 @@
                     undo: function () { window.closeProductDetail(); },
                     escapeAllowed: true
                 },
-                // Priority 13: Split-Screen Fotos Dock (z-index: 65)
-                {
-                    id: 'split_fotos_dock',
-                    isActive: function () {
-                        return Boolean(_invSplitActive || isElVisibleById('invSplitFotosDock'));
-                    },
-                    undo: function () { window.closeInvSplitFotosDock(); },
-                    escapeAllowed: true,
-                    toast: 'Pantalla dividida cerrada'
-                },
                 // Priority 14: Seguimiento Module View Unwind (search -> filters -> close module)
                 {
                     id: 'seg_view',
@@ -20594,63 +20445,6 @@
         return { handled: false, blocked: false, stepId: null, toast: '', source: o.source || 'manual' };
     };
 
-    function bindInvSplitResizerDrag() {
-        const bar = document.getElementById('invSplitResizerBar');
-        if (!bar) return;
-
-        let dragging = false;
-
-        const updateFromPointer = (clientX, clientY) => {
-            if (!dragging || !_invSplitActive) return;
-            const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-            const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
-            const rawPct = _invSplitVertical ? ((clientY / vh) * 100) : ((clientX / vw) * 100);
-            const clamped = Math.max(20, Math.min(80, Math.round(rawPct)));
-            _invSplitPct = clamped;
-            document.documentElement.style.setProperty('--inv-split-pct', clamped + '%');
-            document.body.style.setProperty('--inv-split-pct', clamped + '%');
-            const badge = document.getElementById('invSplitRatioBadge');
-            if (badge) badge.textContent = clamped + '% / ' + (100 - clamped) + '%';
-        };
-
-        const stopDrag = () => {
-            if (!dragging) return;
-            dragging = false;
-            document.body.classList.remove('inv-split-dragging');
-            try { localStorage.setItem(INV_SPLIT_PCT_STORAGE, String(_invSplitPct)); } catch (e) {}
-        };
-
-        bar.addEventListener('mousedown', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.inv-split-presets')) return;
-            dragging = true;
-            document.body.classList.add('inv-split-dragging');
-            ev.preventDefault();
-        });
-
-        window.addEventListener('mousemove', (ev) => {
-            if (!dragging) return;
-            updateFromPointer(ev.clientX, ev.clientY);
-        });
-
-        window.addEventListener('mouseup', stopDrag);
-
-        bar.addEventListener('touchstart', (ev) => {
-            if (ev.target && ev.target.closest && ev.target.closest('.inv-split-presets')) return;
-            if (!ev.touches || !ev.touches.length) return;
-            dragging = true;
-            document.body.classList.add('inv-split-dragging');
-        }, { passive: true });
-
-        window.addEventListener('touchmove', (ev) => {
-            if (!dragging || !ev.touches || !ev.touches.length) return;
-            const t = ev.touches[0];
-            updateFromPointer(t.clientX, t.clientY);
-        }, { passive: true });
-
-        window.addEventListener('touchend', stopDrag);
-        window.addEventListener('touchcancel', stopDrag);
-    }
-
     function applyRealtimePhotoUpdateInCotizador(skuRaw, rawPhotoUrl, rawFileId) {
         const targetSku = cleanStr(skuRaw).toUpperCase();
         if (!targetSku) return false;
@@ -20690,9 +20484,7 @@
             if (currentDetailItem && cleanStr(currentDetailItem.s).toUpperCase() === targetSku) {
                 const crumbEl = document.getElementById('detGroupCrumb');
                 const crumbVisible = !!(crumbEl && !crumbEl.classList.contains('hidden'));
-                _suppressInvPeerSkuNotifyOnce = true;
                 renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
-                _suppressInvPeerSkuNotifyOnce = false;
             } else if (currentGroup && Array.isArray(currentGroup.items) && currentGroup.items.some(function (x) { return cleanStr(x && x.s).toUpperCase() === targetSku; })) {
                 const varStep = document.getElementById('detVariantsStep');
                 if (varStep && !varStep.classList.contains('hidden') && typeof renderGroupVariantsStep === 'function') {
@@ -20705,10 +20497,6 @@
 
     function handleIncomingFotosPeerMessageInCotizador(d) {
         if (!d || typeof d !== 'object') return;
-        if (d.type === 'CREATA_SPLIT_TOGGLE_FROM_CHILD') {
-            window.closeInvSplitFotosDock();
-            return;
-        }
         if (d.type === 'CREATA_SPLIT_PHOTO_SAVED' && d.sku) {
             const nextUrl = d.deleted ? '' : (d.photoUrl || '');
             applyRealtimePhotoUpdateInCotizador(d.sku, nextUrl, d.fileId || '');
@@ -20736,23 +20524,9 @@
             rerenderCatalogAfterOverrideChange();
             return;
         }
-        if (d.type === 'CREATA_SPLIT_SELECT_SKU' && d.source === 'fotos' && d.sku) {
-            const targetSku = cleanStr(d.sku).toUpperCase();
-            if (!targetSku || !bySkuMap.has(targetSku)) return;
-            const detailModal = document.getElementById('productDetailModal');
-            const detailAlreadyOpen = !!(detailModal && detailModal.classList.contains('open'));
-            if (d.openDetail || detailAlreadyOpen) {
-                if (!currentDetailItem || cleanStr(currentDetailItem.s).toUpperCase() !== targetSku) {
-                    _suppressInvPeerSkuNotifyOnce = true;
-                    window.openProductDetail(targetSku, false, true);
-                    _suppressInvPeerSkuNotifyOnce = false;
-                }
-            }
-        }
     }
 
     if (typeof window !== 'undefined') {
-        bindInvSplitResizerDrag();
 
         // P0-08: Delegación segura de clics/cambios para elementos renderizados dinámicamente (sin onclick inline interpolado)
         if (typeof document !== 'undefined' && document.addEventListener) {
@@ -20792,64 +20566,14 @@
             });
         }
 
-        // P1-20 / P1-28: Validar ev.origin en postMessage + puente de portapapeles PNG para Prompts IA embebido
-        window.addEventListener('message', async function (ev) {
+        // P1-20: Validar ev.origin en postMessage para mensajes del mismo origen (sincronización entre módulos)
+        window.addEventListener('message', function (ev) {
             if (!ev) return;
             const curOrigin = (window.location && window.location.origin) || '';
             const isSameOrigin = (ev.origin === curOrigin) || (!ev.origin && window.location && window.location.protocol === 'file:');
-            const isPromptsOrigin = ev.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(ev.origin || '');
-            if (!isSameOrigin && !isPromptsOrigin) return;
+            if (!isSameOrigin) return;
             const data = ev.data;
             if (!data || typeof data !== 'object') return;
-            if (isPromptsOrigin) {
-                if (data.type === 'CREATA_PROMPTS_COPY_IMAGE') {
-                    const reqId = String(data.requestId || '');
-                    const rawUri = (typeof data.dataUri === 'string' && data.dataUri.trim())
-                        ? data.dataUri
-                        : (typeof data.dataUrl === 'string' ? data.dataUrl : '');
-                    const dataUri = rawUri.trim();
-                    let ok = false;
-                    if (/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(dataUri)) {
-                        try {
-                            let pngBlob = null;
-                            if (dataUri.indexOf('data:image/png;base64,') === 0) {
-                                const bin = atob(dataUri.slice('data:image/png;base64,'.length).replace(/\s+/g, ''));
-                                const bytes = new Uint8Array(bin.length);
-                                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                                pngBlob = new Blob([bytes], { type: 'image/png' });
-                            } else if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
-                                pngBlob = await new Promise(function (resolve, reject) {
-                                    const img = new Image();
-                                    img.onload = function () {
-                                        try {
-                                            const c = document.createElement('canvas');
-                                            c.width = img.naturalWidth || img.width || 1;
-                                            c.height = img.naturalHeight || img.height || 1;
-                                            const ctx = c.getContext('2d');
-                                            ctx.drawImage(img, 0, 0);
-                                            c.toBlob(function (b) { return b ? resolve(b) : reject(new Error('toBlob')); }, 'image/png');
-                                        } catch (eC) { reject(eC); }
-                                    };
-                                    img.onerror = function () { reject(new Error('img')); };
-                                    img.src = dataUri;
-                                });
-                            }
-                            if (pngBlob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
-                                await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
-                                ok = true;
-                            }
-                        } catch (eClip) {
-                            ok = false;
-                        }
-                    }
-                    try {
-                        if (ev.source && typeof ev.source.postMessage === 'function') {
-                            ev.source.postMessage({ type: 'CREATA_PROMPTS_COPY_IMAGE_RESULT', ok: ok, requestId: reqId }, ev.origin);
-                        }
-                    } catch (eReply) {}
-                }
-                return;
-            }
             handleIncomingFotosPeerMessageInCotizador(data);
         });
 
@@ -20888,21 +20612,10 @@
                 if (detailModal && detailModal.classList.contains('open') && currentDetailItem) {
                     const crumbEl = document.getElementById('detGroupCrumb');
                     const crumbVisible = !!(crumbEl && !crumbEl.classList.contains('hidden'));
-                    _suppressInvPeerSkuNotifyOnce = true;
                     renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
-                    _suppressInvPeerSkuNotifyOnce = false;
                 }
             }
         });
-
-        try {
-            const urlParams = new URLSearchParams(window.location.search || '');
-            if (urlParams.get('splitFotos') === '1' && isFotosAppOwner()) {
-                loadInvSplitPrefs();
-                _invSplitActive = true;
-                applyInvSplitDomState();
-            }
-        } catch (eParam) {}
     }
 
     // ========================================================================

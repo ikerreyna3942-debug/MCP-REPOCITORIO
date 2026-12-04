@@ -509,11 +509,10 @@
                 return enriched;
             }
         } catch (e) {}
-        // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Panel Privado
+        // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Historial
         const siblingKeys = [
             'creata_app4_pilot_session_v1',
             'creata_private_kevin_fotos_v1',
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_hist_v1'
         ];
         for (let i = 0; i < siblingKeys.length; i++) {
@@ -561,7 +560,6 @@
                     });
                     const adminSiblingKeys = [
                         'creata_private_kevin_fotos_v1',
-                        'creata_private_kevin_panel_v1',
                         'creata_private_kevin_hist_v1'
                     ];
                     for (let i = 0; i < adminSiblingKeys.length; i++) {
@@ -581,7 +579,6 @@
                 AUTH_SESSION_KEY,
                 'creata_app4_pilot_session_v1',
                 'creata_private_kevin_fotos_v1',
-                'creata_private_kevin_panel_v1',
                 'creata_private_kevin_hist_v1'
             ];
             if (authWatchKeys.indexOf(ev.key) === -1) return;
@@ -991,7 +988,6 @@
         if (!targetEmail) return '';
         const candidateKeys = [
             AUTH_SESSION_KEY,
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -1017,7 +1013,6 @@
         if (!targetEmail) return '';
         const candidateKeys = [
             AUTH_SESSION_KEY,
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -1055,7 +1050,6 @@
         }
         if (!targetEmail) return;
         const syncKeys = [
-            'creata_private_kevin_panel_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -1088,7 +1082,6 @@
             const targetEmail = cleanStr(s.correo).toLowerCase().replace(/,/g, '.');
             const candidateKeys = [
                 AUTH_SESSION_KEY,
-                'creata_private_kevin_panel_v1',
                 'creata_private_kevin_fotos_v1',
                 'creata_private_kevin_hist_v1'
             ];
@@ -2210,16 +2203,13 @@
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
         const fabUploadPhotoBtn = document.getElementById('fabUploadPhotoBtn');
-        const fabSplitFotosBtn = document.getElementById('fabSplitFotosBtn');
-        const fabPromptsBtn = document.getElementById('fabPromptsBtn');
-        const fabPanelSuiteBtn = document.getElementById('fabPanelSuiteBtn');
+        const fabFotosAppBtn = document.getElementById('fabFotosAppBtn');
         const fabSettingsBtn = document.getElementById('fabSettingsBtn');
         const fabGuestSessionsBtn = document.getElementById('fabGuestSessionsBtn');
         const fabGuestPasswordBtn = document.getElementById('fabGuestPasswordBtn');
         const fabLogoutBtn = document.getElementById('fabLogoutBtn');
         const headerRoleModePill = document.getElementById('headerRoleModePill');
         const uploadPhotoAppFotosLink = document.getElementById('uploadPhotoAppFotosLink');
-        const uploadPhotoSplitBtn = document.getElementById('uploadPhotoSplitBtn');
 
         const isAuthed = !!(activeAdvisorSession && !activeAdvisorSession.mustChangeKey);
         const guestMode = isGuestSession();
@@ -2234,8 +2224,6 @@
         const canSeeCotizador = !guestMode && (effectiveAdmin ? hasAdminPerm('cotizador') : (!nonAdminUserPerms || nonAdminUserPerms.cotizador !== false));
         const canSeeSeguimiento = !guestMode && (effectiveAdmin ? hasAdminPerm('seguimiento') : (!nonAdminUserPerms || nonAdminUserPerms.seguimiento !== false));
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
-        const canSeePromptsIa = isAuthed && !guestMode && effectiveAdmin && hasAdminPerm('promptsIa');
-        const canSeePanelSuite = isAuthed && !guestMode && effectiveAdmin && hasAdminPerm('panelSuite');
 
         if (headerHistBtn) {
             headerHistBtn.classList.toggle('hidden', !canSeeHistorial);
@@ -2259,17 +2247,16 @@
         if (fabSeguimientoBtn) fabSeguimientoBtn.classList.toggle('hidden', !canSeeSeguimiento);
         if (fabPurchaseSuggestionBtn) fabPurchaseSuggestionBtn.classList.toggle('hidden', !isAuthed);
         if (fabUploadPhotoBtn) fabUploadPhotoBtn.classList.toggle('hidden', !canUploadDrivePhotos);
-        if (fabSplitFotosBtn) fabSplitFotosBtn.classList.toggle('hidden', !isOwnerFotos);
-        if (fabPromptsBtn) fabPromptsBtn.classList.toggle('hidden', !canSeePromptsIa);
-        if (fabPanelSuiteBtn) fabPanelSuiteBtn.classList.toggle('hidden', !canSeePanelSuite);
+        if (fabFotosAppBtn) fabFotosAppBtn.classList.toggle('hidden', !isOwnerFotos);
         if (fabSettingsBtn) fabSettingsBtn.classList.toggle('hidden', !isAuthed || guestMode);
         if (fabGuestSessionsBtn) fabGuestSessionsBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabGuestPasswordBtn) fabGuestPasswordBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabLogoutBtn) fabLogoutBtn.classList.toggle('hidden', !isAuthed);
-        if (uploadPhotoAppFotosLink) uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
-        if (uploadPhotoSplitBtn) uploadPhotoSplitBtn.classList.toggle('hidden', !isOwnerFotos);
-        if (!isOwnerFotos && _invSplitActive && typeof window.closeInvSplitFotosDock === 'function') {
-            window.closeInvSplitFotosDock();
+        if (uploadPhotoAppFotosLink) {
+            uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
+            const curUploadSkuEl = document.getElementById('uploadPhotoSelectedSku');
+            const curUploadSku = curUploadSkuEl ? String(curUploadSkuEl.value || '').trim().toUpperCase() : '';
+            uploadPhotoAppFotosLink.setAttribute('href', buildFotosAppHref(curUploadSku));
         }
 
         let showRolePill = false;

@@ -144,15 +144,11 @@ test('All 15 deduplicated unreferenced .webp files are removed and all 13 canoni
   }
 });
 
-test('Origin preconnect hints are configured in inventario.html, panel.html, and seguimiento-manual.html', () => {
+test('Origin preconnect hints are configured in inventario.html and seguimiento-manual.html', () => {
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
   assert.match(invHtml, /<link\s+rel="preconnect"\s+href="https:\/\/script\.google\.com"\s+crossorigin\s*>/i);
   assert.match(invHtml, /<link\s+rel="preconnect"\s+href="https:\/\/docs\.google\.com"\s+crossorigin\s*>/i);
   assert.match(invHtml, /<link\s+rel="preconnect"\s+href="https:\/\/lh3\.googleusercontent\.com"\s+crossorigin\s*>/i);
-
-  const panelHtml = fs.readFileSync(path.join(REPO_ROOT, 'panel.html'), 'utf8');
-  assert.match(panelHtml, /<link\s+rel="preconnect"\s+href="https:\/\/script\.google\.com"\s+crossorigin\s*>/i);
-  assert.match(panelHtml, /<link\s+rel="preconnect"\s+href="https:\/\/docs\.google\.com"\s+crossorigin\s*>/i);
 
   const manualHtml = fs.readFileSync(path.join(REPO_ROOT, 'seguimiento-manual.html'), 'utf8');
   assert.match(manualHtml, /<link\s+rel="preconnect"\s+href="https:\/\/fonts\.googleapis\.com"\s*>/i);
@@ -545,7 +541,6 @@ test('All static and dynamic <img> tags across modifiable pages/apps declare dim
     'inventario-app.js',
     'fotos-productos.html',
     'fotos-productos-app.js',
-    'panel.html',
     'seguimiento-app.js',
     'historial-app.js',
     'seguimiento-manual.html'
@@ -579,7 +574,7 @@ test('All static and dynamic <img> tags across modifiable pages/apps declare dim
     }
   }
 
-  assert.equal(totalImgs, 44, 'Expected all 44 <img> tags across modifiable files to be audited');
+  assert.equal(totalImgs, 43, 'Expected all 43 <img> tags across modifiable files to be audited');
 
   // Verify specific above-the-fold logos & primary stages use fetchpriority="high" (never loading="lazy")
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
@@ -589,12 +584,6 @@ test('All static and dynamic <img> tags across modifiable pages/apps declare dim
     assert.match(m[0], /fetchpriority="high"/i, `#${id} must use fetchpriority="high"`);
     assert.doesNotMatch(m[0], /loading="lazy"/i, `#${id} must NOT use loading="lazy"`);
   }
-
-  const panelHtml = fs.readFileSync(path.join(REPO_ROOT, 'panel.html'), 'utf8');
-  const panelLogo = panelHtml.match(/<img\b[^>]*class="gate-logo"[^>]*>/i);
-  assert.ok(panelLogo, 'Missing gate-logo in panel.html');
-  assert.match(panelLogo[0], /fetchpriority="high"/i);
-  assert.doesNotMatch(panelLogo[0], /loading="lazy"/i);
 
   const fotosHtml = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
   for (const cls of ['gate-logo', 'header-logo']) {

@@ -229,12 +229,6 @@
             }
         } catch (e) {}
         try {
-            const splitFrame = document.getElementById('fotosSplitCotizadorFrame');
-            if (splitFrame && splitFrame.contentWindow && typeof splitFrame.contentWindow.postMessage === 'function') {
-                splitFrame.contentWindow.postMessage(msg, '*');
-            }
-        } catch (e2) {}
-        try {
             if (_fotosSyncChannel) _fotosSyncChannel.postMessage(msg);
         } catch (e3) {}
     }

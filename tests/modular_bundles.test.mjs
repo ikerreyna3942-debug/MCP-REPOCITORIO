@@ -181,7 +181,7 @@ test('Domain symbol placement: every one of the 31 source modules declares its d
       'async function hydrateFromLocalCompressedBundleIfEmpty(',
     ],
     'src/fotos/06-split-dock-back-nav-and-init.js': [
-      'function applyFotosSplitDomState(',
+      'function handleIncomingPeerMessageInFotos(',
       'function initFotosBackNav(',
       'window.__CREATA_FOTOS_BACK_NAV__ =',
       'function initFotosApp(',
@@ -323,7 +323,7 @@ test('Domain symbol placement: every one of the 31 source modules declares its d
       'function initCreataLiveAlertsModule(',
     ],
     'src/inventario/10-split-dock-and-back-nav.js': [
-      'function applyInvSplitDomState(',
+      'window.openFotosAppFromCotizador =',
       'function initInventarioBackNav(',
       'window.__CREATA_INV_BACK_NAV__ =',
       'function handleIncomingFotosPeerMessageInCotizador(',

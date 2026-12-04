@@ -188,7 +188,7 @@ C) RESPALDO INTERNO DE HISTORIAL Y CLASIFICACIÓN OFICIAL DE FALLOS
        candado LockService en doPost (responden retryable: true).
 
 D) MOTOR UNIFICADO DE NOTIFICACIONES EN VIVO EXCLUSIVO DE KEVIN
-   - creata-live-alerts.js cargado en inventario.html, panel.html, fotos-productos.html
+   - creata-live-alerts.js cargado en inventario.html, fotos-productos.html
      y seguimiento-manual.html.
    - Exclusivo para kevin.reyna@grupoanipa.com (desactivado automáticamente para asesores,
      invitados, iframes embebidos y modo vista previa de asesor).

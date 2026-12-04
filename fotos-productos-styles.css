@@ -2091,88 +2091,7 @@ body.no-local-fs #btnPickLocalSubirPrenFolder {
     }
 }
 
-/* =========================================================================
-   PANTALLA DIVIDIDA REDIMENSIONABLE (APP FOTOS + COTIZADOR EN UNA SOLA APP)
-   ========================================================================= */
-.hdr-btn.is-split-btn {
-    border-color: var(--gold-accent);
-    background: linear-gradient(135deg, rgba(163, 130, 81, 0.22), rgba(163, 130, 81, 0.08));
-    color: var(--gold-light);
-    font-weight: 800;
-}
-
-.hdr-btn.is-split-btn.active {
-    background: var(--gold-accent);
-    color: #11161D;
-}
-
-body.fotos-split-active {
-    overflow: hidden !important;
-    height: 100dvh;
-}
-
-body.fotos-split-active #mobileFotosJumpBar,
-body.fotos-split-active #mobileQuickSaveBar {
-    display: none !important;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) #privateAppShell {
-    width: var(--fotos-split-pct, 50%);
-    height: 100dvh;
-    overflow-y: auto;
-    overflow-x: hidden;
-    border-right: 1px solid var(--border-strong);
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .exec-header-inner {
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    gap: 6px;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .header-actions {
-    flex-wrap: wrap;
-    width: 100%;
-    gap: 5px;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .workspace-shell {
-    padding: 8px !important;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .workbench-grid {
-    grid-template-columns: 1fr !important;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .lightbox-backdrop {
-    left: 0;
-    right: auto;
-    width: var(--fotos-split-pct, 50%);
-    padding: 12px;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .fotos-install-card {
-    width: 100%;
-    max-width: 100%;
-}
-
-body.fotos-split-active.fotos-split-vertical #privateAppShell {
-    width: 100%;
-    height: var(--fotos-split-pct, 50%);
-    overflow-y: auto;
-    overflow-x: hidden;
-}
-
-body.fotos-split-active.fotos-split-vertical .lightbox-backdrop {
-    top: 0;
-    bottom: auto;
-    left: 0;
-    right: 0;
-    height: var(--fotos-split-pct, 50%);
-    padding: 10px;
-}
-
-/* Barras de scroll oscuras y delgadas en filas de filtros para evitar barras grises gruesas en Windows/dividido */
+/* Barras de scroll oscuras y delgadas en filas de filtros para evitar barras grises gruesas en Windows */
 .category-pills-scroll {
     scrollbar-width: thin;
     scrollbar-color: rgba(204, 166, 107, 0.45) transparent;
@@ -2204,166 +2123,6 @@ body.fotos-split-active.fotos-split-vertical .lightbox-backdrop {
         min-width: 0;
         max-width: 100%;
     }
-}
-
-.fotos-split-dock {
-    position: fixed;
-    z-index: 900;
-    background: #11161D;
-    display: flex;
-    flex-direction: column;
-    box-shadow: -4px 0 24px rgba(0, 0, 0, 0.45);
-    overflow: hidden;
-}
-
-.fotos-split-dock.hidden {
-    display: none !important;
-}
-
-body.fotos-split-active:not(.fotos-split-vertical) .fotos-split-dock {
-    top: 0;
-    bottom: 0;
-    left: var(--fotos-split-pct, 50%);
-    width: calc(100% - var(--fotos-split-pct, 50%));
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-body.fotos-split-active.fotos-split-vertical .fotos-split-dock {
-    left: 0;
-    right: 0;
-    top: var(--fotos-split-pct, 50%);
-    height: calc(100dvh - var(--fotos-split-pct, 50%));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-}
-
-.fotos-split-resizer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 5px 8px;
-    padding: 5px 8px;
-    min-height: 36px;
-    background: #1A212B;
-    border-top: 2px solid var(--gold-accent);
-    border-bottom: 1px solid var(--border-strong);
-    user-select: none;
-    touch-action: none;
-    cursor: ew-resize;
-    flex-shrink: 0;
-}
-
-body.fotos-split-active.fotos-split-vertical .fotos-split-resizer {
-    cursor: ns-resize;
-}
-
-.fotos-split-grip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--gold-light);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.03em;
-    flex-shrink: 0;
-}
-
-.fotos-split-grip-dots {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px 7px;
-    border-radius: 6px;
-    background: rgba(163, 130, 81, 0.22);
-    border: 1px solid rgba(163, 130, 81, 0.45);
-    color: var(--gold-light);
-    font-size: 12px;
-    line-height: 1;
-}
-
-.fotos-split-ratio-lbl {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--ink-primary);
-}
-
-.fotos-split-presets {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
-    min-width: 0;
-}
-
-.fotos-split-chip {
-    height: 24px;
-    padding: 0 7px;
-    border-radius: 6px;
-    border: 1px solid var(--border-strong);
-    background: var(--bg-card);
-    color: var(--ink-primary);
-    font-size: 10px;
-    font-weight: 800;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all 0.14s ease;
-}
-
-.fotos-split-chip:hover,
-.fotos-split-chip.active {
-    border-color: var(--gold-accent);
-    background: var(--gold-accent);
-    color: #11161D;
-}
-
-.fotos-split-chip.is-close {
-    border-color: rgba(239, 68, 68, 0.45);
-    background: rgba(239, 68, 68, 0.16);
-    color: #FCA5A5;
-}
-
-@media (max-width: 640px) {
-    .fotos-split-resizer {
-        flex-wrap: wrap;
-        padding: 6px 8px;
-        gap: 6px;
-    }
-    .fotos-split-presets {
-        flex-wrap: wrap;
-        gap: 5px;
-    }
-    .fotos-split-chip {
-        min-height: 34px;
-        min-width: 34px;
-        height: auto;
-        padding: 0 9px;
-        font-size: 11px;
-    }
-}
-
-.fotos-split-frame-wrap {
-    flex: 1 1 auto;
-    min-height: 0;
-    width: 100%;
-    height: 100%;
-    position: relative;
-    background: #FFFFFF;
-    overflow: hidden;
-}
-
-.fotos-split-iframe {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    display: block;
-}
-
-body.fotos-split-dragging .fotos-split-iframe {
-    pointer-events: none !important;
 }
 
 /* MODAL INSTALAR APP (PWA) */
@@ -2448,7 +2207,7 @@ body.fotos-split-dragging .fotos-split-iframe {
     justify-content: flex-end;
 }
 
-/* Modo embebido dentro de CREATA Suite 3 en 1: barra mínima sin botones repetidos */
+/* Modo embebido dentro de app-creata.html: barra mínima sin botones repetidos */
 body.is-suite-embed .suite-hide-in-embed {
     display: none !important;
 }
@@ -3896,17 +3655,6 @@ body.fotos-studio-v2 .exec-header .hdr-btn.is-accent {
     color: #FFFFFF;
 }
 
-body.fotos-studio-v2 .exec-header .hdr-btn.is-split-btn {
-    background: rgba(200, 164, 100, 0.16);
-    border-color: rgba(200, 164, 100, 0.48);
-    color: var(--brand-sand);
-}
-
-body.fotos-studio-v2 .exec-header .hdr-btn.is-split-btn.active {
-    background: #C8A464;
-    color: #17181C;
-}
-
 /* --- Botones internos (sobre paneles claros) --- */
 body.fotos-studio-v2 .workspace-shell .hdr-btn {
     height: 23px;
@@ -4752,29 +4500,7 @@ body.fotos-studio-v2 .offline-sync-bar.is-online-pending {
     color: var(--status-ok-ink);
 }
 
-/* --- Pantalla Dividida y Modales en Studio Compacto --- */
-body.fotos-studio-v2 .fotos-split-resizer {
-    min-height: 28px;
-    padding: 3px 6px;
-    background: var(--bg-charcoal);
-}
-
-body.fotos-studio-v2 .fotos-split-chip {
-    height: 20px;
-    padding: 0 6px;
-    font-size: 9px;
-    background: #23262D;
-    border-color: #363B46;
-    color: #F3F4F6;
-}
-
-body.fotos-studio-v2 .fotos-split-chip.active,
-body.fotos-studio-v2 .fotos-split-chip:hover {
-    background: #C8A464;
-    border-color: #C8A464;
-    color: #17181C;
-}
-
+/* --- Modales en Studio Compacto --- */
 body.fotos-studio-v2 .fotos-install-card {
     background: var(--bg-surface);
     color: var(--ink-primary);
@@ -4793,11 +4519,7 @@ body.fotos-studio-v2 .fotos-install-body {
     font-size: 11px;
 }
 
-/* --- MÓVIL, TABLET Y PANTALLA DIVIDIDA COMPACTO (<= 1024px, <= 768px, <= 640px, <= 400px) --- */
-body.fotos-studio-v2.fotos-split-active:not(.fotos-split-vertical) .workbench-grid {
-    grid-template-columns: 1fr !important;
-}
-
+/* --- MÓVIL Y TABLET COMPACTO (<= 1024px, <= 768px, <= 640px, <= 400px) --- */
 @media (max-width: 1024px) {
     body.fotos-studio-v2 {
         --creata-back-toast-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
@@ -5282,7 +5004,7 @@ body.fotos-studio-v2.fotos-split-active:not(.fotos-split-vertical) .workbench-gr
     }
 }
 
-/* En PC con ventana estrecha / pantalla dividida (ratón fino), mantener inputs y controles ultra-compactos */
+/* En PC con ventana estrecha (ratón fino), mantener inputs y controles ultra-compactos */
 @media (max-width: 768px) and (pointer: fine) {
     body.fotos-studio-v2 .search-input,
     body.fotos-studio-v2 .inbox-search-input,
