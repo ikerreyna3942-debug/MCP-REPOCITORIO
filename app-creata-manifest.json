@@ -4,7 +4,7 @@
   "description": "Cotización, Seguimiento, Subida de Fotos e Historial en vivo de CREATA Muebles.",
   "id": "./app-creata.html",
   "start_url": "./app-creata.html",
-  "scope": "./",
+  "scope": "./app-creata",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",

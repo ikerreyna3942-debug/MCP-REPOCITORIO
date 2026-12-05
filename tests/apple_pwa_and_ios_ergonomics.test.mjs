@@ -100,10 +100,10 @@ test('visualViewport virtual keyboard guard installs cleanly and updates --creat
   assert.equal(scrolledIntoView, true, 'focused input covered by keyboard must scrollIntoView');
 });
 
-test('PWA manifests (app-creata, inventario, fotos) are valid standalone manifests with Apple 180px icon and separated any/maskable purposes', () => {
+test('PWA manifests (app-creata, inventario, fotos) are valid standalone manifests with disjoint isolated scopes, Apple 180px icon, and separated any/maskable purposes', () => {
   const appManifest = JSON.parse(readRepo('app-creata-manifest.json'));
   assert.equal(appManifest.display, 'standalone');
-  assert.equal(appManifest.scope, './');
+  assert.equal(appManifest.scope, './app-creata');
   assert.equal(appManifest.start_url, './app-creata.html');
   assert.ok(appManifest.icons.some((ic) => ic.sizes === '180x180'), 'app-creata-manifest.json must include 180x180 icon');
   assert.ok(appManifest.icons.every((ic) => ic.purpose !== 'any maskable'), 'icon purposes must be separated into any and maskable');
@@ -115,6 +115,11 @@ test('PWA manifests (app-creata, inventario, fotos) are valid standalone manifes
   const fotosManifest = JSON.parse(readRepo('fotos-manifest.json'));
   assert.equal(fotosManifest.display, 'standalone');
   assert.equal(fotosManifest.scope, './fotos-productos');
+
+  // Strict cross-project isolation: no manifest may claim root './'
+  const scopes = [appManifest.scope, invManifest.scope, fotosManifest.scope];
+  assert.equal(new Set(scopes).size, 3, 'All 3 PWAs must keep strictly disjoint scopes');
+  assert.ok(!scopes.includes('./') && !scopes.includes('/'), 'No PWA manifest may claim root scope and mix projects');
 });
 
 test('Service Workers use Network-First with cache:no-cache, skipWaiting/clients.claim, and clients register with updateViaCache:none + updatefound/controllerchange', () => {
