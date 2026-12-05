@@ -16,7 +16,8 @@ test('iOS/iPadOS Ergonomics: all active stylesheets enforce >=16px mobile input 
   ];
   for (const rel of mobile16pxTargets) {
     const src = readRepo(rel);
-    assert.match(src, /@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*768px\)[\s\S]*?font-size:\s*max\(16px,\s*1rem\)\s*!important/i, `${rel} must enforce max(16px, 1rem) for mobile inputs/selects`);
+    assert.ok(!/font-size:\s*max\(16px,\s*1rem\)/i.test(src), `${rel} must keep inputs at the unified 11px (iOS zoom guarded by locked viewport)`);
+    if (rel.endsWith('.html')) continue;
   }
 
   for (const rel of [...mobile16pxTargets, 'creata-modules.css']) {

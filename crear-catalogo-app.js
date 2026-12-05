@@ -1324,9 +1324,9 @@
       }
       .ccat-mini-chip:hover { border-color: var(--cc-gold); }
       .ccat-mini-chip.is-on {
-        background: var(--cc-dark);
-        color: #FFFFFF;
-        border-color: var(--cc-dark);
+        background: #E0917A;
+        color: #252C32;
+        border-color: #E0917A;
       }
       .ccat-tag-active {
         display: inline-flex;
@@ -1413,8 +1413,8 @@
       }
       .ccat-sub-btn:hover { background: #FFFFFF; border-color: var(--cc-border); }
       .ccat-sub-btn.is-on {
-        background: var(--cc-dark);
-        color: #FFFFFF;
+        background: #E0917A;
+        color: #252C32;
         font-weight: 800;
       }
       /* 2. Descripción */
@@ -1453,7 +1453,7 @@
         transition: all 0.15s ease;
       }
       .ccat-delivery-card.is-on {
-        border-color: var(--cc-dark);
+        border-color: #E0917A;
         background: #FFFFFF;
         box-shadow: 0 2px 8px rgba(37,44,50,0.08);
       }
@@ -1509,7 +1509,7 @@
         transition: all 0.15s ease;
       }
       .ccat-tpl-card.is-on {
-        border-color: var(--cc-dark);
+        border-color: #E0917A;
         background: #FFFFFF;
         box-shadow: 0 3px 10px rgba(37,44,50,0.1);
       }

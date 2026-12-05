@@ -1606,7 +1606,7 @@ test('UX-4: 100dvh, overflow-x: clip, hover guard, split CSS removed, and ZERO u
 test('UX-5: Mobile inputs & selects enforce font-size: 16px (anti-iOS auto-zoom) and zero inline font-size on inputs', () => {
   const mobileBlockIdx = FOTOS_CSS_SRC.indexOf('@media (max-width: 768px)');
   const mobileCss = FOTOS_CSS_SRC.slice(mobileBlockIdx);
-  assert.match(mobileCss, /\.field-input,\s*\.search-input,\s*\.inbox-search-input,\s*\.dest-select\s*\{[^}]*font-size:\s*16px[^}]*min-height:\s*44px/);
+  assert.match(mobileCss, /\.field-input,\s*\.search-input,\s*\.inbox-search-input,\s*\.dest-select\s*\{[^}]*font-size:\s*11px[^}]*min-height:\s*44px/);
   assert.ok(!/<(?:input|select)\b[^>]*style=["'][^"']*font-size/i.test(FOTOS_HTML_SRC));
 });
 

@@ -232,7 +232,7 @@ test('Fotos App Mobile CSS & Live Auto-Sync: balanced braces, authoritative phon
   assert.match(css, /\.assign-feedback-banner\.is-err\b/);
   assert.match(css, /#skuFinderSkuControls\s+\.filter-pills-row\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /#visualTargetsFinderWrap\s+\.filter-pills-row\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(css, /\.visual-url-row\s+\.search-input[\s\S]*?font-size:\s*16px\s*!important/);
+  assert.match(css, /.visual-url-row\s+\.search-input[\s\S]*?font-size:\s*11px\s*!important/);
   assert.match(css, /\.inbox-grid\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)\s*!important/);
 
   // Dead CSS removed

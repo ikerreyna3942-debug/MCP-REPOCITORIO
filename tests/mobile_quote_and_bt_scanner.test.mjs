@@ -341,7 +341,7 @@ test('Static Contracts: Restored header logo/search sizing, compact unified Coti
   // 2. Original #invHeader logo & search bar dimensions untouched (no 38px or 16px mobile bloat)
   assert.match(INV_CSS, /#invHeader #headerLogoImg\.logo-img\s*\{\s*height:\s*44px;/);
   assert.match(INV_CSS, /#invHeader \.inv-search-box\s*\{[\s\S]*?height:\s*32px;/);
-  assert.match(INV_CSS, /#invHeader #invSearchInput\s*\{[\s\S]*?font-size:\s*10\.5px;/);
+  assert.match(INV_CSS, /#invHeader #invSearchInput\s*\{[\s\S]*?font-size:\s*11px;/);
   assert.ok(!/#invHeader\s+\.inv-search-box\s*\{\s*height:\s*38px/.test(INV_CSS), 'Header search box must NOT be bloated to 38px on mobile');
   assert.ok(!/#invHeader\s+#invSearchInput,[\s\S]*?font-size:\s*16px !important/.test(INV_CSS), 'Header search input must NOT be bloated to 16px on mobile');
 
@@ -355,7 +355,7 @@ test('Static Contracts: Restored header logo/search sizing, compact unified Coti
   assert.match(INV_JS, /function applyIosNoAutoZoomViewportGuard\(/, 'iOS no-auto-zoom viewport guard must exist');
 
   // Cache versions
-  assert.ok(INV_HTML.includes('./inventario-ui.css?v=38'), 'inventario.html must load inventario-ui.css?v=38');
+  assert.ok(INV_HTML.includes('./inventario-ui.css?v=39'), 'inventario.html must load inventario-ui.css?v=39');
   assert.ok(INV_HTML.includes('inventario-app.js?v=124'), 'inventario.html must load inventario-app.js?v=124');
 });
 

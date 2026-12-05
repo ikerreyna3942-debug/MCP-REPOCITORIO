@@ -648,7 +648,7 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
     '/MCP-REPOCITORIO/seguimiento-app.js?v=17',
     '/MCP-REPOCITORIO/historial-app.js?v=16',
     '/MCP-REPOCITORIO/inventario-app.js?v=124',
-    '/MCP-REPOCITORIO/inventario-ui.css?v=38',
+    '/MCP-REPOCITORIO/inventario-ui.css?v=39',
     '/MCP-REPOCITORIO/creata-modules.css?v=13'
   ];
   for (const asset of requiredAssets) {

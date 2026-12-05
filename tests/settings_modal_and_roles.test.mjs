@@ -16,7 +16,7 @@ test('Settings UI & cache versions exist in inventario.html and inventario-ui.cs
   assert(html.includes('id="settingsProductsSection"'), 'Missing Kevin product manager section');
   assert(html.includes('id="settingsPasswordSection"'), 'Missing password change section');
   assert(html.includes('id="settingsSessionsSection"'), 'Missing open sessions section');
-  assert(html.includes('./inventario-ui.css?v=38'), 'inventario.html must load inventario-ui.css?v=38');
+  assert(html.includes('./inventario-ui.css?v=39'), 'inventario.html must load inventario-ui.css?v=39');
   assert(html.includes('./historial-app.js?v=16'), 'inventario.html must load historial-app.js?v=16');
   assert(html.includes('inventario-app.js?v=124'), 'inventario.html must load inventario-app.js?v=124');
   const segJs = fs.readFileSync('seguimiento-app.js', 'utf8');

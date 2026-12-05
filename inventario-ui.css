@@ -262,7 +262,7 @@ button, input, select, textarea {
   background: transparent;
   color: var(--inv-ink);
   padding: 0 22px 0 24px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1px;
   outline: none;
@@ -4991,7 +4991,7 @@ select,
     .modal-backdrop input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     .modal-backdrop select,
     .modal-backdrop textarea {
-        font-size: max(16px, 1rem) !important;
+        font-size: 11px !important;
     }
 }
 
@@ -5138,6 +5138,7 @@ select,
 .inv-initq-title { color: #FFFFFF; text-transform: uppercase; }
 .inv-initq-subtitle { color: #E1DBC5; }
 .inv-initq-top-actions .inv-modal-close { color: #FFFFFF; font-size: var(--inv-ui-close-font, 14px); }
-.inv-initq-option-card.is-selected { border-color: #A38251; }
-.inv-initq-option-card.is-selected .inv-initq-radio-ring { border-color: #A38251; }
+.inv-initq-option-card.is-selected { border-color: #E0917A; }
+.inv-initq-option-card.is-selected .inv-initq-radio-ring { border-color: #E0917A; }
+.inv-initq-radio-ring::after { background: #E0917A; }
 .inv-initq-modal-card .inv-modal-body { background: #FAF9F6; }
