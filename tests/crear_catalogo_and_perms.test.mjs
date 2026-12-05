@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=16"><\/script>/, 'crear-catalogo-app.js?v=16 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=17"><\/script>/, 'crear-catalogo-app.js?v=17 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -303,7 +303,7 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   assert.match(rootEl.innerHTML, /id="ccatSubCatSelect"/);
   assert.match(rootEl.innerHTML, /id="ccatFabricSelect"/);
   assert.match(rootEl.innerHTML, /id="ccatWoodSelect"/);
-  assert.match(rootEl.innerHTML, /id="ccatStockLocSelect"/);
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatStockLocSelect"/, 'Todas las bodegas filter must be removed from Crear catálogo');
   assert.match(rootEl.innerHTML, /id="ccatMinStockSelect"/);
   assert.match(rootEl.innerHTML, /EXTERIOR Y DECORACIÓN/);
   assert.match(rootEl.innerHTML, /TAPETES &amp; ALFOMBRAS/);
@@ -576,13 +576,18 @@ test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía
   assert.doesNotMatch(cli, /input \{ font-size: 16px; \}/);
 });
 
-test('Catálogo cliente: SKU/categoría ocultos por defecto, sin aumento, "Pedido", sin Copiar, título fijo, logo grande y registro de catálogos/respuestas', () => {
+test('Catálogo cliente: encabezado limpio solo logo + "Solicitud", sin leyenda ni Ir a inicio, sin "Catálogo de productos" ni filtro, y 4 plantillas adaptadas a Android/iOS', () => {
   const cli = readRepo('catalogo-cliente.html');
   const app = readRepo('crear-catalogo-app.js');
-  assert.match(cli, /<title>Catálogo de productos<\/title>/);
+  assert.match(cli, /<title>CREATA Muebles<\/title>/);
   assert.ok(!/Aumento|CCApp\.zoom\(|Mi pedido|CCApp\.copyOrder\(\)/.test(cli.replace(/copyOrder: function[\s\S]*?\n        \},/, '')), 'client viewer must not expose zoom, Mi pedido or Copiar');
-  assert.match(cli, />\s*Pedido\s*</);
+  assert.match(cli, /id="ccTopOrderBtn"[^>]*>\s*Solicitud\s*<\/button>/, 'Header button must be renamed to Solicitud');
+  assert.doesNotMatch(cli, /Ir a inicio|ccHeaderTitle|ccHeaderSub|Catálogo Interactivo/, 'Header must not include legends or Ir a inicio button');
+  assert.doesNotMatch(cli, /id="ccSearchInp"|CCApp\.setCat\(|Preparado para:/, 'Client catalog must not show top Catálogo de productos banner or client filters');
   assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);
+  assert.match(cli, /\.cc-editorial-img \{\s*order: -1;/, 'Editorial template must place photo first on mobile');
+  assert.match(cli, /\.cc-table td\[data-label\]::before/, 'Tabla template must adapt to mobile cards on Android/iOS');
+  assert.match(cli, /env\(safe-area-inset-top/, 'Client catalog must support iOS/Android safe areas');
   assert.match(cli, /inv_catalog_action[\s\S]*subAction: 'reply'/);
   assert.ok(!/zoomPhotos/.test(app), 'zoomPhotos must remain removed');
   assert.match(app, /sku:\s*false[\s\S]*categoria:\s*false/, 'sku and categoria must default to false (opt-in)');
@@ -596,6 +601,7 @@ test('Catálogo cliente: SKU/categoría ocultos por defecto, sin aumento, "Pedid
   assert.match(readRepo('inventario.html'), /id="settingsCatLinkNameInput"/);
   assert.match(app, /copyCatalogHyperlinkSafe/, 'crear-catalogo-app.js must copy hyperlink with assigned display name');
   assert.match(app, /creata_inv_link_catalog_name_v1/, 'crear-catalogo-app.js must read assigned link name from Configuración');
+  assert.match(app, /\.ccat-comp-table td\[data-label\]::before/, 'Paso 2 tabla preview must also adapt to Android/iOS');
 });
 
 test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CAT-...), updateExisting Editar URL, fuzzy/provider search, 4x6 grid, 19 selectable fields, 3-product live template previews, Responder y enviar, and go-home reset', () => {

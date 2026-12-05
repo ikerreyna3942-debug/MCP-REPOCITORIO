@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#252C32">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Catálogo de productos</title>
+  <title>CREATA Muebles</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
@@ -29,7 +29,7 @@
       --cc-gold: #A38251;
       --cc-dark: #252C32;
     }
-    *, *::before, *::after { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0;
       padding: 0;
@@ -39,9 +39,10 @@
       font-size: var(--cc-fs);
       line-height: 1.4;
       -webkit-text-size-adjust: 100%;
+      max-width: 100%;
       overflow-x: hidden;
     }
-    body { padding-bottom: 76px; }
+    body { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
     button, input, select, textarea, span, div, p, td, th, label {
       font-family: var(--cc-font);
       font-size: var(--cc-fs);
@@ -50,32 +51,34 @@
       font-family: var(--cc-font);
       font-size: var(--cc-fs-title);
     }
+    img { max-width: 100%; height: auto; }
     .cc-header {
       position: sticky;
       top: 0;
       z-index: 40;
       background: var(--cc-dark);
       color: #FFFFFF;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
+      padding: calc(8px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) 8px calc(14px + env(safe-area-inset-left, 0px));
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
     .cc-header-logo {
       height: 56px;
       width: auto;
       object-fit: contain;
       filter: brightness(0) invert(1);
+      display: block;
     }
     .cc-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 5px;
-      padding: 6px 11px;
-      min-height: 30px;
+      padding: 6px 12px;
+      min-height: 32px;
       border-radius: 8px;
       border: 1px solid var(--cc-border);
       background: #FFFFFF;
@@ -84,11 +87,16 @@
       cursor: pointer;
       touch-action: manipulation;
       white-space: nowrap;
+      -webkit-appearance: none;
     }
     .cc-btn-dark { background: var(--cc-dark); color: #FFFFFF; border-color: var(--cc-dark); }
     .cc-btn-gold { background: var(--cc-gold); color: #FFFFFF; border-color: var(--cc-gold); }
     .cc-btn-ok { background: #EDF8F2; color: #146342; border-color: #B5E4CC; }
-    .cc-wrap { max-width: 1200px; margin: 0 auto; padding: 12px; }
+    .cc-wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px calc(12px + env(safe-area-inset-right, 0px)) 16px calc(12px + env(safe-area-inset-left, 0px));
+    }
     .cc-card {
       background: var(--cc-card);
       border: 1px solid var(--cc-border);
@@ -98,59 +106,147 @@
     }
     .cc-input {
       width: 100%;
-      min-height: 30px;
-      padding: 5px 10px;
+      min-height: 32px;
+      padding: 6px 10px;
       border-radius: 8px;
       border: 1px solid var(--cc-border);
       background: #FFFFFF;
       color: var(--cc-ink);
       font-weight: 600;
       outline: none;
+      -webkit-appearance: none;
     }
-    .cc-chip {
-      display: inline-flex;
+    .cc-extra {
+      display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 4px;
-      padding: 4px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--cc-border);
-      background: #FFFFFF;
+      gap: 4px 10px;
+      margin-top: 5px;
       font-weight: 700;
-      cursor: pointer;
+      color: var(--cc-ink-2);
+      overflow-wrap: anywhere;
     }
-    .cc-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-weight: 700; color: var(--cc-ink-2); }
     .cc-extra img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; border: 1px solid var(--cc-border); }
-    html, body { max-width: 100%; overflow-x: hidden; }
-    img { max-width: 100%; height: auto; }
-    .cc-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    @media (max-width: 560px) {
-      .cc-header { padding-left: 10px; padding-right: 10px; gap: 6px; }
-      .cc-header-logo { height: 40px; }
-      .cc-wrap { padding: 8px; }
-      .cc-card { padding: 10px; }
-    }
     @media (min-width: 1500px) { .cc-wrap { max-width: 1400px; } }
-    .cc-chip.is-on { background: #E0917A; color: #252C32; border-color: #E0917A; }
+
+    /* Plantilla 1: Recuadro */
     .cc-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-    @media (max-width: 900px) { .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 560px) { .cc-grid-recuadro { grid-template-columns: 1fr; } }
-    .cc-item-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
-    .cc-item-stage { height: 190px; padding: 10px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF;  }
+    .cc-item-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .cc-item-stage { height: 190px; padding: 10px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
     .cc-item-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .cc-item-body { padding: 9px 10px; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
     .cc-spec-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
-    .cc-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 6px; padding: 4px 6px; }
-    .cc-dossier-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 170px 1fr 165px; gap: 12px; align-items: center; }
-    @media (max-width: 760px) { .cc-dossier-row { grid-template-columns: 1fr; } }
-    .cc-editorial-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; margin-bottom: 12px; display: grid; grid-template-columns: 1fr 1fr; }
-    @media (max-width: 760px) { .cc-editorial-row { grid-template-columns: 1fr; } }
-    .cc-table-wrap { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow-x: auto; }
+    .cc-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 6px; padding: 4px 6px; min-width: 0; overflow-wrap: anywhere; }
+
+    /* Plantilla 2: Lista Ejecutiva (Dossier) */
+    .cc-dossier-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 170px minmax(0, 1fr) 165px; gap: 12px; align-items: center; }
+    .cc-dossier-img { height: 132px; background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 8px; padding: 6px; display: flex; align-items: center; justify-content: center; }
+    .cc-dossier-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .cc-dossier-info { min-width: 0; overflow-wrap: anywhere; }
+    .cc-dossier-price { background: #252C32; color: #FFF; border-radius: 9px; padding: 10px; text-align: center; }
+
+    /* Plantilla 3: Lookbook Editorial */
+    .cc-editorial-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; margin-bottom: 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .cc-editorial-img { min-height: 210px; padding: 12px; display: flex; align-items: center; justify-content: center; background: #FFF; }
+    .cc-editorial-img img { max-width: 100%; max-height: 200px; object-fit: contain; }
+    .cc-editorial-info { padding: 14px; background: #FAF8F4; display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow-wrap: anywhere; }
+    .cc-editorial-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+
+    /* Plantilla 4: Tabla Comparativa */
+    .cc-table-wrap { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .cc-table { width: 100%; border-collapse: collapse; }
     .cc-table th { background: var(--cc-dark); color: #FFF; text-align: left; padding: 7px 8px; font-weight: 800; white-space: nowrap; }
-    .cc-table td { padding: 7px 8px; border-bottom: 1px solid #EFECE6; }
-    .cc-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--cc-border); }
+    .cc-table td { padding: 7px 8px; border-bottom: 1px solid #EFECE6; vertical-align: middle; }
+    .cc-table-thumb { width: 44px; height: 44px; object-fit: contain; display: block; }
+
+    .cc-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--cc-border); }
     .cc-stepper { display: inline-flex; align-items: center; border: 1px solid var(--cc-border); border-radius: 7px; overflow: hidden; background: #FFF; }
-    .cc-stepper button { width: 24px; height: 24px; border: none; background: var(--cc-subtle); font-weight: 800; cursor: pointer; }
+    .cc-stepper button { width: 26px; height: 28px; border: none; background: var(--cc-subtle); font-weight: 800; cursor: pointer; touch-action: manipulation; }
     .cc-stepper span { min-width: 24px; text-align: center; font-weight: 800; }
+
+    /* Adaptación responsiva Android y iOS para las 4 plantillas */
+    @media (max-width: 900px) {
+      .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .cc-dossier-row { grid-template-columns: 1fr; gap: 8px; padding: 9px; }
+      .cc-dossier-img { height: 130px; }
+      .cc-dossier-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; }
+      .cc-dossier-price > div { margin-top: 0 !important; }
+      .cc-editorial-row { grid-template-columns: 1fr; }
+      .cc-editorial-img { order: -1; min-height: 165px; padding: 10px; border-bottom: 1px solid #EFECE6; }
+      .cc-editorial-img img { max-height: 155px; }
+      .cc-editorial-info { padding: 10px; }
+    }
+    @media (max-width: 680px) {
+      .cc-table-wrap { background: transparent; border: none; border-radius: 0; overflow: visible; }
+      .cc-table, .cc-table tbody { display: block; width: 100%; }
+      .cc-table thead { display: none; }
+      .cc-table tr {
+        display: block;
+        width: 100%;
+        background: #FFF;
+        border: 1px solid var(--cc-border);
+        border-radius: 10px;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      .cc-table td {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 4px 0;
+        border-bottom: 1px solid #F3EFE8;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .cc-table td:last-child { border-bottom: none; padding-bottom: 0; }
+      .cc-table td[data-label]::before {
+        content: attr(data-label);
+        font-weight: 700;
+        color: var(--cc-muted);
+        text-align: left;
+        flex-shrink: 0;
+      }
+      .cc-table td.cc-td-img {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 6px;
+        margin-bottom: 6px;
+        background: #FAF8F4;
+        border: 1px solid #EFECE6;
+        border-radius: 8px;
+      }
+      .cc-table td.cc-td-img::before { display: none; }
+      .cc-table td.cc-td-img .cc-table-thumb { width: auto; height: 115px; max-width: 100%; }
+      .cc-table td.cc-td-name {
+        display: block;
+        text-align: left;
+        padding: 4px 0 6px;
+        border-bottom: 1px solid #EFECE6;
+      }
+      .cc-table td.cc-td-name::before { display: none; }
+      .cc-table td.cc-td-actions { display: block; text-align: left; padding-top: 2px; }
+      .cc-table td.cc-td-actions::before { display: none; }
+    }
+    @media (max-width: 560px) {
+      .cc-header { padding: calc(7px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 7px calc(10px + env(safe-area-inset-left, 0px)); gap: 8px; }
+      .cc-header-logo { height: 40px; }
+      .cc-wrap { padding: 8px calc(8px + env(safe-area-inset-right, 0px)) 16px calc(8px + env(safe-area-inset-left, 0px)); }
+      .cc-card { padding: 10px; }
+      .cc-grid-recuadro { grid-template-columns: 1fr; gap: 9px; }
+      .cc-item-stage { height: 165px; padding: 8px; }
+      .cc-actions .cc-btn { flex: 1 1 auto; min-height: 34px; }
+      .cc-stepper button { width: 30px; height: 32px; }
+      .cc-overlay { padding: 8px; align-items: flex-end; }
+      .cc-modal { max-height: 88dvh; border-radius: 14px 14px 10px 10px; }
+    }
+    @media (max-width: 390px) {
+      .cc-editorial-specs { grid-template-columns: 1fr; }
+    }
+
     .cc-bottom-bar {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
       background: rgba(255,255,255,0.97); backdrop-filter: blur(8px);
@@ -176,7 +272,7 @@
     }
     .cc-intro-sheet { display: none; }
     .cc-toast {
-      position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%);
+      position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
       background: var(--cc-dark); color: #FFF; padding: 7px 14px; border-radius: 999px;
       font-weight: 800; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
     }
@@ -194,17 +290,8 @@
 </head>
 <body>
   <header class="cc-header cc-no-print">
-    <div style="display:flex;align-items:center;gap:10px;">
-      <img id="ccHeaderLogo" src="" alt="" class="cc-header-logo">
-      <div>
-        <div id="ccHeaderTitle" class="cc-title-sz" style="font-weight:800;text-transform:uppercase;">Catálogo de productos</div>
-        <div id="ccHeaderSub" style="color:#E1DBC5;">Catálogo Interactivo</div>
-      </div>
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button type="button" class="cc-btn" onclick="CCApp.goHome()">Ir a inicio</button>
-      <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Pedido</button>
-    </div>
+    <img id="ccHeaderLogo" src="" alt="" class="cc-header-logo">
+    <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Solicitud</button>
   </header>
 
   <div id="ccPrintIntroPages"></div>
@@ -444,45 +531,50 @@
           out.push('<div class="cc-stepper"><button type="button" onclick="CCApp.dec(\'' + esc(it.sku) + '\')">−</button><span>' + (q || 1) + '</span><button type="button" onclick="CCApp.inc(\'' + esc(it.sku) + '\')">+</button></div>');
         }
         if (hasLinkOpt('allowBuy')) {
-          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En pedido (' + q + ')') : '🛒 Solicitar pedido') + '</button>');
+          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En solicitud (' + q + ')') : '🛒 Solicitar') + '</button>');
         }
         return out.length ? ('<div class="cc-actions">' + out.join('') + '</div>') : '';
       }
 
       function renderItems(list) {
-        if (!list.length) return '<div class="cc-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin coincidencias en este filtro.</div>';
+        if (!list.length) return '<div class="cc-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin productos disponibles.</div>';
         var tp = st.cfg.tp || 'recuadro';
         if (tp === 'lista') {
           return list.map(function (it) {
             var qt = fmtQty(it.qty);
             return '<article class="cc-dossier-row">' +
-              '<div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;"><img src="' + esc(it.image) + '" alt="" style="max-width:100%;max-height:100%;object-fit:contain;"></div>' +
-              '<div>' +
+              '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>' +
+              '<div class="cc-dossier-info">' +
               '<h3 class="cc-title-sz" style="margin:3px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
-              '<div style="display:flex;flex-wrap:wrap;gap:8px;font-weight:700;color:var(--cc-ink-2);">' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;font-weight:700;color:var(--cc-ink-2);">' +
               (hasField('modelo') && has(it.model) ? '<span>Modelo: ' + esc(it.model) + '</span>' : '') +
               (hasField('medidas') && has(it.measures) ? '<span>Medidas: ' + esc(it.measures) + '</span>' : '') +
               (hasField('tela') && has(it.fabric) ? '<span>Tela: ' + esc(it.fabric) + '</span>' : '') +
               (hasField('colorTela') && has(it.fabricColor) ? '<span>Color: ' + esc(it.fabricColor) + '</span>' : '') +
               (hasField('madera') && has(it.wood) ? '<span>Madera: ' + esc(it.wood) + '</span>' : '') +
               '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>' +
-              '<div style="background:#252C32;color:#FFF;border-radius:9px;padding:10px;text-align:center;">' +
-              (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
-              (qt ? '<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">' + esc(qt) + '</div>' : '') +
-              '</div></article>';
+              ((hasField('precio') && unitPrice(it) > 0) || qt ? (
+                '<div class="cc-dossier-price">' +
+                (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
+                (qt ? '<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">' + esc(qt) + '</div>' : '') +
+                '</div>'
+              ) : '') +
+              '</article>';
           }).join('');
         }
         if (tp === 'editorial') {
           return list.map(function (it, idx) {
             var qt = fmtQty(it.qty);
-            var imgB = '<div style="min-height:210px;padding:12px;display:flex;align-items:center;justify-content:center;background:#FFF;"><img src="' + esc(it.image) + '" alt="" style="max-width:100%;max-height:200px;object-fit:contain;"></div>';
-            var infB = '<div style="padding:14px;background:#FAF8F4;display:flex;flex-direction:column;justify-content:center;">' +
-                            '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
+            var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>';
+            var infB = '<div class="cc-editorial-info">' +
+              '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+              '<div class="cc-editorial-specs">' +
               (hasField('modelo') && has(it.model) ? '<div><strong>Modelo:</strong> ' + esc(it.model) + '</div>' : '') +
               (hasField('medidas') && has(it.measures) ? '<div><strong>Medidas:</strong> ' + esc(it.measures) + '</div>' : '') +
               (hasField('tela') && has(it.fabric) ? '<div><strong>Tela:</strong> ' + esc(it.fabric) + '</div>' : '') +
+              (hasField('colorTela') && has(it.fabricColor) ? '<div><strong>Color:</strong> ' + esc(it.fabricColor) + '</div>' : '') +
+              (hasField('madera') && has(it.wood) ? '<div><strong>Madera:</strong> ' + esc(it.wood) + '</div>' : '') +
               (qt ? '<div><strong>Stock:</strong> ' + esc(qt) + '</div>' : '') +
               '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>';
             return '<article class="cc-editorial-row">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
@@ -497,13 +589,13 @@
             (hasField('precio') ? '<th>Precio</th>' : '') +
             '<th class="cc-no-print">Acciones</th></tr></thead><tbody>' +
             list.map(function (it) {
-              return '<tr><td><img src="' + esc(it.image) + '" alt="" style="width:44px;height:44px;object-fit:contain;"></td>' +
-                '<td style="font-weight:800;">' + esc(it.name) + renderExtra(it, list) + '</td>' +
-                (hasField('medidas') ? '<td>' + esc(has(it.measures) ? it.measures : '') + '</td>' : '') +
-                (hasField('tela') ? '<td>' + esc([it.fabric, it.fabricColor].filter(has).join(' · ')) + '</td>' : '') +
-                (hasField('cantidad') && hasLinkOpt('showStock') ? '<td style="font-weight:800;">' + esc(fmtQty(it.qty) || '') + '</td>' : '') +
-                (hasField('precio') ? '<td style="font-weight:800;">' + esc(unitPrice(it) > 0 ? fmtPrice(it) : '') + '</td>' : '') +
-                '<td class="cc-no-print">' + renderItemActions(it) + '</td></tr>';
+              return '<tr><td class="cc-td-img"><img src="' + esc(it.image) + '" alt="" class="cc-table-thumb" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></td>' +
+                '<td class="cc-td-name" style="font-weight:800;">' + esc(it.name) + renderExtra(it, list) + '</td>' +
+                (hasField('medidas') ? '<td data-label="Medidas">' + esc(has(it.measures) ? it.measures : '—') + '</td>' : '') +
+                (hasField('tela') ? '<td data-label="Tela / Color">' + esc([it.fabric, it.fabricColor].filter(has).join(' · ') || '—') + '</td>' : '') +
+                (hasField('cantidad') && hasLinkOpt('showStock') ? '<td data-label="Stock" style="font-weight:800;">' + esc(fmtQty(it.qty) || '—') + '</td>' : '') +
+                (hasField('precio') ? '<td data-label="Precio" style="font-weight:800;">' + esc(unitPrice(it) > 0 ? fmtPrice(it) : '—') + '</td>' : '') +
+                '<td class="cc-no-print cc-td-actions">' + renderItemActions(it) + '</td></tr>';
             }).join('') + '</tbody></table></div>';
         }
         return '<div class="cc-grid-recuadro">' + list.map(function (it) {
@@ -513,7 +605,7 @@
               '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
               (qt ? '<span style="position:absolute;top:7px;left:7px;padding:2px 7px;border-radius:999px;background:#252C32;color:#FFF;font-weight:800;">' + esc(qt) + '</span>' : '') +
             '</div>' +
-            '<div style="padding:9px 10px;display:flex;flex-direction:column;flex:1;justify-content:space-between;">' +
+            '<div class="cc-item-body">' +
               '<div>' +
                 '<h3 class="cc-title-sz" style="margin:3px 0 4px;font-weight:800;">' + esc(it.name) + '</h3>' +
                 (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
@@ -532,24 +624,23 @@
       function render() {
         var main = document.getElementById('ccMain');
         if (st.loading) {
-          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Cargando catálogo...</strong></div>';
+          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Cargando...</strong></div>';
           return;
         }
         if (!st.cfg) {
-          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>' + esc(st.loadError || 'Enlace de catálogo no encontrado o incompleto.') + '</strong></div>';
+          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>' + esc(st.loadError || 'Enlace no encontrado o incompleto.') + '</strong></div>';
           return;
         }
-        document.title = 'Catálogo de productos';
         var dnTxt = String(st.cfg.dn || '').trim();
-        var anTxt = String(st.cfg.an || '').trim();
-        document.getElementById('ccHeaderTitle').textContent = (!dnTxt || /^Cat[aá]logo de productos(\s+CREATA Muebles)?$/i.test(dnTxt))
-          ? ('Catálogo de productos' + (anTxt ? (': ' + anTxt) : ''))
-          : dnTxt;
-        document.getElementById('ccHeaderSub').textContent = [st.cfg.ct ? ('Para: ' + st.cfg.ct) : '', 'Catálogo Interactivo'].filter(Boolean).join(' · ');
+        document.title = dnTxt && !/^Cat[aá]logo de productos(\s+CREATA Muebles)?$/i.test(dnTxt) ? dnTxt : 'CREATA Muebles';
 
         var cartTotalQty = Object.keys(st.cart).reduce(function (a, k) { return a + (Number(st.cart[k]) || 0); }, 0);
         var simCount = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; }).length;
+        var reqCount = cartTotalQty + simCount;
         var topBtn = document.getElementById('ccTopOrderBtn');
+        if (topBtn) {
+          topBtn.textContent = reqCount > 0 ? ('Solicitud (' + reqCount + ')') : 'Solicitud';
+        }
 
         // 3 hojas iniciales con logotipo CREATA para impresión PDF
         var introWrap = document.getElementById('ccPrintIntroPages');
@@ -562,38 +653,7 @@
           }).join('');
         }
 
-        var cats = {};
-        st.items.forEach(function (it) { cats[it.subCategory] = (cats[it.subCategory] || 0) + 1; });
-        var qNorm = norm(st.query);
-        var filtered = st.items.filter(function (it) {
-          if (st.catFilter !== 'all' && it.subCategory !== st.catFilter) return false;
-          if (qNorm && norm(it.sku + ' ' + it.name + ' ' + it.model + ' ' + it.fabric + ' ' + it.fabricColor + ' ' + it.wood).indexOf(qNorm) === -1) return false;
-          return true;
-        });
-
-        main.innerHTML =
-          '<section class="cc-card">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-              '<div>' +
-                '<h1 class="cc-title-sz" style="margin:0;font-weight:800;text-transform:uppercase;">' + esc(st.cfg.dn) + '</h1>' +
-                (st.cfg.ct ? '<div style="color:var(--cc-gold);font-weight:800;">Preparado para: ' + esc(st.cfg.ct) + '</div>' : '') +
-                (st.cfg.cn ? '<div style="color:var(--cc-muted);">' + esc(st.cfg.cn) + '</div>' : '') +
-              '</div>' +
-              '<span style="font-weight:800;color:var(--cc-muted);">' + filtered.length + ' productos</span>' +
-            '</div>' +
-            (hasLinkOpt('clientFilters') ? (
-              '<div class="cc-no-print" style="margin-top:10px;padding-top:8px;border-top:1px solid #EFECE6;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-                '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
-                  '<button type="button" class="cc-chip ' + (st.catFilter === 'all' ? 'is-on' : '') + '" onclick="CCApp.setCat(\'all\')">Todos (' + st.items.length + ')</button>' +
-                  Object.keys(cats).map(function (c) {
-                    return '<button type="button" class="cc-chip ' + (st.catFilter === c ? 'is-on' : '') + '" onclick="CCApp.setCat(\'' + esc(c) + '\')">' + esc(c) + ' (' + cats[c] + ')</button>';
-                  }).join('') +
-                '</div>' +
-                '<input type="search" id="ccSearchInp" class="cc-input" style="max-width:240px;" placeholder="" value="' + esc(st.query) + '" oninput="CCApp.onQuery(this.value)">' +
-              '</div>'
-            ) : '') +
-          '</section>' +
-          renderItems(filtered);
+        main.innerHTML = renderItems(st.items);
 
         var bw = document.getElementById('ccBottomWrap');
         bw.innerHTML = '';
@@ -642,7 +702,7 @@
                   '<span>Solicita a tu asesor más opciones iguales en diseño, medida o acabado:</span>' +
                   '<button type="button" class="cc-btn ' + (on ? 'cc-btn-ok' : 'cc-btn-gold') + '" onclick="CCApp.toggleSim(\'' + esc(st.similarSku) + '\')">' + (on ? '✓ Solicitud agregada' : '+ Solicitar opciones iguales') + '</button>' +
                 '</div>' +
-                (rel.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px;">' + rel.map(function (r) {
+                (rel.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;">' + rel.map(function (r) {
                   return '<div style="border:1px solid var(--cc-border);border-radius:8px;padding:7px;text-align:center;">' +
                     '<img src="' + esc(r.image) + '" alt="" style="height:80px;max-width:100%;object-fit:contain;">' +
                     '<div style="font-weight:800;margin-top:4px;">' + esc(r.name) + '</div>' +
@@ -667,19 +727,19 @@
           }).join('');
           mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
             '<div class="cc-modal" style="max-width:540px;" onclick="event.stopPropagation()">' +
-              '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Enviar pedido / solicitud</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
+              '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Enviar solicitud</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
               '<div style="padding:12px;overflow-y:auto;">' +
                 '<label style="display:block;font-weight:800;margin-bottom:4px;">Tu nombre</label>' +
                 '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)"' + (st.sent ? ' disabled' : '') + '>' +
                 '<label style="display:block;font-weight:800;margin:8px 0 4px;">Comentario o duda (opcional)</label>' +
                 '<textarea class="cc-input" rows="2" placeholder="Ej. Me interesan en color beige o medidas similares" oninput="CCApp.setMessage(this.value)"' + (st.sent ? ' disabled' : '') + '>' + esc(st.clientMessage || '') + '</textarea>' +
-                '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Comprar.</div>') + '</div>' +
+                '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Solicitar.</div>') + '</div>' +
                 (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>✨ Solicito productos iguales a:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
                 (hasField('precio') ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
                 '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">' +
                   (st.sent
-                    ? '<div style="flex:1;color:var(--cc-muted);font-weight:700;">Tu pedido ya fue enviado. Ya no se puede reenviar, pero puedes visualizarlo.</div>'
-                    : '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendOrder()">Enviar pedido</button>') +
+                    ? '<div style="flex:1;color:var(--cc-muted);font-weight:700;">Tu solicitud ya fue enviada. Ya no se puede reenviar, pero puedes visualizarla.</div>'
+                    : '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendOrder()">Enviar solicitud</button>') +
                 '</div>' +
               '</div></div></div>';
           return;
@@ -688,7 +748,7 @@
       }
 
       function buildOrderText() {
-        var lines = ['Hola, envío mi pedido del catálogo *' + (st.cfg.dn || 'catálogo') + '*:'];
+        var lines = ['Hola, envío mi solicitud del catálogo *' + (st.cfg.dn || 'catálogo') + '*:'];
         if (st.clientName || st.cfg.ct) lines.push('Cliente: ' + (st.clientName || st.cfg.ct));
         if (st.clientMessage && String(st.clientMessage).trim()) lines.push('Mensaje: ' + String(st.clientMessage).trim());
         Object.keys(st.cart).forEach(function (sku) {
@@ -715,19 +775,6 @@
       }
 
       window.CCApp = {
-        setCat: function (c) { st.catFilter = c; render(); },
-        onQuery: function (v) {
-          st.query = v;
-          render();
-          var el = document.getElementById('ccSearchInp');
-          if (el) { el.focus(); try { el.setSelectionRange(v.length, v.length); } catch (e) {} }
-        },
-        goHome: function () {
-          st.catFilter = 'all';
-          st.query = '';
-          render();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        },
         zoom: function (sku) {
           var it = st.items.find(function (x) { return x.sku === sku; });
           if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); }
@@ -748,9 +795,9 @@
           render();
         },
         buy: function (sku) {
-          if (st.sent) { toast('Tu pedido ya fue enviado'); return; }
+          if (st.sent) { toast('Tu solicitud ya fue enviada'); return; }
           st.cart[sku] = (Number(st.cart[sku]) || 0) + 1;
-          toast('🛒 Agregado a tu pedido');
+          toast('🛒 Agregado a tu solicitud');
           render();
         },
         rm: function (sku) { if (st.sent) return; delete st.cart[sku]; render(); },
@@ -761,7 +808,7 @@
         copyOrder: function () {
           var txt = buildOrderText();
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(txt).then(function () { toast('📋 Pedido copiado'); });
+            navigator.clipboard.writeText(txt).then(function () { toast('📋 Solicitud copiada'); });
           }
         },
         sendOrder: function () {
@@ -773,7 +820,7 @@
           reportReply(txt);
           st.sent = { text: txt, at: new Date().toISOString(), cart: st.cart, similar: st.similar, clientName: st.clientName || '', clientMessage: st.clientMessage || '' };
           try { localStorage.setItem('cc_sent_' + String((st.cfg && st.cfg.cid) || 'x'), JSON.stringify(st.sent)); } catch (e) {}
-          toast('✅ Pedido enviado');
+          toast('✅ Solicitud enviada');
           render();
         }
       };

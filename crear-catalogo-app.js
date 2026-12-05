@@ -281,8 +281,7 @@
     { key: 'requestSimilar', label: 'Solicitar productos iguales' },
     { key: 'showStock', label: 'Mostrar estatus de stock' },
     { key: 'allowQty', label: 'Selector de cantidad (− 1 +)' },
-    { key: 'allowBuy', label: 'Solicitar pedido' },
-    { key: 'clientFilters', label: 'Buscador rápido para cliente' }
+    { key: 'allowBuy', label: 'Botón Solicitud / solicitar productos' }
   ];
 
   const STOCK_LOCATION_OPTIONS = [
@@ -2444,7 +2443,7 @@
         height: 58px;
         object-fit: contain;
       }
-      /* Plantillas Paso 2 */
+      /* Plantillas Paso 2 (adaptadas a escritorio, Android y iOS) */
       .ccat-grid-recuadro {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2454,7 +2453,7 @@
         .ccat-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       @media (max-width: 560px) {
-        .ccat-grid-recuadro { grid-template-columns: 1fr; }
+        .ccat-grid-recuadro { grid-template-columns: 1fr; gap: 9px; }
       }
       .ccat-item-card {
         background: #FFFFFF;
@@ -2463,6 +2462,7 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
+        min-width: 0;
       }
       .ccat-item-stage {
         height: 185px;
@@ -2490,6 +2490,8 @@
         border: 1px solid #EFECE6;
         border-radius: 6px;
         padding: 4px 6px;
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
       .ccat-dossier-row {
         background: #FFFFFF;
@@ -2498,12 +2500,28 @@
         padding: 10px;
         margin-bottom: 8px;
         display: grid;
-        grid-template-columns: 170px 1fr 165px;
+        grid-template-columns: 170px minmax(0, 1fr) 165px;
         gap: 12px;
         align-items: center;
       }
-      @media (max-width: 780px) {
-        .ccat-dossier-row { grid-template-columns: 1fr; }
+      .ccat-dossier-img {
+        height: 132px;
+        background: #FAF8F4;
+        border: 1px solid #EFECE6;
+        border-radius: 8px;
+        padding: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+      .ccat-dossier-info { min-width: 0; overflow-wrap: anywhere; }
+      .ccat-dossier-price {
+        background: #252C32;
+        color: #FFFFFF;
+        border-radius: 9px;
+        padding: 10px;
+        text-align: center;
       }
       .ccat-editorial-row {
         background: #FFFFFF;
@@ -2514,14 +2532,36 @@
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-      @media (max-width: 760px) {
-        .ccat-editorial-row { grid-template-columns: 1fr; }
+      .ccat-editorial-img {
+        min-height: 220px;
+        background: #FFFFFF;
+        padding: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-right: 1px solid #EFECE6;
+        position: relative;
+      }
+      .ccat-editorial-info {
+        padding: 14px;
+        background: #FAF8F4;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .ccat-editorial-specs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
       }
       .ccat-comp-table-wrap {
         background: #FFFFFF;
         border: 1px solid var(--cc-border);
         border-radius: 10px;
         overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
       .ccat-comp-table {
         width: 100%;
@@ -2540,6 +2580,80 @@
         padding: 7px 8px;
         border-bottom: 1px solid #EFECE6;
         vertical-align: middle;
+      }
+      .ccat-table-thumb {
+        width: 44px;
+        height: 44px;
+        object-fit: contain;
+        border: 1px solid #EFECE6;
+        border-radius: 6px;
+        background: #FFF;
+        display: block;
+      }
+      @media (max-width: 780px) {
+        .ccat-dossier-row { grid-template-columns: 1fr; gap: 8px; padding: 9px; }
+        .ccat-dossier-img { height: 128px; }
+        .ccat-dossier-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; }
+        .ccat-dossier-price > div { margin-top: 0 !important; }
+        .ccat-editorial-row { grid-template-columns: 1fr; }
+        .ccat-editorial-img { order: -1; min-height: 165px; padding: 10px; border-right: none; border-bottom: 1px solid #EFECE6; }
+        .ccat-editorial-info { padding: 10px; }
+      }
+      @media (max-width: 680px) {
+        .ccat-item-stage { height: 160px; padding: 8px; }
+        .ccat-comp-table-wrap { background: transparent; border: none; border-radius: 0; overflow: visible; }
+        .ccat-comp-table, .ccat-comp-table tbody { display: block; width: 100%; }
+        .ccat-comp-table thead { display: none; }
+        .ccat-comp-table tr {
+          display: block;
+          width: 100%;
+          background: #FFFFFF;
+          border: 1px solid var(--cc-border);
+          border-radius: 10px;
+          padding: 10px;
+          margin-bottom: 10px;
+        }
+        .ccat-comp-table td {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 4px 0;
+          border-bottom: 1px solid #F3EFE8;
+          text-align: right;
+          overflow-wrap: anywhere;
+        }
+        .ccat-comp-table td:last-child { border-bottom: none; padding-bottom: 0; }
+        .ccat-comp-table td[data-label]::before {
+          content: attr(data-label);
+          font-weight: 700;
+          color: var(--cc-muted);
+          text-align: left;
+          flex-shrink: 0;
+        }
+        .ccat-comp-table td.ccat-td-img {
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          padding: 6px;
+          margin-bottom: 6px;
+          background: #FAF8F4;
+          border: 1px solid #EFECE6;
+          border-radius: 8px;
+        }
+        .ccat-comp-table td.ccat-td-img::before { display: none; }
+        .ccat-comp-table td.ccat-td-img .ccat-table-thumb { width: auto; height: 110px; max-width: 100%; border: none; background: transparent; }
+        .ccat-comp-table td.ccat-td-name {
+          display: block;
+          text-align: left;
+          min-width: 0 !important;
+          padding: 4px 0 6px;
+          border-bottom: 1px solid #EFECE6;
+        }
+        .ccat-comp-table td.ccat-td-name::before { display: none; }
+      }
+      @media (max-width: 390px) {
+        .ccat-editorial-specs { grid-template-columns: 1fr; }
       }
       /* Controles interactivos de Link (Zoom, Iguales, Cantidad, Comprar) */
       .ccat-link-actions {
@@ -2936,12 +3050,6 @@
               }).join('')}
             </select>
 
-            <select id="ccatStockLocSelect" class="ccat-select" aria-label="Ubicación de stock">
-              ${STOCK_LOCATION_OPTIONS.map(function (opt) {
-                return `<option value="${opt.value}" ${state.availabilityFilter === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`;
-              }).join('')}
-            </select>
-
             <select id="ccatMinStockSelect" class="ccat-select" aria-label="Stock mínimo">
               ${[1, 2, 4, 6, 10].map(function (n) {
                 return `<option value="${n}" ${state.minStockQty === n ? 'selected' : ''}>Stock mín: ${n}+</option>`;
@@ -3280,20 +3388,20 @@
             const pairs = collectItemSpecPairs(it);
             return `
               <article class="ccat-dossier-row">
-                <div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;position:relative;">
+                <div class="ccat-dossier-img">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                   ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:50%;object-fit:cover;border:1.5px solid #FFF;" onerror="this.style.display='none'">` : ''}
                 </div>
-                <div>
+                <div class="ccat-dossier-info">
                   <h4 class="ccat-title-sz" style="margin:2px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
                   ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
-                  <div style="display:flex;flex-wrap:wrap;gap:8px;color:var(--cc-ink-2);font-weight:700;">
+                  <div style="display:flex;flex-wrap:wrap;gap:6px 10px;color:var(--cc-ink-2);font-weight:700;">
                     ${pairs.map(function (pair) {
                       return `<span><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</span>`;
                     }).join('')}
                   </div>
                 </div>
-                <div style="background:#252C32;color:#FFFFFF;border-radius:9px;padding:10px;text-align:center;">
+                <div class="ccat-dossier-price">
                   ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                   <div style="margin-top:4px;color:#E1DBC5;font-weight:800;">Cantidad: ${pQty}</div>
                 </div>
@@ -3312,16 +3420,16 @@
             const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
             const pairs = collectItemSpecPairs(it);
             const imgBlock = `
-              <div style="min-height:220px;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;position:relative;">
+              <div class="ccat-editorial-img">
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:210px;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                 ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:10px;right:10px;width:26px;height:26px;border-radius:50%;object-fit:cover;border:2px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,0.2);" onerror="this.style.display='none'">` : ''}
               </div>`;
             const infoBlock = `
-              <div style="padding:14px;background:#FAF8F4;display:flex;flex-direction:column;justify-content:center;">
+              <div class="ccat-editorial-info">
                 <h4 class="ccat-title-sz" style="margin:4px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
                 ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
                 ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;">
+                <div class="ccat-editorial-specs">
                   ${pairs.map(function (pair) {
                     return `<div><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
                   }).join('')}
@@ -3367,17 +3475,17 @@
               if (f.stockSucursal && hasVal(it.branchStockText)) extras.push(it.branchStockText);
               return `
                 <tr>
-                  <td>
-                    <img src="${escapeHtml(it.image)}" alt="" style="width:44px;height:44px;object-fit:contain;border:1px solid #EFECE6;border-radius:6px;background:#FFF;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                  <td class="ccat-td-img">
+                    <img src="${escapeHtml(it.image)}" alt="" class="ccat-table-thumb" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                   </td>
-                  <td style="font-weight:800;color:var(--cc-dark);min-width:160px;">${escapeHtml(it.name)}${pNote ? ('<div style="font-weight:600;color:#6F6860;">' + escapeHtml(pNote) + '</div>') : ''}</td>
-                  ${f.modelo ? `<td>${escapeHtml(hasVal(it.model) ? it.model : '')}</td>` : ''}
-                  ${f.medidas ? `<td>${escapeHtml(hasVal(it.measures) ? it.measures : '')}</td>` : ''}
-                  ${(f.tela || f.colorTela) ? `<td>${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
-                  ${(f.madera || f.colorMadera) ? `<td>${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
-                  ${showExtraCol ? `<td style="color:#4A453F;">${escapeHtml(extras.join(' · '))}</td>` : ''}
-                  <td style="font-weight:800;white-space:nowrap;">${pQty}</td>
-                  ${f.precio ? `<td style="font-weight:800;white-space:nowrap;">${Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : ''}</td>` : ''}
+                  <td class="ccat-td-name" style="font-weight:800;color:var(--cc-dark);min-width:160px;">${escapeHtml(it.name)}${pNote ? ('<div style="font-weight:600;color:#6F6860;">' + escapeHtml(pNote) + '</div>') : ''}</td>
+                  ${f.modelo ? `<td data-label="Modelo">${escapeHtml(hasVal(it.model) ? it.model : '—')}</td>` : ''}
+                  ${f.medidas ? `<td data-label="Medidas">${escapeHtml(hasVal(it.measures) ? it.measures : '—')}</td>` : ''}
+                  ${(f.tela || f.colorTela) ? `<td data-label="Tela / Color">${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' · ') || '—')}</td>` : ''}
+                  ${(f.madera || f.colorMadera) ? `<td data-label="Madera">${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' · ') || '—')}</td>` : ''}
+                  ${showExtraCol ? `<td data-label="Especificaciones" style="color:#4A453F;">${escapeHtml(extras.join(' · ') || '—')}</td>` : ''}
+                  <td data-label="Cantidad" style="font-weight:800;white-space:nowrap;">${pQty}</td>
+                  ${f.precio ? `<td data-label="Precio" style="font-weight:800;white-space:nowrap;">${Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : '—'}</td>` : ''}
                 </tr>
               `;
             }).join('')}
@@ -3746,13 +3854,6 @@
         woodSel.addEventListener('change', function (ev) {
           const val = ev.target.value || '';
           if (val && state.selectedWoodsAndTones.indexOf(val) === -1) state.selectedWoodsAndTones.push(val);
-          render();
-        });
-      }
-      const stockSel = _mountedRoot.querySelector('#ccatStockLocSelect');
-      if (stockSel && stockSel.addEventListener) {
-        stockSel.addEventListener('change', function (ev) {
-          state.availabilityFilter = ev.target.value || 'all';
           render();
         });
       }
