@@ -72,8 +72,8 @@ jobs:
           fp = Path("android/app/src/main/res/xml/file_paths.xml")
           if fp.exists():
               ftxt = fp.read_text(encoding="utf-8")
-              if 'name="pdf_cache"' not in ftxt and "</paths>" in ftxt:
-                  ftxt = ftxt.replace("</paths>", '    <cache-path name="pdf_cache" path="." />\n</paths>', 1)
+              if "pdf_cache" not in ftxt and "</paths>" in ftxt:
+                  ftxt = ftxt.replace("</paths>", "    <cache-path name=\"pdf_cache\" path=\".\" />\n</paths>", 1)
                   fp.write_text(ftxt, encoding="utf-8")
 
           for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
