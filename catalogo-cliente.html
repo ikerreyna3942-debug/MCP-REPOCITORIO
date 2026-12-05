@@ -411,13 +411,23 @@
 
       function renderExtra(it, list) {
         var parts = [];
+        if (hasField('sku') && has(it.sku)) parts.push('<span><strong>SKU:</strong> ' + esc(it.sku) + '</span>');
+        if (hasField('categoria') && has(it.mainCategory)) parts.push('<span><strong>Cat.:</strong> ' + esc(it.mainCategory) + '</span>');
+        if (hasField('subcategoria') && has(it.subCategory)) parts.push('<span><strong>Subcat.:</strong> ' + esc(it.subCategory) + '</span>');
+        if (hasField('rawType') && has(it.rawType)) parts.push('<span><strong>Tipo:</strong> ' + esc(it.rawType) + '</span>');
+        if (hasField('variantLabel') && has(it.variantLabel)) parts.push('<span><strong>Variante:</strong> ' + esc(it.variantLabel) + '</span>');
+        if (hasField('materials') && has(it.materials)) parts.push('<span><strong>Materiales:</strong> ' + esc(it.materials) + '</span>');
+        if (hasField('colorMadera') && has(it.woodColor)) parts.push('<span><strong>Tono madera:</strong> ' + esc(it.woodColor) + '</span>');
+        if (hasField('notaPartida') && it.note) parts.push('<span><strong>Espacio/Nota:</strong> ' + esc(it.note) + '</span>');
+        if (hasField('desgloseStock') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide') {
+          parts.push('<span>Bodega ' + (Number(it.bodegaQty) || 0) + ' · Piso ' + (Number(it.pisoQty) || 0) + ' · LPPT ' + (Number(it.lpptQty) || 0) + '</span>');
+        }
+        if (hasField('stockSucursal') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide' && it.branchStock) {
+          parts.push('<span>' + esc(it.branchStock) + '</span>');
+        }
         if (hasField('piePagina')) {
           var ix = list.indexOf(it);
           if (ix >= 0) parts.push('<span>' + (ix + 1) + ' / ' + list.length + '</span>');
-        }
-        if (hasField('colorMadera') && has(it.woodColor)) parts.push('<span><strong>Tono:</strong> ' + esc(it.woodColor) + '</span>');
-        if (hasField('desgloseStock') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide') {
-          parts.push('<span>Bodega ' + (Number(it.bodegaQty) || 0) + ' · Piso ' + (Number(it.pisoQty) || 0) + ' · LPPT ' + (Number(it.lpptQty) || 0) + '</span>');
         }
         if (hasField('muestra') && it.swatch) parts.push('<img src="' + esc(it.swatch) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">');
         return parts.length ? ('<div class="cc-extra">' + parts.join('') + '</div>') : '';
@@ -434,7 +444,7 @@
           out.push('<div class="cc-stepper"><button type="button" onclick="CCApp.dec(\'' + esc(it.sku) + '\')">−</button><span>' + (q || 1) + '</span><button type="button" onclick="CCApp.inc(\'' + esc(it.sku) + '\')">+</button></div>');
         }
         if (hasLinkOpt('allowBuy')) {
-          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En pedido (' + q + ')') : '🛒 Comprar / Solicitar') + '</button>');
+          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En pedido (' + q + ')') : '🛒 Solicitar pedido') + '</button>');
         }
         return out.length ? ('<div class="cc-actions">' + out.join('') + '</div>') : '';
       }
@@ -818,7 +828,11 @@
               image: resolveImg(arr[15]),
               swatch: arr[16] ? resolveImg(arr[16]) : '',
               reqQty: Number(arr[17]) || 1,
-              note: arr[18] ? String(arr[18]) : ''
+              note: arr[18] ? String(arr[18]) : '',
+              rawType: arr[19] ? String(arr[19]) : '',
+              variantLabel: arr[20] ? String(arr[20]) : '',
+              materials: arr[21] ? String(arr[21]) : '',
+              branchStock: arr[22] ? String(arr[22]) : ''
             });
           });
         }

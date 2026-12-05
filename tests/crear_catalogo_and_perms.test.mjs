@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=13"><\/script>/, 'crear-catalogo-app.js?v=13 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=14"><\/script>/, 'crear-catalogo-app.js?v=14 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -353,8 +353,8 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   assert.equal(mod.getStateSnapshot().resultModalOpen, true, 'Generar must open result modal');
   assert.ok(rootEl.innerHTML.includes('Descargar PDF'), 'PDF result modal must include Descargar PDF');
   assert.ok(rootEl.innerHTML.includes('Enviar PDF'), 'PDF result modal must include Enviar PDF');
-  assert.ok(rootEl.innerHTML.includes('Ir al inicio'), 'Result modal must include Ir al inicio button');
-  assert.ok(!rootEl.innerHTML.includes('Copiar link'), 'PDF result modal must NOT show Copiar link');
+  assert.ok(rootEl.innerHTML.includes('Regresar al inicio'), 'Result modal must include Regresar al inicio button');
+  assert.ok(!rootEl.innerHTML.includes('Copiar URL'), 'PDF result modal must NOT show Copiar URL');
 
   // Strictly non-interactive PDF: logo + product info + quantity only (no buttons/links/interactive elements)
   const pdfDoc = mod.buildPrintablePdfHtml();
@@ -373,7 +373,7 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-dup-confirm').listeners.click[0]();
   assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, false);
 
-  // Check all 4 templates render through the printable document
+  // Check all 4 templates render through the printable document AND live 3-product previews reflect real product names
   for (const [tplId, expectedMarker] of [
     ['lista', 'ccat-dossier-row'],
     ['editorial', 'ccat-editorial-row'],
@@ -389,10 +389,16 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     assert.ok(mod.buildPrintablePdfHtml().includes(expectedMarker), `Template ${tplId} must render ${expectedMarker}`);
   }
 
-  // 7) Verify short clean shareable URL (?id=CAT-YYYYMMDD-NNNN — NO long base64 #c=...!)
+  // 7) Verify short clean named shareable URL (?n=<ConfiguredName>&id=CAT-YYYYMMDD-NNNN — NO long base64 #c=...!)
   const shareUrl = mod.buildShareUrl();
-  assert.match(shareUrl, /catalogo-cliente\.html\?id=CAT-\d{8}-\d{4}$/, 'Share URL must be short and clean with ?id=CAT-...');
-  assert.ok(!shareUrl.includes('#c=') && shareUrl.length < 120, 'Share URL must not expose long base64 payload');
+  assert.match(shareUrl, /catalogo-cliente\.html\?n=[^&]+&id=CAT-\d{8}-\d{4}$/, 'Share URL must be short and clean with ?n=...&id=CAT-...');
+  assert.ok(!shareUrl.includes('#c=') && shareUrl.length < 180, 'Share URL must not expose long base64 payload');
+
+  // 8) Clicking go-home must clear docName / editing state for a fresh next catalog
+  const homeBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-home');
+  assert.ok(homeBtn, 'Topbar must include go-home button');
+  homeBtn.listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().docName, '', 'go-home must clear docName for a fresh catalog');
 
   const backRoot = mod.handleBackAction();
   assert.equal(backRoot.handled, true);
@@ -570,7 +576,7 @@ test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía
   assert.doesNotMatch(cli, /input \{ font-size: 16px; \}/);
 });
 
-test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, título fijo, logo grande y registro de catálogos/respuestas', () => {
+test('Catálogo cliente: SKU/categoría ocultos por defecto, sin aumento, "Pedido", sin Copiar, título fijo, logo grande y registro de catálogos/respuestas', () => {
   const cli = readRepo('catalogo-cliente.html');
   const app = readRepo('crear-catalogo-app.js');
   assert.match(cli, /<title>Catálogo de productos<\/title>/);
@@ -578,7 +584,9 @@ test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, 
   assert.match(cli, />\s*Pedido\s*</);
   assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);
   assert.match(cli, /inv_catalog_action[\s\S]*subAction: 'reply'/);
-  assert.ok(!/zoomPhotos/.test(app) && !/f\.sku/.test(app) && !/f\.categoria/.test(app));
+  assert.ok(!/zoomPhotos/.test(app), 'zoomPhotos must remain removed');
+  assert.match(app, /sku:\s*false[\s\S]*categoria:\s*false/, 'sku and categoria must default to false (opt-in)');
+  assert.doesNotMatch(cli, /Orden de productos/, 'client viewer must never expose advisor sort selector');
   for (const f of ['AppsScript_Creata_Drive_Sheets.gs', 'AppsScript_Parche_Fotos_V2.gs']) {
     assert.match(readRepo(f), /action === 'inv_catalog_action'/, f + ' must route inv_catalog_action');
   }
@@ -586,29 +594,45 @@ test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, 
   assert.match(readRepo('inventario.html'), /id="settingsCatDocPrefixInput"/);
 });
 
-test('Catálogo V3 upgrades: Kevin live alerts (new catalog + errors), short URL backend payload storage (doGet inv_catalog_get), and client reply parsing/quote/responder', () => {
+test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CAT-...), updateExisting Editar URL, fuzzy/provider search, 4x6 grid, 19 selectable fields, 3-product live template previews, Responder y enviar, and go-home reset', () => {
   const alertsSrc = readRepo('creata-live-alerts.js');
   const gsSrc = readRepo('AppsScript_Creata_Drive_Sheets.gs');
   const cliHtml = readRepo('catalogo-cliente.html');
   const histSrc = readRepo('historial-app.js');
+  const appSrc = readRepo('crear-catalogo-app.js');
 
   // 1) Live alerts for Kevin on new catalog creation & catalog errors
   assert.match(alertsSrc, /function notifyCatalogCreated\(/, 'creata-live-alerts.js must define notifyCatalogCreated');
   assert.match(alertsSrc, /CATALOGO_CREADO/, 'creata-live-alerts.js must listen for CATALOGO_CREADO in HISTORIAL');
-  assert.match(gsSrc, /evento:\s*'CATALOGO_CREADO'/, 'Apps Script must log CATALOGO_CREADO in HISTORIAL');
+  assert.match(gsSrc, /CATALOGO_CREADO/, 'Apps Script must log CATALOGO_CREADO in HISTORIAL');
+  assert.match(gsSrc, /CATALOGO_EDITADO/, 'Apps Script must log CATALOGO_EDITADO when editing URL in place');
   assert.match(gsSrc, /CATALOGO_ERROR_/, 'Apps Script must log FALLO DE CÓDIGO on catalog errors');
 
-  // 2) Short URL backend storage + public doGet inv_catalog_get + client viewer loader
+  // 2) Short URL backend storage + public doGet inv_catalog_get + named URL (?n=...&id=CAT-...)
   assert.match(gsSrc, /'PAYLOAD_JSON'/, 'CATALOGOS_CREADOS must include PAYLOAD_JSON column');
   assert.match(gsSrc, /action === 'inv_catalog_get'/, 'doGet must expose public inv_catalog_get');
   assert.match(cliHtml, /extractShortCatalogIdFromUrl/, 'catalogo-cliente.html must resolve short ?id=CAT-... URLs');
   assert.match(cliHtml, /inv_catalog_get/, 'catalogo-cliente.html must fetch payload by short ID');
+  assert.match(appSrc, /\?n=' \+ encodeURIComponent/, 'Short URL must include configured document name slug (?n=...)');
 
-  // 3) Historial Catálogos tab exposes Crear cotización (with discount locks) + Responder
-  assert.match(histSrc, /catalog-create-quote/, 'historial-app.js must expose Crear cotización action');
-  assert.match(histSrc, /catalog-reply/, 'historial-app.js must expose Responder action');
+  // 3) Historial Catálogos tab & Crear Catálogo modal expose all 4 requested buttons
+  assert.match(histSrc, /catalog-create-quote/, 'historial-app.js must expose Hacer cotización action');
+  assert.match(histSrc, /catalog-reply/, 'historial-app.js must expose Responder y enviar action');
+  assert.match(histSrc, /catalog-edit-url/, 'historial-app.js must expose Editar URL action');
+  assert.match(appSrc, /hist-reply-send/, 'crear-catalogo-app.js must expose Responder y enviar in history modal');
+  assert.match(appSrc, /hist-edit-url/, 'crear-catalogo-app.js must expose Editar URL in history modal');
 
-  // 4) Backend roundtrip test: register catalog -> logs HISTORIAL -> public doGet returns payload
+  // 4) 4x6 grid (4 columns, 24 items per page), no piece count on card badge, all 19 fields selectable, fuzzy + provider search
+  assert.match(appSrc, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/, 'Product card grid must be 4 columns on desktop');
+  assert.match(appSrc, /_liveRenderLimit = 24/, 'Product card grid must render 24 items per page (4x6)');
+  assert.match(appSrc, /ccat-photo-check">\$\{isInc \? '✓' : '\+'\}/, 'Product card check badge must not show piece count');
+  for (const key of ['precio', 'sku', 'categoria', 'subcategoria', 'modelo', 'rawType', 'variantLabel', 'medidas', 'tela', 'colorTela', 'madera', 'colorMadera', 'materials', 'muestra', 'cantidad', 'desgloseStock', 'stockSucursal', 'notaPartida', 'piePagina']) {
+    assert.match(appSrc, new RegExp("\\{\\s*key:\\s*'" + key + "'"), 'FIELD_OPTIONS must include ' + key);
+  }
+  assert.match(appSrc, /function isWithinOneEdit\(/, 'Fuzzy search must support 1-edit typo tolerance');
+  assert.match(appSrc, /BARSA/, 'Provider search must support provider relations');
+
+  // 5) Backend roundtrip test: register catalog -> logs HISTORIAL -> public doGet returns payload -> updateExisting edits same ID in place
   const PUBLIC_INV_ID = '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8';
   const PRIVATE_AUTH_ID = '1CqZyNaHUU5YiOFrN-8hXuTvJqoD_IgSvULhiffSF_lQ';
   const env = createMockGasEnvironment({
@@ -639,12 +663,13 @@ test('Catálogo V3 upgrades: Kevin live alerts (new catalog + errors), short URL
   const post = (payload) => JSON.parse(env.context.doPost({ postData: { contents: JSON.stringify(payload) } }).getContent());
   const login = post({ action: 'inv_login', email: 'kevin.reyna@grupoanipa.com', accessKey: 'Kevin2026!', deviceId: 'd1' });
   assert.equal(login.ok, true);
+  const token = login.authToken || login.user.authToken;
 
   const samplePayload = { v: 3, dn: 'Catálogo Playa', cid: 'CAT-20261205-9876', s: ['ARIA-DER-01'], d: [['ARIA-DER-01', 'SALA ARIA']] };
   const reg = post({
     action: 'inv_catalog_action',
     subAction: 'register',
-    authToken: login.authToken || login.user.authToken,
+    authToken: token,
     advisorEmail: 'kevin.reyna@grupoanipa.com',
     erpStore: 'CEDIS',
     catalogId: 'CAT-20261205-9876',
@@ -652,7 +677,7 @@ test('Catálogo V3 upgrades: Kevin live alerts (new catalog + errors), short URL
     docName: 'Catálogo Playa',
     clientTitle: 'Cliente Prueba',
     count: 1,
-    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/catalogo-cliente.html?id=CAT-20261205-9876',
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/catalogo-cliente.html?n=Catalogo-Playa&id=CAT-20261205-9876',
     payloadJson: JSON.stringify(samplePayload)
   });
   assert.equal(reg.ok, true);
@@ -664,8 +689,42 @@ test('Catálogo V3 upgrades: Kevin live alerts (new catalog + errors), short URL
   assert.equal(got.payload.dn, 'Catálogo Playa');
   assert.deepEqual(got.payload.s, ['ARIA-DER-01']);
 
-  // Verify HISTORIAL logged CATALOGO_CREADO for Kevin live alerts
+  // Edit existing URL in place (updateExisting: true) preserves same CAT-... row and updates payload
+  const updatedPayload = { v: 3, dn: 'Catálogo Playa Actualizado', cid: 'CAT-20261205-9876', s: ['ARIA-DER-01', 'MILANO-02'], d: [['ARIA-DER-01', 'SALA ARIA'], ['MILANO-02', 'MESA MILANO']] };
+  const upd = post({
+    action: 'inv_catalog_action',
+    subAction: 'register',
+    updateExisting: true,
+    authToken: token,
+    advisorEmail: 'kevin.reyna@grupoanipa.com',
+    erpStore: 'CEDIS',
+    catalogId: 'CAT-20261205-9876',
+    tipo: 'URL',
+    docName: 'Catálogo Playa Actualizado',
+    clientTitle: 'Cliente Prueba',
+    count: 2,
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/catalogo-cliente.html?n=Catalogo-Playa&id=CAT-20261205-9876',
+    payloadJson: JSON.stringify(updatedPayload)
+  });
+  assert.equal(upd.ok, true);
+  assert.equal(upd.updated, true);
+  const gotAuth = post({
+    action: 'inv_catalog_action',
+    subAction: 'get',
+    authToken: token,
+    advisorEmail: 'kevin.reyna@grupoanipa.com',
+    catalogId: 'CAT-20261205-9876'
+  });
+  assert.equal(gotAuth.ok, true);
+  assert.equal(JSON.parse(gotAuth.payloadJson).dn, 'Catálogo Playa Actualizado');
+  const got2 = JSON.parse(env.context.doGet({ parameter: { action: 'inv_catalog_get', id: 'CAT-20261205-9876' } }).getContent());
+  assert.equal(got2.ok, true);
+  assert.equal(got2.payload.dn, 'Catálogo Playa Actualizado');
+  assert.deepEqual(got2.payload.s, ['ARIA-DER-01', 'MILANO-02']);
+
+  // Verify HISTORIAL logged both CATALOGO_CREADO and CATALOGO_EDITADO
   const histSh = publicSs.getSheetByName('HISTORIAL');
   const histVals = histSh.getRange(1, 1, histSh.getLastRow(), 10).getValues();
   assert.ok(histVals.some(r => String(r[3]) === 'CATALOGO_CREADO' && String(r[7]) === 'CAT-20261205-9876'), 'HISTORIAL must record CATALOGO_CREADO');
+  assert.ok(histVals.some(r => String(r[3]) === 'CATALOGO_EDITADO' && String(r[7]) === 'CAT-20261205-9876'), 'HISTORIAL must record CATALOGO_EDITADO');
 });

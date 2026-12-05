@@ -1423,6 +1423,14 @@
                     wasClamped: wasClamped
                 };
             },
+            openCatalogForEditOrReply: function (opts) {
+                if (typeof window.openInAppCrearCatalogo !== 'function') return false;
+                window.openInAppCrearCatalogo();
+                if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.loadExternalCatalogDraft === 'function') {
+                    window.CreataCrearCatalogoModule.loadExternalCatalogDraft(opts || {});
+                }
+                return true;
+            },
             clientApi: async function (action, payload) {
                 const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
                 const body = Object.assign({}, payload || {}, {
@@ -1535,6 +1543,7 @@
                         rawWood: cleanStr(it.md || ''),
                         woodColor: cleanStr(it.cm || ''),
                         materials: cleanStr(it.mt || ''),
+                        provider: cleanStr(it.p || ''),
                         priceNum: parsePriceNum(it.pr) || 0,
                         priceFormatted: cleanStr(it.pr),
                         bodegaQty: bodegaQty,

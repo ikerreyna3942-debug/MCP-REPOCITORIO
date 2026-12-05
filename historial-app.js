@@ -2216,11 +2216,16 @@
             + '<div style="font-weight:800;color:#1A1816;margin-bottom:2px;">Respuesta del cliente' + (c.fechaRespuesta ? (' · ' + escapeHtml(fmtCatalogDate(c.fechaRespuesta))) : '') + ':</div>'
             + '<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#334155;">' + escapeHtml(c.respuesta || 'Respondió el catálogo.') + '</div>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
-            + (hasSkuInReply ? '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado de descuento máx. ' + maxDisc + '%">🧾 Crear cotización (máx. ' + maxDisc + '%)</button>' : '')
-            + '<button type="button" class="cm-btn" data-hist-action="catalog-reply" data-idx="' + i + '">💬 Responder</button>'
+            + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">💬 Responder y enviar</button>'
+            + (hasSkuInReply ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado de descuento máx. ' + maxDisc + '%">🧾 Hacer cotización (máx. ' + maxDisc + '%)</button>' : '')
             + '</div></div>'
           : '')
-        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF' ? '<div style="margin-top:6px;"><button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar link</button></div>' : '')
+        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
+          ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
+            + '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
+            + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar URL</button>'
+            + '</div>'
+          : '')
         + '</article>';
     }).join('');
     box.__catList = list;
@@ -4819,32 +4824,54 @@
             const sk = String(lm[1]).trim().toUpperCase();
             if (sk && likedSkus.indexOf(sk) === -1) likedSkus.push(sk);
           }
-          const invList = (typeof mountOpts.getCatalogBuilderItems === 'function') ? mountOpts.getCatalogBuilderItems() : [];
-          const baseCats = {};
-          invList.forEach(function (p) {
-            const sk = String(p.sku || p.s || '').toUpperCase();
-            if (likedSkus.indexOf(sk) !== -1) baseCats[String(p.subCategory || p.tp || '').toUpperCase()] = true;
-          });
-          const comps = invList.filter(function (p) {
-            const sk = String(p.sku || p.s || '').toUpperCase();
-            if (likedSkus.indexOf(sk) !== -1) return false;
-            return !!baseCats[String(p.subCategory || p.tp || '').toUpperCase()];
-          }).slice(0, 4);
-          const lines = ['Hola' + (it.cliente ? (' ' + it.cliente) : '') + ', gracias por responder el catálogo *' + (it.nombre || it.id) + '*.'];
-          if (comps.length) {
-            lines.push('', 'De acuerdo con los productos que te gustaron, te comparto opciones comparables disponibles:');
-            comps.forEach(function (c) {
-              const nm = c.name || c.n || c.sku;
-              const pr = Number(c.priceNum) > 0 ? (' · $' + Number(c.priceNum).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '';
-              lines.push('• ' + nm + ' (' + (c.sku || c.s) + ')' + pr);
+          if (typeof mountOpts.openCatalogForEditOrReply === 'function') {
+            mountOpts.openCatalogForEditOrReply({
+              mode: 'reply',
+              entry: it,
+              skus: likedSkus,
+              clientName: it.cliente || '',
+              docName: (it.nombre || 'Catálogo') + ' · Respuesta'
             });
+          } else {
+            const invList = (typeof mountOpts.getCatalogBuilderItems === 'function') ? mountOpts.getCatalogBuilderItems() : [];
+            const baseCats = {};
+            invList.forEach(function (p) {
+              const sk = String(p.sku || p.s || '').toUpperCase();
+              if (likedSkus.indexOf(sk) !== -1) baseCats[String(p.subCategory || p.tp || '').toUpperCase()] = true;
+            });
+            const comps = invList.filter(function (p) {
+              const sk = String(p.sku || p.s || '').toUpperCase();
+              if (likedSkus.indexOf(sk) !== -1) return false;
+              return !!baseCats[String(p.subCategory || p.tp || '').toUpperCase()];
+            }).slice(0, 4);
+            const lines = ['Hola' + (it.cliente ? (' ' + it.cliente) : '') + ', gracias por responder el catálogo *' + (it.nombre || it.id) + '*.'];
+            if (comps.length) {
+              lines.push('', 'De acuerdo con los productos que te gustaron, te comparto opciones comparables disponibles:');
+              comps.forEach(function (c) {
+                const nm = c.name || c.n || c.sku;
+                const pr = Number(c.priceNum) > 0 ? (' · $' + Number(c.priceNum).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '';
+                lines.push('• ' + nm + ' (' + (c.sku || c.s) + ')' + pr);
+              });
+            }
+            lines.push('', '¿Te preparo la cotización o te comparto más detalles?');
+            const msg = lines.join('\n');
+            copyTextSilent(msg);
+            if (typeof global.open === 'function') {
+              global.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+            }
           }
-          lines.push('', '¿Te preparo la cotización o te comparto más detalles?');
-          const msg = lines.join('\n');
-          copyTextSilent(msg);
-          if (typeof global.open === 'function') {
-            global.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
-          }
+        }
+      } else if (action === 'catalog-edit-url') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it && typeof mountOpts.openCatalogForEditOrReply === 'function') {
+          mountOpts.openCatalogForEditOrReply({
+            mode: 'edit',
+            catalogId: it.id,
+            entry: it,
+            clientName: it.cliente || '',
+            docName: it.nombre || ''
+          });
         }
       } else if (action === 'live-alerts') {
         if (typeof global.toggleLiveAlertsPermission === 'function') {

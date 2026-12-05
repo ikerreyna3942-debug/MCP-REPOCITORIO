@@ -11782,6 +11782,14 @@
                     wasClamped: wasClamped
                 };
             },
+            openCatalogForEditOrReply: function (opts) {
+                if (typeof window.openInAppCrearCatalogo !== 'function') return false;
+                window.openInAppCrearCatalogo();
+                if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.loadExternalCatalogDraft === 'function') {
+                    window.CreataCrearCatalogoModule.loadExternalCatalogDraft(opts || {});
+                }
+                return true;
+            },
             clientApi: async function (action, payload) {
                 const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
                 const body = Object.assign({}, payload || {}, {
@@ -11894,6 +11902,7 @@
                         rawWood: cleanStr(it.md || ''),
                         woodColor: cleanStr(it.cm || ''),
                         materials: cleanStr(it.mt || ''),
+                        provider: cleanStr(it.p || ''),
                         priceNum: parsePriceNum(it.pr) || 0,
                         priceFormatted: cleanStr(it.pr),
                         bodegaQty: bodegaQty,
@@ -20131,7 +20140,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v3';
+            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v4';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;

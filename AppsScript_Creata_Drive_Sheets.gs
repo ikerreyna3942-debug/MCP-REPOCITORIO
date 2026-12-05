@@ -18279,6 +18279,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
           ok: true,
           catalogId: catId,
           payload: parsed,
+          payloadJson: rawPayload,
           meta: {
             fecha: (rows[i][0] instanceof Date) ? Utilities.formatDate(rows[i][0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(rows[i][0] || ''),
             tipo: String(rows[i][2] || 'URL'),
@@ -18361,21 +18362,41 @@ function handleInvCatalogAction_(body, isPublicReply) {
     const tipo = String(b.tipo || '').toUpperCase() === 'PDF' ? 'PDF' : 'URL';
     const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'yyyyMMdd');
     let catId = String(b.catalogId || '').trim();
-    if (!/^CAT-\d{8}-\d{4}$/.test(catId)) catId = 'CAT-' + stamp + '-' + String(Math.floor(1000 + Math.random() * 9000));
+    const isValidExistingId = /^CAT-\d{8}-\d{4}$/.test(catId);
+    if (!isValidExistingId) catId = 'CAT-' + stamp + '-' + String(Math.floor(1000 + Math.random() * 9000));
     const storeRaw = resolveAuthorizedUserStoreForLog_(advisor, auth.userMatches, b.erpStore || b.sucursal);
     const lockState = acquireScriptLockSafe_(15000);
     if (!lockState.ok) return { ok: false, retryable: true, error: 'Servidor ocupado; intenta en unos segundos.' };
     try {
       const sh = ensureCatalogosCreadosSheet_(ss);
-      const nextRow = Math.max(3, sh.getLastRow() + 1);
-      if (sh.getMaxRows && sh.getMaxRows() < nextRow && typeof sh.insertRowAfter === 'function') sh.insertRowAfter(sh.getMaxRows());
       const url = String(b.url || '').slice(0, 45000);
       const payloadJson = String(b.payloadJson || '').slice(0, 48000);
       const docNameClean = sanitizeOverrideTextCell_(String(b.docName || ''), 120);
       const clientClean = sanitizeOverrideTextCell_(String(b.clientTitle || ''), 120);
       const advisorNameClean = sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario'), 100);
       const countNum = Math.max(0, Number(b.count) || 0);
-      sh.getRange(nextRow, 1, 1, n).setValues([[
+
+      let targetRow = 0;
+      if (b.updateExisting === true && isValidExistingId && sh.getLastRow() >= 3) {
+        const existingRows = sh.getRange(3, 1, sh.getLastRow() - 2, 7).getValues();
+        for (let i = existingRows.length - 1; i >= 0; i--) {
+          if (String(existingRows[i][1] || '').trim() === catId) {
+            const ownerMail = String(existingRows[i][6] || '').trim().toLowerCase();
+            if (advisor.isAdmin || !ownerMail || ownerMail === advisorEmail) {
+              targetRow = i + 3;
+            }
+            break;
+          }
+        }
+      }
+
+      const isUpdate = targetRow >= 3;
+      const writeRow = isUpdate ? targetRow : Math.max(3, sh.getLastRow() + 1);
+      if (!isUpdate && sh.getMaxRows && sh.getMaxRows() < writeRow && typeof sh.insertRowAfter === 'function') {
+        sh.insertRowAfter(sh.getMaxRows());
+      }
+      const existingStatus = isUpdate ? sh.getRange(writeRow, 11, 1, 3).getValues()[0] : ['SIN RESPUESTA', '', ''];
+      sh.getRange(writeRow, 1, 1, n).setValues([[
         formatCancunNow_(), catId, tipo,
         escapeSheetPlainText_(docNameClean),
         escapeSheetPlainText_(clientClean),
@@ -18384,7 +18405,9 @@ function handleInvCatalogAction_(body, isPublicReply) {
         escapeSheetPlainText_(sanitizeOverrideTextCell_(storeRaw || 'SIN ASIGNAR', 80)),
         escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.whatsapp || ''), 24)),
         countNum,
-        'SIN RESPUESTA', '', '',
+        existingStatus[0] || 'SIN RESPUESTA',
+        existingStatus[1] || '',
+        existingStatus[2] || '',
         /^https:\/\//i.test(url) ? url : '',
         payloadJson
       ]]);
@@ -18394,16 +18417,16 @@ function handleInvCatalogAction_(body, isPublicReply) {
           registrarEventoHistorial_(ss, {
             clasificacion: 'MOVIMIENTO',
             modulo: 'CREAR_CATALOGO',
-            evento: 'CATALOGO_CREADO',
+            evento: isUpdate ? 'CATALOGO_EDITADO' : 'CATALOGO_CREADO',
             estado: tipo,
             usuario: advisorNameClean,
             sucursal: storeRaw || 'SIN ASIGNAR',
             referencia: catId,
-            detalle: [tipo, docNameClean || 'Catálogo', clientClean ? ('Cliente: ' + clientClean) : '', countNum + ' productos'].filter(Boolean).join(' · ')
+            detalle: [isUpdate ? 'Editado' : tipo, docNameClean || 'Catálogo', clientClean ? ('Cliente: ' + clientClean) : '', countNum + ' productos'].filter(Boolean).join(' · ')
           });
         }
       } catch (eHistCat) {}
-      return { ok: true, catalogId: catId, rowNum: nextRow };
+      return { ok: true, catalogId: catId, rowNum: writeRow, updated: isUpdate };
     } finally {
       try { lockState.lock.releaseLock(); } catch (eRel) {}
     }

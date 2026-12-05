@@ -254,21 +254,26 @@
     }
   ];
 
-  // Personalización máxima de campos a llevar en el catálogo
+  // Personalización completa de campos del sistema a mostrar en el catálogo
   const FIELD_OPTIONS = [
     { key: 'precio', label: 'Precio' },
     { key: 'sku', label: 'SKU / Código' },
     { key: 'categoria', label: 'Categoría principal' },
     { key: 'subcategoria', label: 'Subcategoría' },
     { key: 'modelo', label: 'Modelo' },
+    { key: 'rawType', label: 'Tipo de mueble' },
+    { key: 'variantLabel', label: 'Variante' },
     { key: 'medidas', label: 'Medidas' },
     { key: 'tela', label: 'Tela' },
     { key: 'colorTela', label: 'Color de tela' },
     { key: 'madera', label: 'Madera / Estructura' },
     { key: 'colorMadera', label: 'Color / Tono madera' },
+    { key: 'materials', label: 'Materiales generales' },
     { key: 'muestra', label: 'Muestra visual' },
     { key: 'cantidad', label: 'Cantidad disponible' },
     { key: 'desgloseStock', label: 'Desglose Bodega / Piso / LPPT' },
+    { key: 'stockSucursal', label: 'Desglose por sucursal/bodega' },
+    { key: 'notaPartida', label: 'Nota / Espacio de la partida' },
     { key: 'piePagina', label: 'Numeración y pie de página' }
   ];
 
@@ -276,7 +281,7 @@
     { key: 'requestSimilar', label: 'Solicitar productos iguales' },
     { key: 'showStock', label: 'Mostrar estatus de stock' },
     { key: 'allowQty', label: 'Selector de cantidad (− 1 +)' },
-    { key: 'allowBuy', label: 'Botón Comprar / Solicitar pedido' },
+    { key: 'allowBuy', label: 'Solicitar pedido' },
     { key: 'clientFilters', label: 'Buscador rápido para cliente' }
   ];
 
@@ -295,7 +300,7 @@
 
   let _mountedRoot = null;
   let _ctx = null;
-  let _liveRenderLimit = 72;
+  let _liveRenderLimit = 24; // 4 columnas × 6 filas por página
   let _toastTimer = null;
 
   const state = {
@@ -337,18 +342,23 @@
     qtyMode: 'exact',
     fields: {
       precio: true,
-      sku: true,
-      categoria: true,
+      sku: false,
+      categoria: false,
       subcategoria: true,
       modelo: true,
+      rawType: false,
+      variantLabel: false,
       medidas: true,
       tela: true,
       colorTela: true,
       madera: true,
       colorMadera: false,
+      materials: false,
       muestra: true,
       cantidad: true,
       desgloseStock: false,
+      stockSucursal: false,
+      notaPartida: true,
       piePagina: true
     },
     linkOpts: {
@@ -358,12 +368,14 @@
       allowBuy: true,
       clientFilters: true
     },
-    // Selección de productos y Partidas (como Cotización)
+    // Selección de productos y Partidas (sin perder origen Inventario vs Catálogo)
     excludedIds: {},
     pickedSkus: {},
-    partidasMeta: {}, // { [itemId]: { qty: number, note: string } }
-    // Historial, Modales y Respuestas
+    partidasMeta: {}, // { [itemId]: { qty: number, note: string, source: 'inventario'|'catalogo'|'cliente' } }
+    // Historial, Edición URL, Modales y Respuestas
     catalogId: '',
+    editingCatalogId: '',
+    replyingToEntry: null,
     lastGeneratedSig: '',
     unseenReplies: 0,
     catReplies: [],
@@ -540,11 +552,21 @@
       const cleanWood = cleanFinishToken(r.rawWood || r.wood);
       const cleanWoodColor = cleanFinishToken(r.woodColor);
       const cleanMat = cleanFinishToken(r.materials);
+      const provClean = String(r.provider || '').trim().toUpperCase();
+      const skuUpper = String(r.sku || '').trim().toUpperCase();
+      const provAliases = [];
+      if (provClean) provAliases.push(provClean);
+      if (/^BAR/.test(skuUpper) || /BARSA/.test(provClean)) provAliases.push('BARSA');
+      if (/^SK/.test(skuUpper) || /SKANOR/.test(provClean)) provAliases.push('SKANOR');
+      if (/^ARM/.test(skuUpper) || /ARMANI|ARMARIO/.test(provClean)) provAliases.push('ARMARIO ARMANI');
+      if (/^GAF/.test(skuUpper) || /GAF/.test(provClean)) provAliases.push('GAF');
 
       const searchBlob = normPlain([
         r.sku, r.name, r.groupTitle, mainCat, subCat, r.rawType, r.model, r.variantLabel,
-        r.measures, r.fabric, r.fabricColor, r.wood, r.woodColor, r.materials
+        r.measures, r.fabric, r.fabricColor, r.wood, r.woodColor, r.materials,
+        provAliases.join(' ')
       ].join(' '));
+      const searchWords = searchBlob.split(/[^A-Z0-9]+/).filter(function (w) { return w.length >= 2; });
 
       const fabricTokens = [];
       if (cleanFab) fabricTokens.push(cleanFab);
@@ -558,6 +580,20 @@
       });
 
       const traits = extractItemTraits(r, searchBlob);
+      const cedisQ = Number(r.cedisQty !== undefined ? r.cedisQty : bod) || 0;
+      const casaQ = Number(r.casaQty) || 0;
+      const ptcQ = Number(r.ptcQty) || 0;
+      const colQ = Number(r.colQty) || 0;
+      const plaQ = Number(r.plaQty) || 0;
+      const outQ = Number(r.outQty) || 0;
+      const branchParts = [];
+      if (cedisQ > 0) branchParts.push('CEDIS: ' + cedisQ);
+      if (casaQ > 0) branchParts.push('Casa Creata: ' + casaQ);
+      if (ptcQ > 0) branchParts.push('PTC: ' + ptcQ);
+      if (colQ > 0) branchParts.push('Colosio: ' + colQ);
+      if (plaQ > 0) branchParts.push('Playa: ' + plaQ);
+      if (outQ > 0) branchParts.push('Outlet: ' + outQ);
+      if (lp > 0) branchParts.push('LPPT: ' + lp);
 
       out.push({
         id: String(r.sku),
@@ -575,6 +611,7 @@
         wood: String(r.wood || 'ESTÁNDAR'),
         woodColor: cleanWoodColor || 'NATURAL',
         materials: String(r.materials || ''),
+        provider: provClean,
         fabricTokens: fabricTokens,
         woodToneTokens: woodToneTokens,
         traits: traits,
@@ -582,12 +619,13 @@
         bodegaQty: bod,
         pisoQty: pis,
         lpptQty: lp,
-        cedisQty: Number(r.cedisQty !== undefined ? r.cedisQty : bod) || 0,
-        casaQty: Number(r.casaQty) || 0,
-        ptcQty: Number(r.ptcQty) || 0,
-        colQty: Number(r.colQty) || 0,
-        plaQty: Number(r.plaQty) || 0,
-        outQty: Number(r.outQty) || 0,
+        cedisQty: cedisQ,
+        casaQty: casaQ,
+        ptcQty: ptcQ,
+        colQty: colQ,
+        plaQty: plaQ,
+        outQty: outQ,
+        branchStockText: branchParts.join(' · '),
         qty: qty,
         image: img,
         swatchImage: sw,
@@ -595,7 +633,8 @@
         priceTier: inferPriceTier(priceNum),
         sizeGroup: inferSizeGroup(r.measures),
         availability: inferAvailabilityLabel({ bodegaQty: bod, pisoQty: pis, lpptQty: lp }),
-        _searchBlob: searchBlob
+        _searchBlob: searchBlob,
+        _searchWords: searchWords
       });
     }
     return out;
@@ -778,6 +817,50 @@
     return true;
   }
 
+  // Búsqueda flexible (imprecisa) + relación entre proveedores (ej. BARSA, SKANOR, ARMARIO, GAF)
+  function isWithinOneEdit(a, b) {
+    if (a === b) return true;
+    const la = a.length;
+    const lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    let i = 0, j = 0, diffs = 0;
+    while (i < la && j < lb) {
+      if (a.charCodeAt(i) === b.charCodeAt(j)) { i++; j++; continue; }
+      diffs++;
+      if (diffs > 1) return false;
+      if (la > lb) i++;
+      else if (lb > la) j++;
+      else { i++; j++; }
+    }
+    if (i < la || j < lb) diffs++;
+    return diffs <= 1;
+  }
+
+  function itemMatchesFuzzyTerm(it, termNorm) {
+    if (!termNorm) return true;
+    if (it._searchBlob.indexOf(termNorm) !== -1) return true;
+    const qWords = termNorm.split(/[^A-Z0-9]+/).filter(Boolean);
+    if (!qWords.length) return true;
+    const itemWords = it._searchWords || [];
+    let matchedCount = 0;
+    for (let q = 0; q < qWords.length; q++) {
+      const qw = qWords[q];
+      let hit = it._searchBlob.indexOf(qw) !== -1;
+      if (!hit && qw.length >= 4) {
+        const stem = qw.slice(0, Math.max(4, qw.length - 1));
+        for (let k = 0; k < itemWords.length; k++) {
+          const iw = itemWords[k];
+          if (iw.indexOf(stem) === 0 || (iw.length >= 4 && isWithinOneEdit(qw, iw))) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) matchedCount++;
+    }
+    return matchedCount === qWords.length;
+  }
+
   function getMatchedItems(opts) {
     const o = opts || {};
     const draftTerm = normPlain(state.liveSearchDraft);
@@ -793,13 +876,12 @@
     const hasSubFilter = state.selectedSubs.length > 0;
 
     let list = state.allItems.filter(function (it) {
-      // Piezas marcadas con el botón "Catálogo": siempre aparecen en la selección (sección 4)
+      // Piezas marcadas desde el Inventario ("Catálogo") se conservan siempre visibles y sin perderse
       if (state.pickedSkus[String(it.sku).toUpperCase()]) return true;
-      // 1) Búsqueda libre (sobre lo que sea)
+      // 1) Búsqueda libre flexible (sin requerir coincidencia exacta y relacionando proveedores)
       if (activeFreeTerms.length > 0) {
         const matchesFree = activeFreeTerms.some(function (term) {
-          const words = term.split(/\s+/).filter(Boolean);
-          return words.every(function (w) { return it._searchBlob.indexOf(w) !== -1; });
+          return itemMatchesFuzzyTerm(it, term);
         });
         if (!matchesFree) return false;
       }
@@ -862,18 +944,34 @@
 
   function getIncludedItems(matchedOpt) {
     const matched = matchedOpt || getMatchedItems();
-    return matched.filter(function (it) { return !state.excludedIds[it.id]; });
+    const byId = {};
+    const out = [];
+    // Mantener siempre las partidas provenientes del Inventario ("Catálogo") sin perderlas al cambiar filtros
+    state.allItems.forEach(function (it) {
+      const skuU = String(it.sku).toUpperCase();
+      if (state.pickedSkus[skuU] && !state.excludedIds[it.id] && !byId[it.id]) {
+        byId[it.id] = true;
+        out.push(it);
+      }
+    });
+    matched.forEach(function (it) {
+      if (!state.excludedIds[it.id] && !byId[it.id]) {
+        byId[it.id] = true;
+        out.push(it);
+      }
+    });
+    return out;
   }
 
-  // ---- Partidas (como Cotización): cantidad y nota opcional por producto ----
+  // ---- Partidas (como Cotización): cantidad, nota y origen (Inventario / Catálogo / Cliente) ----
   function getPartidaQty(itemId) {
     const m = state.partidasMeta[itemId];
     return (m && Number(m.qty) > 0) ? Math.floor(Number(m.qty)) : 1;
   }
   function setPartidaQty(itemId, qty) {
     if (!itemId) return;
-    const prev = state.partidasMeta[itemId] || { qty: 1, note: '' };
-    state.partidasMeta[itemId] = { qty: Math.max(1, Math.min(999, Math.floor(Number(qty) || 1))), note: prev.note || '' };
+    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
+    state.partidasMeta[itemId] = { qty: Math.max(1, Math.min(999, Math.floor(Number(qty) || 1))), note: prev.note || '', source: prev.source || '' };
   }
   function getPartidaNote(itemId) {
     const m = state.partidasMeta[itemId];
@@ -881,8 +979,15 @@
   }
   function setPartidaNote(itemId, note) {
     if (!itemId) return;
-    const prev = state.partidasMeta[itemId] || { qty: 1, note: '' };
-    state.partidasMeta[itemId] = { qty: prev.qty || 1, note: String(note || '').slice(0, 80) };
+    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
+    state.partidasMeta[itemId] = { qty: prev.qty || 1, note: String(note || '').slice(0, 80), source: prev.source || '' };
+  }
+  function getPartidaSource(it) {
+    if (!it) return 'Catálogo';
+    const m = state.partidasMeta[it.id];
+    if (m && m.source === 'cliente') return 'Cliente';
+    if ((m && m.source === 'inventario') || state.pickedSkus[String(it.sku).toUpperCase()]) return 'Inventario';
+    return 'Catálogo';
   }
 
   function getActiveMaxDiscountPct() {
@@ -940,12 +1045,16 @@
         it.image === PLACEHOLDER_SVG ? '' : it.image,
         (state.fields.muestra && it.swatchImage && !/^data:/i.test(String(it.swatchImage))) ? it.swatchImage : '',
         getPartidaQty(it.id),
-        getPartidaNote(it.id)
+        getPartidaNote(it.id),
+        it.rawType || '',
+        it.variantLabel || '',
+        it.materials || '',
+        it.branchStockText || ''
       ];
     });
     return {
       v: 3,
-      dn: state.docName || 'Catálogo de productos',
+      dn: state.docName || buildCatalogPdfFileBase().replace(/-/g, ' ') || 'Catálogo de productos',
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
       wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
@@ -965,21 +1074,7 @@
     };
   }
 
-  // URL corta y limpia (?id=CAT-YYYYMMDD-NNNN) sin chorizo Base64 visible para el cliente
-  function buildShareableClientCatalogUrl(includedOpt, catalogIdOpt) {
-    const cid = catalogIdOpt || state.catalogId || genCatalogId();
-    if (!state.catalogId) state.catalogId = cid;
-    let baseUrl = PUBLIC_CANONICAL_CLIENT_URL;
-    try {
-      if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
-        baseUrl = new URL('./catalogo-cliente.html', window.location.href).href.split('#')[0].split('?')[0];
-      }
-    } catch (e) {}
-    return baseUrl + '?id=' + encodeURIComponent(cid);
-  }
-
-
-  // ---- Nombre del PDF del catálogo (Configuración) ----
+  // ---- Nombre del PDF y URL del catálogo (desde menú + → Configuración) ----
   const CATALOG_PDF_NAME_KEY = 'creata_inv_pdf_catalog_name_v1';
   const CATALOG_PDF_DEFAULT_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
   function buildCatalogPdfFileBase() {
@@ -996,6 +1091,20 @@
     } catch (e) {}
     const cli = String(state.clientTitle || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
     return (incClient && cli) ? (prefix + '_' + cli) : prefix;
+  }
+
+  // URL corta y limpia con el nombre configurado (?n=<Nombre-Configurado>&id=CAT-YYYYMMDD-NNNN)
+  function buildShareableClientCatalogUrl(includedOpt, catalogIdOpt) {
+    const cid = catalogIdOpt || state.editingCatalogId || state.catalogId || genCatalogId();
+    if (!state.catalogId) state.catalogId = cid;
+    let baseUrl = PUBLIC_CANONICAL_CLIENT_URL;
+    try {
+      if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+        baseUrl = new URL('./catalogo-cliente.html', window.location.href).href.split('#')[0].split('?')[0];
+      }
+    } catch (e) {}
+    const slug = buildCatalogPdfFileBase().replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+    return baseUrl + '?n=' + encodeURIComponent(slug || CATALOG_PDF_DEFAULT_PREFIX) + '&id=' + encodeURIComponent(cid);
   }
 
   // ---- Historial de catálogos + ventana de resultado + análisis de respuestas ----
@@ -1224,16 +1333,18 @@
       const inc = getIncludedItems();
       const sess = (_ctx && _ctx.session) ? _ctx.session : {};
       const sig = catalogSignature(inc);
-      const prev = readLocalCatalogHistory().find(function (h) { return h && h.sig === sig; });
+      const isEditing = Boolean(state.editingCatalogId);
+      const prev = !isEditing ? readLocalCatalogHistory().find(function (h) { return h && h.sig === sig; }) : null;
       if (prev && !forceRegenerate) {
         state.duplicateConfirmModal = { prev: prev, inc: inc };
         return;
       }
       state.duplicateConfirmModal = null;
-      const newId = genCatalogId();
+      const newId = isEditing ? state.editingCatalogId : genCatalogId();
       state.catalogId = newId;
       state.lastGeneratedSig = sig;
       const tipo = state.deliveryMode === 'url' ? 'URL' : 'PDF';
+      const resolvedDocName = String(state.docName || '').trim() || buildCatalogPdfFileBase().replace(/[-_]+/g, ' ') || 'Catálogo de productos';
       const shortUrl = tipo === 'URL' ? buildShareableClientCatalogUrl(inc, newId) : '';
       const payloadObj = buildClientCatalogPayload(inc, newId);
       const payloadJson = JSON.stringify(payloadObj);
@@ -1241,7 +1352,7 @@
         id: newId,
         fecha: new Date().toLocaleString('es-MX'),
         tipo: tipo,
-        nombre: state.docName || 'Catálogo de productos',
+        nombre: resolvedDocName,
         cliente: state.clientTitle || '',
         asesor: String(sess.nombre || ''),
         productos: inc.length,
@@ -1251,10 +1362,20 @@
         url: shortUrl,
         sig: sig,
         discountPct: payloadObj.dp || 0,
-        plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || '')
+        plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+        payload: payloadObj
       };
       const local = readLocalCatalogHistory();
-      local.unshift(entry);
+      const existIdx = local.findIndex(function (h) { return h && h.id === newId; });
+      if (existIdx >= 0) {
+        local[existIdx] = Object.assign({}, local[existIdx], entry, {
+          estatus: local[existIdx].estatus || 'SIN RESPUESTA',
+          fechaRespuesta: local[existIdx].fechaRespuesta || '',
+          respuesta: local[existIdx].respuesta || ''
+        });
+      } else {
+        local.unshift(entry);
+      }
       writeLocalCatalogHistory(local);
       state.resultModal = {
         id: newId,
@@ -1263,7 +1384,8 @@
         clientTitle: entry.cliente,
         count: inc.length,
         currentUrl: shortUrl,
-        reused: false
+        reused: false,
+        updated: isEditing
       };
       if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
         _ctx.notifyCatalogCreated({
@@ -1271,7 +1393,8 @@
           tipo: tipo,
           docName: entry.nombre,
           clientName: entry.cliente,
-          count: inc.length
+          count: inc.length,
+          updated: isEditing
         });
       }
       if (_ctx && typeof _ctx.catalogApi === 'function') {
@@ -1283,7 +1406,8 @@
           whatsapp: state.advisorWhatsapp,
           count: inc.length,
           url: shortUrl,
-          payloadJson: payloadJson
+          payloadJson: payloadJson,
+          updateExisting: isEditing
         }).then(function (res) {
           if (!res || !res.ok) {
             reportCatalogError('CATALOGO_REGISTER_ERROR', (res && res.error) || 'No se pudo registrar el catálogo en la nube', newId);
@@ -1440,6 +1564,7 @@
             <button type="button" class="ccat-modal-close" data-ccat-action="close-result" aria-label="Cerrar">✕</button>
           </div>
           <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;">
+            ${rm.updated ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
             ${isUrl ? `
               <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
@@ -1447,8 +1572,8 @@
                 <div style="font-family:var(--cc-mono);font-weight:800;color:var(--cc-dark);word-break:break-all;">${escapeHtml(shortUrl)}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar link</button>
-                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar link</button>
+                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar URL</button>
+                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
               </div>
             ` : `
               <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);color:var(--cc-ink-2);font-weight:600;">
@@ -1456,7 +1581,7 @@
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf">⬇️ Descargar PDF</button>
-                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf">📲 Enviar PDF</button>
+                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf">📲 Enviar PDF por WhatsApp</button>
               </div>
             `}
             <div>
@@ -1464,7 +1589,7 @@
               <input type="tel" id="ccatResultPhone" class="ccat-input" maxlength="24" placeholder="Ej. 9841234567" value="${escapeHtml(String(state.clientPhone || '').replace(/\D+/g, ''))}">
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid #EFECE6;">
-              <button type="button" class="ccat-btn" data-ccat-action="go-home">🏠 Ir al inicio</button>
+              <button type="button" class="ccat-btn" data-ccat-action="go-home" title="Vacía la información actual y regresa al inicio">🏠 Regresar al inicio</button>
               <button type="button" class="ccat-btn" data-ccat-action="close-result">Seguir editando</button>
             </div>
           </div>
@@ -1484,7 +1609,7 @@
         <div class="ccat-modal" style="max-width:640px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
             <div>
-              <strong class="ccat-title-sz">💬 Responder y comparar opciones · ${escapeHtml(entry.nombre || entry.id)}</strong>
+              <strong class="ccat-title-sz">💬 Responder y enviar opciones · ${escapeHtml(entry.nombre || entry.id)}</strong>
               <div style="color:#E1DBC5;">${escapeHtml(entry.cliente || parsed.clientName || 'Cliente')}</div>
             </div>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-reply" aria-label="Cerrar">✕</button>
@@ -1496,7 +1621,7 @@
             </div>
             <div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
-                <strong>Opciones comparables según lo que le gustó (${comps.length})</strong>
+                <strong>Opciones comparables sugeridas (${comps.length})</strong>
                 <span style="color:var(--cc-muted);font-weight:700;">${selectedCount} seleccionadas</span>
               </div>
               ${comps.length ? `
@@ -1525,7 +1650,7 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
               <button type="button" class="ccat-btn" data-ccat-action="reply-copy">📋 Copiar respuesta</button>
-              ${selectedCount > 0 ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="reply-make-catalog">📘 Crear catálogo comparativo (${selectedCount})</button>` : ''}
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="reply-make-catalog">📘 Cargar partidas + agregar nuevas (${(parsed.likedItems || []).length + selectedCount})</button>
               <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="reply-whatsapp">📲 Enviar por WhatsApp</button>
             </div>
           </div>
@@ -1541,6 +1666,7 @@
       const replied = /RESPOND/i.test(String(h.estatus || ''));
       const parsed = replied ? parseCatalogClientReply(h.respuesta) : null;
       const hasLiked = Boolean(parsed && parsed.likedItems && parsed.likedItems.length);
+      const isUrl = h.tipo !== 'PDF';
       return `
         <div style="padding:8px 0;border-bottom:1px solid #EFECE6;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
@@ -1554,20 +1680,20 @@
             <div style="padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
               <div style="font-weight:800;color:var(--cc-dark);margin-bottom:2px;">Respuesta del cliente${h.fechaRespuesta ? (' · ' + escapeHtml(fmtHistDate(h.fechaRespuesta))) : ''}:</div>
               <div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cc-ink-2);line-height:1.4;">${escapeHtml(h.respuesta || 'El cliente respondió el catálogo.')}</div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
-                ${hasLiked ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="hist-create-quote" data-id="${escapeHtml(h.id)}" title="Respeta candado de descuento máx. ${maxDisc}%">🧾 Crear cotización (máx. ${maxDisc}%)</button>` : ''}
-                <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="hist-open-reply" data-id="${escapeHtml(h.id)}">💬 Responder</button>
-              </div>
             </div>
           ` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${h.url && h.tipo !== 'PDF' ? `<button type="button" class="ccat-btn" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}">📋 Copiar link</button>` : ''}
+            ${replied ? `<button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="hist-reply-send" data-id="${escapeHtml(h.id)}" title="Mantiene los productos del cliente y te deja agregar nuevas partidas">💬 Responder y enviar</button>` : ''}
+            ${replied && hasLiked ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="hist-create-quote" data-id="${escapeHtml(h.id)}" title="Respeta candado de descuento máx. ${maxDisc}%">🧾 Hacer cotización (máx. ${maxDisc}%)</button>` : ''}
+            ${replied ? `<button type="button" class="ccat-btn" data-ccat-action="hist-open-reply" data-id="${escapeHtml(h.id)}">🔍 Comparables / WhatsApp</button>` : ''}
+            ${h.url && isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}">📋 Copiar URL</button>` : ''}
+            ${isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-edit-url" data-id="${escapeHtml(h.id)}">✏️ Editar URL</button>` : ''}
           </div>
         </div>`;
     }).join('');
     return `
       <div class="ccat-overlay ccat-no-print" data-ccat-action="close-hist">
-        <div class="ccat-modal" style="max-width:560px;" onclick="event.stopPropagation()">
+        <div class="ccat-modal" style="max-width:580px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
             <strong class="ccat-title-sz">Historial de catálogos y respuestas</strong>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-hist" aria-label="Cerrar">✕</button>
@@ -2029,7 +2155,7 @@
         box-shadow: 0 3px 10px rgba(37,44,50,0.1);
       }
       .ccat-tpl-ref-stage {
-        height: 112px;
+        height: 158px;
         border-radius: 8px;
         border: 1px solid var(--cc-border);
         background: #FFFFFF;
@@ -2050,11 +2176,17 @@
         font-weight: 800;
         cursor: pointer;
       }
-      /* 4. Productos y fotos del catálogo */
+      /* 4. Productos y fotos del catálogo (4 columnas × 6 filas = 24 por página) */
       .ccat-photos-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 8px;
+      }
+      @media (max-width: 960px) {
+        .ccat-photos-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      }
+      @media (max-width: 640px) {
+        .ccat-photos-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       .ccat-photo-card {
         position: relative;
@@ -2383,70 +2515,133 @@
     document.head.appendChild(style);
   }
 
-  // Ayuda visual en miniatura con 1 foto real de referencia para cada una de las 4 plantillas
-  function renderTemplateVisualReferenceHtml(tplId, refImg, refItem) {
-    const img = escapeHtml(refImg || PLACEHOLDER_SVG);
-    const sw = escapeHtml((refItem && refItem.swatchImage) || refImg || PLACEHOLDER_SVG);
-    const title = escapeHtml((refItem && refItem.name) ? refItem.name.slice(0, 18) : 'SALA CREATA');
-    const price = escapeHtml(refItem ? formatItemPrice(refItem) : '$24,900.00');
+  function collectItemSpecPairs(it) {
+    const f = state.fields;
+    const pairs = [];
+    if (!it) return pairs;
+    if (f.sku && hasVal(it.sku)) pairs.push(['SKU', it.sku]);
+    if (f.categoria && hasVal(it.mainCategory)) pairs.push(['Categoría', it.mainCategory]);
+    if (f.subcategoria && hasVal(it.subCategory)) pairs.push(['Subcategoría', it.subCategory]);
+    if (f.modelo && hasVal(it.model)) pairs.push(['Modelo', it.model]);
+    if (f.rawType && hasVal(it.rawType)) pairs.push(['Tipo', it.rawType]);
+    if (f.variantLabel && hasVal(it.variantLabel)) pairs.push(['Variante', it.variantLabel]);
+    if (f.medidas && hasVal(it.measures)) pairs.push(['Medidas', it.measures]);
+    if (f.tela && hasVal(it.fabric)) pairs.push(['Tela', it.fabric]);
+    if (f.colorTela && hasVal(it.fabricColor)) pairs.push(['Color tela', it.fabricColor]);
+    if (f.madera && hasVal(it.wood)) pairs.push(['Madera', it.wood]);
+    if (f.colorMadera && hasVal(it.woodColor)) pairs.push(['Tono madera', it.woodColor]);
+    if (f.materials && hasVal(it.materials)) pairs.push(['Materiales', it.materials]);
+    if (f.cantidad && state.qtyMode !== 'hide') {
+      const qTxt = formatQty(it.qty);
+      if (qTxt) pairs.push(['Stock', qTxt]);
+    }
+    if (f.desgloseStock) {
+      pairs.push(['Desglose', 'Bod: ' + (it.bodegaQty || 0) + ' · Piso: ' + (it.pisoQty || 0) + ' · LPPT: ' + (it.lpptQty || 0)]);
+    }
+    if (f.stockSucursal && hasVal(it.branchStockText)) {
+      pairs.push(['Sucursales', it.branchStockText]);
+    }
+    return pairs;
+  }
+
+  // Vista previa en vivo de cada una de las 4 plantillas con los primeros 3 productos y la configuración actual del asesor
+  function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
+    const f = state.fields;
+    const rawList = Array.isArray(previewItems) ? previewItems.filter(Boolean).slice(0, 3) : [];
+    const fallbackItem = {
+      id: 'sample', sku: 'CREATA-01', name: 'SALA MODULAR CREATA', mainCategory: 'SALAS',
+      subCategory: 'SALAS MODULARES', model: 'ARIA', measures: '285 × 210 × 82 CM',
+      fabric: 'LINO MARFIL', fabricColor: 'MARFIL', wood: 'PAROTA', woodColor: 'NATURAL',
+      priceNum: 24900, qty: 4, bodegaQty: 2, pisoQty: 2, lpptQty: 0,
+      image: PLACEHOLDER_SVG, swatchImage: PLACEHOLDER_SVG
+    };
+    const items = rawList.length ? rawList : [fallbackItem];
+    const maxSpecs = isExpanded ? 4 : 2;
+    const fsSmall = isExpanded ? '10px' : '8.5px';
+
+    function miniMetaLine(it) {
+      const pairs = collectItemSpecPairs(it).slice(0, maxSpecs);
+      const note = f.notaPartida ? getPartidaNote(it.id) : '';
+      const chips = pairs.map(function (p) { return p[0] + ': ' + p[1]; });
+      if (note) chips.unshift(note);
+      return chips.join(' · ');
+    }
 
     if (tplId === 'recuadro') {
       return `
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;height:100%;align-items:stretch;">
-          ${[0, 1, 2].map(function () {
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:3px;display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;">
-              <div style="height:48px;background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:2px;">
-                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;">
+        <div style="display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(items.length, 3))},minmax(0,1fr));gap:${isExpanded ? '8px' : '4px'};height:100%;align-items:stretch;">
+          ${items.map(function (it) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const sw = escapeHtml(it.swatchImage || it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            return `<div style="border:1px solid #E6E1D8;border-radius:6px;padding:${isExpanded ? '6px' : '3px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;overflow:hidden;">
+              <div style="position:relative;height:${isExpanded ? '92px' : '58px'};background:#FFF;border-radius:4px;display:flex;align-items:center;justify-content:center;padding:2px;">
+                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                ${f.muestra ? `<img src="${sw}" alt="" style="position:absolute;bottom:2px;right:2px;width:${isExpanded ? '16px' : '11px'};height:${isExpanded ? '16px' : '11px'};border-radius:50%;object-fit:cover;border:1px solid #FFF;" onerror="this.style.display='none'">` : ''}
               </div>
-              <div style="height:5px;background:#252C32;border-radius:2px;width:78%;margin-top:2px;"></div>
-              <div style="height:5px;background:#A38251;border-radius:2px;width:55%;"></div>
+              <div style="margin-top:3px;min-width:0;">
+                <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+              </div>
             </div>`;
           }).join('')}
         </div>`;
     }
     if (tplId === 'lista') {
       return `
-        <div style="display:flex;flex-direction:column;gap:5px;height:100%;justify-content:center;">
-          ${[0, 1].map(function () {
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:4px;display:grid;grid-template-columns:44px 1fr 42px;gap:5px;align-items:center;background:#FAF8F4;">
-              <div style="height:36px;background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;"></div>
-              <div>
-                <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
-                <div style="display:flex;align-items:center;gap:3px;margin-top:2px;">
-                  <img src="${sw}" alt="" style="width:10px;height:10px;border-radius:50%;object-fit:cover;">
-                  <span style="height:4px;background:#CFC7B8;border-radius:2px;width:46px;display:inline-block;"></span>
+        <div style="display:flex;flex-direction:column;gap:${isExpanded ? '6px' : '4px'};height:100%;justify-content:center;overflow-y:auto;">
+          ${items.map(function (it) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const sw = escapeHtml(it.swatchImage || it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            return `<div style="border:1px solid #E6E1D8;border-radius:6px;padding:${isExpanded ? '6px' : '3px 5px'};display:grid;grid-template-columns:${isExpanded ? '54px 1fr auto' : '34px 1fr auto'};gap:5px;align-items:center;background:#FAF8F4;">
+              <div style="height:${isExpanded ? '46px' : '30px'};background:#FFF;border-radius:4px;display:flex;align-items:center;justify-content:center;padding:2px;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+              <div style="min-width:0;">
+                <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                <div style="display:flex;align-items:center;gap:3px;min-width:0;">
+                  ${f.muestra ? `<img src="${sw}" alt="" style="width:10px;height:10px;border-radius:50%;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">` : ''}
+                  <span style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || it.subCategory)}</span>
                 </div>
               </div>
-              <div style="background:#252C32;color:#FFF;border-radius:4px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:800;">$</div>
+              <div style="background:#252C32;color:#FFF;border-radius:4px;padding:3px 6px;font-size:${fsSmall};font-weight:800;white-space:nowrap;">${f.precio && Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : ('×' + getPartidaQty(it.id))}</div>
             </div>`;
           }).join('')}
         </div>`;
     }
     if (tplId === 'editorial') {
       return `
-        <div style="border:1px solid #E6E1D8;border-radius:6px;height:100%;display:grid;grid-template-columns:1.1fr 1fr;overflow:hidden;background:#FAF8F4;">
-          <div style="background:#FFF;padding:4px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;">
-            <img src="${img}" alt="" style="max-width:100%;max-height:84px;object-fit:contain;">
-          </div>
-          <div style="padding:6px;display:flex;flex-direction:column;justify-content:center;gap:4px;">
-            <span style="color:#A38251;font-weight:800;">LOOKBOOK</span>
-            <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</strong>
-            <span style="color:#252C32;font-weight:800;">${price}</span>
-          </div>
+        <div style="display:flex;flex-direction:column;gap:${isExpanded ? '6px' : '3px'};height:100%;overflow-y:auto;">
+          ${items.map(function (it, idx) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            const imgBox = `<div style="background:#FFF;padding:2px;display:flex;align-items:center;justify-content:center;height:${isExpanded ? '66px' : '38px'};"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:3px 6px;display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FAF8F4;">
+              <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+            </div>`;
+            return `<div style="border:1px solid #E6E1D8;border-radius:5px;display:grid;grid-template-columns:1fr 1.25fr;overflow:hidden;flex-shrink:0;">${idx % 2 === 1 ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+          }).join('')}
         </div>`;
     }
     return `
-      <div style="border:1px solid #E6E1D8;border-radius:5px;overflow:hidden;height:100%;background:#FFF;">
-        <div style="background:#252C32;color:#FFF;padding:3px 6px;display:grid;grid-template-columns:28px 1fr 44px;gap:4px;font-weight:800;">
-          <span>FOTO</span><span>MODELO</span><span>PRECIO</span>
+      <div style="border:1px solid #E6E1D8;border-radius:6px;overflow:hidden;height:100%;background:#FFF;display:flex;flex-direction:column;">
+        <div style="background:#252C32;color:#FFF;padding:3px 5px;display:grid;grid-template-columns:${isExpanded ? '34px 1.2fr 1fr auto' : '24px 1.2fr 1fr auto'};gap:4px;font-size:${fsSmall};font-weight:800;">
+          <span>FOTO</span><span>PRODUCTO</span><span>DATOS</span><span>${f.precio ? 'PRECIO' : 'CANT.'}</span>
         </div>
-        ${[0, 1].map(function () {
-          return `<div style="padding:4px 6px;border-bottom:1px solid #EFECE6;display:grid;grid-template-columns:28px 1fr 44px;gap:4px;align-items:center;">
-            <img src="${img}" alt="" style="width:24px;height:24px;object-fit:contain;border:1px solid #EFECE6;border-radius:3px;">
-            <span style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-            <span style="font-weight:800;color:#A38251;">$$$</span>
-          </div>`;
-        }).join('')}
+        <div style="overflow-y:auto;flex:1;">
+          ${items.map(function (it) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            return `<div style="padding:${isExpanded ? '5px' : '3px 5px'};border-bottom:1px solid #EFECE6;display:grid;grid-template-columns:${isExpanded ? '34px 1.2fr 1fr auto' : '24px 1.2fr 1fr auto'};gap:4px;align-items:center;">
+              <img src="${img}" alt="" style="width:${isExpanded ? '30px' : '20px'};height:${isExpanded ? '30px' : '20px'};object-fit:contain;border:1px solid #EFECE6;border-radius:3px;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              <span style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</span>
+              <span style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || '—')}</span>
+              <span style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;">${f.precio && Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : getPartidaQty(it.id)}</span>
+            </div>`;
+          }).join('')}
+        </div>
       </div>`;
   }
 
@@ -2454,8 +2649,7 @@
     const matched = getMatchedItems();
     const included = getIncludedItems(matched);
     const cols = getDynamicCategoryColumns();
-    const refSampleItem = included[0] || matched[0] || state.allItems[0] || null;
-    const refSampleImg = refSampleItem ? refSampleItem.image : PLACEHOLDER_SVG;
+    const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 3);
 
     const topFabrics = collectRankedTokens(state.allItems, 'fabricTokens', state.fabricQuery, 40);
     const topWoodTones = collectRankedTokens(state.allItems, 'woodToneTokens', state.woodToneQuery, 40);
@@ -2522,6 +2716,7 @@
     });
 
     const totalPieces = included.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
+    const invCount = included.filter(function (it) { return getPartidaSource(it) === 'Inventario'; }).length;
 
     return `
       <header class="ccat-topbar ccat-no-print">
@@ -2535,12 +2730,25 @@
       </header>
 
       <div class="ccat-container">
+        ${state.editingCatalogId ? `
+          <div style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#FEF3C7;border:1px solid #F59E0B;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="color:#92400E;font-weight:800;">✏️ Editando URL existente: <strong>${escapeHtml(state.editingCatalogId)}</strong> — Al generar se actualizará el mismo enlace.</span>
+            <button type="button" class="ccat-btn" data-ccat-action="cancel-edit-url">Crear como nuevo</button>
+          </div>
+        ` : ''}
+        ${state.replyingToEntry ? `
+          <div style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#EDF8F2;border:1px solid #B5E4CC;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="color:#146342;font-weight:800;">💬 Respondiendo a <strong>${escapeHtml(state.replyingToEntry.cliente || state.replyingToEntry.nombre || state.replyingToEntry.id)}</strong> — Se conservan los productos elegidos por el cliente y puedes agregar nuevas partidas abajo.</span>
+            <button type="button" class="ccat-btn" data-ccat-action="cancel-reply-mode">Cerrar modo respuesta</button>
+          </div>
+        ` : ''}
+
         <!-- SECCIÓN 1: FILTROS UNIFICADOS Y SELECCIÓN DE PRODUCTOS -->
         <section class="ccat-card" aria-label="1. Filtros unificados y selección de productos">
           <div class="ccat-sec-head">
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">1</span>
-              <h3 class="ccat-sec-title">Filtros unificados y selección de productos (${included.length} partidas de ${matched.length})</h3>
+              <h3 class="ccat-sec-title">Filtros unificados y selección de productos (${included.length} seleccionados · ${matched.length} resultados${invCount ? (' · ' + invCount + ' de Inventario') : ''})</h3>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="include-all">✓ Seleccionar todos</button>
@@ -2548,7 +2756,7 @@
             </div>
           </div>
 
-          <!-- Buscador general único -->
+          <!-- Buscador general único (búsqueda aproximada y por proveedor) -->
           <div style="display:flex;gap:6px;margin-bottom:8px;">
             <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.liveSearchDraft)}">
             <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="add-free-term" title="Fijar palabra de búsqueda">+ Fijar</button>
@@ -2627,22 +2835,27 @@
             </div>
           ` : ''}
 
-          <!-- Cuadrícula de productos filtrados para seleccionar partidas -->
+          <!-- Cuadrícula 4 columnas × 6 filas (24 por página) sin conteo de piezas en tarjeta -->
           ${visibleItems.length ? `
             <div class="ccat-photos-grid">
               ${visibleItems.map(function (it) {
                 const isInc = !state.excludedIds[it.id];
-                const pQty = getPartidaQty(it.id);
+                const srcOrigin = getPartidaSource(it);
+                const specHint = [hasVal(it.measures) ? it.measures : '', hasVal(it.fabric) ? it.fabric : '', hasVal(it.wood) ? it.wood : ''].filter(Boolean).slice(0, 2).join(' · ');
                 return `
                   <article class="ccat-photo-card ${isInc ? 'is-included' : 'is-excluded'}" data-ccat-action="toggle-item" data-id="${escapeHtml(it.id)}">
-                    <span class="ccat-photo-check">${isInc ? ('✓ ' + pQty) : '+'}</span>
+                    <span class="ccat-photo-check">${isInc ? '✓' : '+'}</span>
                     <button type="button" class="ccat-photo-zoom-btn" data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}" title="Aumentar foto">🔍</button>
                     <div class="ccat-photo-thumb">
                       <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                     </div>
                     <div style="padding:7px 8px;">
-                      <div style="font-weight:800;color:var(--cc-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)} · ${escapeHtml(it.subCategory)}</div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                        <div style="font-weight:800;color:var(--cc-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)} · ${escapeHtml(it.subCategory)}</div>
+                        ${isInc && srcOrigin !== 'Catálogo' ? `<span style="padding:1px 5px;border-radius:999px;background:#EDF8F2;color:#146342;font-weight:800;font-size:9px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>` : ''}
+                      </div>
                       <div style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+                      ${specHint ? `<div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:3px;">
                         <span style="font-weight:800;">${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</span>
                         <span style="color:var(--cc-muted);font-weight:700;">Stock: ${it.qty}</span>
@@ -2654,7 +2867,7 @@
             </div>
             ${matched.length > _liveRenderLimit ? `
               <div style="text-align:center;margin-top:10px;">
-                <button type="button" class="ccat-btn" data-ccat-action="show-more-live">Mostrar más productos (${matched.length - _liveRenderLimit} restantes)</button>
+                <button type="button" class="ccat-btn" data-ccat-action="show-more-live">Mostrar más productos (${matched.length - _liveRenderLimit} restantes · +24)</button>
               </div>
             ` : ''}
           ` : `
@@ -2669,7 +2882,7 @@
           <div class="ccat-sec-head">
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">2</span>
-              <h3 class="ccat-sec-title">Partidas del catálogo (${included.length} partidas · ${totalPieces} pzas)</h3>
+              <h3 class="ccat-sec-title">Partidas del catálogo (${included.length} partidas)</h3>
             </div>
             ${included.length ? `<button type="button" class="ccat-btn ccat-btn-soft-danger" data-ccat-action="exclude-all">Vaciar partidas</button>` : ''}
           </div>
@@ -2679,12 +2892,18 @@
               ${included.slice(0, 80).map(function (it, idx) {
                 const pq = getPartidaQty(it.id);
                 const pNote = getPartidaNote(it.id);
+                const srcOrigin = getPartidaSource(it);
+                const badgeBg = srcOrigin === 'Inventario' ? '#EDF8F2' : (srcOrigin === 'Cliente' ? '#FEF3C7' : '#EFECE6');
+                const badgeFg = srcOrigin === 'Inventario' ? '#146342' : (srcOrigin === 'Cliente' ? '#92400E' : '#4A453F');
                 return `
                   <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #EFECE6;flex-wrap:wrap;">
                     <span style="font-weight:800;color:var(--cc-gold);min-width:22px;">#${idx + 1}</span>
                     <img src="${escapeHtml(it.image)}" alt="" style="width:36px;height:36px;object-fit:contain;border-radius:6px;background:#FFF;border:1px solid #E6E1D8;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                     <div style="min-width:140px;flex:1;">
-                      <div style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                      <div style="display:flex;align-items:center;gap:5px;">
+                        <span style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</span>
+                        <span style="padding:1px 6px;border-radius:999px;background:${badgeBg};color:${badgeFg};font-weight:800;font-size:9.5px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>
+                      </div>
                       <div style="color:var(--cc-muted);">${escapeHtml(it.sku)} · ${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</div>
                     </div>
                     <input type="text" class="ccat-input" style="max-width:150px;" data-ccat-partida-note="${escapeHtml(it.id)}" maxlength="80" placeholder="Espacio / nota (opc.)" value="${escapeHtml(pNote)}">
@@ -2699,7 +2918,7 @@
             </div>
           ` : `
             <div style="padding:12px;text-align:center;color:var(--cc-muted);background:#FAF8F4;border-radius:8px;margin-bottom:10px;">
-              Selecciona productos arriba para agregarlos como partidas al catálogo.
+              Selecciona productos arriba (o desde el Inventario) para agregarlos como partidas al catálogo.
             </div>
           `}
 
@@ -2727,9 +2946,9 @@
             <span style="color:var(--cc-muted);font-weight:700;">Link Interactivo o PDF (no interactivo)</span>
           </div>
 
-          <div style="margin-bottom:10px;max-width:420px;">
-            <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento?</label>
-            <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo de productos" value="${escapeHtml(state.docName)}">
+          <div style="margin-bottom:10px;max-width:460px;">
+            <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento? <span style="color:var(--cc-muted);font-weight:600;">(PDF / URL según Configuración)</span></label>
+            <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="${escapeHtml(buildCatalogPdfFileBase().replace(/[-_]+/g, ' '))}" value="${escapeHtml(state.docName)}">
           </div>
 
           <!-- Tipo de catálogo: Link Interactivo vs PDF No Interactivo -->
@@ -2772,7 +2991,7 @@
           <!-- Campos de información de producto -->
           <div style="margin-top:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Información del producto a mostrar</strong>
+              <strong>Información del producto a mostrar <span style="color:var(--cc-muted);font-weight:600;">(Foto y Nombre siempre incluidos)</span></strong>
               <div style="display:flex;gap:5px;">
                 <button type="button" class="ccat-mini-chip" data-ccat-action="fields-all">Marcar todo</button>
                 <button type="button" class="ccat-mini-chip" data-ccat-action="fields-min">Mínimo (Foto + Modelo + Precio)</button>
@@ -2792,7 +3011,7 @@
 
           <div class="ccat-cfg-grid-4" style="margin-top:10px;">
             <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Orden de productos</label>
+              <label style="display:block;font-weight:800;margin-bottom:4px;">Orden de productos (solo asesor)</label>
               <select id="ccatSortSelect" class="ccat-select">
                 <option value="price-asc" ${state.sortMode === 'price-asc' ? 'selected' : ''}>Precio: menor a mayor</option>
                 <option value="price-desc" ${state.sortMode === 'price-desc' ? 'selected' : ''}>Precio: mayor a menor</option>
@@ -2827,10 +3046,10 @@
             </div>
           </div>
 
-          <!-- 4 Plantillas -->
+          <!-- 4 Plantillas con vista previa en vivo de los primeros 3 productos y la configuración actual -->
           <div style="margin-top:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Plantilla del catálogo</strong>
+              <strong>Plantilla del catálogo (ejemplo vivo con los primeros ${tplPreviewItems.length} productos)</strong>
               <span style="color:var(--cc-muted);">Haz clic en una plantilla para elegirla o en 🔍 para ampliar</span>
             </div>
             <div class="ccat-tpl-grid">
@@ -2840,7 +3059,7 @@
                   <div class="ccat-tpl-card ${isOn ? 'is-on' : ''}" data-ccat-action="set-template" data-tpl="${tpl.id}">
                     <div class="ccat-tpl-ref-stage">
                       <button type="button" class="ccat-tpl-ref-zoom" data-ccat-action="preview-template-ref" data-tpl="${tpl.id}" title="Ver ejemplo visual ampliado">🔍 Ejemplo</button>
-                      ${renderTemplateVisualReferenceHtml(tpl.id, refSampleImg, refSampleItem)}
+                      ${renderTemplateVisualReferenceHtml(tpl.id, tplPreviewItems, false)}
                     </div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                       <strong style="color:var(--cc-dark);">${escapeHtml(tpl.label)}</strong>
@@ -2858,14 +3077,14 @@
       <!-- BOTÓN INFERIOR: GENERAR CATÁLOGO -->
       <div class="ccat-bottom-bar ccat-no-print">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>Documento:</strong> <span>${escapeHtml(state.docName || 'Catálogo de productos')}</span>
+          <strong>Documento:</strong> <span>${escapeHtml(state.docName || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '))}</span>
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'}</span>
           <span style="color:var(--cc-muted);">·</span>
           <span>${included.length} partidas (${totalPieces} pzas)</span>
         </div>
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
-          Generar Catálogo (${included.length} partidas) →
+          ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ' partidas) →')}
         </button>
       </div>
     `;
@@ -2883,15 +3102,9 @@
         <div class="ccat-grid-recuadro">
           ${items.map(function (it) {
             const pQty = getPartidaQty(it.id);
-            const pNote = getPartidaNote(it.id);
+            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
             const qLabel = 'Cantidad: ' + pQty;
-            const cells = [];
-            if (f.modelo && hasVal(it.model)) cells.push(['Modelo', it.model]);
-            if (f.medidas && hasVal(it.measures)) cells.push(['Medidas', it.measures]);
-            if (f.tela && hasVal(it.fabric)) cells.push(['Tela', it.fabric]);
-            if (f.colorTela && hasVal(it.fabricColor)) cells.push(['Color tela', it.fabricColor]);
-            if (f.madera && hasVal(it.wood)) cells.push(['Madera', it.wood]);
-            if (f.colorMadera && it.woodColor) cells.push(['Tono madera', it.woodColor]);
+            const cells = collectItemSpecPairs(it);
             return `
               <article class="ccat-item-card">
                 <div class="ccat-item-stage">
@@ -2925,22 +3138,21 @@
         <div>
           ${items.map(function (it) {
             const pQty = getPartidaQty(it.id);
-            const pNote = getPartidaNote(it.id);
+            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
+            const pairs = collectItemSpecPairs(it);
             return `
               <article class="ccat-dossier-row">
-                <div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;">
+                <div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;position:relative;">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                  ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:50%;object-fit:cover;border:1.5px solid #FFF;" onerror="this.style.display='none'">` : ''}
                 </div>
                 <div>
                   <h4 class="ccat-title-sz" style="margin:2px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
                   ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
                   <div style="display:flex;flex-wrap:wrap;gap:8px;color:var(--cc-ink-2);font-weight:700;">
-                    ${f.modelo && hasVal(it.model) ? `<span><strong>Modelo:</strong> ${escapeHtml(it.model)}</span>` : ''}
-                    ${f.medidas && hasVal(it.measures) ? `<span><strong>Medidas:</strong> ${escapeHtml(it.measures)}</span>` : ''}
-                    ${f.tela && hasVal(it.fabric) ? `<span><strong>Tela:</strong> ${escapeHtml(it.fabric)}</span>` : ''}
-                    ${f.colorTela && hasVal(it.fabricColor) ? `<span><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</span>` : ''}
-                    ${f.madera && hasVal(it.wood) ? `<span><strong>Madera:</strong> ${escapeHtml(it.wood)}</span>` : ''}
-                    ${f.colorMadera && it.woodColor ? `<span><strong>Tono:</strong> ${escapeHtml(it.woodColor)}</span>` : ''}
+                    ${pairs.map(function (pair) {
+                      return `<span><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</span>`;
+                    }).join('')}
                   </div>
                 </div>
                 <div style="background:#252C32;color:#FFFFFF;border-radius:9px;padding:10px;text-align:center;">
@@ -2959,10 +3171,12 @@
         <div>
           ${items.map(function (it, idx) {
             const pQty = getPartidaQty(it.id);
-            const pNote = getPartidaNote(it.id);
+            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
+            const pairs = collectItemSpecPairs(it);
             const imgBlock = `
-              <div style="min-height:220px;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;">
+              <div style="min-height:220px;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;position:relative;">
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:210px;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:10px;right:10px;width:26px;height:26px;border-radius:50%;object-fit:cover;border:2px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,0.2);" onerror="this.style.display='none'">` : ''}
               </div>`;
             const infoBlock = `
               <div style="padding:14px;background:#FAF8F4;display:flex;flex-direction:column;justify-content:center;">
@@ -2970,11 +3184,9 @@
                 ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
                 ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;">
-                  ${f.modelo && hasVal(it.model) ? `<div><strong>Modelo:</strong> ${escapeHtml(it.model)}</div>` : ''}
-                  ${f.medidas && hasVal(it.measures) ? `<div><strong>Medidas:</strong> ${escapeHtml(it.measures)}</div>` : ''}
-                  ${f.tela && hasVal(it.fabric) ? `<div><strong>Tela:</strong> ${escapeHtml(it.fabric)}</div>` : ''}
-                  ${f.colorTela && hasVal(it.fabricColor) ? `<div><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</div>` : ''}
-                  ${f.madera && hasVal(it.wood) ? `<div><strong>Madera:</strong> ${escapeHtml(it.wood)}</div>` : ''}
+                  ${pairs.map(function (pair) {
+                    return `<div><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
+                  }).join('')}
                   <div><strong>Cantidad:</strong> ${pQty}</div>
                 </div>
               </div>`;
@@ -2985,6 +3197,7 @@
     }
 
     // Plantilla 4: Tabla Comparativa (estrictamente no interactiva)
+    const showExtraCol = Boolean(f.sku || f.categoria || f.subcategoria || f.rawType || f.variantLabel || f.materials || f.desgloseStock || f.stockSucursal);
     return `
       <div class="ccat-comp-table-wrap">
         <table class="ccat-comp-table">
@@ -2996,6 +3209,7 @@
               ${f.medidas ? '<th>Medidas</th>' : ''}
               ${(f.tela || f.colorTela) ? '<th>Tela / Color</th>' : ''}
               ${(f.madera || f.colorMadera) ? '<th>Madera</th>' : ''}
+              ${showExtraCol ? '<th>Especificaciones</th>' : ''}
               <th>Cantidad</th>
               ${f.precio ? '<th>Precio</th>' : ''}
             </tr>
@@ -3003,7 +3217,16 @@
           <tbody>
             ${items.map(function (it) {
               const pQty = getPartidaQty(it.id);
-              const pNote = getPartidaNote(it.id);
+              const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
+              const extras = [];
+              if (f.sku && hasVal(it.sku)) extras.push('SKU: ' + it.sku);
+              if (f.categoria && hasVal(it.mainCategory)) extras.push(it.mainCategory);
+              if (f.subcategoria && hasVal(it.subCategory)) extras.push(it.subCategory);
+              if (f.rawType && hasVal(it.rawType)) extras.push('Tipo: ' + it.rawType);
+              if (f.variantLabel && hasVal(it.variantLabel)) extras.push('Var.: ' + it.variantLabel);
+              if (f.materials && hasVal(it.materials)) extras.push('Mat.: ' + it.materials);
+              if (f.desgloseStock) extras.push('Bod ' + (it.bodegaQty || 0) + ' / Piso ' + (it.pisoQty || 0) + ' / LPPT ' + (it.lpptQty || 0));
+              if (f.stockSucursal && hasVal(it.branchStockText)) extras.push(it.branchStockText);
               return `
                 <tr>
                   <td>
@@ -3014,6 +3237,7 @@
                   ${f.medidas ? `<td>${escapeHtml(hasVal(it.measures) ? it.measures : '')}</td>` : ''}
                   ${(f.tela || f.colorTela) ? `<td>${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
                   ${(f.madera || f.colorMadera) ? `<td>${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
+                  ${showExtraCol ? `<td style="color:#4A453F;">${escapeHtml(extras.join(' · '))}</td>` : ''}
                   <td style="font-weight:800;white-space:nowrap;">${pQty}</td>
                   ${f.precio ? `<td style="font-weight:800;white-space:nowrap;">${Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : ''}</td>` : ''}
                 </tr>
@@ -3061,22 +3285,22 @@
       `;
     }
 
-    // 2) Vista previa ampliada de plantilla de referencia
+    // 2) Vista previa ampliada de plantilla con los primeros 3 productos y la configuración actual
     if (state.templatePreviewId) {
       const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templatePreviewId; }) || TEMPLATE_OPTIONS[0];
-      const sample = (included && included[0]) || state.allItems[0] || null;
+      const preview3 = ((included && included.length) ? included : state.allItems).slice(0, 3);
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
-          <div class="ccat-modal" style="max-width:620px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal" style="max-width:720px;" onclick="event.stopPropagation()">
             <div class="ccat-modal-head">
-              <strong class="ccat-title-sz">Referencia visual · ${escapeHtml(tpl.label)}</strong>
+              <strong class="ccat-title-sz">Ejemplo en vivo (${preview3.length} productos) · ${escapeHtml(tpl.label)}</strong>
               <button type="button" class="ccat-modal-close" data-ccat-action="close-tpl-preview" aria-label="Cerrar">✕</button>
             </div>
             <div style="padding:14px;">
-              <div style="height:220px;border:1px solid var(--cc-border);border-radius:10px;padding:10px;background:#FFF;">
-                ${renderTemplateVisualReferenceHtml(tpl.id, sample ? sample.image : PLACEHOLDER_SVG, sample)}
+              <div style="min-height:240px;max-height:54vh;overflow-y:auto;border:1px solid var(--cc-border);border-radius:10px;padding:10px;background:#FFF;">
+                ${renderTemplateVisualReferenceHtml(tpl.id, preview3, true)}
               </div>
-              <p style="margin:10px 0;color:var(--cc-ink-2);font-weight:600;">${escapeHtml(tpl.desc)}</p>
+              <p style="margin:10px 0;color:var(--cc-ink-2);font-weight:600;">${escapeHtml(tpl.desc)} (Muestra la configuración real que seleccionaste arriba).</p>
               <div style="display:flex;justify-content:flex-end;gap:8px;">
                 <button type="button" class="ccat-btn" data-ccat-action="close-tpl-preview">Cerrar</button>
                 <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="choose-previewed-tpl" data-tpl="${tpl.id}">✓ Elegir esta plantilla</button>
@@ -3470,6 +3694,157 @@
     render();
   }
 
+  function resetAllCatalogFormForNew() {
+    resetAllFiltersForPicks();
+    state.pickedSkus = {};
+    state.partidasMeta = {};
+    state.clientMode = 'none';
+    state.clientTitle = '';
+    state.clientPhone = '';
+    state.clientNote = '';
+    state.clientQuery = '';
+    state.clientResults = [];
+    state.clientMsg = '';
+    state.clientNew = { nombre: '', telefono: '', correo: '' };
+    state.docName = '';
+    state.catalogId = '';
+    state.editingCatalogId = '';
+    state.replyingToEntry = null;
+    state.lastGeneratedSig = '';
+    state.resultModal = null;
+    state.duplicateConfirmModal = null;
+    state.histModal = null;
+    state.replyModal = null;
+    state.zoomModal = null;
+    state.templatePreviewId = '';
+    _liveRenderLimit = 24;
+  }
+
+  function applyPayloadToBuilder(payload, fallbackEntry) {
+    const p = (payload && typeof payload === 'object') ? payload : {};
+    const entry = fallbackEntry || {};
+    const cid = String(p.cid || entry.id || '').trim();
+    resetAllFiltersForPicks();
+    state.pickedSkus = {};
+    state.partidasMeta = {};
+    state.editingCatalogId = cid;
+    state.replyingToEntry = null;
+    state.deliveryMode = 'url';
+    state.docName = String(p.dn || entry.nombre || '').trim();
+    state.clientTitle = String(p.ct || entry.cliente || '').trim();
+    state.clientNote = String(p.cn || '').trim();
+    state.clientMode = state.clientTitle ? 'search' : 'none';
+    if (p.tp && TEMPLATE_OPTIONS.some(function (t) { return t.id === p.tp; })) state.templateId = p.tp;
+    if (p.sm) state.sortMode = p.sm;
+    if (p.pf) state.priceFormat = p.pf;
+    if (p.dp !== undefined) state.discountPct = Math.min(getActiveMaxDiscountPct(), Math.max(0, Number(p.dp) || 0));
+    if (p.qm) state.qtyMode = p.qm;
+    if (p.bp !== undefined) state.includeIntroLogoPages = Boolean(p.bp);
+    if (Array.isArray(p.f)) {
+      FIELD_OPTIONS.forEach(function (fo) { state.fields[fo.key] = p.f.indexOf(fo.key) !== -1; });
+    }
+    if (Array.isArray(p.lo)) {
+      LINK_OPTION_META.forEach(function (lo) { state.linkOpts[lo.key] = p.lo.indexOf(lo.key) !== -1; });
+    }
+    const skuQtyNote = {};
+    if (Array.isArray(p.d) && p.d.length) {
+      p.d.forEach(function (row) {
+        if (!Array.isArray(row) || !row[0]) return;
+        const sk = String(row[0]).trim().toUpperCase();
+        skuQtyNote[sk] = { qty: Math.max(1, Number(row[17]) || 1), note: String(row[18] || '') };
+      });
+    } else if (Array.isArray(p.s) && p.s.length) {
+      p.s.forEach(function (skRaw) {
+        const sk = String(skRaw || '').trim().toUpperCase();
+        if (sk) skuQtyNote[sk] = { qty: 1, note: '' };
+      });
+    }
+    const skuKeys = Object.keys(skuQtyNote);
+    if (skuKeys.length) {
+      state.allItems.forEach(function (it) {
+        const sk = String(it.sku || '').toUpperCase();
+        if (skuQtyNote[sk]) {
+          state.pickedSkus[sk] = true;
+          state.partidasMeta[it.id] = { qty: skuQtyNote[sk].qty, note: skuQtyNote[sk].note, source: 'catalogo' };
+        } else {
+          state.excludedIds[it.id] = true;
+        }
+      });
+    }
+    state.histModal = null;
+    state.replyModal = null;
+    state.resultModal = null;
+    _liveRenderLimit = 24;
+    showModuleToast('✏️ Editando URL ' + (cid || '') + ' (' + getIncludedItems().length + ' partidas)');
+    render();
+  }
+
+  function loadReplyIntoBuilder(entry, extraSkus) {
+    if (!entry) return;
+    const parsed = parseCatalogClientReply(entry.respuesta || '');
+    const keepMap = {};
+    (parsed.likedItems || []).forEach(function (li) {
+      const sk = String(li.sku || '').trim().toUpperCase();
+      if (sk) keepMap[sk] = { qty: Math.max(1, Number(li.qty) || 1), source: 'cliente' };
+    });
+    (extraSkus || []).forEach(function (skRaw) {
+      const sk = String(skRaw || '').trim().toUpperCase();
+      if (sk && !keepMap[sk]) keepMap[sk] = { qty: 1, source: 'catalogo' };
+    });
+    resetAllFiltersForPicks();
+    state.pickedSkus = {};
+    state.partidasMeta = {};
+    state.editingCatalogId = '';
+    state.replyingToEntry = entry;
+    state.deliveryMode = 'url';
+    const cliName = parsed.clientName || entry.cliente || '';
+    state.clientTitle = cliName;
+    state.clientMode = cliName ? 'search' : 'none';
+    state.docName = 'Propuesta ' + (cliName || entry.nombre || 'Cliente');
+    const hasKeep = Object.keys(keepMap).length > 0;
+    state.allItems.forEach(function (it) {
+      const sk = String(it.sku || '').toUpperCase();
+      if (keepMap[sk]) {
+        state.pickedSkus[sk] = true;
+        state.partidasMeta[it.id] = { qty: keepMap[sk].qty, note: '', source: keepMap[sk].source };
+      } else if (hasKeep) {
+        state.excludedIds[it.id] = true;
+      }
+    });
+    state.replyModal = null;
+    state.histModal = null;
+    state.resultModal = null;
+    _liveRenderLimit = 24;
+    showModuleToast('💬 Productos del cliente cargados — agrega nuevas partidas y genera el enlace');
+    render();
+  }
+
+  function editExistingCatalogById(catalogId, fallbackEntry) {
+    const cid = String(catalogId || (fallbackEntry && fallbackEntry.id) || '').trim();
+    if (!cid) return;
+    const localHit = readLocalCatalogHistory().find(function (h) { return h && h.id === cid; });
+    const entry = fallbackEntry || localHit || { id: cid };
+    if (localHit && localHit.payload && typeof localHit.payload === 'object') {
+      applyPayloadToBuilder(localHit.payload, entry);
+    }
+    if (_ctx && typeof _ctx.catalogApi === 'function') {
+      _ctx.catalogApi('get', { catalogId: cid }).then(function (res) {
+        if (!_mountedRoot || !res || !res.ok) return;
+        let parsedPayload = (res.payload && typeof res.payload === 'object') ? res.payload : null;
+        if (!parsedPayload && res.payloadJson) {
+          try { parsedPayload = typeof res.payloadJson === 'string' ? JSON.parse(res.payloadJson) : res.payloadJson; } catch (e) {}
+        }
+        applyPayloadToBuilder(parsedPayload || (localHit && localHit.payload) || { cid: cid }, Object.assign({}, entry, res.meta || res.item || {}));
+      }).catch(function () {
+        if (!(localHit && localHit.payload)) {
+          applyPayloadToBuilder({ cid: cid }, entry);
+        }
+      });
+    } else if (!(localHit && localHit.payload)) {
+      applyPayloadToBuilder({ cid: cid }, entry);
+    }
+  }
+
   function handleAction(act, el) {
     if (!act) return;
 
@@ -3478,12 +3853,21 @@
       return;
     }
     if (act === 'go-home') {
-      state.resultModal = null;
-      state.duplicateConfirmModal = null;
-      state.histModal = null;
-      state.replyModal = null;
+      resetAllCatalogFormForNew();
       if (_ctx && typeof _ctx.onGoHome === 'function') _ctx.onGoHome();
       else if (_ctx && typeof _ctx.onClose === 'function') _ctx.onClose();
+      else render();
+      return;
+    }
+    if (act === 'cancel-edit-url') {
+      state.editingCatalogId = '';
+      showModuleToast('Modo edición cerrado · se generará un catálogo nuevo');
+      render();
+      return;
+    }
+    if (act === 'cancel-reply-mode') {
+      state.replyingToEntry = null;
+      render();
       return;
     }
     if (act === 'toggle-filters-drawer') {
@@ -3506,7 +3890,10 @@
       state.selectedDescTraits = [];
       state.excludedIds = {};
       state.pickedSkus = {};
-      _liveRenderLimit = 72;
+      state.partidasMeta = {};
+      state.editingCatalogId = '';
+      state.replyingToEntry = null;
+      _liveRenderLimit = 24;
       render();
       return;
     }
@@ -3673,6 +4060,10 @@
       for (let i = 0; i < matched.length; i++) {
         state.excludedIds[matched[i].id] = true;
       }
+      state.allItems.forEach(function (it) {
+        if (state.pickedSkus[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
+      });
+      state.pickedSkus = {};
       showModuleToast('Partidas vaciadas');
       render();
       return;
@@ -3680,8 +4071,11 @@
     if (act === 'toggle-item') {
       const id = el.getAttribute('data-id');
       if (!id) return;
-      if (state.excludedIds[id]) delete state.excludedIds[id];
-      else state.excludedIds[id] = true;
+      if (state.excludedIds[id]) {
+        delete state.excludedIds[id];
+      } else {
+        state.excludedIds[id] = true;
+      }
       render();
       return;
     }
@@ -3706,12 +4100,16 @@
     }
     if (act === 'partida-remove') {
       const id = el.getAttribute('data-id');
-      if (id) state.excludedIds[id] = true;
+      if (id) {
+        state.excludedIds[id] = true;
+        const found = state.allItems.find(function (x) { return x.id === id; });
+        if (found) delete state.pickedSkus[String(found.sku).toUpperCase()];
+      }
       render();
       return;
     }
     if (act === 'show-more-live') {
-      _liveRenderLimit += 72;
+      _liveRenderLimit += 24;
       render();
       return;
     }
@@ -3801,7 +4199,19 @@
     if (act === 'hist-copy') {
       const hid3 = el.getAttribute('data-id');
       const h3 = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid3; });
-      if (h3 && h3.url) copyTextSafe(h3.url, '🔗 Link corto copiado');
+      if (h3 && h3.url) copyTextSafe(h3.url, '🔗 URL copiada');
+      return;
+    }
+    if (act === 'hist-edit-url') {
+      const hid = el.getAttribute('data-id');
+      const entry = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid; });
+      editExistingCatalogById(hid, entry);
+      return;
+    }
+    if (act === 'hist-reply-send') {
+      const hid = el.getAttribute('data-id');
+      const entry = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid; });
+      if (entry) loadReplyIntoBuilder(entry, []);
       return;
     }
     if (act === 'hist-create-quote') {
@@ -3888,24 +4298,7 @@
       const selSkus = Object.keys(state.replyModal.selectedCompareSkus || {}).filter(function (k) {
         return !!state.replyModal.selectedCompareSkus[k];
       });
-      if (!selSkus.length) {
-        showModuleToast('Selecciona al menos 1 opción comparable');
-        return;
-      }
-      const pset = {};
-      selSkus.forEach(function (k) { pset[String(k).toUpperCase()] = true; });
-      resetAllFiltersForPicks();
-      state.pickedSkus = pset;
-      state.allItems.forEach(function (it) {
-        if (!pset[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
-      });
-      const cliName = (state.replyModal.parsed && state.replyModal.parsed.clientName) || (state.replyModal.entry && state.replyModal.entry.cliente) || '';
-      if (cliName) state.clientTitle = cliName;
-      state.docName = 'Opciones comparables' + (cliName ? (' · ' + cliName) : '');
-      state.replyModal = null;
-      state.histModal = null;
-      showModuleToast('✓ ' + selSkus.length + ' opciones cargadas como partidas');
-      render();
+      loadReplyIntoBuilder(state.replyModal.entry, selSkus);
       return;
     }
     if (act === 'close-result') {
@@ -3915,7 +4308,7 @@
     }
     if (act === 'result-copy-url') {
       const url = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
-      copyTextSafe(url, '🔗 Link corto copiado');
+      copyTextSafe(url, '🔗 URL copiada');
       return;
     }
     if (act === 'result-download-pdf') {
@@ -4006,7 +4399,13 @@
         resetAllFiltersForPicks();
         state.pickedSkus = pset;
         state.allItems.forEach(function (it) {
-          if (!pset[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
+          const sk = String(it.sku).toUpperCase();
+          if (pset[sk]) {
+            const prev = state.partidasMeta[it.id] || { qty: 1, note: '' };
+            state.partidasMeta[it.id] = { qty: prev.qty || 1, note: prev.note || '', source: 'inventario' };
+          } else {
+            state.excludedIds[it.id] = true;
+          }
         });
       }
       state.step = 'questions';
@@ -4016,9 +4415,24 @@
       state.resultModal = null;
       state.zoomModal = null;
       state.templatePreviewId = '';
-      _liveRenderLimit = 72;
+      _liveRenderLimit = 24;
       render();
       refreshUnseenReplies();
+    },
+    loadExternalCatalogDraft: function (opts) {
+      if (!opts || !_mountedRoot) return;
+      if (opts.mode === 'edit' && opts.catalogId) {
+        editExistingCatalogById(opts.catalogId, opts.entry || { id: opts.catalogId, nombre: opts.docName || '', cliente: opts.clientName || '' });
+        return;
+      }
+      if (opts.mode === 'reply') {
+        loadReplyIntoBuilder(opts.entry || {
+          id: opts.catalogId || '',
+          nombre: opts.docName || '',
+          cliente: opts.clientName || '',
+          respuesta: opts.replyText || ''
+        }, opts.extraSkus || []);
+      }
     },
     unmount: function () {
       if (_toastTimer) {
@@ -4084,6 +4498,8 @@
         templateId: state.templateId,
         includeIntroLogoPages: state.includeIntroLogoPages,
         docName: state.docName,
+        editingCatalogId: state.editingCatalogId,
+        replyingMode: Boolean(state.replyingToEntry),
         matchedCount: getMatchedItems().length,
         includedCount: getIncludedItems().length,
         resultModalOpen: Boolean(state.resultModal),
