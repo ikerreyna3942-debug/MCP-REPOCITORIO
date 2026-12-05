@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=15"><\/script>/, 'crear-catalogo-app.js?v=15 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=16"><\/script>/, 'crear-catalogo-app.js?v=16 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -328,7 +328,7 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
 
   // 4) "3. Configuración del catálogo" + 4 templates with visual reference images
   assert.match(rootEl.innerHTML, /3\. Configuración del catálogo/);
-  assert.match(rootEl.innerHTML, /¿Cómo quieres que se llame el documento\?/);
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatDocNameInput"/, 'Inline document name input must be moved to + -> Configuración');
   assert.match(rootEl.innerHTML, /1\. Recuadro \(3 columnas\)/);
   assert.match(rootEl.innerHTML, /2\. Lista Ejecutiva \(Dossier\)/);
   assert.match(rootEl.innerHTML, /3\. Lookbook Editorial/);
@@ -592,6 +592,10 @@ test('Catálogo cliente: SKU/categoría ocultos por defecto, sin aumento, "Pedid
   }
   assert.match(readRepo('AppsScript_Creata_Drive_Sheets.gs'), /CATALOGOS_CREADOS/);
   assert.match(readRepo('inventario.html'), /id="settingsCatDocPrefixInput"/);
+  assert.match(readRepo('inventario.html'), /id="settingsCatalogLinkNameSection"/);
+  assert.match(readRepo('inventario.html'), /id="settingsCatLinkNameInput"/);
+  assert.match(app, /copyCatalogHyperlinkSafe/, 'crear-catalogo-app.js must copy hyperlink with assigned display name');
+  assert.match(app, /creata_inv_link_catalog_name_v1/, 'crear-catalogo-app.js must read assigned link name from Configuración');
 });
 
 test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CAT-...), updateExisting Editar URL, fuzzy/provider search, 4x6 grid, 19 selectable fields, 3-product live template previews, Responder y enviar, and go-home reset', () => {

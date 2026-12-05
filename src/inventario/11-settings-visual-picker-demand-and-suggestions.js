@@ -605,6 +605,20 @@
             }
         }
 
+        const catLinkSec = document.getElementById('settingsCatalogLinkNameSection');
+        if (catLinkSec) {
+            const showCatLink = Boolean(activeAdvisorSession && !activeAdvisorSession.mustChangeKey && !guestMode);
+            catLinkSec.classList.toggle('hidden', !showCatLink);
+            if (showCatLink) {
+                const lp = readCatalogLinkNamePrefs();
+                const lInp = document.getElementById('settingsCatLinkNameInput');
+                const lCli = document.getElementById('settingsCatLinkIncludeClient');
+                if (lInp) lInp.value = lp.prefix;
+                if (lCli) lCli.checked = lp.includeClient !== false;
+                window.updateSettingsCatalogLinkNamePreview();
+            }
+        }
+
         // 3) Cambiar de bodega / tienda: usuarios en más de 1 hoja de tienda (y en Vista Asesor para previsualizar)
         if (branchSec) {
             const multiLocs = getUserMultiStoreList();
@@ -885,6 +899,60 @@
         if (cliEl) cliEl.checked = true;
         window.updateSettingsCatalogDocNamePreview();
         setSettingsStatusBox('settingsCatDocNameStatus', 'Se restauró el nombre predeterminado.', 'ok');
+    };
+
+    const INV_LINK_CATALOG_NAME_PREF_KEY = 'creata_inv_link_catalog_name_v1';
+    const DEFAULT_CATALOG_LINK_NAME = 'CREATA Muebles';
+
+    function sanitizeCatalogLinkLabel(raw) {
+        return String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    }
+
+    function readCatalogLinkNamePrefs() {
+        const def = { prefix: DEFAULT_CATALOG_LINK_NAME, includeClient: true };
+        try {
+            const raw = localStorage.getItem(INV_LINK_CATALOG_NAME_PREF_KEY);
+            if (!raw) return def;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object') return def;
+            return {
+                prefix: sanitizeCatalogLinkLabel(parsed.prefix) || DEFAULT_CATALOG_LINK_NAME,
+                includeClient: parsed.includeClient !== false
+            };
+        } catch (e) {
+            return def;
+        }
+    }
+
+    window.updateSettingsCatalogLinkNamePreview = function () {
+        const inpEl = document.getElementById('settingsCatLinkNameInput');
+        const cliEl = document.getElementById('settingsCatLinkIncludeClient');
+        const prevEl = document.getElementById('settingsCatLinkNamePreview');
+        if (!prevEl) return;
+        const base = sanitizeCatalogLinkLabel(inpEl ? inpEl.value : '') || DEFAULT_CATALOG_LINK_NAME;
+        prevEl.textContent = (cliEl ? cliEl.checked : true) ? (base + ' · Juan Pérez') : base;
+    };
+
+    window.saveSettingsCatalogLinkNamePrefs = function () {
+        const inpEl = document.getElementById('settingsCatLinkNameInput');
+        const cliEl = document.getElementById('settingsCatLinkIncludeClient');
+        const cleanPrefix = sanitizeCatalogLinkLabel(inpEl ? inpEl.value : '') || DEFAULT_CATALOG_LINK_NAME;
+        try {
+            localStorage.setItem(INV_LINK_CATALOG_NAME_PREF_KEY, JSON.stringify({ prefix: cleanPrefix, includeClient: cliEl ? !!cliEl.checked : true }));
+        } catch (e) {}
+        if (inpEl) inpEl.value = cleanPrefix;
+        window.updateSettingsCatalogLinkNamePreview();
+        setSettingsStatusBox('settingsCatLinkNameStatus', 'Nombre del Link de Catálogo guardado.', 'ok');
+    };
+
+    window.resetSettingsCatalogLinkNamePrefs = function () {
+        try { localStorage.removeItem(INV_LINK_CATALOG_NAME_PREF_KEY); } catch (e) {}
+        const inpEl = document.getElementById('settingsCatLinkNameInput');
+        const cliEl = document.getElementById('settingsCatLinkIncludeClient');
+        if (inpEl) inpEl.value = DEFAULT_CATALOG_LINK_NAME;
+        if (cliEl) cliEl.checked = true;
+        window.updateSettingsCatalogLinkNamePreview();
+        setSettingsStatusBox('settingsCatLinkNameStatus', 'Se restauró el nombre predeterminado.', 'ok');
     };
 
     window.submitSettingsPasswordChange = async function () {

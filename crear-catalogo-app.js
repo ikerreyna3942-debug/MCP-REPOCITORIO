@@ -1069,7 +1069,7 @@
     });
     return {
       v: 3,
-      dn: state.docName || buildCatalogPdfFileBase().replace(/-/g, ' ') || 'Catálogo de productos',
+      dn: resolveActiveCatalogDocName(),
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
       wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
@@ -1089,9 +1089,12 @@
     };
   }
 
-  // ---- Nombre del PDF y URL del catálogo (desde menú + → Configuración) ----
+  // ---- Nombre del PDF y del Link del catálogo (desde menú + → Configuración) ----
   const CATALOG_PDF_NAME_KEY = 'creata_inv_pdf_catalog_name_v1';
   const CATALOG_PDF_DEFAULT_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
+  const CATALOG_LINK_NAME_KEY = 'creata_inv_link_catalog_name_v1';
+  const CATALOG_LINK_DEFAULT_NAME = 'CREATA Muebles';
+
   function buildCatalogPdfFileBase() {
     let prefix = CATALOG_PDF_DEFAULT_PREFIX;
     let incClient = true;
@@ -1108,7 +1111,30 @@
     return (incClient && cli) ? (prefix + '_' + cli) : prefix;
   }
 
-  // URL corta y limpia con el nombre configurado (?n=<Nombre-Configurado>&id=CAT-YYYYMMDD-NNNN)
+  function buildCatalogLinkDisplayName() {
+    let prefix = CATALOG_LINK_DEFAULT_NAME;
+    let incClient = true;
+    try {
+      const raw = localStorage.getItem(CATALOG_LINK_NAME_KEY);
+      if (raw) {
+        const pr = JSON.parse(raw) || {};
+        const clean = String(pr.prefix || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (clean) prefix = clean;
+        incClient = pr.includeClient !== false;
+      }
+    } catch (e) {}
+    const cli = String(state.clientTitle || '').trim();
+    return (incClient && cli) ? (prefix + ' · ' + cli) : prefix;
+  }
+
+  function resolveActiveCatalogDocName() {
+    if (state.deliveryMode === 'url') {
+      return buildCatalogLinkDisplayName();
+    }
+    return buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
+  }
+
+  // URL corta y limpia con el nombre asignado en Configuración (?n=<Nombre-Asignado>&id=CAT-YYYYMMDD-NNNN)
   function buildShareableClientCatalogUrl(includedOpt, catalogIdOpt) {
     const cid = catalogIdOpt || state.editingCatalogId || state.catalogId || genCatalogId();
     if (!state.catalogId) state.catalogId = cid;
@@ -1118,8 +1144,10 @@
         baseUrl = new URL('./catalogo-cliente.html', window.location.href).href.split('#')[0].split('?')[0];
       }
     } catch (e) {}
-    const slug = buildCatalogPdfFileBase().replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
-    return baseUrl + '?n=' + encodeURIComponent(slug || CATALOG_PDF_DEFAULT_PREFIX) + '&id=' + encodeURIComponent(cid);
+    const slug = buildCatalogLinkDisplayName()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+    return baseUrl + '?n=' + encodeURIComponent(slug || 'CREATA-Muebles') + '&id=' + encodeURIComponent(cid);
   }
 
   // ---- Historial de catálogos + ventana de resultado + análisis de respuestas ----
@@ -1136,7 +1164,7 @@
   function catalogSignature(inc) {
     const raw = JSON.stringify([
       (inc || []).map(function (it) { return it.sku + ':' + getPartidaQty(it.id) + ':' + getPartidaNote(it.id); }).sort(),
-      state.templateId, state.deliveryMode, state.docName,
+      state.templateId, state.deliveryMode, resolveActiveCatalogDocName(),
       state.clientTitle, state.sortMode, state.priceFormat, state.discountPct, state.qtyMode,
       Object.keys(state.fields).filter(function (k) { return state.fields[k]; }),
       state.deliveryMode === 'url' ? Object.keys(state.linkOpts).filter(function (k) { return state.linkOpts[k]; }) : [],
@@ -1359,7 +1387,8 @@
       state.catalogId = newId;
       state.lastGeneratedSig = sig;
       const tipo = state.deliveryMode === 'url' ? 'URL' : 'PDF';
-      const resolvedDocName = String(state.docName || '').trim() || buildCatalogPdfFileBase().replace(/[-_]+/g, ' ') || 'Catálogo de productos';
+      const resolvedDocName = resolveActiveCatalogDocName();
+      state.docName = resolvedDocName;
       const shortUrl = tipo === 'URL' ? buildShareableClientCatalogUrl(inc, newId) : '';
       const payloadObj = buildClientCatalogPayload(inc, newId);
       const payloadJson = JSON.stringify(payloadObj);
@@ -1582,12 +1611,11 @@
             ${rm.updated ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
             ${isUrl ? `
-              <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
-                <div style="color:var(--cc-muted);font-weight:700;margin-bottom:3px;">Link corto para el cliente:</div>
-                <div style="font-family:var(--cc-mono);font-weight:800;color:var(--cc-dark);word-break:break-all;">${escapeHtml(shortUrl)}</div>
+              <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
+                <a href="${escapeHtml(shortUrl)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</a>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar URL</button>
+                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
               </div>
             ` : `
@@ -1686,7 +1714,9 @@
         <div style="padding:8px 0;border-bottom:1px solid #EFECE6;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
             <div style="min-width:0;flex:1;">
-              <strong style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.nombre || h.id)}</strong>
+              ${h.url && isUrl
+                ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="display:block;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
+                : `<strong style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.nombre || h.id)}</strong>`}
               <span style="color:var(--cc-muted);display:block;overflow-wrap:anywhere;">${escapeHtml([fmtHistDate(h.fecha), h.tipo, h.productos ? (h.productos + ' partidas') : '', h.plantilla, h.cliente ? ('Cliente: ' + h.cliente) : ''].filter(Boolean).join(' · '))}</span>
             </div>
             <span class="ccat-mini-chip ${replied ? 'is-on' : ''}">${replied ? 'Respondió' : 'Sin respuesta'}</span>
@@ -3059,11 +3089,6 @@
             <span style="color:var(--cc-muted);font-weight:700;">Link Interactivo o PDF (no interactivo)</span>
           </div>
 
-          <div style="margin-bottom:10px;max-width:460px;">
-            <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento? <span style="color:var(--cc-muted);font-weight:600;">(PDF / URL según Configuración)</span></label>
-            <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="${escapeHtml(buildCatalogPdfFileBase().replace(/[-_]+/g, ' '))}" value="${escapeHtml(state.docName)}">
-          </div>
-
           <!-- Tipo de catálogo: Link Interactivo vs PDF No Interactivo -->
           <div class="ccat-delivery-grid">
             <div class="ccat-delivery-card ${state.deliveryMode === 'url' ? 'is-on' : ''}" data-ccat-action="set-delivery" data-mode="url">
@@ -3190,7 +3215,7 @@
       <!-- BOTÓN INFERIOR: GENERAR CATÁLOGO -->
       <div class="ccat-bottom-bar ccat-no-print">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>Documento:</strong> <span>${escapeHtml(state.docName || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '))}</span>
+          <strong>${escapeHtml(resolveActiveCatalogDocName())}</strong>
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'}</span>
           <span style="color:var(--cc-muted);">·</span>
@@ -3556,6 +3581,28 @@
       }
     } catch (e) {}
     fallbackPromptCopy(txt, okMsg);
+  }
+
+  // Copia el hipervínculo con SOLO el nombre asignado (HTML) + URL directa en texto plano como respaldo
+  function copyCatalogHyperlinkSafe(url, displayLabel, okMsg) {
+    if (!url) return;
+    const label = String(displayLabel || buildCatalogLinkDisplayName()).trim();
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem !== 'undefined' && typeof Blob !== 'undefined') {
+        const htmlStr = '<a href="' + escapeHtml(url) + '">' + escapeHtml(label) + '</a>';
+        const item = new ClipboardItem({
+          'text/html': new Blob([htmlStr], { type: 'text/html' }),
+          'text/plain': new Blob([url], { type: 'text/plain' })
+        });
+        navigator.clipboard.write([item]).then(function () {
+          showModuleToast(okMsg || ('🔗 Enlace "' + label + '" copiado'));
+        }).catch(function () {
+          copyTextSafe(url, okMsg || '🔗 Enlace copiado');
+        });
+        return;
+      }
+    } catch (e) {}
+    copyTextSafe(url, okMsg || '🔗 Enlace copiado');
   }
 
   function fallbackPromptCopy(txt, okMsg) {
@@ -4312,7 +4359,7 @@
     if (act === 'hist-copy') {
       const hid3 = el.getAttribute('data-id');
       const h3 = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid3; });
-      if (h3 && h3.url) copyTextSafe(h3.url, '🔗 URL copiada');
+      if (h3 && h3.url) copyCatalogHyperlinkSafe(h3.url, h3.nombre || buildCatalogLinkDisplayName(), '🔗 Enlace copiado');
       return;
     }
     if (act === 'hist-edit-url') {
@@ -4421,7 +4468,8 @@
     }
     if (act === 'result-copy-url') {
       const url = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
-      copyTextSafe(url, '🔗 URL copiada');
+      const lbl = (state.resultModal && state.resultModal.docName) || buildCatalogLinkDisplayName();
+      copyCatalogHyperlinkSafe(url, lbl, '🔗 Enlace copiado');
       return;
     }
     if (act === 'result-download-pdf') {
@@ -4432,7 +4480,8 @@
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
       openPrintableCatalogPdf();
-      const msg = 'Hola, te comparto el catálogo en PDF *' + (state.docName || 'CREATA Muebles') + '* (' + getIncludedItems().length + ' partidas).';
+      const docLbl = (state.resultModal && state.resultModal.docName) || buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
+      const msg = '*' + docLbl + '* (' + getIncludedItems().length + ' partidas).';
       if (typeof window !== 'undefined' && typeof window.open === 'function') {
         window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
       }
@@ -4443,7 +4492,8 @@
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
       const link = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
-      const msg = (state.docName || 'Catálogo de productos') + ':\n' + link;
+      const lbl = (state.resultModal && state.resultModal.docName) || buildCatalogLinkDisplayName();
+      const msg = '*' + lbl + '*\n' + link;
       if (typeof window !== 'undefined' && typeof window.open === 'function') {
         window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
       }

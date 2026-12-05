@@ -1175,6 +1175,29 @@
                     <div id="settingsCatDocNameStatus" class="inv-settings-status hidden"></div>
                 </section>
 
+                <section id="settingsCatalogLinkNameSection" class="inv-settings-section hidden" aria-label="Nombre del Link del catálogo">
+                    <div class="inv-settings-section-head">
+                        <h4 class="inv-settings-section-title">Nombre del Link de Catálogo</h4>
+                        <span class="inv-settings-badge">Link Catálogo</span>
+                    </div>
+                    <p class="inv-settings-section-sub">Personaliza el nombre visible del enlace del catálogo. Solo aparecerá este nombre y al tocarlo abrirá el catálogo.</p>
+                    <div class="inv-field">
+                        <label for="settingsCatLinkNameInput" class="inv-field-label">Nombre asignado del enlace</label>
+                        <input id="settingsCatLinkNameInput" type="text" maxlength="80" class="inv-input"
+                               placeholder="CREATA Muebles"
+                               oninput="updateSettingsCatalogLinkNamePreview()">
+                    </div>
+                    <div class="inv-settings-checks">
+                        <label><input type="checkbox" id="settingsCatLinkIncludeClient" checked onchange="updateSettingsCatalogLinkNamePreview()"> Incluir nombre del cliente</label>
+                    </div>
+                    <div id="settingsCatLinkNamePreview" class="inv-settings-preview-box" style="color:#1D4ED8;text-decoration:underline;font-weight:800;">CREATA Muebles · Juan Pérez</div>
+                    <div class="inv-settings-row">
+                        <button type="button" class="inv-btn-primary" onclick="saveSettingsCatalogLinkNamePrefs()">Guardar nombre</button>
+                        <button type="button" class="inv-btn-secondary" onclick="resetSettingsCatalogLinkNamePrefs()">Predeterminado</button>
+                    </div>
+                    <div id="settingsCatLinkNameStatus" class="inv-settings-status hidden"></div>
+                </section>
+
                 <!-- SOLO USUARIOS EN MÁS DE 1 HOJA DE TIENDA: CAMBIAR DE BODEGA / TIENDA -->
                 <section id="settingsBranchSection" class="inv-settings-section hidden" aria-label="Cambiar de bodega">
                     <div class="inv-settings-section-head">
@@ -1706,7 +1729,7 @@
     <script src="./creata-live-alerts.js?v=3"></script>
     <script src="./seguimiento-app.js?v=17"></script>
     <script src="./historial-app.js?v=25"></script>
-    <script src="./crear-catalogo-app.js?v=15"></script>
-    <script src="inventario-app.js?v=129"></script>
+    <script src="./crear-catalogo-app.js?v=16"></script>
+    <script src="inventario-app.js?v=130"></script>
 </body>
 </html>

@@ -2209,7 +2209,9 @@
       const hasSkuInReply = replied && /\(\s*SKU:\s*[A-Za-z0-9._-]+\s*\)/i.test(c.respuesta || '');
       return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;">'
         + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-        + '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>' + pill + '</div>'
+        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
+          ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ' + escapeHtml(c.nombre || c.id) + '</a>'
+          : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>') + pill + '</div>'
         + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
         + (replied
           ? '<div style="font-size:11px;margin-top:6px;padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid #E6E1D8;">'
