@@ -562,7 +562,7 @@ test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía
 test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, título fijo, logo grande y registro de catálogos/respuestas', () => {
   const cli = readRepo('catalogo-cliente.html');
   const app = readRepo('crear-catalogo-app.js');
-  assert.match(cli, /<title>Catálogo de productos CREATA Muebles<\/title>/);
+  assert.match(cli, /<title>Catálogo de productos<\/title>/);
   assert.ok(!/Aumento|CCApp\.zoom\(|Mi pedido|CCApp\.copyOrder\(\)/.test(cli.replace(/copyOrder: function[\s\S]*?\n        \},/, '')), 'client viewer must not expose zoom, Mi pedido or Copiar');
   assert.match(cli, />\s*Pedido\s*</);
   assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);

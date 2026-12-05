@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#252C32">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Catálogo de productos CREATA Muebles</title>
+  <title>Catálogo de productos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
@@ -195,15 +195,14 @@
 <body>
   <header class="cc-header cc-no-print">
     <div style="display:flex;align-items:center;gap:10px;">
-      <img id="ccHeaderLogo" src="" alt="CREATA MUEBLES" class="cc-header-logo">
+      <img id="ccHeaderLogo" src="" alt="" class="cc-header-logo">
       <div>
-        <div id="ccHeaderTitle" class="cc-title-sz" style="font-weight:800;text-transform:uppercase;">Catálogo de productos CREATA Muebles</div>
+        <div id="ccHeaderTitle" class="cc-title-sz" style="font-weight:800;text-transform:uppercase;">Catálogo de productos</div>
         <div id="ccHeaderSub" style="color:#E1DBC5;">Catálogo Interactivo</div>
       </div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       <button type="button" class="cc-btn" onclick="CCApp.goHome()">Ir a inicio</button>
-      <button type="button" class="cc-btn" onclick="window.print()">📄 Descargar PDF</button>
       <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Pedido</button>
     </div>
   </header>
@@ -227,7 +226,7 @@
 
       var PLACEHOLDER = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">' +
-        '<rect width="320" height="240" fill="#faf8f4"/><text x="160" y="122" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#6f6860">CREATA MUEBLES</text></svg>'
+        '<rect width="320" height="240" fill="#faf8f4"/></svg>'
       );
 
       var st = {
@@ -489,8 +488,8 @@
           main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Enlace de catálogo no encontrado o incompleto.</strong></div>';
           return;
         }
-        document.title = 'Catálogo de productos CREATA Muebles';
-        document.getElementById('ccHeaderTitle').textContent = st.cfg.dn || 'Catálogo de productos CREATA Muebles';
+        document.title = 'Catálogo de productos';
+        document.getElementById('ccHeaderTitle').textContent = st.cfg.dn || 'Catálogo de productos';
         document.getElementById('ccHeaderSub').textContent = [st.cfg.ct ? ('Para: ' + st.cfg.ct) : '', st.cfg.an ? ('Asesor: ' + st.cfg.an) : 'Catálogo Interactivo'].filter(Boolean).join(' · ');
 
         var cartTotalQty = Object.keys(st.cart).reduce(function (a, k) { return a + (Number(st.cart[k]) || 0); }, 0);
@@ -503,7 +502,7 @@
           var enabled = st.cfg.bp !== 0;
           introWrap.innerHTML = [1, 2, 3].map(function () {
             return '<div class="cc-intro-sheet ' + (enabled ? 'is-enabled' : '') + '">' +
-              (window.CREATA_LOGO_B64 ? '<img src="' + esc(window.CREATA_LOGO_B64) + '" alt="CREATA MUEBLES" style="width:220px;height:auto;">' : '<strong>CREATA MUEBLES</strong>') +
+              (window.CREATA_LOGO_B64 ? '<img src="' + esc(window.CREATA_LOGO_B64) + '" alt="" style="width:220px;height:auto;">' : '') +
               '</div>';
           }).join('');
         }
@@ -542,12 +541,7 @@
           renderItems(filtered);
 
         var bw = document.getElementById('ccBottomWrap');
-        bw.innerHTML = (hasLinkOpt('allowBuy') || hasLinkOpt('requestSimilar'))
-          ? '<div class="cc-bottom-bar cc-no-print">' +
-              '<div><strong>🛒 Tu selección:</strong> ' + cartTotalQty + ' pieza(s)' + (simCount ? (' · ' + simCount + ' solicitud(es) de iguales') : '') + '</div>' +
-              '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Comprar / Enviar solicitud →</button>' +
-            '</div>'
-          : '';
+        bw.innerHTML = '';
 
         renderModals();
       }
@@ -635,7 +629,7 @@
       }
 
       function buildOrderText() {
-        var lines = ['Hola CREATA, envío mi pedido del catálogo *' + (st.cfg.dn || 'CREATA Muebles') + '*:'];
+        var lines = ['Hola, envío mi pedido del catálogo *' + (st.cfg.dn || 'catálogo') + '*:'];
         if (st.clientName || st.cfg.ct) lines.push('Cliente: ' + (st.clientName || st.cfg.ct));
         Object.keys(st.cart).forEach(function (sku) {
           var q = Number(st.cart[sku]) || 0;
