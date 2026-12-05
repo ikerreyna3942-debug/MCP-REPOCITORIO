@@ -2127,15 +2127,36 @@
     state.catalogsLoading = true;
     state.catalogsError = '';
     renderCatalogsTab();
-    mountOpts.catalogApi('list', {}).then(function (res) {
+    const viaSheet = async function () {
+      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:N', SHEET_ID).catch(function () { return null; });
+      if (!Array.isArray(rows)) return false;
+      const me = normalizeEmail(state.session && state.session.correo);
+      const isAdm = Boolean(state.session && state.session.isAdmin);
+      const out = [];
+      for (let i = rows.length - 1; i >= 2; i--) {
+        const r = rows[i] || [];
+        if (!cleanStr(r[1])) continue;
+        if (!isAdm && normalizeEmail(r[6]) !== me) continue;
+        out.push({
+          fecha: cleanStr(r[0]), id: cleanStr(r[1]), tipo: cleanStr(r[2]), nombre: cleanStr(r[3]), cliente: cleanStr(r[4]),
+          asesor: cleanStr(r[5]), productos: Number(r[9]) || 0, estatus: cleanStr(r[10]), fechaRespuesta: cleanStr(r[11]),
+          respuesta: cleanStr(r[12]), url: cleanStr(r[13])
+        });
+        if (out.length >= 60) break;
+      }
+      state.catalogRows = out;
+      state.catalogsLoaded = true;
+      return true;
+    };
+    mountOpts.catalogApi('list', {}).then(async function (res) {
       if (res && res.ok && Array.isArray(res.items)) {
         state.catalogRows = res.items;
         state.catalogsLoaded = true;
-      } else {
+      } else if (!(await viaSheet())) {
         state.catalogsError = cleanStr(res && res.error) || 'No se pudo cargar.';
       }
-    }).catch(function () {
-      state.catalogsError = 'No se pudo cargar.';
+    }).catch(async function () {
+      if (!(await viaSheet())) state.catalogsError = 'No se pudo cargar.';
     }).then(function () {
       state.catalogsLoading = false;
       if (!mounted) return;
