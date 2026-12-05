@@ -1504,7 +1504,7 @@ function handleHistAdminUsersList_(body) {
     return { ok: true, users: [], sheetName: sh.getName(), permCols: ADMIN_PERM_COLUMNS_, storeCols: UNIFIED_STORE_COLUMNS_ };
   }
   const numRows = sh.getLastRow() - hdrRow;
-  const colsToRead = Math.max(26, Math.min(sh.getMaxColumns(), 26));
+  const colsToRead = Math.min(sh.getMaxColumns(), 27);
   const hdrDisp = sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [];
   const rawVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getValues();
   const dispVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getDisplayValues();
@@ -1581,8 +1581,10 @@ function handleHistAdminUserSave_(body) {
     if (!sh) return { ok: false, error: 'No se encontró la hoja ' + TAB_CUENTAS_ADMIN_ + '.' };
     const hdrRow = findUserHeaderRow1Based_(sh);
     if (hdrRow < 1) return { ok: false, error: 'Encabezados inválidos en ' + TAB_CUENTAS_ADMIN_ + '.' };
-    if (sh.getMaxColumns() < 26 && typeof sh.insertColumnsAfter === 'function') {
-      sh.insertColumnsAfter(sh.getMaxColumns(), 26 - sh.getMaxColumns());
+    if (sh.getMaxColumns() < 27 && typeof sh.insertColumnsAfter === 'function') {
+      sh.insertColumnsAfter(sh.getMaxColumns(), 27 - sh.getMaxColumns());
+      const aaHdr = String(sh.getRange(hdrRow, 27).getDisplayValue() || '').trim();
+      if (!aaHdr) sh.getRange(hdrRow, 27).setValue('VER_CREAR_CATALOGO');
     }
 
     const reqRowNum = parseInt(u.rowNum, 10) || 0;

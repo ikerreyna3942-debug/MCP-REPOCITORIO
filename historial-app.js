@@ -2513,7 +2513,8 @@
     { key: 'cambiarRol', short: 'Rol', header: 'VER_CAMBIAR_ROL' },
     { key: 'gestionProductos', short: 'Prod.', header: 'VER_GESTION_PRODUCTOS' },
     { key: 'subirFoto', short: 'Sub.Foto', header: 'VER_SUBIR_FOTO' },
-    { key: 'cambiarTienda', short: 'Tienda', header: 'VER_CAMBIAR_TIENDA' }
+    { key: 'cambiarTienda', short: 'Tienda', header: 'VER_CAMBIAR_TIENDA' },
+    { key: 'crearCatalogo', short: 'Catál.', header: 'VER_CREAR_CATALOGO' }
   ];
   const ADMIN_STORE_UI_TABS = ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'];
 
@@ -2811,7 +2812,7 @@
     if (!modal || !body) return;
     const isNew = (userIdx === null || userIdx === undefined || userIdx < 0 || !state.adminUsers[userIdx]);
     const u = isNew
-      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
+      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false, crearCatalogo: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
       : state.adminUsers[userIdx];
     if (title) title.textContent = isNew ? '➕ Nuevo usuario en CUENTAS ADMINISTRATIVAS' : `✏️ Editar: ${u.nombre}`;
 

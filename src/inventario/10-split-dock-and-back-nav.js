@@ -121,6 +121,13 @@
                     undo: function () { window.closePriceCalculatorModal(); },
                     escapeAllowed: true
                 },
+                // Priority 1c: Coming Soon Catalog Modal
+                {
+                    id: 'coming_soon_catalog_modal',
+                    isActive: function () { return isModalOpenById('comingSoonCatalogModal'); },
+                    undo: function () { window.closeComingSoonCatalogModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 2: Install App Modal (z-index: 88)
                 {
                     id: 'install_modal',
@@ -365,6 +372,25 @@
                     undo: function (ctx) {
                         if (window.CreataHistorialModule && typeof window.CreataHistorialModule.handleBackAction === 'function') {
                             return window.CreataHistorialModule.handleBackAction({ phase: 'view', source: ctx && ctx.source });
+                        }
+                        window.closeInAppModules();
+                        return { handled: true, toast: 'Volviendo al inventario' };
+                    },
+                    escapeAllowed: false
+                },
+                // Priority 15b: Crear Catálogo Module View Unwind (generated -> questions -> close module)
+                {
+                    id: 'crear_catalogo_view',
+                    isActive: function () { return activeInAppModule === 'crear_catalogo'; },
+                    depthWeight: function () {
+                        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.getBackDepthWeight === 'function') {
+                            return window.CreataCrearCatalogoModule.getBackDepthWeight();
+                        }
+                        return 1;
+                    },
+                    undo: function (ctx) {
+                        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.handleBackAction === 'function') {
+                            return window.CreataCrearCatalogoModule.handleBackAction({ phase: 'view', source: ctx && ctx.source });
                         }
                         window.closeInAppModules();
                         return { handled: true, toast: 'Volviendo al inventario' };

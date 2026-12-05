@@ -1176,6 +1176,11 @@
                 }));
             }
         } catch (eVisIdx) {}
+        try {
+            if (typeof window !== 'undefined' && window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.isMounted === 'function' && window.CreataCrearCatalogoModule.isMounted()) {
+                window.CreataCrearCatalogoModule.refresh();
+            }
+        } catch (eCatMod) {}
     }
 
     function loadCart() {

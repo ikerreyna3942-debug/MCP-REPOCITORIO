@@ -574,7 +574,9 @@ const ADMIN_PERM_COLUMNS_ = [
   { colIndex: 16, header: 'VER_CAMBIAR_ROL',        key: 'cambiarRol' },
   { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos' },
   { colIndex: 18, header: 'VER_SUBIR_FOTO',         key: 'subirFoto' },
-  { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda' }
+  { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda' },
+  // Columnas 20..25 son NOTAS + Tiendas (COLOCIO..PROYECTOS); columna 26 (AA) sin desplazar índices previos
+  { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo' }
 ];
 
 function defaultAdminPermissionsForEmail_(emailRaw) {
@@ -589,7 +591,8 @@ function defaultAdminPermissionsForEmail_(emailRaw) {
     cambiarRol: true,
     gestionProductos: isOwnerKevin,
     subirFoto: true,
-    cambiarTienda: true
+    cambiarTienda: true,
+    crearCatalogo: isOwnerKevin
   };
 }
 
@@ -762,16 +765,16 @@ function ensureCuentasAdministrativasSheet_(ss) {
   if (!sh) {
     sh = book.insertSheet(TAB_CUENTAS_ADMIN_, book.getSheets().length);
   }
-  if (sh.getMaxColumns() < 26) {
-    sh.insertColumnsAfter(sh.getMaxColumns(), 26 - sh.getMaxColumns());
+  if (sh.getMaxColumns() < 27 && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), 27 - sh.getMaxColumns());
   }
-  if (sh.getMaxRows() < 40) {
+  if (sh.getMaxRows() < 40 && typeof sh.insertRowsAfter === 'function') {
     sh.insertRowsAfter(sh.getMaxRows(), 40 - sh.getMaxRows());
   }
   const hdrRow = findUserHeaderRow1Based_(sh);
   if (createdNew || hdrRow < 1) {
-    sh.getRange(1, 2, 1, 25).merge()
-      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T) Y TIENDAS ASIGNADAS (V:Z) · CAMBIA SI / NO')
+    sh.getRange(1, 2, 1, 26).merge()
+      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T, AA) Y TIENDAS ASIGNADAS (V:Z) · CAMBIA SI / NO')
       .setBackground('#252C32')
       .setFontColor('#FFFFFF')
       .setFontWeight('bold')
@@ -780,12 +783,13 @@ function ensureCuentasAdministrativasSheet_(ss) {
       '', 'TIPO / ÁREA', 'Nombre', 'Puesto', 'Correo', 'Contraseña Temporal', 'Contraseña', 'Asesor ERP', 'Descuento',
       'VER_COTIZADOR', 'VER_SEGUIMIENTO', 'VER_HISTORIAL', 'VER_FOTOS_APP', 'VER_PROMPTS_IA', 'VER_PANEL_SUITE',
       'VER_EQUIPO_Y_INVITADOS', 'VER_CAMBIAR_ROL', 'VER_GESTION_PRODUCTOS', 'VER_SUBIR_FOTO', 'VER_CAMBIAR_TIENDA', 'NOTAS',
-      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'
+      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO'
     ]];
-    sh.getRange(2, 1, 1, 26).setValues(hdrVals);
+    sh.getRange(2, 1, 1, 27).setValues(hdrVals);
     sh.getRange(2, 2, 1, 8).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 10, 1, 11).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 21, 1, 6).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.getRange(2, 27, 1, 1).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.setFrozenRows(2);
   }
   return sh;

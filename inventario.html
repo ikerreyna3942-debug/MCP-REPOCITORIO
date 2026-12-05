@@ -128,6 +128,10 @@
         <div id="inAppHistorialRoot"></div>
     </section>
 
+    <section id="inAppCrearCatalogoView" class="creata-module-view hidden" aria-label="Crear catálogo">
+        <div id="inAppCrearCatalogoRoot"></div>
+    </section>
+
     <!-- Backdrop y Botón Flotante Único Desplegable -->
     <div id="invFabBackdrop" class="inv-fab-backdrop hidden" onclick="closeFabMenu()" aria-hidden="true"></div>
 
@@ -139,6 +143,13 @@
                 </span>
                 <span class="inv-fab-item-label">Cotización</span>
                 <span id="headerCartCount" class="inv-fab-item-badge">0</span>
+            </button>
+
+            <button type="button" id="fabCreateCatalogBtn" class="inv-fab-item" role="menuitem" onclick="closeFabMenu(); handleCreateCatalogFabClick();">
+                <span class="inv-fab-item-ico" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+                </span>
+                <span class="inv-fab-item-label">Crear catálogo</span>
             </button>
 
             <button type="button" id="fabCalculatorBtn" class="inv-fab-item" role="menuitem" onclick="closeFabMenu(); openPriceCalculatorModal();">
@@ -1553,6 +1564,23 @@
         </div>
     </div>
 
+    <!-- MODAL PRÓXIMAMENTE (CREAR CATÁLOGO CUANDO NO TIENE PERMISO SI) -->
+    <div id="comingSoonCatalogModal" class="modal-backdrop" onclick="if(event.target===this) closeComingSoonCatalogModal()">
+        <div class="inv-modal-card" style="max-width:340px;">
+            <div class="inv-modal-head">
+                <h2 class="inv-modal-title">Crear catálogo</h2>
+                <button type="button" class="inv-modal-close" aria-label="Cerrar" onclick="closeComingSoonCatalogModal()">✕</button>
+            </div>
+            <div class="inv-modal-body" style="text-align:center;padding:22px 18px;">
+                <div style="font-weight:800;color:#252C32;letter-spacing:0.04em;">Próximamente</div>
+                <p style="margin:6px 0 0;color:#64748B;">Esta función estará disponible próximamente.</p>
+            </div>
+            <div class="inv-modal-foot" style="justify-content:center;">
+                <button type="button" onclick="closeComingSoonCatalogModal()" class="inv-btn-primary">Entendido</button>
+            </div>
+        </div>
+    </div>
+
     <script src="creata-finishes.js?v=33"></script>
     <script src="creata-img.js?v=33"></script>
     <script src="creata-cloud.js?v=34"></script>
@@ -1563,6 +1591,7 @@
     <script src="./creata-live-alerts.js"></script>
     <script src="./seguimiento-app.js?v=17"></script>
     <script src="./historial-app.js?v=15"></script>
+    <script src="./crear-catalogo-app.js?v=1"></script>
     <script src="inventario-app.js?v=120"></script>
 </body>
 </html>

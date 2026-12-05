@@ -20,7 +20,8 @@
         { colIndex: 16, header: 'VER_CAMBIAR_ROL',        key: 'cambiarRol',       label: 'Modo Admin/Asesor' },
         { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos', label: 'Gestionar SKUs' },
         { colIndex: 18, header: 'VER_SUBIR_FOTO',         key: 'subirFoto',        label: 'Subir foto' },
-        { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda',    label: 'Cambiar tienda' }
+        { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda',    label: 'Cambiar tienda' },
+        { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo',    label: 'Crear catálogo' }
     ];
 
     function defaultAdminPermissionsForEmailClient(emailRaw) {
@@ -35,7 +36,8 @@
             cambiarRol: true,
             gestionProductos: isOwnerKevin,
             subirFoto: true,
-            cambiarTienda: true
+            cambiarTienda: true,
+            crearCatalogo: isOwnerKevin
         };
     }
 
@@ -213,6 +215,20 @@
         if (!isEffectiveAdminSession()) return false;
         return hasAdminPerm('fotosApp');
     }
+
+    function canAccessCrearCatalogo() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;
+        if (typeof isGuestSession === 'function' && isGuestSession()) return false;
+        if (isKevinAdvisorPreviewActive()) return false;
+        if (isEffectiveAdminSession()) {
+            return hasAdminPerm('crearCatalogo');
+        }
+        if (activeAdvisorSession.userPermissions && typeof activeAdvisorSession.userPermissions.crearCatalogo === 'boolean') {
+            return activeAdvisorSession.userPermissions.crearCatalogo === true;
+        }
+        return false;
+    }
+    window.canAccessCrearCatalogo = canAccessCrearCatalogo;
 
     function canManageProductPhotos() {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;

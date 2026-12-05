@@ -1317,6 +1317,79 @@
                     };
                 }
                 return map;
+            },
+            getCatalogBuilderItems: function () {
+                const list = [];
+                if (!Array.isArray(allItems)) return list;
+                for (let i = 0; i < allItems.length; i++) {
+                    const it = allItems[i];
+                    if (!it || !it.s) continue;
+                    if (!it._avail || (typeof isQuotableItem === 'function' && !isQuotableItem(it))) continue;
+                    const sku = String(it.s).trim().toUpperCase();
+                    if (!sku) continue;
+                    const st = Array.isArray(it.st) ? it.st : [];
+                    const cedisBod = Number(st[1]) || 0;
+                    const cedisPis = Number(st[2]) || 0;
+                    const casaBod = Number(st[3]) || 0;
+                    const casaPis = Number(st[4]) || 0;
+                    const ptcBod = Number(st[5]) || 0;
+                    const ptcPis = Number(st[6]) || 0;
+                    const colBod = Number(st[7]) || 0;
+                    const colPis = Number(st[8]) || 0;
+                    const plaBod = Number(st[9]) || 0;
+                    const plaPis = Number(st[10]) || 0;
+                    const outBod = Number(it.out_bod !== undefined ? it.out_bod : st[11]) || 0;
+                    const outPis = Number(it.out_pis !== undefined ? it.out_pis : st[12]) || 0;
+                    const bodegaQty = cedisBod + casaBod + ptcBod + colBod + plaBod + outBod;
+                    const pisoQty = cedisPis + casaPis + ptcPis + colPis + plaPis + outPis;
+                    const lpptQty = typeof getLpptStock === 'function' ? (Number(getLpptStock(it)) || 0) : 0;
+                    const totalQty = (bodegaQty + pisoQty) > 0 ? (bodegaQty + pisoQty + lpptQty) : lpptQty;
+                    const chips = [];
+                    if (cedisBod > 0) chips.push({ label: 'Cedis Bd: ' + cedisBod, type: 'green' });
+                    if (cedisPis > 0) chips.push({ label: 'Cedis Piso: ' + cedisPis, type: 'green' });
+                    if (casaBod + casaPis > 0) chips.push({ label: 'C.Creata: ' + (casaBod + casaPis), type: 'green' });
+                    if (ptcBod + ptcPis > 0) chips.push({ label: 'Ptc: ' + (ptcBod + ptcPis), type: 'green' });
+                    if (colBod + colPis > 0) chips.push({ label: 'Col: ' + (colBod + colPis), type: 'green' });
+                    if (plaBod + plaPis > 0) chips.push({ label: 'Pla: ' + (plaBod + plaPis), type: 'green' });
+                    if (lpptQty > 0) chips.push({ label: 'Lppt: ' + lpptQty, type: 'amber' });
+
+                    const imgUrl = typeof photoUrlForItem === 'function' ? (photoUrlForItem(it) || '') : '';
+                    let swatchUrl = '';
+                    try {
+                        if (typeof findMatchingFabricSwatchForItem === 'function') {
+                            const fSw = findMatchingFabricSwatchForItem(it, null);
+                            if (fSw && fSw.url) swatchUrl = fSw.url;
+                        }
+                        if (!swatchUrl && typeof findMatchingWoodSwatchForItem === 'function') {
+                            const wSw = findMatchingWoodSwatchForItem(it, null);
+                            if (wSw && wSw.url) swatchUrl = wSw.url;
+                        }
+                    } catch (eSw) {}
+
+                    list.push({
+                        sku: sku,
+                        name: cleanStr(it._singleTitle || it.n || it._groupTitle || it.mo || sku),
+                        groupTitle: cleanStr(it._groupTitle || it._singleTitle || it.n || sku),
+                        mainCategory: cleanStr(it._main || 'COMPLEMENTOS'),
+                        subCategory: cleanStr(it._cat || it.tp || 'MUEBLES'),
+                        categoryLabel: cleanStr(it._cat || it._main || it.tp || 'MUEBLES'),
+                        model: cleanStr(it.mo || it._grpMo || '—'),
+                        measures: cleanStr(it.m || 'Por confirmar'),
+                        fabric: cleanStr(it.tl || it.mt || 'ESTÁNDAR'),
+                        fabricColor: cleanStr(it.ct || it.cm || 'NATURAL'),
+                        wood: cleanStr(it.md || it.cm || it.mt || 'ESTÁNDAR'),
+                        priceNum: parsePriceNum(it.pr) || 0,
+                        priceFormatted: cleanStr(it.pr),
+                        bodegaQty: bodegaQty,
+                        pisoQty: pisoQty,
+                        lpptQty: lpptQty,
+                        qty: totalQty,
+                        stockChips: chips,
+                        image: imgUrl,
+                        swatchImage: swatchUrl || imgUrl
+                    });
+                }
+                return list;
             }
         };
     }
@@ -1332,6 +1405,11 @@
                 window.CreataHistorialModule.unmount();
             }
         } catch (e) {}
+        try {
+            if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.unmount === 'function') {
+                window.CreataCrearCatalogoModule.unmount();
+            }
+        } catch (e) {}
     }
 
     window.closeInAppModules = function (opts) {
@@ -1339,9 +1417,11 @@
         const mainView = document.getElementById('invMainView');
         const segView = document.getElementById('inAppSeguimientoView');
         const histView = document.getElementById('inAppHistorialView');
+        const catView = document.getElementById('inAppCrearCatalogoView');
         unmountActiveModules();
         if (segView) segView.classList.add('hidden');
         if (histView) histView.classList.add('hidden');
+        if (catView) catView.classList.add('hidden');
         if (mainView) mainView.classList.remove('hidden');
         document.body.classList.remove('inv-module-open');
         activeInAppModule = 'home';
@@ -1352,6 +1432,25 @@
         }
     };
     window.closeInAppModuleView = window.closeInAppModules;
+
+    window.closeComingSoonCatalogModal = function () {
+        const m = document.getElementById('comingSoonCatalogModal');
+        if (m) m.classList.remove('open');
+    };
+
+    window.openComingSoonCatalogModal = function () {
+        window.closeFabMenu();
+        const m = document.getElementById('comingSoonCatalogModal');
+        if (m) {
+            m.classList.add('open');
+            notifyInvBackStatePush('coming_soon_catalog_modal');
+        }
+        try {
+            if (_invBackNav && typeof _invBackNav.showToast === 'function') {
+                _invBackNav.showToast('Próximamente');
+            }
+        } catch (e) {}
+    };
 
     window.openInAppSeguimiento = function () {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
@@ -1365,10 +1464,12 @@
         closeCartModal();
         if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
         if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
+        window.closeComingSoonCatalogModal();
 
         const mainView = document.getElementById('invMainView');
         const segView = document.getElementById('inAppSeguimientoView');
         const histView = document.getElementById('inAppHistorialView');
+        const catView = document.getElementById('inAppCrearCatalogoView');
         const segRoot = document.getElementById('inAppSeguimientoRoot');
         if (!segView || !segRoot) return;
 
@@ -1377,7 +1478,13 @@
                 window.CreataHistorialModule.unmount();
             }
         } catch (e) {}
+        try {
+            if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.unmount === 'function') {
+                window.CreataCrearCatalogoModule.unmount();
+            }
+        } catch (e) {}
         if (histView) histView.classList.add('hidden');
+        if (catView) catView.classList.add('hidden');
         if (mainView) mainView.classList.add('hidden');
         segView.classList.remove('hidden');
         document.body.classList.add('inv-module-open');
@@ -1406,10 +1513,12 @@
         closeCartModal();
         if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
         if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
+        window.closeComingSoonCatalogModal();
 
         const mainView = document.getElementById('invMainView');
         const segView = document.getElementById('inAppSeguimientoView');
         const histView = document.getElementById('inAppHistorialView');
+        const catView = document.getElementById('inAppCrearCatalogoView');
         const histRoot = document.getElementById('inAppHistorialRoot');
         if (!histView || !histRoot) return;
 
@@ -1418,7 +1527,13 @@
                 window.CreataSeguimientoModule.unmount();
             }
         } catch (e) {}
+        try {
+            if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.unmount === 'function') {
+                window.CreataCrearCatalogoModule.unmount();
+            }
+        } catch (e) {}
         if (segView) segView.classList.add('hidden');
+        if (catView) catView.classList.add('hidden');
         if (mainView) mainView.classList.add('hidden');
         histView.classList.remove('hidden');
         document.body.classList.add('inv-module-open');
@@ -1435,9 +1550,76 @@
         if (typeof scheduleSaveInvWorkspaceCheckpoint === 'function') scheduleSaveInvWorkspaceCheckpoint();
     };
 
+    window.openInAppCrearCatalogo = function () {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            pendingPostAuthModuleIntent = 'crear_catalogo';
+            openAuthModalForStartup();
+            return;
+        }
+        if (!canAccessCrearCatalogo()) {
+            window.openComingSoonCatalogModal();
+            return;
+        }
+        window.closeFabMenu();
+        closeProductDetail();
+        closeCartModal();
+        if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
+        if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
+        window.closeComingSoonCatalogModal();
+
+        const mainView = document.getElementById('invMainView');
+        const segView = document.getElementById('inAppSeguimientoView');
+        const histView = document.getElementById('inAppHistorialView');
+        const catView = document.getElementById('inAppCrearCatalogoView');
+        const catRoot = document.getElementById('inAppCrearCatalogoRoot');
+        if (!catView || !catRoot) return;
+
+        try {
+            if (window.CreataSeguimientoModule && typeof window.CreataSeguimientoModule.unmount === 'function') {
+                window.CreataSeguimientoModule.unmount();
+            }
+        } catch (e) {}
+        try {
+            if (window.CreataHistorialModule && typeof window.CreataHistorialModule.unmount === 'function') {
+                window.CreataHistorialModule.unmount();
+            }
+        } catch (e) {}
+
+        if (segView) segView.classList.add('hidden');
+        if (histView) histView.classList.add('hidden');
+        if (mainView) mainView.classList.add('hidden');
+        catView.classList.remove('hidden');
+        document.body.classList.add('inv-module-open');
+        activeInAppModule = 'crear_catalogo';
+
+        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.mount === 'function') {
+            window.CreataCrearCatalogoModule.mount(catRoot, buildInAppModuleContext());
+        } else {
+            catRoot.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">Cargando Crear catálogo...</div>';
+        }
+        if (!invWorkspaceRestoring) notifyInvBackStatePush('crear_catalogo_module');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        sendInvPresenceHeartbeat(activeAdvisorSession, false);
+        if (typeof scheduleSaveInvWorkspaceCheckpoint === 'function') scheduleSaveInvWorkspaceCheckpoint();
+    };
+
+    window.handleCreateCatalogFabClick = function () {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            pendingPostAuthModuleIntent = 'crear_catalogo';
+            openAuthModalForStartup();
+            return;
+        }
+        if (!canAccessCrearCatalogo()) {
+            window.openComingSoonCatalogModal();
+            return;
+        }
+        window.openInAppCrearCatalogo();
+    };
+
     window.openInAppModule = function (moduleName) {
         if (moduleName === 'seguimiento') window.openInAppSeguimiento();
         else if (moduleName === 'historial') window.openInAppHistorial();
+        else if (moduleName === 'crear_catalogo') window.openInAppCrearCatalogo();
         else window.closeInAppModules();
     };
 
@@ -2200,6 +2382,7 @@
 
         const fabRoot = document.getElementById('invFabRoot');
         const fabQuoteBtn = document.getElementById('fabQuoteBtn');
+        const fabCreateCatalogBtn = document.getElementById('fabCreateCatalogBtn');
         const fabCalculatorBtn = document.getElementById('fabCalculatorBtn');
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
@@ -2224,6 +2407,7 @@
         const canSeeHistorial = isAuthed && !guestMode && effectiveAdmin && hasAdminPerm('historial');
         const canSeeCotizador = !guestMode && (effectiveAdmin ? hasAdminPerm('cotizador') : (!nonAdminUserPerms || nonAdminUserPerms.cotizador !== false));
         const canSeeSeguimiento = !guestMode && (effectiveAdmin ? hasAdminPerm('seguimiento') : (!nonAdminUserPerms || nonAdminUserPerms.seguimiento !== false));
+        const canOpenCrearCatalogo = canAccessCrearCatalogo();
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
 
         if (headerHistBtn) {
@@ -2235,12 +2419,18 @@
         if (!canSeeSeguimiento && activeInAppModule === 'seguimiento' && typeof window.closeInAppModules === 'function') {
             window.closeInAppModules();
         }
+        if (!canOpenCrearCatalogo && activeInAppModule === 'crear_catalogo' && typeof window.closeInAppModules === 'function') {
+            window.closeInAppModules();
+        }
 
         if (fabRoot) {
             fabRoot.classList.toggle('hidden', !isAuthed);
             if (!isAuthed) window.closeFabMenu();
         }
         if (fabQuoteBtn) fabQuoteBtn.classList.toggle('hidden', !canSeeCotizador);
+        // El botón "Crear catálogo" siempre permanece visible para usuarios con sesión activa;
+        // si no tienen permiso SI, al presionarlo muestra "Próximamente" sin abrir el módulo.
+        if (fabCreateCatalogBtn) fabCreateCatalogBtn.classList.toggle('hidden', !isAuthed);
         if (fabCalculatorBtn) fabCalculatorBtn.classList.toggle('hidden', !isAuthed || guestMode);
         if ((!isAuthed || guestMode) && typeof window.closePriceCalculatorModal === 'function') {
             window.closePriceCalculatorModal();
