@@ -4408,7 +4408,15 @@
 
   function viewReadyCatalogPdf() {
     const rm = state.resultModal;
-    if (rm && rm.pdfBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    if (!rm || !rm.pdfBlob) return false;
+    if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.viewPdf === 'function') {
+      const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
+      blobToBase64(rm.pdfBlob).then(function (b64) {
+        if (b64) window.AndroidPdfBridge.viewPdf(b64, fn);
+      });
+      return true;
+    }
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       const url = URL.createObjectURL(rm.pdfBlob);
       if (typeof window !== 'undefined' && typeof window.open === 'function') {
         window.open(url, '_blank');

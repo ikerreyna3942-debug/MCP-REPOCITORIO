@@ -69,16 +69,36 @@ jobs:
               gtxt = gtxt.replace("versionName \"1.0\"", f"versionName \"1.0.{run_num}\"", 1)
               gradle.write_text(gtxt, encoding="utf-8")
 
+          fp = Path("android/app/src/main/res/xml/file_paths.xml")
+          if fp.exists():
+              ftxt = fp.read_text(encoding="utf-8")
+              if 'name="pdf_cache"' not in ftxt and "</paths>" in ftxt:
+                  ftxt = ftxt.replace("</paths>", '    <cache-path name="pdf_cache" path="." />\n</paths>', 1)
+                  fp.write_text(ftxt, encoding="utf-8")
+
           for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
               mtxt = ma.read_text(encoding="utf-8")
-              if "clearCache(true)" not in mtxt:
-                  mtxt = mtxt.replace(
-                      "import com.getcapacitor.BridgeActivity;",
-                      "import android.os.Bundle;\nimport android.webkit.WebSettings;\nimport com.getcapacitor.BridgeActivity;",
-                      1,
+              if "AndroidPdfBridge" not in mtxt:
+                  imports_block = (
+                      "import android.content.ContentValues;\n"
+                      "import android.content.Intent;\n"
+                      "import android.net.Uri;\n"
+                      "import android.os.Build;\n"
+                      "import android.os.Bundle;\n"
+                      "import android.os.Environment;\n"
+                      "import android.provider.MediaStore;\n"
+                      "import android.util.Base64;\n"
+                      "import android.webkit.JavascriptInterface;\n"
+                      "import android.webkit.WebSettings;\n"
+                      "import android.widget.Toast;\n"
+                      "import androidx.core.content.FileProvider;\n"
+                      "import com.getcapacitor.BridgeActivity;\n"
+                      "import java.io.File;\n"
+                      "import java.io.FileOutputStream;\n"
+                      "import java.io.OutputStream;"
                   )
-                  mtxt = mtxt.replace(
-                      "public class MainActivity extends BridgeActivity {}",
+                  mtxt = mtxt.replace("import com.getcapacitor.BridgeActivity;", imports_block, 1)
+                  body_block = (
                       "public class MainActivity extends BridgeActivity {\n"
                       "    @Override\n"
                       "    public void onCreate(Bundle savedInstanceState) {\n"
@@ -87,12 +107,114 @@ jobs:
                       "            if (this.bridge != null && this.bridge.getWebView() != null) {\n"
                       "                this.bridge.getWebView().clearCache(true);\n"
                       "                this.bridge.getWebView().getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);\n"
+                      "                this.bridge.getWebView().addJavascriptInterface(new AndroidPdfBridge(), \"AndroidPdfBridge\");\n"
                       "            }\n"
                       "        } catch (Exception ignored) {}\n"
                       "    }\n"
-                      "}",
-                      1,
+                      "\n"
+                      "    private class AndroidPdfBridge {\n"
+                      "        @JavascriptInterface\n"
+                      "        public void savePdf(final String base64Data, final String fileName, final boolean shareAfter) {\n"
+                      "            handlePdf(base64Data, fileName, shareAfter ? \"share\" : \"download\");\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public void viewPdf(final String base64Data, final String fileName) {\n"
+                      "            handlePdf(base64Data, fileName, \"view\");\n"
+                      "        }\n"
+                      "\n"
+                      "        private void handlePdf(final String base64Data, final String fileName, final String mode) {\n"
+                      "            new Thread(new Runnable() {\n"
+                      "                @Override\n"
+                      "                public void run() {\n"
+                      "                    try {\n"
+                      "                        String safeName = (fileName == null || fileName.trim().isEmpty())\n"
+                      "                            ? \"Catalogo_CREATA.pdf\"\n"
+                      "                            : fileName.replaceAll(\"[^A-Za-z0-9._-]+\", \"_\");\n"
+                      "                        if (!safeName.toLowerCase().endsWith(\".pdf\")) safeName = safeName + \".pdf\";\n"
+                      "                        byte[] pdfBytes = Base64.decode(base64Data, Base64.DEFAULT);\n"
+                      "                        if (\"download\".equals(mode)) {\n"
+                      "                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n"
+                      "                                ContentValues cv = new ContentValues();\n"
+                      "                                cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);\n"
+                      "                                cv.put(MediaStore.Downloads.MIME_TYPE, \"application/pdf\");\n"
+                      "                                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);\n"
+                      "                                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);\n"
+                      "                                if (uri != null) {\n"
+                      "                                    OutputStream os = getContentResolver().openOutputStream(uri);\n"
+                      "                                    if (os != null) {\n"
+                      "                                        os.write(pdfBytes);\n"
+                      "                                        os.flush();\n"
+                      "                                        os.close();\n"
+                      "                                    }\n"
+                      "                                    final String fn = safeName;\n"
+                      "                                    runOnUiThread(new Runnable() {\n"
+                      "                                        @Override public void run() {\n"
+                      "                                            Toast.makeText(MainActivity.this, \"PDF guardado en Descargas: \" + fn, Toast.LENGTH_LONG).show();\n"
+                      "                                        }\n"
+                      "                                    });\n"
+                      "                                    return;\n"
+                      "                                }\n"
+                      "                            }\n"
+                      "                            File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);\n"
+                      "                            if (dir == null) dir = getCacheDir();\n"
+                      "                            File outFile = new File(dir, safeName);\n"
+                      "                            FileOutputStream fos = new FileOutputStream(outFile);\n"
+                      "                            fos.write(pdfBytes);\n"
+                      "                            fos.flush();\n"
+                      "                            fos.close();\n"
+                      "                            final String fn2 = safeName;\n"
+                      "                            runOnUiThread(new Runnable() {\n"
+                      "                                @Override public void run() {\n"
+                      "                                    Toast.makeText(MainActivity.this, \"PDF guardado: \" + fn2, Toast.LENGTH_LONG).show();\n"
+                      "                                }\n"
+                      "                            });\n"
+                      "                            return;\n"
+                      "                        }\n"
+                      "                        File cacheFile = new File(getCacheDir(), safeName);\n"
+                      "                        FileOutputStream fos = new FileOutputStream(cacheFile);\n"
+                      "                        fos.write(pdfBytes);\n"
+                      "                        fos.flush();\n"
+                      "                        fos.close();\n"
+                      "                        final Uri contentUri = FileProvider.getUriForFile(\n"
+                      "                            MainActivity.this,\n"
+                      "                            getPackageName() + \".fileprovider\",\n"
+                      "                            cacheFile\n"
+                      "                        );\n"
+                      "                        runOnUiThread(new Runnable() {\n"
+                      "                            @Override public void run() {\n"
+                      "                                try {\n"
+                      "                                    if (\"view\".equals(mode)) {\n"
+                      "                                        Intent vi = new Intent(Intent.ACTION_VIEW);\n"
+                      "                                        vi.setDataAndType(contentUri, \"application/pdf\");\n"
+                      "                                        vi.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);\n"
+                      "                                        startActivity(Intent.createChooser(vi, \"Abrir PDF\"));\n"
+                      "                                    } else {\n"
+                      "                                        Intent si = new Intent(Intent.ACTION_SEND);\n"
+                      "                                        si.setType(\"application/pdf\");\n"
+                      "                                        si.putExtra(Intent.EXTRA_STREAM, contentUri);\n"
+                      "                                        si.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);\n"
+                      "                                        startActivity(Intent.createChooser(si, \"Enviar PDF por WhatsApp\"));\n"
+                      "                                    }\n"
+                      "                                } catch (Exception ex) {\n"
+                      "                                    Toast.makeText(MainActivity.this, \"No se pudo abrir/compartir el PDF\", Toast.LENGTH_SHORT).show();\n"
+                      "                                }\n"
+                      "                            }\n"
+                      "                        });\n"
+                      "                    } catch (Exception e) {\n"
+                      "                        runOnUiThread(new Runnable() {\n"
+                      "                            @Override public void run() {\n"
+                      "                                Toast.makeText(MainActivity.this, \"Error al procesar el PDF\", Toast.LENGTH_SHORT).show();\n"
+                      "                            }\n"
+                      "                        });\n"
+                      "                    }\n"
+                      "                }\n"
+                      "            }).start();\n"
+                      "        }\n"
+                      "    }\n"
+                      "}"
                   )
+                  mtxt = mtxt.replace("public class MainActivity extends BridgeActivity {}", body_block, 1)
                   ma.write_text(mtxt, encoding="utf-8")
           '
           for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
