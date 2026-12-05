@@ -3786,6 +3786,72 @@
     });
   }
 
+  function loadLogoForPdf(src) {
+    return new Promise(function (resolve) {
+      if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      let done = false;
+      const finish = function (val) { if (!done) { done = true; resolve(val); } };
+      const timer = setTimeout(function () { finish(null); }, 4000);
+      try {
+        const img = new Image();
+        if (!/^data:/i.test(src)) img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          clearTimeout(timer);
+          try {
+            const cw = img.naturalWidth || img.width || 0;
+            const ch = img.naturalHeight || img.height || 0;
+            if (!cw || !ch) return finish(null);
+            // Detectar si el logotipo es blanco sobre transparente y tintarlo a carbón #252C32 para fondo blanco del PDF
+            const probe = document.createElement('canvas');
+            probe.width = cw;
+            probe.height = ch;
+            const pctx = probe.getContext('2d');
+            if (!pctx) return finish(null);
+            pctx.drawImage(img, 0, 0, cw, ch);
+            const idata = pctx.getImageData(0, 0, cw, ch).data;
+            let opaqueCount = 0;
+            let lightCount = 0;
+            for (let i = 0; i < idata.length; i += 16) {
+              const a = idata[i + 3];
+              if (a > 40) {
+                opaqueCount++;
+                if (idata[i] > 210 && idata[i + 1] > 210 && idata[i + 2] > 210) lightCount++;
+              }
+            }
+            const isLightLogo = opaqueCount > 0 && (lightCount / opaqueCount) > 0.7;
+
+            const tintCv = document.createElement('canvas');
+            tintCv.width = cw;
+            tintCv.height = ch;
+            const tctx = tintCv.getContext('2d');
+            tctx.drawImage(img, 0, 0, cw, ch);
+            if (isLightLogo) {
+              tctx.globalCompositeOperation = 'source-in';
+              tctx.fillStyle = '#252C32';
+              tctx.fillRect(0, 0, cw, ch);
+            }
+
+            const outCv = document.createElement('canvas');
+            outCv.width = cw;
+            outCv.height = ch;
+            const octx = outCv.getContext('2d');
+            octx.fillStyle = '#FFFFFF';
+            octx.fillRect(0, 0, cw, ch);
+            octx.drawImage(tintCv, 0, 0, cw, ch);
+            finish({ dataUrl: outCv.toDataURL('image/jpeg', 0.92), w: cw, h: ch, format: 'JPEG' });
+          } catch (e) {
+            finish(null);
+          }
+        };
+        img.onerror = function () { clearTimeout(timer); finish(null); };
+        img.src = src;
+      } catch (e) {
+        clearTimeout(timer);
+        finish(null);
+      }
+    });
+  }
+
   function drawPdfImageContain(pdf, imgObj, x, y, boxW, boxH) {
     if (!imgObj || !imgObj.dataUrl || !imgObj.w || !imgObj.h) return;
     const scale = Math.min(boxW / imgObj.w, boxH / imgObj.h);
@@ -3810,7 +3876,7 @@
     const totalPieces = items.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
 
     // Precarga paralela (lotes de 6) de logotipo + fotos de productos + muestras
-    const logoImg = logoSrc ? await loadImageForPdf(logoSrc, 640) : null;
+    const logoImg = logoSrc ? await loadLogoForPdf(logoSrc) : null;
     const imgMap = {};
     const swatchMap = {};
     const batchSize = 6;
@@ -3973,7 +4039,7 @@
       const gap = 3.5;
       const imgColW = 36;
       const priceColW = 36;
-      const infoColW = contentW - imgColW - priceColW - 8;
+      const infoColW = contentW - imgColW - priceColW - 12;
 
       for (let i = 0; i < items.length; i++) {
         if (cursorY + rowH > maxY) startNewCatalogPage();
