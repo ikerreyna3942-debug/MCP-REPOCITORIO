@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=11"><\/script>/, 'crear-catalogo-app.js?v=11 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=12"><\/script>/, 'crear-catalogo-app.js?v=12 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');

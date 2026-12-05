@@ -236,6 +236,7 @@
         query: '',
         cart: {},
         similar: {},
+        sent: null,
         zoom: null,
         similarSku: '',
         orderOpen: false,
@@ -489,8 +490,12 @@
           return;
         }
         document.title = 'Catálogo de productos';
-        document.getElementById('ccHeaderTitle').textContent = st.cfg.dn || 'Catálogo de productos';
-        document.getElementById('ccHeaderSub').textContent = [st.cfg.ct ? ('Para: ' + st.cfg.ct) : '', st.cfg.an ? ('Asesor: ' + st.cfg.an) : 'Catálogo Interactivo'].filter(Boolean).join(' · ');
+        var dnTxt = String(st.cfg.dn || '').trim();
+        var anTxt = String(st.cfg.an || '').trim();
+        document.getElementById('ccHeaderTitle').textContent = (!dnTxt || /^Cat[aá]logo de productos(\s+CREATA Muebles)?$/i.test(dnTxt))
+          ? ('Catálogo de productos' + (anTxt ? (': ' + anTxt) : ''))
+          : dnTxt;
+        document.getElementById('ccHeaderSub').textContent = [st.cfg.ct ? ('Para: ' + st.cfg.ct) : '', 'Catálogo Interactivo'].filter(Boolean).join(' · ');
 
         var cartTotalQty = Object.keys(st.cart).reduce(function (a, k) { return a + (Number(st.cart[k]) || 0); }, 0);
         var simCount = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; }).length;
@@ -608,19 +613,21 @@
             return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #EFECE6;">' +
               '<div><strong>' + esc(it ? it.name : sku) + '</strong><div style="color:var(--cc-muted);">SKU: ' + esc(sku) + ' · Cant: ' + q + '</div></div>' +
               '<div style="display:flex;align-items:center;gap:6px;">' + (hasField('precio') ? '<strong>' + esc(fmtMxn(sub)) + '</strong>' : '') +
-              '<button type="button" class="cc-btn" onclick="CCApp.rm(\'' + esc(sku) + '\')">✕</button></div></div>';
+              (st.sent ? '' : '<button type="button" class="cc-btn" onclick="CCApp.rm(\'' + esc(sku) + '\')">✕</button>') + '</div></div>';
           }).join('');
           mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
             '<div class="cc-modal" style="max-width:540px;" onclick="event.stopPropagation()">' +
               '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Enviar pedido / solicitud</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
               '<div style="padding:12px;overflow-y:auto;">' +
                 '<label style="display:block;font-weight:800;margin-bottom:4px;">Tu nombre</label>' +
-                '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)">' +
+                '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)"' + (st.sent ? ' disabled' : '') + '>' +
                 '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Comprar.</div>') + '</div>' +
                 (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>✨ Solicito productos iguales a:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
                 (hasField('precio') ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
                 '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">' +
-                  '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendWa()">📲 Enviar por WhatsApp</button>' +
+                  (st.sent
+                    ? '<div style="flex:1;color:var(--cc-muted);font-weight:700;">Tu pedido ya fue enviado. Ya no se puede reenviar, pero puedes visualizarlo.</div>'
+                    : '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendOrder()">Enviar pedido</button>') +
                 '</div>' +
               '</div></div></div>';
           return;
@@ -688,11 +695,12 @@
           render();
         },
         buy: function (sku) {
+          if (st.sent) { toast('Tu pedido ya fue enviado'); return; }
           st.cart[sku] = (Number(st.cart[sku]) || 0) + 1;
           toast('🛒 Agregado a tu pedido');
           render();
         },
-        rm: function (sku) { delete st.cart[sku]; render(); },
+        rm: function (sku) { if (st.sent) return; delete st.cart[sku]; render(); },
         openOrder: function () { st.orderOpen = true; renderModals(); },
         closeModals: function () { st.zoom = null; st.similarSku = ''; st.orderOpen = false; renderModals(); },
         setClient: function (v) { st.clientName = v; },
@@ -702,11 +710,17 @@
             navigator.clipboard.writeText(txt).then(function () { toast('📋 Pedido copiado'); });
           }
         },
-        sendWa: function () {
-          var ph = String((st.cfg && st.cfg.wa) || '').replace(/\D+/g, '');
-          var base = ph ? ('https://wa.me/' + ph) : 'https://wa.me/';
-          reportReply(buildOrderText());
-          window.open(base + '?text=' + encodeURIComponent(buildOrderText()), '_blank');
+        sendOrder: function () {
+          if (st.sent) return;
+          var hasSims = Object.keys(st.similar).some(function (k) { return !!st.similar[k]; });
+          var hasCart = Object.keys(st.cart).some(function (k) { return Number(st.cart[k]) > 0; });
+          if (!hasSims && !hasCart) { toast('Selecciona productos primero'); return; }
+          var txt = buildOrderText();
+          reportReply(txt);
+          st.sent = { text: txt, at: new Date().toISOString(), cart: st.cart, similar: st.similar, clientName: st.clientName || '' };
+          try { localStorage.setItem('cc_sent_' + String((st.cfg && st.cfg.cid) || 'x'), JSON.stringify(st.sent)); } catch (e) {}
+          toast('✅ Pedido enviado');
+          render();
         }
       };
 
@@ -716,6 +730,10 @@
         p.fieldsSet = new Set(Array.isArray(p.f) ? p.f : ['precio', 'sku', 'subcategoria', 'modelo', 'medidas', 'tela', 'colorTela', 'cantidad']);
         p.loSet = new Set(Array.isArray(p.lo) ? p.lo : ['zoomPhotos', 'requestSimilar', 'showStock', 'allowQty', 'allowBuy', 'clientFilters']);
         st.cfg = p;
+        try {
+          var sv = JSON.parse(localStorage.getItem('cc_sent_' + String(p.cid || 'x')) || 'null');
+          if (sv && sv.text) { st.sent = sv; st.cart = sv.cart || {}; st.similar = sv.similar || {}; st.clientName = sv.clientName || ''; }
+        } catch (e) {}
 
         var inlineBySku = new Map();
         if (Array.isArray(p.d)) {

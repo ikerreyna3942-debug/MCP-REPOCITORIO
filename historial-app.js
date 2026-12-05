@@ -2139,6 +2139,13 @@
     }).then(function () {
       state.catalogsLoading = false;
       if (!mounted) return;
+      if (state.activeTab === 'catalogs') {
+        try {
+          const seenL = JSON.parse(localStorage.getItem('creata_cat_replies_seen_v1') || '{}') || {};
+          state.catalogRows.forEach(function (c) { if (/RESPOND/i.test(c.estatus || '')) seenL[c.id] = c.fechaRespuesta || '1'; });
+          localStorage.setItem('creata_cat_replies_seen_v1', JSON.stringify(seenL));
+        } catch (e) {}
+      }
       renderCatalogsTab();
       renderKpisAndCounts();
     });
@@ -2231,6 +2238,12 @@
     setT('hist_tabCountHistorial', String(state.historialRows.length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountCatalogs', String(state.catalogRows.length));
+    try {
+      const seenR = JSON.parse(localStorage.getItem('creata_cat_replies_seen_v1') || '{}') || {};
+      const unseenR = state.catalogRows.filter(function (c) { return /RESPOND/i.test(c.estatus || '') && seenR[c.id] !== (c.fechaRespuesta || '1'); }).length;
+      const cEl = $('hist_tabCountCatalogs');
+      if (cEl) { cEl.textContent = unseenR > 0 ? String(unseenR) : String(state.catalogRows.length); cEl.classList.toggle('is-alert', unseenR > 0); cEl.style.background = unseenR > 0 ? '#E0917A' : ''; cEl.style.color = unseenR > 0 ? '#fff' : ''; }
+    } catch (e) {}
     setT('hist_tabCountPresence', String(state.presenceOnlineCount));
     setT('hist_tabCountStockSug', String((state.demandRows || []).length + (state.suggestionRows || []).length));
     setT('hist_tabCountUsers', String((state.adminUsers || []).length));
@@ -4403,7 +4416,14 @@
     if (tabName === 'users' && isExclusiveKevinSession()) {
       loadAdminUsersFromServer(false);
     }
-    if (tabName === 'catalogs') loadCatalogsFromServer(false);
+    if (tabName === 'catalogs') {
+      loadCatalogsFromServer(false);
+      try {
+        const seenW = JSON.parse(localStorage.getItem('creata_cat_replies_seen_v1') || '{}') || {};
+        state.catalogRows.forEach(function (c) { if (/RESPOND/i.test(c.estatus || '')) seenW[c.id] = c.fechaRespuesta || '1'; });
+        localStorage.setItem('creata_cat_replies_seen_v1', JSON.stringify(seenW));
+      } catch (e) {}
+    }
     if (!options.fromBack && !options.silent && !_histRestoringCheckpoint && prevTab !== tabName) {
       notifyHistBackStatePush('hist_tab');
     }
@@ -5258,6 +5278,7 @@
       }
     }
     switchHistoryTab(state.activeTab, { silent: true });
+    loadCatalogsFromServer(false);
 
     sendHistPresenceHeartbeat(true);
     syncAllProjectHistory(false);

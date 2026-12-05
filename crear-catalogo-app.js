@@ -329,7 +329,7 @@
     selectedDescTraits: [],
     descMatchMode: 'smart', // 'smart' (OR mismo grupo, AND distinto grupo) | 'all' | 'any'
     // 3. Configuración del catálogo
-    docName: 'Catálogo de productos CREATA Muebles',
+    docName: 'Catálogo de productos',
     clientTitle: '',
     clientNote: '',
     advisorWhatsapp: '',
@@ -373,6 +373,8 @@
     // 4. Selección de fotos
     excludedIds: {},
     pickedSkus: {},
+    unseenReplies: 0,
+    catReplies: [],
     // Paso 2 (Catálogo Generado + Interacciones de Link)
     step2Crit: 'categorias',
     step2Sub: 'all',
@@ -621,7 +623,7 @@
       if (TEMPLATE_OPTIONS.some(function (t) { return t.id === p.templateId; })) state.templateId = p.templateId;
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
       if (typeof p.includeIntroLogoPages === 'boolean') state.includeIntroLogoPages = p.includeIntroLogoPages;
-      if (typeof p.docName === 'string' && p.docName.trim() && p.docName.trim() !== 'Catálogo CREATA Muebles') state.docName = p.docName.trim();
+      if (typeof p.docName === 'string' && p.docName.trim() && p.docName.trim() !== 'Catálogo CREATA Muebles' && p.docName.trim() !== 'Catálogo de productos CREATA Muebles') state.docName = p.docName.trim();
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
       if (p.sortMode) state.sortMode = p.sortMode;
       if (p.priceFormat) state.priceFormat = p.priceFormat;
@@ -916,7 +918,7 @@
     });
     const payload = {
       v: 2,
-      dn: state.docName || 'Catálogo de productos CREATA Muebles',
+      dn: state.docName || 'Catálogo de productos',
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
       wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
@@ -1030,6 +1032,38 @@
       return String(b.id).localeCompare(String(a.id));
     });
   }
+  // ---- Aviso "1": respuestas de clientes aún no vistas ----
+  const CAT_REPLIES_SEEN_KEY = 'creata_cat_replies_seen_v1';
+  function readSeenReplies() {
+    try { return JSON.parse(localStorage.getItem(CAT_REPLIES_SEEN_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function countUnseenReplies(list) {
+    const seen = readSeenReplies();
+    return (list || []).filter(function (h) {
+      return h && /RESPOND/i.test(String(h.estatus || '')) && seen[h.id] !== (h.fechaRespuesta || '1');
+    }).length;
+  }
+  function markRepliesSeen(list) {
+    const seen = readSeenReplies();
+    (list || []).forEach(function (h) {
+      if (h && /RESPOND/i.test(String(h.estatus || ''))) seen[h.id] = h.fechaRespuesta || '1';
+    });
+    try { localStorage.setItem(CAT_REPLIES_SEEN_KEY, JSON.stringify(seen)); } catch (e) {}
+    state.unseenReplies = 0;
+  }
+  function replyBadgeHtml() {
+    return state.unseenReplies > 0 ? ` <span class="ccat-mini-chip is-on">${state.unseenReplies}</span>` : '';
+  }
+  function refreshUnseenReplies() {
+    if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
+    _ctx.catalogApi('list', { mine: true }).then(function (res) {
+      if (!_mountedRoot || !res || !res.ok) return;
+      state.catReplies = mergeCatalogHistory(res.items);
+      state.unseenReplies = countUnseenReplies(state.catReplies);
+      render();
+    }).catch(function () {});
+  }
+
   function refreshResultHistory() {
     if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
     _ctx.catalogApi('list', { mine: true }).then(function (res) {
@@ -1183,7 +1217,7 @@
           <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
             <div style="display:flex;gap:6px;">
               <button type="button" class="ccat-btn ${tab === 'pdf' ? 'ccat-btn-gold' : ''}" style="flex:1;" data-ccat-action="result-tab" data-tab="pdf">Ver PDF</button>
-              <button type="button" class="ccat-btn ${tab === 'url' ? 'ccat-btn-gold' : ''}" style="flex:1;" data-ccat-action="result-tab" data-tab="url">Ver URL</button>
+              <button type="button" class="ccat-btn ${tab === 'url' ? 'ccat-btn-gold' : ''}" style="flex:1;" data-ccat-action="result-tab" data-tab="url">Ver URL${replyBadgeHtml()}</button>
             </div>
             ${tab ? `<div style="max-height:200px;overflow-y:auto;">${rows || ''}</div>` : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -2172,7 +2206,7 @@
       <header class="ccat-topbar ccat-no-print">
         <div class="ccat-topbar-left"></div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="ccat-btn" data-ccat-action="open-hist">Historial</button>
+          <button type="button" class="ccat-btn" data-ccat-action="open-hist">Historial${replyBadgeHtml()}</button>
           <button type="button" class="ccat-btn" data-ccat-action="reset-filters">↺ Limpiar filtros</button>
           <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-module">← Volver</button>
         </div>
@@ -2352,7 +2386,7 @@
           <div class="ccat-cfg-grid-4">
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento?</label>
-              <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo de productos CREATA Muebles" value="${escapeHtml(state.docName)}">
+              <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo de productos" value="${escapeHtml(state.docName)}">
             </div>
             <div style="grid-column:1 / -1;">
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -2534,7 +2568,7 @@
       <!-- BOTÓN INFERIOR: GENERAR CATÁLOGO -->
       <div class="ccat-bottom-bar ccat-no-print">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>Documento:</strong> <span>${escapeHtml(state.docName || 'Catálogo de productos CREATA Muebles')}</span>
+          <strong>Documento:</strong> <span>${escapeHtml(state.docName || 'Catálogo de productos')}</span>
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF Genérico (3 hojas logo + Hoja 4)'}</span>
           <span style="color:var(--cc-muted);">·</span>
@@ -2898,7 +2932,7 @@
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
     const logoSrc = getSafeLogoSrc();
-    const docTitle = state.docName || 'Catálogo de productos CREATA Muebles';
+    const docTitle = state.docName || 'Catálogo de productos';
     const pdfFileTitle = buildCatalogPdfFileBase();
     const prevMode = state.deliveryMode;
     state.deliveryMode = 'pdf';
@@ -3488,11 +3522,13 @@
     }
     if (act === 'open-hist') {
       state.histModal = { history: mergeCatalogHistory([]) };
+      markRepliesSeen(state.catReplies);
       render();
       if (_ctx && typeof _ctx.catalogApi === 'function') {
         _ctx.catalogApi('list', { mine: true }).then(function (res) {
           if (!state.histModal || !res || !res.ok) return;
           state.histModal.history = mergeCatalogHistory(res.items);
+          markRepliesSeen(state.histModal.history);
           render();
         }).catch(function () {});
       }
@@ -3733,6 +3769,7 @@
       state.orderModalOpen = false;
       _liveRenderLimit = 72;
       render();
+      refreshUnseenReplies();
     },
     unmount: function () {
       if (_toastTimer) {
