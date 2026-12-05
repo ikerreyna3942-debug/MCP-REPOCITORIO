@@ -8,7 +8,7 @@
         iniciales con logotipo CREATA + inicio en Hoja 4, personalización máxima y
         4 plantillas con foto de referencia visual)
    - 4. Seleccionar todas / Deseleccionar todas las fotos
-   - Generar Catálogo abajo con tipografía uniforme (Plus Jakarta Sans 11px/12px)
+   - Generar Catálogo abajo con tipografía uniforme (Raleway 11px/12px)
      compatible con teléfono, computadora, web, URL, PWA y programa de escritorio.
    ========================================================================== */
 (function () {
@@ -21,8 +21,8 @@
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">' +
     '<rect width="320" height="240" fill="#faf8f4"/>' +
     '<rect x="20" y="20" width="280" height="200" rx="12" fill="#f3efe8" stroke="#e6e1d8" stroke-width="2"/>' +
-    '<text x="160" y="116" text-anchor="middle" font-family="Plus Jakarta Sans,sans-serif" font-size="12" font-weight="800" fill="#4a453f">CREATA MUEBLES</text>' +
-    '<text x="160" y="136" text-anchor="middle" font-family="Plus Jakarta Sans,sans-serif" font-size="11" fill="#6f6860">Imagen de referencia</text>' +
+    '<text x="160" y="116" text-anchor="middle" font-family="Raleway,sans-serif" font-size="12" font-weight="800" fill="#4a453f">CREATA MUEBLES</text>' +
+    '<text x="160" y="136" text-anchor="middle" font-family="Raleway,sans-serif" font-size="11" fill="#6f6860">Imagen de referencia</text>' +
     '</svg>'
   );
 
@@ -1091,7 +1091,7 @@
         box-sizing: border-box;
       }
       .ccat-shell {
-        --cc-font: var(--inv-font-sans, 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+        --cc-font: var(--inv-font-sans, 'Raleway', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
         --cc-mono: var(--inv-font-mono, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
         --cc-fs: 11px;
         --cc-fs-title: 12px;
@@ -2768,10 +2768,10 @@
   <meta charset="UTF-8">
   <title>${escapeHtml(pdfFileTitle)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
   <style>
     @page { size: letter; margin: 12mm; }
-    * { box-sizing: border-box; font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #1A1816; }
+    * { box-sizing: border-box; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #1A1816; }
     body { margin: 0; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     h1, h2, h3, h4, .ccat-title-sz { font-size: 12px; }
     .pdf-intro-sheet {

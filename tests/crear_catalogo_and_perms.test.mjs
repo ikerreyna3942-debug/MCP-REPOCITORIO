@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=5"><\/script>/, 'crear-catalogo-app.js?v=5 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=6"><\/script>/, 'crear-catalogo-app.js?v=6 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -141,7 +141,7 @@ test('RBAC & PREGUNTA_INICIAL Cloud Sheet: VER_CREAR_CATALOGO (AA/26) and VER_PR
 test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CREATA logo PDF intro pages + Page 4 start, select/deselect all photos, and catalogo-cliente.html shareable link', () => {
   const catSrc = readRepo('crear-catalogo-app.js');
   const clientHtml = readRepo('catalogo-cliente.html');
-  assert.match(clientHtml, /Plus Jakarta Sans/, 'catalogo-cliente.html must use uniform Plus Jakarta Sans font');
+  assert.match(clientHtml, /Raleway/, 'catalogo-cliente.html must use uniform Raleway font');
   assert.match(clientHtml, /--cc-fs:\s*11px;/, 'catalogo-cliente.html must enforce uniform 11px body/button scale');
   assert.match(clientHtml, /Productos iguales/, 'catalogo-cliente.html must support requesting similar products');
 

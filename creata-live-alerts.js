@@ -178,7 +178,7 @@
     const card = document.createElement('div');
     card.style.cssText = 'pointer-events:auto;background:#FFFFFF;border:1.5px solid ' + palette.border +
       ';border-left:5px solid ' + palette.border +
-      ';border-radius:14px;padding:11px 13px;box-shadow:0 12px 28px rgba(26,24,22,0.18);font-family:"Plus Jakarta Sans",sans-serif;color:#1A1816;transition:opacity .2s ease;';
+      ';border-radius:14px;padding:11px 13px;box-shadow:0 12px 28px rgba(26,24,22,0.18);font-family:"Raleway",sans-serif;color:#1A1816;transition:opacity .2s ease;';
     card.innerHTML =
       '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
         '<div style="font-size:12px;font-weight:800;line-height:1.3;color:' + palette.title + ';">' +

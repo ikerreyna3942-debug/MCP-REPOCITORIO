@@ -989,8 +989,8 @@
 
         const printableHtml =
             '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>' + escapeHtml(docHeading) + (folioTxt ? (' — ' + escapeHtml(folioTxt)) : '') + ' — ' + escapeHtml(payload.clientName) + '</title>' +
-            '<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">' +
-            '<style>body{font-family:"Plus Jakarta Sans",sans-serif;color:#1A1816;margin:28px;font-size:12px;} ' +
+            '<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet">' +
+            '<style>body{font-family:"Raleway",sans-serif;color:#1A1816;margin:28px;font-size:12px;} ' +
             'table{width:100%;border-collapse:collapse;margin-top:16px;} th{background:#1A1816;color:#FFF;padding:9px 8px;text-transform:uppercase;font-size:11px;letter-spacing:0.04em;} ' +
             '.box{border:1px solid #E6E1D8;border-radius:10px;padding:12px 14px;margin-top:12px;background:#F8F6F2;} ' +
             '@media print{.no-print{display:none!important;}}</style></head><body>' +
@@ -1559,7 +1559,7 @@
             const safeDocPdfUrl = sanitizeVisualOverrideUrl(cleanStr(doc.u));
             document.title = docHeading + ' — ' + folioTxt + ' — ' + cleanStr(doc.c || 'CREATA Muebles');
             document.body.innerHTML =
-                '<div style="max-width:920px;margin:24px auto;padding:0 16px;font-family:\'Plus Jakarta Sans\',sans-serif;color:#1A1816;font-size:12px;">' +
+                '<div style="max-width:920px;margin:24px auto;padding:0 16px;font-family:\'Raleway\',sans-serif;color:#1A1816;font-size:12px;">' +
                     '<div class="no-print" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;background:#FFFFFF;border:1px solid #E6E1D8;padding:12px 16px;border-radius:14px;">' +
                         '<div style="font-weight:800;font-size:13px;color:#1A1816;">' + escapeHtml(docHeading) + '</div>' +
                         '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +

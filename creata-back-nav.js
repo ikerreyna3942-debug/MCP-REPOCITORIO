@@ -50,7 +50,7 @@
             '  background: rgba(15, 23, 42, 0.95);',
             '  color: #F8FAFC;',
             '  border: 1px solid rgba(204, 166, 107, 0.55);',
-            '  font: 700 13px/1.3 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;',
+            '  font: 700 13px/1.3 "Raleway", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;',
             '  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);',
             '  backdrop-filter: blur(8px);',
             '  -webkit-backdrop-filter: blur(8px);',
