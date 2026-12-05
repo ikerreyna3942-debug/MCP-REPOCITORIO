@@ -1913,6 +1913,11 @@ main#invMainView.inv-main {
   white-space: nowrap;
 }
 
+#productDetailModal .inv-det-oos-btn.is-on {
+  border-color: #E0917A;
+  background: #FBEDE8;
+}
+
 #productDetailModal .inv-det-oos-btn:hover {
   border-color: #A38251;
   background: #F4ECDD;

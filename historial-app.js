@@ -66,6 +66,10 @@
     quoteRows: [],
     seguimientoEntries: [],
     photoRows: [],
+    catalogRows: [],
+    catalogsLoaded: false,
+    catalogsLoading: false,
+    catalogsError: '',
     presenceUsers: [],
     presenceGuests: [],
     presenceOnlineCount: 0,
@@ -1757,6 +1761,7 @@
         <button type="button" id="hist_tabBtn_overview" class="cm-hist-tab" data-hist-tab="overview">Resumen</button>
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
@@ -1765,6 +1770,7 @@
       : `
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_presence" class="cm-hist-tab" data-hist-tab="presence">Conectados <span id="hist_tabCountPresence" class="cm-hist-tab-count">0</span></button>
       `;
 
@@ -1965,6 +1971,11 @@
           <div id="hist_stockSugContainer" class="cm-hist-audit-list"></div>
         </section>` : ''}
 
+        <!-- TAB: CATÁLOGOS CREADOS (creación + respuestas del cliente) -->
+        <section id="hist_tabPanel_catalogs" class="cm-hidden">
+          <div id="hist_catalogsContainer" class="cm-hist-audit-list"></div>
+        </section>
+
         <!-- TAB: FOTOS (ADMIN — PROTEGIDAS SIN ENLACES DRIVE NI DESCARGA) -->
         ${isAdmin ? `
         <section id="hist_tabPanel_photos" class="cm-hidden">
@@ -2104,6 +2115,79 @@
     });
   }
 
+  // ---- Catálogos creados: creación + respuesta del cliente (admin ve todos, asesor solo los suyos) ----
+  function loadCatalogsFromServer(force) {
+    if (state.catalogsLoading) return;
+    if (state.catalogsLoaded && !force) { renderCatalogsTab(); return; }
+    if (typeof mountOpts.catalogApi !== 'function') {
+      state.catalogsError = 'Catálogos no disponibles.';
+      renderCatalogsTab();
+      return;
+    }
+    state.catalogsLoading = true;
+    state.catalogsError = '';
+    renderCatalogsTab();
+    mountOpts.catalogApi('list', {}).then(function (res) {
+      if (res && res.ok && Array.isArray(res.items)) {
+        state.catalogRows = res.items;
+        state.catalogsLoaded = true;
+      } else {
+        state.catalogsError = cleanStr(res && res.error) || 'No se pudo cargar.';
+      }
+    }).catch(function () {
+      state.catalogsError = 'No se pudo cargar.';
+    }).then(function () {
+      state.catalogsLoading = false;
+      if (!mounted) return;
+      renderCatalogsTab();
+      renderKpisAndCounts();
+    });
+  }
+
+  function fmtCatalogDate(v) {
+    const t = cleanStr(v);
+    if (!t) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(t) || /^\d{1,2}\/\d{1,2}\//.test(t)) return t.slice(0, 16);
+    const d = new Date(t);
+    if (isNaN(d.getTime())) return t;
+    return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderCatalogsTab() {
+    const box = $('hist_catalogsContainer');
+    if (!box) return;
+    if (state.catalogsLoading && !state.catalogRows.length) {
+      box.innerHTML = '<div class="cm-empty">Cargando…</div>';
+      return;
+    }
+    if (state.catalogsError && !state.catalogRows.length) {
+      box.innerHTML = '<div class="cm-empty">' + escapeHtml(state.catalogsError) + '</div>';
+      return;
+    }
+    const q = normalizeSearchText(state.searchQuery);
+    const list = state.catalogRows.filter(function (c) {
+      return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.respuesta, c.tipo].join(' ')).includes(q);
+    });
+    if (!list.length) {
+      box.innerHTML = '<div class="cm-empty">Sin catálogos.</div>';
+      return;
+    }
+    const isAdm = Boolean(state.session && state.session.isAdmin);
+    box.innerHTML = list.map(function (c, i) {
+      const replied = /RESPONDI/i.test(c.estatus || '');
+      const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Sin respuesta</span>';
+      const meta = [fmtCatalogDate(c.fecha), c.tipo, c.productos ? (c.productos + ' productos') : '', c.cliente, isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
+      return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;">'
+        + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+        + '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>' + pill + '</div>'
+        + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
+        + (replied ? '<div style="font-size:11px;margin-top:4px;overflow-wrap:anywhere;"><b>' + escapeHtml(fmtCatalogDate(c.fechaRespuesta)) + '</b> · ' + escapeHtml(c.respuesta) + '</div>' : '')
+        + (c.url ? '<div style="margin-top:6px;"><button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">Copiar link</button></div>' : '')
+        + '</article>';
+    }).join('');
+    box.__catList = list;
+  }
+
   function getFilteredPhotos() {
     const q = normalizeSearchText(state.searchQuery);
     return state.photoRows.filter(p => !q || p._search.includes(q));
@@ -2146,6 +2230,7 @@
     setT('hist_tabCountSeg', String(state.seguimientoEntries.length));
     setT('hist_tabCountHistorial', String(state.historialRows.length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
+    setT('hist_tabCountCatalogs', String(state.catalogRows.length));
     setT('hist_tabCountPresence', String(state.presenceOnlineCount));
     setT('hist_tabCountStockSug', String((state.demandRows || []).length + (state.suggestionRows || []).length));
     setT('hist_tabCountUsers', String((state.adminUsers || []).length));
@@ -3120,6 +3205,7 @@
     renderHistorialTab();
     renderStockSugTab();
     renderPhotosTab();
+    if (state.catalogsLoaded) renderCatalogsTab();
     if (isExclusiveKevinSession()) renderAdminUsersTab();
   }
 
@@ -4307,7 +4393,7 @@
       }
     }
     state.activeTab = tabName;
-    const allTabs = ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos', 'users', 'presence'];
+    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users', 'presence'];
     allTabs.forEach(t => {
       const btn = $('hist_tabBtn_' + t);
       const panel = $('hist_tabPanel_' + t);
@@ -4317,6 +4403,7 @@
     if (tabName === 'users' && isExclusiveKevinSession()) {
       loadAdminUsersFromServer(false);
     }
+    if (tabName === 'catalogs') loadCatalogsFromServer(false);
     if (!options.fromBack && !options.silent && !_histRestoringCheckpoint && prevTab !== tabName) {
       notifyHistBackStatePush('hist_tab');
     }
@@ -4643,6 +4730,11 @@
         else global.location.href = './inventario.html';
       } else if (action === 'refresh') {
         syncAllProjectHistory(false);
+        if (state.activeTab === 'catalogs') loadCatalogsFromServer(true);
+      } else if (action === 'catalog-copy') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it && it.url) { copyTextSilent(it.url); }
       } else if (action === 'live-alerts') {
         if (typeof global.toggleLiveAlertsPermission === 'function') {
           global.toggleLiveAlertsPermission();
@@ -4856,6 +4948,10 @@
     state.adminUsersError = '';
     state.showUserPasswords = {};
     state.photoRows = [];
+    state.catalogRows = [];
+    state.catalogsLoaded = false;
+    state.catalogsLoading = false;
+    state.catalogsError = '';
     state.presenceUsers = [];
     state.presenceGuests = [];
     state.presenceOnlineCount = 0;

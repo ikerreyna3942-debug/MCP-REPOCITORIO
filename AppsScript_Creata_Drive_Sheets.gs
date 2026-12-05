@@ -18251,11 +18251,11 @@ function handleInvCatalogAction_(body, isPublicReply) {
       const rows = sh.getRange(3, 1, sh.getLastRow() - 2, n).getValues();
       for (let i = rows.length - 1; i >= 0 && out.length < 60; i--) {
         const r = rows[i];
-        if (!advisor.isAdmin && String(r[6] || '').toLowerCase() !== advisorEmail) continue;
+        if ((!advisor.isAdmin || b.mine === true) && String(r[6] || '').toLowerCase() !== advisorEmail) continue;
         out.push({
-          fecha: String(r[0] || ''), id: String(r[1] || ''), tipo: String(r[2] || ''), nombre: String(r[3] || ''),
+          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''), id: String(r[1] || ''), tipo: String(r[2] || ''), nombre: String(r[3] || ''),
           cliente: String(r[4] || ''), asesor: String(r[5] || ''), productos: Number(r[9]) || 0,
-          estatus: String(r[10] || ''), fechaRespuesta: String(r[11] || ''), respuesta: String(r[12] || ''),
+          estatus: String(r[10] || ''), fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''), respuesta: String(r[12] || ''),
           url: String(r[13] || '')
         });
       }

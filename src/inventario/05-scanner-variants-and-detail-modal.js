@@ -467,6 +467,7 @@
         if (subBtn) subBtn.classList.add('hidden');
         if (remAllBtn) remAllBtn.classList.add('hidden');
         if (oosBtn) oosBtn.classList.add('hidden');
+        { const cpb2 = document.getElementById('detCatalogPickBtn'); if (cpb2) cpb2.classList.add('hidden'); }
 
         function normWordForVariant(w) {
             return String(w || '')
@@ -1388,6 +1389,7 @@
             if (subBtn) subBtn.classList.add('hidden');
             if (remAllBtn) remAllBtn.classList.add('hidden');
             if (oosBtn) oosBtn.classList.add('hidden');
+            { const cpb = document.getElementById('detCatalogPickBtn'); if (cpb) cpb.classList.add('hidden'); }
         } else {
             if (actionsRow) actionsRow.classList.remove('hidden');
             if (addPillWrap) addPillWrap.classList.remove('hidden');
@@ -1404,6 +1406,7 @@
             if (oosBtn) {
                 oosBtn.classList.remove('hidden');
             }
+            if (typeof window.syncDetailCatalogPickBtn === 'function') window.syncDetailCatalogPickBtn(it);
         }
 
         // Cuadro de foto renderizado en canvas protegido con auto-encuadre parejo (78%)

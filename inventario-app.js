@@ -7366,6 +7366,7 @@
         if (subBtn) subBtn.classList.add('hidden');
         if (remAllBtn) remAllBtn.classList.add('hidden');
         if (oosBtn) oosBtn.classList.add('hidden');
+        { const cpb2 = document.getElementById('detCatalogPickBtn'); if (cpb2) cpb2.classList.add('hidden'); }
 
         function normWordForVariant(w) {
             return String(w || '')
@@ -8287,6 +8288,7 @@
             if (subBtn) subBtn.classList.add('hidden');
             if (remAllBtn) remAllBtn.classList.add('hidden');
             if (oosBtn) oosBtn.classList.add('hidden');
+            { const cpb = document.getElementById('detCatalogPickBtn'); if (cpb) cpb.classList.add('hidden'); }
         } else {
             if (actionsRow) actionsRow.classList.remove('hidden');
             if (addPillWrap) addPillWrap.classList.remove('hidden');
@@ -8303,6 +8305,7 @@
             if (oosBtn) {
                 oosBtn.classList.remove('hidden');
             }
+            if (typeof window.syncDetailCatalogPickBtn === 'function') window.syncDetailCatalogPickBtn(it);
         }
 
         // Cuadro de foto renderizado en canvas protegido con auto-encuadre parejo (78%)
@@ -11655,6 +11658,7 @@
             onClose: function () { window.closeInAppModules(); },
             onGoHome: function () { window.goHomeFromLogo(); },
             onBackStatePush: notifyInvBackStatePush,
+            consumeCatalogPicks: function () { return (typeof window.consumeCatalogPicks === 'function') ? window.consumeCatalogPicks() : []; },
             catalogApi: async function (subAction, payload) {
                 const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
                 const body = Object.assign({}, payload || {}, {
@@ -11839,6 +11843,53 @@
         }
     };
     window.closeInAppModuleView = window.closeInAppModules;
+
+    // ---- Selección "Catálogo": piezas marcadas desde el detalle para un nuevo catálogo ----
+    const CATALOG_PICKS_KEY = 'creata_catalogo_picks_v1';
+    function readCatalogPicks() {
+        try {
+            const a = JSON.parse(localStorage.getItem(CATALOG_PICKS_KEY) || '[]');
+            return Array.isArray(a) ? a.map(function (x) { return String(x || '').trim().toUpperCase(); }).filter(Boolean) : [];
+        } catch (e) { return []; }
+    }
+    function writeCatalogPicks(list) {
+        try { localStorage.setItem(CATALOG_PICKS_KEY, JSON.stringify(list.slice(0, 500))); } catch (e) {}
+    }
+    window.syncDetailCatalogPickBtn = function (it) {
+        const btn = document.getElementById('detCatalogPickBtn');
+        if (!btn) return;
+        const sess = activeAdvisorSession;
+        const show = Boolean(sess && !sess.mustChangeKey && !(typeof isGuestSession === 'function' && isGuestSession()));
+        btn.classList.toggle('hidden', !show);
+        const sku = String((it && it.s) || (currentDetailItem && currentDetailItem.s) || '').trim().toUpperCase();
+        const on = Boolean(sku) && readCatalogPicks().indexOf(sku) !== -1;
+        btn.textContent = on ? 'Catálogo ✓' : 'Catálogo';
+        btn.classList.toggle('is-on', on);
+    };
+    window.toggleCurrentDetailCatalogPick = function () {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            pendingPostAuthModuleIntent = 'crear_catalogo';
+            openAuthModalForStartup();
+            return;
+        }
+        if (!canAccessCrearCatalogo()) {
+            window.openComingSoonCatalogModal();
+            return;
+        }
+        if (!currentDetailItem || !currentDetailItem.s) return;
+        const sku = String(currentDetailItem.s).trim().toUpperCase();
+        const picks = readCatalogPicks();
+        const idx = picks.indexOf(sku);
+        if (idx === -1) picks.push(sku); else picks.splice(idx, 1);
+        writeCatalogPicks(picks);
+        window.syncDetailCatalogPickBtn(currentDetailItem);
+        try { showToast(idx === -1 ? ('Agregado al catálogo (' + picks.length + ')') : ('Quitado del catálogo (' + picks.length + ')')); } catch (e) {}
+    };
+    window.consumeCatalogPicks = function () {
+        const picks = readCatalogPicks();
+        writeCatalogPicks([]);
+        return picks;
+    };
 
     window.closeComingSoonCatalogModal = function () {
         const m = document.getElementById('comingSoonCatalogModal');

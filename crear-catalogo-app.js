@@ -312,6 +312,7 @@
     // Filtros básicos (4 búsquedas)
     searchTerms: [],
     resultModal: null,
+    histModal: null,
     catalogId: '',
     liveSearchDraft: '',
     fabricQuery: '',
@@ -1028,7 +1029,7 @@
   }
   function refreshResultHistory() {
     if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
-    _ctx.catalogApi('list', {}).then(function (res) {
+    _ctx.catalogApi('list', { mine: true }).then(function (res) {
       if (!state.resultModal || !res || !res.ok) return;
       state.resultModal.history = mergeCatalogHistory(res.items);
       render();
@@ -1192,6 +1193,34 @@
               <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="result-send">Enviar al cliente</button>
             </div>
           </div>
+        </div>
+      </div>`;
+  }
+
+  function renderHistModalHtml() {
+    const hm = state.histModal;
+    const list = (hm.history || []).slice(0, 60);
+    const rows = list.map(function (h) {
+      const replied = /RESPOND/i.test(String(h.estatus || ''));
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #EFECE6;">
+          <div style="min-width:0;flex:1;">
+            <strong style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.nombre || h.id)}</strong>
+            <span style="color:var(--cc-muted);display:block;overflow-wrap:anywhere;">${escapeHtml([fmtHistDate(h.fecha), h.tipo, h.productos ? (h.productos + ' productos') : '', h.plantilla, h.cliente ? ('Cliente: ' + h.cliente) : ''].filter(Boolean).join(' · '))}</span>
+            ${replied ? `<span style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.respuesta || 'Respondió')}</span>` : ''}
+          </div>
+          <span class="ccat-mini-chip ${replied ? 'is-on' : ''}">${replied ? 'Respondió' : 'Sin respuesta'}</span>
+          ${h.url ? `<button type="button" class="ccat-btn" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}">Copiar</button>` : ''}
+        </div>`;
+    }).join('');
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-hist">
+        <div class="ccat-modal" style="max-width:480px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <strong class="ccat-title-sz">Historial</strong>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-hist" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:10px 12px;max-height:70vh;overflow-y:auto;">${rows || '<div style="text-align:center;color:var(--cc-muted);padding:12px;">Sin catálogos.</div>'}</div>
         </div>
       </div>`;
   }
@@ -2140,6 +2169,7 @@
       <header class="ccat-topbar ccat-no-print">
         <div class="ccat-topbar-left"></div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="ccat-btn" data-ccat-action="open-hist">Historial</button>
           <button type="button" class="ccat-btn" data-ccat-action="reset-filters">↺ Limpiar filtros</button>
           <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-module">← Volver</button>
         </div>
@@ -2693,6 +2723,7 @@
   }
 
   function renderModalsOverlayHtml(included) {
+    if (state.histModal) return renderHistModalHtml();
     if (state.resultModal) return renderResultModalHtml();
     // 1) Zoom HD de foto
     if (state.zoomModal) {
@@ -3451,6 +3482,29 @@
       render();
       return;
     }
+    if (act === 'open-hist') {
+      state.histModal = { history: mergeCatalogHistory([]) };
+      render();
+      if (_ctx && typeof _ctx.catalogApi === 'function') {
+        _ctx.catalogApi('list', { mine: true }).then(function (res) {
+          if (!state.histModal || !res || !res.ok) return;
+          state.histModal.history = mergeCatalogHistory(res.items);
+          render();
+        }).catch(function () {});
+      }
+      return;
+    }
+    if (act === 'close-hist') {
+      state.histModal = null;
+      render();
+      return;
+    }
+    if (act === 'hist-copy') {
+      const hid3 = el.getAttribute('data-id');
+      const h3 = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid3; });
+      if (h3 && h3.url) copyTextSafe(h3.url, '🔗 URL copiada');
+      return;
+    }
     if (act === 'close-result') {
       state.resultModal = null;
       render();
@@ -3632,6 +3686,22 @@
     }
   }
 
+  function resetAllFiltersForPicks() {
+    state.searchTerms = [];
+    state.liveSearchDraft = '';
+    state.fabricQuery = '';
+    state.selectedFabrics = [];
+    state.woodToneQuery = '';
+    state.selectedWoodsAndTones = [];
+    state.availabilityFilter = 'all';
+    state.minStockQty = 1;
+    state.activeMainCat = 'ALL';
+    state.selectedSubs = [];
+    state.descQuery = '';
+    state.selectedDescTraits = [];
+    state.excludedIds = {};
+  }
+
   const CreataCrearCatalogoModule = {
     mount: function (rootEl, ctx) {
       if (!rootEl) return;
@@ -3640,7 +3710,17 @@
       loadSavedPrefs();
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
+      const picked = (typeof _ctx.consumeCatalogPicks === 'function') ? _ctx.consumeCatalogPicks() : [];
+      if (picked && picked.length) {
+        const pset = {};
+        picked.forEach(function (k) { pset[String(k).toUpperCase()] = true; });
+        resetAllFiltersForPicks();
+        state.allItems.forEach(function (it) {
+          if (!pset[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
+        });
+      }
       state.step = 'questions';
+      state.histModal = null;
       state.resultModal = null;
       state.zoomModal = null;
       state.templatePreviewId = '';
@@ -3673,12 +3753,13 @@
       if (!_mountedRoot) return 0;
       let w = 1; // Módulo abierto
       if (state.step === 'generated') w += 1;
-      if (state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) w += 1;
+      if (state.histModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) w += 1;
       return w;
     },
     handleBackAction: function () {
       if (!_mountedRoot) return { handled: false };
-      if (state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) {
+      if (state.histModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) {
+        state.histModal = null;
         state.resultModal = null;
         state.zoomModal = null;
         state.templatePreviewId = '';

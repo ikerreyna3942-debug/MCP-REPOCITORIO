@@ -30,7 +30,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="./creata-modules.css?v=13">
-    <link rel="stylesheet" href="./inventario-ui.css?v=39">
+    <link rel="stylesheet" href="./inventario-ui.css?v=40">
 </head>
 <body>
 
@@ -287,12 +287,20 @@
                             Quitar
                         </button>
                     </div>
-                    <button type="button" id="detOutOfStockRequestBtn" onclick="openOutOfStockRequestModal()"
-                            title="Registrar pieza solicitada por cliente que no está disponible"
-                            aria-label="Solicitar pieza sin stock"
-                            class="hidden inv-det-action-btn inv-det-oos-btn uppercase tracking-wider transition">
-                        Sin stock
-                    </button>
+                     <div class="inline-flex items-center gap-1.5 ml-auto">
+                         <button type="button" id="detCatalogPickBtn" onclick="toggleCurrentDetailCatalogPick()"
+                                 title="Agregar a la selección para un nuevo catálogo"
+                                 aria-label="Agregar al catálogo"
+                                 class="hidden inv-det-action-btn inv-det-oos-btn uppercase tracking-wider transition">
+                             Catálogo
+                         </button>
+                         <button type="button" id="detOutOfStockRequestBtn" onclick="openOutOfStockRequestModal()"
+                                 title="Registrar pieza solicitada por cliente que no está disponible"
+                                 aria-label="Solicitar pieza sin stock"
+                                 class="hidden inv-det-action-btn inv-det-oos-btn uppercase tracking-wider transition">
+                             Sin stock
+                         </button>
+                     </div>
                 </div>
             </div>
 
@@ -1697,8 +1705,8 @@
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
     <script src="./seguimiento-app.js?v=17"></script>
-    <script src="./historial-app.js?v=19"></script>
-    <script src="./crear-catalogo-app.js?v=9"></script>
-    <script src="inventario-app.js?v=126"></script>
+    <script src="./historial-app.js?v=20"></script>
+    <script src="./crear-catalogo-app.js?v=10"></script>
+    <script src="inventario-app.js?v=127"></script>
 </body>
 </html>
