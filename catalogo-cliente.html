@@ -118,6 +118,18 @@
       font-weight: 700;
       cursor: pointer;
     }
+    .cc-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-weight: 700; color: var(--cc-ink-2); }
+    .cc-extra img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; border: 1px solid var(--cc-border); }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    img { max-width: 100%; height: auto; }
+    .cc-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    @media (max-width: 560px) {
+      .cc-header { padding-left: 10px; padding-right: 10px; gap: 6px; }
+      .cc-header-logo { height: 40px; }
+      .cc-wrap { padding: 8px; }
+      .cc-card { padding: 10px; }
+    }
+    @media (min-width: 1500px) { .cc-wrap { max-width: 1400px; } }
     .cc-chip.is-on { background: #E0917A; color: #252C32; border-color: #E0917A; }
     .cc-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 900px) { .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -190,6 +202,7 @@
       </div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="cc-btn" onclick="CCApp.goHome()">Ir a inicio</button>
       <button type="button" class="cc-btn" onclick="window.print()">📄 Descargar PDF</button>
       <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Pedido</button>
     </div>
@@ -360,6 +373,20 @@
         setTimeout(function () { el.classList.remove('on'); }, 2200);
       }
 
+      function renderExtra(it, list) {
+        var parts = [];
+        if (hasField('piePagina')) {
+          var ix = list.indexOf(it);
+          if (ix >= 0) parts.push('<span>' + (ix + 1) + ' / ' + list.length + '</span>');
+        }
+        if (hasField('colorMadera') && has(it.woodColor)) parts.push('<span><strong>Tono:</strong> ' + esc(it.woodColor) + '</span>');
+        if (hasField('desgloseStock') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide') {
+          parts.push('<span>Bodega ' + (Number(it.bodegaQty) || 0) + ' · Piso ' + (Number(it.pisoQty) || 0) + ' · LPPT ' + (Number(it.lpptQty) || 0) + '</span>');
+        }
+        if (hasField('muestra') && it.swatch) parts.push('<img src="' + esc(it.swatch) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">');
+        return parts.length ? ('<div class="cc-extra">' + parts.join('') + '</div>') : '';
+      }
+
       function renderItemActions(it) {
         var q = Number(st.cart[it.sku]) || 0;
         var sim = !!st.similar[it.sku];
@@ -392,7 +419,7 @@
               (hasField('tela') && has(it.fabric) ? '<span>Tela: ' + esc(it.fabric) + '</span>' : '') +
               (hasField('colorTela') && has(it.fabricColor) ? '<span>Color: ' + esc(it.fabricColor) + '</span>' : '') +
               (hasField('madera') && has(it.wood) ? '<span>Madera: ' + esc(it.wood) + '</span>' : '') +
-              '</div>' + renderItemActions(it) + '</div>' +
+              '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>' +
               '<div style="background:#252C32;color:#FFF;border-radius:9px;padding:10px;text-align:center;">' +
               (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
               (qt ? '<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">' + esc(qt) + '</div>' : '') +
@@ -411,7 +438,7 @@
               (hasField('medidas') && has(it.measures) ? '<div><strong>Medidas:</strong> ' + esc(it.measures) + '</div>' : '') +
               (hasField('tela') && has(it.fabric) ? '<div><strong>Tela:</strong> ' + esc(it.fabric) + '</div>' : '') +
               (qt ? '<div><strong>Stock:</strong> ' + esc(qt) + '</div>' : '') +
-              '</div>' + renderItemActions(it) + '</div>';
+              '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>';
             return '<article class="cc-editorial-row">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
           }).join('');
         }
@@ -425,7 +452,7 @@
             '<th class="cc-no-print">Acciones</th></tr></thead><tbody>' +
             list.map(function (it) {
               return '<tr><td><img src="' + esc(it.image) + '" alt="" style="width:44px;height:44px;object-fit:contain;"></td>' +
-                '<td style="font-weight:800;">' + esc(it.name) + '</td>' +
+                '<td style="font-weight:800;">' + esc(it.name) + renderExtra(it, list) + '</td>' +
                 (hasField('medidas') ? '<td>' + esc(has(it.measures) ? it.measures : '') + '</td>' : '') +
                 (hasField('tela') ? '<td>' + esc([it.fabric, it.fabricColor].filter(has).join(' · ')) + '</td>' : '') +
                 (hasField('cantidad') && hasLinkOpt('showStock') ? '<td style="font-weight:800;">' + esc(fmtQty(it.qty) || '') + '</td>' : '') +
@@ -451,7 +478,7 @@
                   (hasField('colorTela') && has(it.fabricColor) ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Color</div><strong>' + esc(it.fabricColor) + '</strong></div>' : '') +
                 '</div>' +
               '</div>' +
-              renderItemActions(it) +
+              renderExtra(it, list) + renderItemActions(it) +
             '</div></article>';
         }).join('') + '</div>';
       }
@@ -641,6 +668,12 @@
           var el = document.getElementById('ccSearchInp');
           if (el) { el.focus(); try { el.setSelectionRange(v.length, v.length); } catch (e) {} }
         },
+        goHome: function () {
+          st.catFilter = 'all';
+          st.query = '';
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
         zoom: function (sku) {
           var it = st.items.find(function (x) { return x.sku === sku; });
           if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); }
@@ -711,7 +744,8 @@
               bodegaQty: Number(arr[12]) || 0,
               pisoQty: Number(arr[13]) || 0,
               lpptQty: Number(arr[14]) || 0,
-              image: resolveImg(arr[15])
+              image: resolveImg(arr[15]),
+              swatch: arr[16] ? resolveImg(arr[16]) : ''
             });
           });
         }

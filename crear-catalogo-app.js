@@ -332,6 +332,13 @@
     clientTitle: '',
     clientNote: '',
     advisorWhatsapp: '',
+    clientMode: 'none', // 'search' | 'create' | 'none' (Sin datos)
+    clientQuery: '',
+    clientResults: [],
+    clientBusy: false,
+    clientMsg: '',
+    clientPhone: '',
+    clientNew: { nombre: '', telefono: '', correo: '' },
     deliveryMode: 'url', // 'url' (Link Interactivo) | 'pdf' (PDF Genérico con 3 hojas iniciales CREATA + inicio en Hoja 4)
     includeIntroLogoPages: true, // 3 hojas iniciales con logotipo CREATA y catálogo en Hoja 4
     templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'tabla'
@@ -899,7 +906,8 @@
         it.bodegaQty,
         it.pisoQty,
         it.lpptQty,
-        it.image === PLACEHOLDER_SVG ? '' : it.image
+        it.image === PLACEHOLDER_SVG ? '' : it.image,
+        (state.fields.muestra && it.swatchImage && !/^data:/i.test(String(it.swatchImage))) ? it.swatchImage : ''
       ];
     });
     const payload = {
@@ -907,7 +915,7 @@
       dn: state.docName || 'Catálogo de productos CREATA Muebles',
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
-      wa: state.advisorWhatsapp || '',
+      wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
       cid: state.catalogId || '',
       an: String(sess.nombre || '').trim(),
       st: String(sess.erpStore || sess.branchLabel || '').trim(),
@@ -954,6 +962,36 @@
 
   // ---- Historial de catálogos + ventana pequeña de resultado ----
   const CATALOG_HIST_KEY = 'creata_catalogos_hist_v1';
+  (function purgeLegacyCatalogHistoryOnce() {
+    try {
+      const flag = 'creata_catalogos_hist_purged_v2';
+      if (!localStorage.getItem(flag)) {
+        localStorage.removeItem(CATALOG_HIST_KEY);
+        localStorage.setItem(flag, '1');
+      }
+    } catch (e) {}
+  })();
+  function catalogSignature(inc) {
+    const raw = JSON.stringify([
+      (inc || []).map(function (it) { return it.sku; }).sort(), state.templateId, state.deliveryMode, state.docName,
+      state.clientTitle, state.sortMode, state.priceFormat, state.discountPct, state.qtyMode,
+      Object.keys(state.fields).filter(function (k) { return state.fields[k]; }),
+      Object.keys(state.linkOpts).filter(function (k) { return state.linkOpts[k]; }),
+      state.includeIntroLogoPages
+    ]);
+    let h = 5381;
+    for (let i = 0; i < raw.length; i++) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
+    return String(h);
+  }
+  function fmtHistDate(v) {
+    const t = String(v || '');
+    if (!t) return '';
+    if (/GMT|T\d\d:\d\d/.test(t)) {
+      const d = new Date(t);
+      if (!isNaN(d.getTime())) return d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    return t.replace(/^(\d{1,2}\/\d{1,2})\/\d{4}/, '$1').replace(/:\d\d$/, '');
+  }
   function readLocalCatalogHistory() {
     try {
       const arr = JSON.parse(localStorage.getItem(CATALOG_HIST_KEY) || '[]');
@@ -999,13 +1037,21 @@
   function openResultModalForNewCatalog() {
     const inc = getIncludedItems();
     const sess = (_ctx && _ctx.session) ? _ctx.session : {};
+    const sig = catalogSignature(inc);
+    const prev = readLocalCatalogHistory().find(function (h) { return h && h.sig === sig && h.url; });
+    if (prev) {
+      state.catalogId = prev.id;
+      state.resultModal = { tab: '', history: mergeCatalogHistory([]), currentUrl: prev.url };
+      return;
+    }
     state.catalogId = genCatalogId();
     const tipo = state.deliveryMode === 'url' ? 'URL' : 'PDF';
     const url = buildShareableClientCatalogUrl(inc);
     const entry = {
       id: state.catalogId, fecha: new Date().toLocaleString('es-MX'), tipo: tipo,
       nombre: state.docName, cliente: state.clientTitle || '', asesor: String(sess.nombre || ''),
-      productos: inc.length, estatus: 'SIN RESPUESTA', fechaRespuesta: '', url: url
+      productos: inc.length, estatus: 'SIN RESPUESTA', fechaRespuesta: '', url: url,
+      sig: sig, plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || '')
     };
     const local = readLocalCatalogHistory();
     local.unshift(entry);
@@ -1018,6 +1064,94 @@
       }).then(function () { refreshResultHistory(); }).catch(function () {});
     }
   }
+  function renderClientPanelHtml() {
+    const chosen = state.clientTitle
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:6px 9px;border:1px solid var(--cc-border);border-radius:8px;background:#FFFFFF;">
+           <span style="min-width:0;overflow-wrap:anywhere;"><strong>${escapeHtml(state.clientTitle)}</strong>${state.clientPhone ? ' · ' + escapeHtml(state.clientPhone) : ''}</span>
+           <button type="button" class="ccat-btn" data-ccat-action="cli-clear" aria-label="Quitar cliente">✕</button>
+         </div>` : '';
+    if (state.clientMode === 'search') {
+      const rows = (state.clientResults || []).map(function (c, i) {
+        const sub = [c.telefono || c.celular, c.correo].filter(Boolean).join(' · ');
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #EFECE6;">
+            <span style="min-width:0;overflow-wrap:anywhere;"><strong>${escapeHtml(c.nombre || '')}</strong>${sub ? '<br><span style="color:var(--cc-muted);">' + escapeHtml(sub) + '</span>' : ''}</span>
+            <button type="button" class="ccat-btn" data-ccat-action="cli-pick" data-idx="${i}">Elegir</button>
+          </div>`;
+      }).join('');
+      return `
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <input type="search" id="ccatClientSearchInput" class="ccat-input" maxlength="80" placeholder="Nombre, teléfono, correo o No." value="${escapeHtml(state.clientQuery)}">
+          <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="cli-search" ${state.clientBusy ? 'disabled' : ''}>${state.clientBusy ? 'Buscando...' : 'Buscar'}</button>
+        </div>
+        ${state.clientMsg ? `<div style="margin-top:4px;color:var(--cc-muted);">${escapeHtml(state.clientMsg)}</div>` : ''}
+        ${rows ? `<div style="margin-top:4px;max-height:180px;overflow-y:auto;">${rows}</div>` : ''}
+        ${chosen}`;
+    }
+    if (state.clientMode === 'create') {
+      const n = state.clientNew || {};
+      return `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:6px;">
+          <input type="text" id="ccatNewCliNombre" class="ccat-input" maxlength="90" placeholder="Nombre" value="${escapeHtml(n.nombre || '')}">
+          <input type="tel" id="ccatNewCliTelefono" class="ccat-input" maxlength="24" placeholder="Teléfono" value="${escapeHtml(n.telefono || '')}">
+          <input type="email" id="ccatNewCliCorreo" class="ccat-input" maxlength="90" placeholder="Correo" value="${escapeHtml(n.correo || '')}">
+          <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="cli-create" ${state.clientBusy ? 'disabled' : ''}>${state.clientBusy ? 'Guardando...' : 'Guardar cliente'}</button>
+        </div>
+        ${state.clientMsg ? `<div style="margin-top:4px;color:var(--cc-muted);">${escapeHtml(state.clientMsg)}</div>` : ''}
+        ${chosen}`;
+    }
+    return '';
+  }
+
+  function applyChosenClient(c) {
+    state.clientTitle = String((c && (c.nombre || c.nombreCompleto)) || '').trim();
+    state.clientPhone = String((c && (c.celular || c.telefono)) || '').trim();
+    state.clientNote = '';
+    state.clientResults = [];
+    state.clientMsg = '';
+  }
+
+  async function searchCatalogClients() {
+    const q = String(state.clientQuery || '').trim();
+    if (q.length < 2) { state.clientMsg = 'Escribe al menos 2 letras.'; render(); return; }
+    if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Búsqueda no disponible.'; render(); return; }
+    state.clientBusy = true; state.clientMsg = ''; render();
+    try {
+      const res = await _ctx.clientApi('inv_search_erp_clients', { query: q });
+      if (res && res.authRequired) { state.clientMsg = 'Confirma tu sesión para buscar clientes.'; state.clientResults = []; }
+      else if (!res || !res.ok) { state.clientMsg = (res && res.error) || 'S Mueblería no respondió.'; state.clientResults = []; }
+      else {
+        state.clientResults = Array.isArray(res.clients) ? res.clients.slice(0, 15) : [];
+        state.clientMsg = state.clientResults.length ? '' : 'Sin coincidencias.';
+      }
+    } catch (e) { state.clientMsg = 'S Mueblería no respondió.'; state.clientResults = []; }
+    state.clientBusy = false;
+    rerenderPreservingInput('ccatClientSearchInput');
+  }
+
+  async function createCatalogClient() {
+    const n = state.clientNew || {};
+    const nombre = String(n.nombre || '').trim();
+    const telefono = String(n.telefono || '').trim();
+    if (!nombre) { state.clientMsg = 'Ingresa el nombre.'; render(); return; }
+    if (!telefono) { state.clientMsg = 'Ingresa el teléfono.'; render(); return; }
+    if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Registro no disponible.'; render(); return; }
+    state.clientBusy = true; state.clientMsg = ''; render();
+    try {
+      const res = await _ctx.clientApi('inv_create_erp_client', {
+        nombre: nombre, paterno: '', materno: '', telefono: telefono, celular: telefono,
+        correo: String(n.correo || '').trim(), empresa: '', rfc: '', calle: '', colonia: '', cp: '', ciudad: '', estado: ''
+      });
+      if (res && res.ok && res.client) {
+        applyChosenClient(res.client);
+        state.clientNew = { nombre: '', telefono: '', correo: '' };
+      } else {
+        state.clientMsg = (res && res.error) || 'No fue posible registrar al cliente.';
+      }
+    } catch (e) { state.clientMsg = 'No fue posible registrar al cliente.'; }
+    state.clientBusy = false;
+    render();
+  }
+
   function renderResultModalHtml() {
     const rm = state.resultModal;
     const isUrl = state.deliveryMode === 'url';
@@ -1029,7 +1163,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #EFECE6;">
           <div style="min-width:0;flex:1;">
             <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(h.nombre || h.id)}</strong>
-            <span style="color:var(--cc-muted);">${escapeHtml([h.fecha, h.cliente, h.asesor].filter(Boolean).join(' · '))}</span>
+            <span style="color:var(--cc-muted);display:block;overflow-wrap:anywhere;">${escapeHtml([fmtHistDate(h.fecha), h.productos ? (h.productos + ' productos') : '', h.plantilla, h.cliente ? ('Cliente: ' + h.cliente) : '', h.asesor].filter(Boolean).join(' · '))}</span>
           </div>
           ${tab === 'url' ? `<span class="ccat-mini-chip ${replied ? 'is-on' : ''}" title="${escapeHtml(h.fechaRespuesta || '')}">${replied ? 'Respondió' : 'Sin respuesta'}</span>` : ''}
           <button type="button" class="ccat-btn" data-ccat-action="${tab === 'url' ? 'result-hist-copy' : 'result-hist-download'}" data-id="${escapeHtml(h.id)}">${tab === 'url' ? 'Copiar' : 'Descargar'}</button>
@@ -1054,7 +1188,7 @@
                 : `<button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf">Descargar PDF</button>`}
             </div>
             <div style="display:flex;gap:6px;">
-              <input type="tel" id="ccatResultPhone" class="ccat-input" maxlength="24" placeholder="" value="">
+              <input type="tel" id="ccatResultPhone" class="ccat-input" maxlength="24" placeholder="" value="${escapeHtml(String(state.clientPhone || '').replace(/\D+/g, ''))}">
               <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="result-send">Enviar al cliente</button>
             </div>
           </div>
@@ -2187,17 +2321,13 @@
               <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento?</label>
               <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo de productos CREATA Muebles" value="${escapeHtml(state.docName)}">
             </div>
-            <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Cliente o proyecto (opcional)</label>
-              <input type="text" id="ccatClientTitleInput" class="ccat-input" maxlength="90" placeholder="" value="${escapeHtml(state.clientTitle)}">
-            </div>
-            <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Nota / Vigencia (opcional)</label>
-              <input type="text" id="ccatClientNoteInput" class="ccat-input" maxlength="140" placeholder="" value="${escapeHtml(state.clientNote)}">
-            </div>
-            <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">WhatsApp pedidos del Link (opcional)</label>
-              <input type="tel" id="ccatWhatsappInput" class="ccat-input" maxlength="24" placeholder="" value="${escapeHtml(state.advisorWhatsapp)}">
+            <div style="grid-column:1 / -1;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="ccat-sub-btn ${state.clientMode === 'search' ? 'is-on' : ''}" data-ccat-action="cli-mode" data-mode="search">Buscar cliente</button>
+                <button type="button" class="ccat-sub-btn ${state.clientMode === 'create' ? 'is-on' : ''}" data-ccat-action="cli-mode" data-mode="create">Crear cliente</button>
+                <button type="button" class="ccat-sub-btn ${state.clientMode === 'none' ? 'is-on' : ''}" data-ccat-action="cli-mode" data-mode="none">Sin datos</button>
+              </div>
+              ${renderClientPanelHtml()}
             </div>
           </div>
 
@@ -2967,16 +3097,18 @@
         state.docName = val;
         savePrefs();
       });
-      bindInputPreserveFocus('ccatClientTitleInput', function (val) {
-        state.clientTitle = val;
+      bindInputPreserveFocus('ccatClientSearchInput', function (val) {
+        state.clientQuery = val || '';
       });
-      bindInputPreserveFocus('ccatClientNoteInput', function (val) {
-        state.clientNote = val;
-      });
-      bindInputPreserveFocus('ccatWhatsappInput', function (val) {
-        state.advisorWhatsapp = val;
-        savePrefs();
-      });
+      (function () {
+        const si = _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatClientSearchInput') : null;
+        if (si && si.addEventListener) si.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') { ev.preventDefault(); searchCatalogClients(); }
+        });
+      })();
+      bindInputPreserveFocus('ccatNewCliNombre', function (val) { state.clientNew.nombre = val; });
+      bindInputPreserveFocus('ccatNewCliTelefono', function (val) { state.clientNew.telefono = val; });
+      bindInputPreserveFocus('ccatNewCliCorreo', function (val) { state.clientNew.correo = val; });
       bindInputPreserveFocus('ccatDiscountPctInput', function (val) {
         state.discountPct = Math.max(0, Math.min(95, Number(val) || 0));
         if (state.discountPct > 0 && state.priceFormat !== 'descuento') {
@@ -3296,6 +3428,26 @@
         return;
       }
       openResultModalForNewCatalog();
+      render();
+      return;
+    }
+    if (act === 'cli-mode') {
+      state.clientMode = el.getAttribute('data-mode') || 'none';
+      state.clientMsg = '';
+      state.clientResults = [];
+      if (state.clientMode === 'none') { state.clientTitle = ''; state.clientPhone = ''; state.clientNote = ''; }
+      render();
+      return;
+    }
+    if (act === 'cli-search') { searchCatalogClients(); return; }
+    if (act === 'cli-create') { createCatalogClient(); return; }
+    if (act === 'cli-pick') {
+      const c = (state.clientResults || [])[Number(el.getAttribute('data-idx'))];
+      if (c) { applyChosenClient(c); render(); }
+      return;
+    }
+    if (act === 'cli-clear') {
+      state.clientTitle = ''; state.clientPhone = ''; state.clientNote = '';
       render();
       return;
     }

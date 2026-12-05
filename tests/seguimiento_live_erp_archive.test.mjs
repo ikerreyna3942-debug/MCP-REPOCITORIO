@@ -492,7 +492,7 @@ test('Static Contracts: 24/7 ERP sync hook in GAS, zero 25-day commercial cycle 
   assert.ok(invHtml.includes('./creata-modules.css?v=13'));
   assert.ok(invHtml.includes('./inventario-ui.css?v=39'));
   assert.ok(invHtml.includes('./seguimiento-app.js?v=17'));
-  assert.ok(invHtml.includes('inventario-app.js?v=125'));
+  assert.ok(invHtml.includes('inventario-app.js?v=126'));
 
   // Mobile Phone App Ergonomics + Apple iPhone/iOS PWA support + Unified Typography
   const invCss = readRepoFile('inventario-ui.css');

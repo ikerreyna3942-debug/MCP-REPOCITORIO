@@ -1309,6 +1309,17 @@
                 });
                 return callInvWebAppPost('inv_catalog_action', body, 15000, true);
             },
+            clientApi: async function (action, payload) {
+                const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
+                const body = Object.assign({}, payload || {}, {
+                    authToken: tok || '',
+                    sheetTab: cleanStr((s && s.sheetTab) || ''),
+                    advisorEmail: cleanStr(activeAdvisorSession && activeAdvisorSession.correo),
+                    erpStore: cleanStr((s && (s.erpStore || s.branchLabel)) || ''),
+                    erpAdvisorId: cleanStr((s && s.erpAdvisorId) || '')
+                });
+                return callInvWebAppPost(action, body, 40000, true);
+            },
             backNavManaged: Boolean(_invBackNav),
             getLiveInventorySnapshot: function () {
                 const map = {};
