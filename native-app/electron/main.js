@@ -48,6 +48,18 @@ function setupTray(iconPath) {
           }
         }
       },
+      {
+        label: '↻ Actualizar última versión',
+        click: () => {
+          if (mainWindow && mainWindow.webContents) {
+            session.fromPartition('persist:creata_app').clearCache().finally(() => {
+              mainWindow.webContents.reloadIgnoringCache();
+              mainWindow.show();
+              mainWindow.focus();
+            });
+          }
+        }
+      },
       { type: 'separator' },
       {
         label: 'Salir por completo',
@@ -135,7 +147,11 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadURL(APP_URL);
+  appSession.clearCache().catch(() => {}).finally(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadURL(APP_URL);
+    }
+  });
 }
 
 app.on('before-quit', () => {

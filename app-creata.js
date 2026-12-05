@@ -900,8 +900,39 @@
         if (activeSession) requestAppNotificationPermission();
     }, { once: true });
 
+    window.forceRefreshCreataApp = function () {
+        const goFresh = () => {
+            try {
+                const base = window.location.href.split('#')[0].split('?')[0];
+                window.location.replace(base + '?r=' + Date.now());
+            } catch (e) {
+                try { window.location.reload(); } catch (e2) {}
+            }
+        };
+        try {
+            if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+                caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(goFresh);
+                return;
+            }
+        } catch (e) {}
+        goFresh();
+    };
+
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
+            const APP4_RELEASE_TAG = '2026-12-05-v13';
+            const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
+            try {
+                const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';
+                if (prevTag !== APP4_RELEASE_TAG) {
+                    localStorage.setItem(APP4_RELEASE_KEY, APP4_RELEASE_TAG);
+                    if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+                        caches.keys().then((keys) => Promise.all(
+                            keys.filter((k) => k.startsWith('creata-app4-shell-')).map((k) => caches.delete(k))
+                        )).catch(() => {});
+                    }
+                }
+            } catch (eRel) {}
             let swReloading = false;
             const hadController = !!navigator.serviceWorker.controller;
             navigator.serviceWorker.addEventListener('controllerchange', () => {

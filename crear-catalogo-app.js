@@ -1211,8 +1211,8 @@
     }
     const msgMatch = raw.match(/Mensaje:\s*([^\n]+)/i);
     const clientComment = msgMatch ? String(msgMatch[1] || '').trim() : '';
-    const cliMatch = raw.match(/Cliente:\s*([^\n]+)/i);
-    const clientName = cliMatch ? String(cliMatch[1] || '').trim() : '';
+    const cliMatch = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|iguales\/similares|$))/i);
+    const clientName = cliMatch ? String(cliMatch[1] || '').trim().replace(/[.:,\s]+$/, '') : '';
     return {
       rawText: raw,
       clientName: clientName,
