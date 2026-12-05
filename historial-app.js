@@ -2855,6 +2855,20 @@
       showToast((res && res.error) || 'No se pudo guardar el cambio en Google Sheets.');
       return;
     }
+    // Verificación real contra la hoja: si el servidor respondió ok pero el valor no quedó, se avisa y se muestra el valor real
+    try {
+      const chk = await callKevinAdminPost('hist_admin_users_list', {}, 25000);
+      if (chk && chk.ok && Array.isArray(chk.users)) {
+        const srv = chk.users.find(function (x) { return x.correo === clone.correo; });
+        const bucket = fieldType === 'perm' ? 'perms' : 'stores';
+        if (srv && srv[bucket] && Boolean(srv[bucket][keyName]) !== nextBool) {
+          state.adminUsers = chk.users;
+          renderAdminUsersTab();
+          showToast('⚠️ El servidor no guardó el cambio en la hoja. Actualiza el Apps Script (nueva versión) e inténtalo de nuevo.');
+          return;
+        }
+      }
+    } catch (eChk) {}
     showToast(`✅ ${clone.nombre}: ${keyName} → ${nextBool ? 'SI' : 'NO'} guardado en Google Sheets`);
   }
 
