@@ -935,6 +935,18 @@ function doGet(e) {
   const reqPin = (e && e.parameter && e.parameter.pin) || '';
   const adminPin = getProp_('ADMIN_PIN');
 
+  if (action === 'inv_catalog_get') {
+    if (!checkRateLimitSilent_('cat_get', 80, 60)) {
+      return jsonResponse_({ ok: false, rateLimited: true, error: 'Demasiadas consultas; intenta en unos segundos.' });
+    }
+    try {
+      const catId = String((e && e.parameter && (e.parameter.id || e.parameter.catalogId)) || '').trim();
+      return jsonResponse_(handleInvCatalogAction_({ subAction: 'get', catalogId: catId }, true));
+    } catch (err) {
+      return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al cargar catálogo.' });
+    }
+  }
+
   if (action === 'init_now') {
     const gate = authorizePrivateTokenOrPin_(e, null, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'get_maint', maxHits: 20, windowSec: 60 });
     if (!gate.ok) return jsonResponse_({ ok: false });
@@ -1411,12 +1423,27 @@ function doPost(e) {
     }
     if (action === 'inv_catalog_action') {
       const catSub = String(body.subAction || '').trim().toLowerCase();
-      if (catSub === 'reply') {
-        if (!checkRateLimitSilent_('cat_reply', 40, 60)) return jsonResponse_(rateLimitErrPayload);
+      if (catSub === 'get' || catSub === 'reply') {
+        const bucket = catSub === 'get' ? 'cat_get' : 'cat_reply';
+        if (!checkRateLimitSilent_(bucket, catSub === 'get' ? 80 : 40, 60)) return jsonResponse_(rateLimitErrPayload);
         try {
           return jsonResponse_(handleInvCatalogAction_(body, true));
         } catch (err) {
-          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar respuesta.' });
+          try {
+            if (typeof registrarEventoHistorial_ === 'function') {
+              registrarEventoHistorial_(getSpreadsheet_(), {
+                clasificacion: 'FALLO DE CÓDIGO',
+                modulo: 'CREAR_CATALOGO',
+                evento: 'CATALOGO_ERROR_' + catSub.toUpperCase(),
+                estado: '❌ ERROR',
+                usuario: String(body.clientName || 'Cliente'),
+                sucursal: '',
+                referencia: String(body.catalogId || body.id || 'CAT'),
+                detalle: (err && err.message) ? err.message : String(err)
+              });
+            }
+          } catch (eLogC) {}
+          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogo.' });
         }
       }
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_cat_act', maxHits: 40, windowSec: 60 });
@@ -1428,6 +1455,20 @@ function doPost(e) {
         if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
         return jsonResponse_(handleInvCatalogAction_(body, false));
       } catch (err) {
+        try {
+          if (typeof registrarEventoHistorial_ === 'function') {
+            registrarEventoHistorial_(getSpreadsheet_(), {
+              clasificacion: 'FALLO DE CÓDIGO',
+              modulo: 'CREAR_CATALOGO',
+              evento: 'CATALOGO_ERROR_' + (catSub ? catSub.toUpperCase() : 'POST'),
+              estado: '❌ ERROR',
+              usuario: String(body.advisorEmail || 'Asesor'),
+              sucursal: String(body.erpStore || ''),
+              referencia: String(body.catalogId || 'CAT'),
+              detalle: (err && err.message) ? err.message : String(err)
+            });
+          }
+        } catch (eLogC2) {}
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
       }
     }
@@ -18184,7 +18225,8 @@ function handleInvRegisterInitialQuestion_(body) {
 const TAB_CATALOGOS_CREADOS_ = 'CATALOGOS_CREADOS';
 const CATALOGOS_CREADOS_HEADERS_ = [
   'FECHA_HORA', 'ID_CATALOGO', 'TIPO', 'NOMBRE_DOCUMENTO', 'CLIENTE_PROYECTO', 'ASESOR', 'CORREO_ASESOR',
-  'TIENDA_SUCURSAL', 'WHATSAPP_ASESOR', 'PRODUCTOS', 'ESTATUS_CLIENTE', 'FECHA_RESPUESTA', 'RESPUESTA_CLIENTE', 'URL_CATALOGO'
+  'TIENDA_SUCURSAL', 'WHATSAPP_ASESOR', 'PRODUCTOS', 'ESTATUS_CLIENTE', 'FECHA_RESPUESTA', 'RESPUESTA_CLIENTE', 'URL_CATALOGO',
+  'PAYLOAD_JSON'
 ];
 
 function ensureCatalogosCreadosSheet_(ss) {
@@ -18205,6 +18247,11 @@ function ensureCatalogosCreadosSheet_(ss) {
       sh.getRange(2, 1, 1, n).setFontWeight('bold').setBackground('#A38251').setFontColor('#FFFFFF').setHorizontalAlignment('center');
       sh.setFrozenRows(2);
     } catch (eFmt) {}
+  } else {
+    try {
+      const hCell = String(sh.getRange(2, n).getValue() || '').trim();
+      if (!hCell) sh.getRange(2, n).setValue(CATALOGOS_CREADOS_HEADERS_[n - 1]);
+    } catch (eHdr) {}
   }
   return sh;
 }
@@ -18214,6 +18261,39 @@ function handleInvCatalogAction_(body, isPublicReply) {
   const sub = String(b.subAction || '').trim().toLowerCase();
   const ss = getSpreadsheet_();
   const n = CATALOGOS_CREADOS_HEADERS_.length;
+
+  if (sub === 'get') {
+    const catId = String(b.catalogId || b.id || '').trim();
+    if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
+    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+    if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
+    const lastCol = Math.max(n, sh.getLastColumn ? sh.getLastColumn() : n);
+    const rows = sh.getRange(3, 1, sh.getLastRow() - 2, Math.min(lastCol, n)).getValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (String(rows[i][1] || '').trim() === catId) {
+        const rawPayload = String(rows[i][14] || '').trim();
+        let parsed = null;
+        if (rawPayload && rawPayload.charAt(0) === '{') {
+          try { parsed = JSON.parse(rawPayload); } catch (eP) { parsed = null; }
+        }
+        return {
+          ok: true,
+          catalogId: catId,
+          payload: parsed,
+          meta: {
+            fecha: (rows[i][0] instanceof Date) ? Utilities.formatDate(rows[i][0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(rows[i][0] || ''),
+            tipo: String(rows[i][2] || 'URL'),
+            nombre: String(rows[i][3] || ''),
+            cliente: String(rows[i][4] || ''),
+            asesor: String(rows[i][5] || ''),
+            estatus: String(rows[i][10] || ''),
+            url: String(rows[i][13] || '')
+          }
+        };
+      }
+    }
+    return { ok: false, error: 'Catálogo no encontrado.' };
+  }
 
   if (sub === 'reply') {
     const catId = String(b.catalogId || '').trim();
@@ -18233,6 +18313,20 @@ function handleInvCatalogAction_(body, isPublicReply) {
       formatCancunNow_(),
       escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
     ]]);
+    try {
+      if (typeof registrarEventoHistorial_ === 'function') {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: 'CREAR_CATALOGO',
+          evento: 'CATALOGO_RESPUESTA_CLIENTE',
+          estado: 'RESPONDIÓ',
+          usuario: clientName || 'Cliente',
+          sucursal: '',
+          referencia: catId,
+          detalle: detail.slice(0, 260)
+        });
+      }
+    } catch (eHistRep) {}
     return { ok: true, rowNum: rowNum };
   }
 
@@ -18248,7 +18342,8 @@ function handleInvCatalogAction_(body, isPublicReply) {
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
     if (sh && sh.getLastRow() >= 3) {
-      const rows = sh.getRange(3, 1, sh.getLastRow() - 2, n).getValues();
+      const readCols = Math.min(sh.getLastColumn ? Math.max(14, sh.getLastColumn()) : n, n);
+      const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
       for (let i = rows.length - 1; i >= 0 && out.length < 60; i--) {
         const r = rows[i];
         if ((!advisor.isAdmin || b.mine === true) && String(r[6] || '').toLowerCase() !== advisorEmail) continue;
@@ -18276,19 +18371,39 @@ function handleInvCatalogAction_(body, isPublicReply) {
       const nextRow = Math.max(3, sh.getLastRow() + 1);
       if (sh.getMaxRows && sh.getMaxRows() < nextRow && typeof sh.insertRowAfter === 'function') sh.insertRowAfter(sh.getMaxRows());
       const url = String(b.url || '').slice(0, 45000);
+      const payloadJson = String(b.payloadJson || '').slice(0, 48000);
+      const docNameClean = sanitizeOverrideTextCell_(String(b.docName || ''), 120);
+      const clientClean = sanitizeOverrideTextCell_(String(b.clientTitle || ''), 120);
+      const advisorNameClean = sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario'), 100);
+      const countNum = Math.max(0, Number(b.count) || 0);
       sh.getRange(nextRow, 1, 1, n).setValues([[
         formatCancunNow_(), catId, tipo,
-        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.docName || ''), 120)),
-        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.clientTitle || ''), 120)),
-        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario'), 100)),
+        escapeSheetPlainText_(docNameClean),
+        escapeSheetPlainText_(clientClean),
+        escapeSheetPlainText_(advisorNameClean),
         escapeSheetPlainText_(advisorEmail),
         escapeSheetPlainText_(sanitizeOverrideTextCell_(storeRaw || 'SIN ASIGNAR', 80)),
         escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.whatsapp || ''), 24)),
-        Math.max(0, Number(b.count) || 0),
+        countNum,
         'SIN RESPUESTA', '', '',
-        /^https:\/\//i.test(url) ? url : ''
+        /^https:\/\//i.test(url) ? url : '',
+        payloadJson
       ]]);
       SpreadsheetApp.flush();
+      try {
+        if (typeof registrarEventoHistorial_ === 'function') {
+          registrarEventoHistorial_(ss, {
+            clasificacion: 'MOVIMIENTO',
+            modulo: 'CREAR_CATALOGO',
+            evento: 'CATALOGO_CREADO',
+            estado: tipo,
+            usuario: advisorNameClean,
+            sucursal: storeRaw || 'SIN ASIGNAR',
+            referencia: catId,
+            detalle: [tipo, docNameClean || 'Catálogo', clientClean ? ('Cliente: ' + clientClean) : '', countNum + ' productos'].filter(Boolean).join(' · ')
+          });
+        }
+      } catch (eHistCat) {}
       return { ok: true, catalogId: catId, rowNum: nextRow };
     } finally {
       try { lockState.lock.releaseLock(); } catch (eRel) {}

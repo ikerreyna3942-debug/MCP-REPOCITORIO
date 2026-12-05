@@ -162,6 +162,7 @@
   function resolveToastColors(kind) {
     if (kind === 'error') return { border: '#DC2626', title: '#991B1B' };
     if (kind === 'seguimiento') return { border: '#2563EB', title: '#1E40AF' };
+    if (kind === 'catalog') return { border: '#A38251', title: '#7A5C32' };
     if (kind === 'presence_on') return { border: '#059669', title: '#065F46' };
     if (kind === 'presence_off') return { border: '#64748B', title: '#334155' };
     return { border: '#10B981', title: '#065F46' };
@@ -256,6 +257,28 @@
     const body = [client, store, advisor, total].filter(Boolean).join(' · ');
     if (d.showToast !== false) {
       showInAppToast({ kind: 'quote', title: title, body: body });
+    }
+    dispatchSystemNotification(title, body, sig);
+  }
+
+  function notifyCatalogCreated(info) {
+    if (!readExclusiveKevinSession()) return;
+    const d = info || {};
+    const catId = cleanStr(d.catalogId || d.id || d.ref) || ('CAT-' + Date.now());
+    const tipo = cleanStr(d.tipo).toUpperCase() === 'PDF' ? 'PDF' : (cleanStr(d.tipo).toUpperCase() || 'URL');
+    const docName = cleanStr(d.docName || d.nombre) || 'Catálogo';
+    const client = cleanStr(d.clientName || d.cliente);
+    const store = cleanStr(d.erpStore || d.sucursal);
+    const advisor = cleanStr(d.advisorName || d.user).split('|')[0].trim();
+    const countTxt = Number(d.count) > 0 ? (Number(d.count) + ' productos') : '';
+    const detail = cleanStr(d.detail);
+    const sig = 'CAT|' + catId;
+    if (!markAlertSeen(sig)) return;
+
+    const title = '📘 Nuevo Catálogo ' + catId + ' (' + tipo + ')';
+    const body = detail || [docName, client ? ('Cliente: ' + client) : '', store, advisor, countTxt].filter(Boolean).join(' · ');
+    if (d.showToast !== false) {
+      showInAppToast({ kind: 'catalog', title: title, body: body });
     }
     dispatchSystemNotification(title, body, sig);
   }
@@ -468,6 +491,9 @@
         if (ref && /COTIZACI[ÓO]N CREADA|NUEVA_COTIZACION/i.test(ev)) {
           markAlertSeen('QUOTE|' + ref);
         }
+        if (ref && /CAT[ÁA]LOGO[_ ]CREADO/i.test(ev)) {
+          markAlertSeen('CAT|' + ref);
+        }
         continue;
       }
       if (!markAlertSeen(rowSig)) continue;
@@ -484,6 +510,14 @@
         if (typeof global.refreshMyLiveQuotesThrottled === 'function') {
           try { global.refreshMyLiveQuotesThrottled(true); } catch (eQ) {}
         }
+      } else if (/CAT[ÁA]LOGO[_ ]CREADO/i.test(ev) || (modUp === 'CREAR_CATALOGO' && evUp === 'CATALOGO_CREADO')) {
+        notifyCatalogCreated({
+          catalogId: ref || ts,
+          tipo: st || 'URL',
+          advisorName: usr,
+          erpStore: suc,
+          detail: [det, usr, suc].filter(Boolean).join(' · ')
+        });
       } else if (
         clas === 'MOVIMIENTO' &&
         (modUp === 'SEGUIMIENTO_COTIZACIONES' || /^SEG_(?:WHATSAPP|TELEFONO|EMAIL|CIERRE)$/i.test(evUp))
@@ -545,8 +579,8 @@
     } catch (e) {}
     const title = '🔔 Alertas en vivo activas';
     const body = (perm === 'granted')
-      ? 'Recibirás avisos de cotizaciones, seguimiento, conexiones/desconexiones y fallas críticas.'
-      : 'Avisos en pantalla activos para cotizaciones, seguimiento, conexiones y fallas críticas.';
+      ? 'Recibirás avisos de cotizaciones, catálogos, seguimiento, conexiones y fallas críticas.'
+      : 'Avisos en pantalla activos para cotizaciones, catálogos, seguimiento, conexiones y fallas críticas.';
     showInAppToast({ kind: 'quote', title: title, body: body });
     if (perm === 'granted') {
       dispatchSystemNotification(title, body, 'creata-alert-test-' + Date.now());
@@ -571,6 +605,7 @@
   global.CreataLiveAlerts = {
     __unifiedV2: true,
     notifyQuoteCreated: notifyQuoteCreated,
+    notifyCatalogCreated: notifyCatalogCreated,
     notifySeguimientoEvent: notifySeguimientoEvent,
     notifyPresenceTransition: notifyPresenceTransition,
     notifyFailure: notifyFailure,

@@ -303,12 +303,27 @@ function doPost(e) {
     }
     if (action === 'inv_catalog_action' && typeof handleInvCatalogAction_ === 'function') {
       var catSub = String(body.subAction || '').trim().toLowerCase();
-      if (catSub === 'reply') {
-        if (!checkRateLimitSilent_('cat_reply', 40, 60)) return jsonResponse_(rateLimitErrPayload);
+      if (catSub === 'get' || catSub === 'reply') {
+        var catBucket = catSub === 'get' ? 'cat_get' : 'cat_reply';
+        if (!checkRateLimitSilent_(catBucket, catSub === 'get' ? 80 : 40, 60)) return jsonResponse_(rateLimitErrPayload);
         try {
           return jsonResponse_(handleInvCatalogAction_(body, true));
         } catch (err) {
-          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar respuesta.' });
+          try {
+            if (typeof registrarEventoHistorial_ === 'function') {
+              registrarEventoHistorial_(getSpreadsheet_(), {
+                clasificacion: 'FALLO DE CÓDIGO',
+                modulo: 'CREAR_CATALOGO',
+                evento: 'CATALOGO_ERROR_' + catSub.toUpperCase(),
+                estado: '❌ ERROR',
+                usuario: String(body.clientName || 'Cliente'),
+                sucursal: '',
+                referencia: String(body.catalogId || body.id || 'CAT'),
+                detalle: (err && err.message) ? err.message : String(err)
+              });
+            }
+          } catch (eLogP) {}
+          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogo.' });
         }
       }
       var gateCat = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_cat_act', maxHits: 40, windowSec: 60 });
@@ -320,6 +335,20 @@ function doPost(e) {
         if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
         return jsonResponse_(handleInvCatalogAction_(body, false));
       } catch (err) {
+        try {
+          if (typeof registrarEventoHistorial_ === 'function') {
+            registrarEventoHistorial_(getSpreadsheet_(), {
+              clasificacion: 'FALLO DE CÓDIGO',
+              modulo: 'CREAR_CATALOGO',
+              evento: 'CATALOGO_ERROR_' + (catSub ? catSub.toUpperCase() : 'POST'),
+              estado: '❌ ERROR',
+              usuario: String(body.advisorEmail || 'Asesor'),
+              sucursal: String(body.erpStore || ''),
+              referencia: String(body.catalogId || 'CAT'),
+              detalle: (err && err.message) ? err.message : String(err)
+            });
+          }
+        } catch (eLogP2) {}
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
       }
     }

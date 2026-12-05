@@ -291,25 +291,27 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     onBackStatePush: () => {}
   });
 
-  // 1) Duplicate logo removed from topbar
+  // 1) Duplicate logo removed from topbar & Inicio button present
   const topbarMatch = rootEl.innerHTML.match(/<header class="ccat-topbar[\s\S]*?<\/header>/);
   assert.ok(topbarMatch, 'Topbar must render');
   assert.ok(!/CREATA MUEBLES|<img[^>]*logo/i.test(topbarMatch[0]), 'Topbar must NOT repeat the CREATA logo');
+  assert.match(topbarMatch[0], /Inicio/, 'Topbar must include Inicio button');
 
-  // 2) "Filtros básicos" with 4 searches
-  assert.match(rootEl.innerHTML, /Filtros básicos/);
-  assert.match(rootEl.innerHTML, /1\. Búsqueda general/);
-  assert.match(rootEl.innerHTML, /2\. Todas las telas/);
-  assert.match(rootEl.innerHTML, /3\. Acabados de maderas y tonos/);
-  assert.match(rootEl.innerHTML, /4\. Por stock y ubicación/);
-
-  // 3) "1. Búsqueda por categoría" + expanded categories
-  assert.match(rootEl.innerHTML, /1\. Búsqueda por categoría/);
+  // 2) Unified filters bar (single search + dropdowns + collapsible Características drawer)
+  assert.match(rootEl.innerHTML, /Filtros unificados y selección de productos/);
+  assert.match(rootEl.innerHTML, /id="ccatMainCatSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatSubCatSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatFabricSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatWoodSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatStockLocSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatMinStockSelect"/);
   assert.match(rootEl.innerHTML, /EXTERIOR Y DECORACIÓN/);
   assert.match(rootEl.innerHTML, /TAPETES &amp; ALFOMBRAS/);
 
-  // 4) "2. Descripción" with mined traits (Redonda, Cristal, 4 Patas, Set de 2, Sala Der, Marfil)
-  assert.match(rootEl.innerHTML, /2\. Descripción/);
+  // Expand Características drawer -> mined traits appear
+  const drawerBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'toggle-filters-drawer');
+  assert.ok(drawerBtn, 'Características toggle button must exist');
+  drawerBtn.listeners.click[0]();
   assert.match(rootEl.innerHTML, /Redonda \/ Circular/);
   assert.match(rootEl.innerHTML, /Cristal \/ Vidrio/);
   assert.match(rootEl.innerHTML, /4 Patas/);
@@ -317,7 +319,14 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   assert.match(rootEl.innerHTML, /Sala Der \/ Derecha/);
   assert.match(rootEl.innerHTML, /Marfil \/ Ivory/);
 
-  // 5) "3. Configuración del catálogo" + 4 templates with visual reference images
+  // 3) Partidas (like Cotización) + optional client section
+  assert.match(rootEl.innerHTML, /Partidas del catálogo/);
+  assert.match(rootEl.innerHTML, /opcional — no obligatorio/);
+  const incBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'partida-inc');
+  assert.ok(incBtn, 'Partida quantity + button must exist');
+  incBtn.listeners.click[0]();
+
+  // 4) "3. Configuración del catálogo" + 4 templates with visual reference images
   assert.match(rootEl.innerHTML, /3\. Configuración del catálogo/);
   assert.match(rootEl.innerHTML, /¿Cómo quieres que se llame el documento\?/);
   assert.match(rootEl.innerHTML, /1\. Recuadro \(3 columnas\)/);
@@ -326,37 +335,45 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   assert.match(rootEl.innerHTML, /4\. Tabla Comparativa/);
   assert.match(rootEl.innerHTML, /ccat-tpl-ref-stage/, 'Each template must display a visual reference preview');
 
-  // 6) Section 4: Deselect all / Select all photos buttons work
+  // 5) Select all / Deselect all partidas work
   const excludeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'exclude-all');
-  assert.ok(excludeAllBtn, 'Deselect all photos button must exist');
+  assert.ok(excludeAllBtn, 'Deselect all button must exist');
   excludeAllBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().includedCount, 0, 'exclude-all must deselect all matching photos');
+  assert.equal(mod.getStateSnapshot().includedCount, 0, 'exclude-all must clear all partidas');
 
   const includeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all');
-  assert.ok(includeAllBtn, 'Select all photos button must exist');
+  assert.ok(includeAllBtn, 'Select all button must exist');
   includeAllBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().includedCount, 2, 'include-all must re-select all matching photos');
+  assert.equal(mod.getStateSnapshot().includedCount, 2, 'include-all must re-select all matching partidas');
 
-  // 7) Generate Catalog -> Step 2 (PDF mode renders 3 initial CREATA logo sheets + starts catalog on Hoja 4)
+  // 6) Generate Catalog (PDF mode -> ONLY PDF options: Descargar PDF, Enviar PDF, Ir al inicio; NO Copiar link)
   const genBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2');
   assert.ok(genBtn, 'Bottom Generar Catálogo button must exist');
   genBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().step, 'questions', 'No second screen: Generar abre solo una ventana pequeña');
-  assert.equal(mod.getStateSnapshot().resultModalOpen, true, 'Generar must open the small result modal');
-  for (const label of ['Ver PDF', 'Ver URL', 'Descargar PDF', 'Enviar al cliente']) {
-    assert.ok(rootEl.innerHTML.includes(label), 'Result modal must include ' + label);
-  }
+  assert.equal(mod.getStateSnapshot().resultModalOpen, true, 'Generar must open result modal');
+  assert.ok(rootEl.innerHTML.includes('Descargar PDF'), 'PDF result modal must include Descargar PDF');
+  assert.ok(rootEl.innerHTML.includes('Enviar PDF'), 'PDF result modal must include Enviar PDF');
+  assert.ok(rootEl.innerHTML.includes('Ir al inicio'), 'Result modal must include Ir al inicio button');
+  assert.ok(!rootEl.innerHTML.includes('Copiar link'), 'PDF result modal must NOT show Copiar link');
 
+  // Strictly non-interactive PDF: logo + product info + quantity only (no buttons/links/interactive elements)
   const pdfDoc = mod.buildPrintablePdfHtml();
   assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 3, 'Printable PDF must output 3 intro logo sheets before Hoja 4');
   assert.ok(pdfDoc.includes(fakeLogoB64), 'Printable PDF intro sheets must embed official CREATA logo');
-  assert.match(pdfDoc, /Hoja 4 · 2 productos/);
-  assert.match(pdfDoc, /3 PZAS/, 'cap3 quantity cap must cap 6 pieces to 3 PZAS');
-  assert.ok(!/MILANO-RED-02 ·|Mi pedido|Copiar/.test(pdfDoc), 'No SKU/category line, Mi pedido or Copiar in templates');
+  assert.match(pdfDoc, /Hoja 4 · 2 partidas · Cantidad total: 3/);
+  assert.match(pdfDoc, /Cantidad: 2/, 'PDF must display partida quantity');
+  assert.ok(!/<button|Comprar|Productos iguales|Catálogo Interactivo|MILANO-RED-02 ·/.test(pdfDoc), 'PDF must be strictly non-interactive');
 
-  // Close the small modal and check all 4 templates render through the printable document
+  // Close result modal and click Generate AGAIN -> must trigger security duplicate warning!
   dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-result').listeners.click[0]();
   assert.equal(mod.getStateSnapshot().resultModalOpen, false);
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, true, 'Regenerating same catalog must open security warning modal');
+  assert.match(rootEl.innerHTML, /Aviso de seguridad/);
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-dup-confirm').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, false);
+
+  // Check all 4 templates render through the printable document
   for (const [tplId, expectedMarker] of [
     ['lista', 'ccat-dossier-row'],
     ['editorial', 'ccat-editorial-row'],
@@ -372,16 +389,10 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     assert.ok(mod.buildPrintablePdfHtml().includes(expectedMarker), `Template ${tplId} must render ${expectedMarker}`);
   }
 
-  // Verify shareable Link URL points to catalogo-cliente.html#c=... and decodes back cleanly
+  // 7) Verify short clean shareable URL (?id=CAT-YYYYMMDD-NNNN — NO long base64 #c=...!)
   const shareUrl = mod.buildShareUrl();
-  assert.match(shareUrl, /catalogo-cliente\.html#c=/);
-  const encodedPart = shareUrl.split('#c=')[1];
-  const b64 = encodedPart.replace(/-/g, '+').replace(/_/g, '/');
-  const decodedPayload = JSON.parse(decodeURIComponent(
-    Buffer.from(b64, 'base64').toString('binary').split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
-  ));
-  assert.equal(decodedPayload.dn, 'Catálogo Residencial Cancún');
-  assert.deepEqual(decodedPayload.s, ['MILANO-RED-02', 'ARIA-DER-01']);
+  assert.match(shareUrl, /catalogo-cliente\.html\?id=CAT-\d{8}-\d{4}$/, 'Share URL must be short and clean with ?id=CAT-...');
+  assert.ok(!shareUrl.includes('#c=') && shareUrl.length < 120, 'Share URL must not expose long base64 payload');
 
   const backRoot = mod.handleBackAction();
   assert.equal(backRoot.handled, true);
@@ -552,7 +563,7 @@ test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía
   const src = readRepo('src/inventario/07-auth-presence-fab-and-modules.js');
   assert.match(src, /if \(!imgUrl \|\| \/\^data:image/, 'getCatalogBuilderItems debe omitir items sin foto');
   assert.doesNotMatch(app, /\|\| PLACEHOLDER_SVG;\s*\n\s*const sw/, 'normalizeBuilderItems no debe usar placeholder');
-  for (const id of ['ccatFreeSearchInput','ccatFabricSearchInput','ccatWoodSearchInput','ccatDescSearchInput']) {
+  for (const id of ['ccatFreeSearchInput','ccatDescSearchInput']) {
     assert.match(app, new RegExp('id="' + id + '"[^>]*placeholder=""'), id + ' sin texto interno');
   }
   assert.doesNotMatch(app, /font-size:\s*16px;\s*\n\s*\}\s*\n\s*\}\s*\n\s*@media print/);
@@ -573,4 +584,88 @@ test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, 
   }
   assert.match(readRepo('AppsScript_Creata_Drive_Sheets.gs'), /CATALOGOS_CREADOS/);
   assert.match(readRepo('inventario.html'), /id="settingsCatDocPrefixInput"/);
+});
+
+test('Catálogo V3 upgrades: Kevin live alerts (new catalog + errors), short URL backend payload storage (doGet inv_catalog_get), and client reply parsing/quote/responder', () => {
+  const alertsSrc = readRepo('creata-live-alerts.js');
+  const gsSrc = readRepo('AppsScript_Creata_Drive_Sheets.gs');
+  const cliHtml = readRepo('catalogo-cliente.html');
+  const histSrc = readRepo('historial-app.js');
+
+  // 1) Live alerts for Kevin on new catalog creation & catalog errors
+  assert.match(alertsSrc, /function notifyCatalogCreated\(/, 'creata-live-alerts.js must define notifyCatalogCreated');
+  assert.match(alertsSrc, /CATALOGO_CREADO/, 'creata-live-alerts.js must listen for CATALOGO_CREADO in HISTORIAL');
+  assert.match(gsSrc, /evento:\s*'CATALOGO_CREADO'/, 'Apps Script must log CATALOGO_CREADO in HISTORIAL');
+  assert.match(gsSrc, /CATALOGO_ERROR_/, 'Apps Script must log FALLO DE CÓDIGO on catalog errors');
+
+  // 2) Short URL backend storage + public doGet inv_catalog_get + client viewer loader
+  assert.match(gsSrc, /'PAYLOAD_JSON'/, 'CATALOGOS_CREADOS must include PAYLOAD_JSON column');
+  assert.match(gsSrc, /action === 'inv_catalog_get'/, 'doGet must expose public inv_catalog_get');
+  assert.match(cliHtml, /extractShortCatalogIdFromUrl/, 'catalogo-cliente.html must resolve short ?id=CAT-... URLs');
+  assert.match(cliHtml, /inv_catalog_get/, 'catalogo-cliente.html must fetch payload by short ID');
+
+  // 3) Historial Catálogos tab exposes Crear cotización (with discount locks) + Responder
+  assert.match(histSrc, /catalog-create-quote/, 'historial-app.js must expose Crear cotización action');
+  assert.match(histSrc, /catalog-reply/, 'historial-app.js must expose Responder action');
+
+  // 4) Backend roundtrip test: register catalog -> logs HISTORIAL -> public doGet returns payload
+  const PUBLIC_INV_ID = '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8';
+  const PRIVATE_AUTH_ID = '1CqZyNaHUU5YiOFrN-8hXuTvJqoD_IgSvULhiffSF_lQ';
+  const env = createMockGasEnvironment({
+    activeSpreadsheetId: PUBLIC_INV_ID,
+    scriptProperties: { INV_AUTH_SECRET: 'test-cat-v3-secret-2026' }
+  });
+  const publicSs = env.makeSpreadsheet(PUBLIC_INV_ID, 'CONTROL DE PRODUCTOS', {
+    HISTORIAL: [['FECHA', 'CLAS', 'MOD', 'EV', 'EST', 'USR', 'SUC', 'REF', 'DET', 'ANA']]
+  });
+  const header28 = [
+    'NO', 'TIPO / ÁREA', 'Nombre', 'Puesto', 'Correo', 'CLAVE TEMPORAL', 'CLAVE DEFINITIVA', 'Asesor ERP', 'Descuento',
+    'VER_COTIZADOR', 'VER_SEGUIMIENTO', 'VER_HISTORIAL', 'VER_FOTOS_APP', 'VER_PROMPTS_IA', 'VER_PANEL_SUITE',
+    'VER_EQUIPO_Y_INVITADOS', 'VER_CAMBIAR_ROL', 'VER_GESTION_PRODUCTOS', 'VER_SUBIR_FOTO', 'VER_CAMBIAR_TIENDA',
+    'NOTAS', 'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO', 'VER_PREGUNTA_INICIAL'
+  ];
+  env.makeSpreadsheet(PRIVATE_AUTH_ID, 'CREATA_AUTH_PRIVADO_NO_COMPARTIR', {
+    'CUENTAS ADMINISTRATIVAS': [
+      ['USUARIOS'], header28,
+      ['1', 'ADMINISTRACIÓN GENERAL', 'Irvin Kevin Reyna', 'ADMINISTRADOR GENERAL', 'kevin.reyna@grupoanipa.com', '', 'Kevin2026!', '', '100%',
+        'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', '', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI']
+    ],
+    INVITADOS: [['INVITADOS'], ['NO', 'INVITADOS', 'Nombre', 'Puesto', 'Correo', 'CLAVE TEMPORAL', 'CLAVE DEFINITIVA', 'LUGARES', 'ACTIVOS', 'DISP']]
+  });
+  env.loadScript('AppsScript_Creata_Drive_Sheets.gs');
+  env.context.readErpAdvisorsFromPlantilla_ = () => ({ advisors: [], stores: ['CEDIS'] });
+  env.context.ensureLiveErpSyncTrigger_ = () => {};
+
+  const post = (payload) => JSON.parse(env.context.doPost({ postData: { contents: JSON.stringify(payload) } }).getContent());
+  const login = post({ action: 'inv_login', email: 'kevin.reyna@grupoanipa.com', accessKey: 'Kevin2026!', deviceId: 'd1' });
+  assert.equal(login.ok, true);
+
+  const samplePayload = { v: 3, dn: 'Catálogo Playa', cid: 'CAT-20261205-9876', s: ['ARIA-DER-01'], d: [['ARIA-DER-01', 'SALA ARIA']] };
+  const reg = post({
+    action: 'inv_catalog_action',
+    subAction: 'register',
+    authToken: login.authToken || login.user.authToken,
+    advisorEmail: 'kevin.reyna@grupoanipa.com',
+    erpStore: 'CEDIS',
+    catalogId: 'CAT-20261205-9876',
+    tipo: 'URL',
+    docName: 'Catálogo Playa',
+    clientTitle: 'Cliente Prueba',
+    count: 1,
+    url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/catalogo-cliente.html?id=CAT-20261205-9876',
+    payloadJson: JSON.stringify(samplePayload)
+  });
+  assert.equal(reg.ok, true);
+  assert.equal(reg.catalogId, 'CAT-20261205-9876');
+
+  // Public doGet retrieves payload cleanly by short ID
+  const got = JSON.parse(env.context.doGet({ parameter: { action: 'inv_catalog_get', id: 'CAT-20261205-9876' } }).getContent());
+  assert.equal(got.ok, true);
+  assert.equal(got.payload.dn, 'Catálogo Playa');
+  assert.deepEqual(got.payload.s, ['ARIA-DER-01']);
+
+  // Verify HISTORIAL logged CATALOGO_CREADO for Kevin live alerts
+  const histSh = publicSs.getSheetByName('HISTORIAL');
+  const histVals = histSh.getRange(1, 1, histSh.getLastRow(), 10).getValues();
+  assert.ok(histVals.some(r => String(r[3]) === 'CATALOGO_CREADO' && String(r[7]) === 'CAT-20261205-9876'), 'HISTORIAL must record CATALOGO_CREADO');
 });

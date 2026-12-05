@@ -2201,16 +2201,26 @@
       return;
     }
     const isAdm = Boolean(state.session && state.session.isAdmin);
+    const maxDisc = (typeof mountOpts.getMaxDiscountPct === 'function') ? mountOpts.getMaxDiscountPct() : 24;
     box.innerHTML = list.map(function (c, i) {
       const replied = /RESPONDI/i.test(c.estatus || '');
       const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Sin respuesta</span>';
-      const meta = [fmtCatalogDate(c.fecha), c.tipo, c.productos ? (c.productos + ' productos') : '', c.cliente, isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
+      const meta = [fmtCatalogDate(c.fecha), c.tipo, c.productos ? (c.productos + ' partidas') : '', c.cliente, isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
+      const hasSkuInReply = replied && /\(\s*SKU:\s*[A-Za-z0-9._-]+\s*\)/i.test(c.respuesta || '');
       return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;">'
         + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
         + '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>' + pill + '</div>'
         + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
-        + (replied ? '<div style="font-size:11px;margin-top:4px;overflow-wrap:anywhere;"><b>' + escapeHtml(fmtCatalogDate(c.fechaRespuesta)) + '</b> · ' + escapeHtml(c.respuesta) + '</div>' : '')
-        + (c.url ? '<div style="margin-top:6px;"><button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">Copiar link</button></div>' : '')
+        + (replied
+          ? '<div style="font-size:11px;margin-top:6px;padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid #E6E1D8;">'
+            + '<div style="font-weight:800;color:#1A1816;margin-bottom:2px;">Respuesta del cliente' + (c.fechaRespuesta ? (' · ' + escapeHtml(fmtCatalogDate(c.fechaRespuesta))) : '') + ':</div>'
+            + '<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#334155;">' + escapeHtml(c.respuesta || 'Respondió el catálogo.') + '</div>'
+            + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
+            + (hasSkuInReply ? '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado de descuento máx. ' + maxDisc + '%">🧾 Crear cotización (máx. ' + maxDisc + '%)</button>' : '')
+            + '<button type="button" class="cm-btn" data-hist-action="catalog-reply" data-idx="' + i + '">💬 Responder</button>'
+            + '</div></div>'
+          : '')
+        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF' ? '<div style="margin-top:6px;"><button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar link</button></div>' : '')
         + '</article>';
     }).join('');
     box.__catList = list;
@@ -4776,6 +4786,66 @@
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
         if (it && it.url) { copyTextSilent(it.url); }
+      } else if (action === 'catalog-create-quote') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it && typeof mountOpts.createQuoteFromCatalogReply === 'function') {
+          const rawRep = String(it.respuesta || '');
+          const likedItems = [];
+          const lineRe = /[•*-]\s*(\d+)\s*x\s*([^\n(]+?)\s*\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
+          let lm;
+          while ((lm = lineRe.exec(rawRep)) !== null) {
+            likedItems.push({ sku: String(lm[3]).trim().toUpperCase(), qty: Math.max(1, parseInt(lm[1], 10) || 1), name: String(lm[2] || '').trim() });
+          }
+          const msgM = rawRep.match(/Mensaje:\s*([^\n]+)/i);
+          const res = mountOpts.createQuoteFromCatalogReply({
+            items: likedItems,
+            clientName: it.cliente || '',
+            catalogId: it.id,
+            discountPct: 0,
+            notes: msgM ? msgM[1].trim() : ''
+          });
+          if (res && !res.ok && typeof showToast === 'function') showToast(res.error || 'No se pudo crear la cotización');
+        }
+      } else if (action === 'catalog-reply') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it) {
+          const rawRep = String(it.respuesta || '');
+          const likedSkus = [];
+          const lineRe = /\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
+          let lm;
+          while ((lm = lineRe.exec(rawRep)) !== null) {
+            const sk = String(lm[1]).trim().toUpperCase();
+            if (sk && likedSkus.indexOf(sk) === -1) likedSkus.push(sk);
+          }
+          const invList = (typeof mountOpts.getCatalogBuilderItems === 'function') ? mountOpts.getCatalogBuilderItems() : [];
+          const baseCats = {};
+          invList.forEach(function (p) {
+            const sk = String(p.sku || p.s || '').toUpperCase();
+            if (likedSkus.indexOf(sk) !== -1) baseCats[String(p.subCategory || p.tp || '').toUpperCase()] = true;
+          });
+          const comps = invList.filter(function (p) {
+            const sk = String(p.sku || p.s || '').toUpperCase();
+            if (likedSkus.indexOf(sk) !== -1) return false;
+            return !!baseCats[String(p.subCategory || p.tp || '').toUpperCase()];
+          }).slice(0, 4);
+          const lines = ['Hola' + (it.cliente ? (' ' + it.cliente) : '') + ', gracias por responder el catálogo *' + (it.nombre || it.id) + '*.'];
+          if (comps.length) {
+            lines.push('', 'De acuerdo con los productos que te gustaron, te comparto opciones comparables disponibles:');
+            comps.forEach(function (c) {
+              const nm = c.name || c.n || c.sku;
+              const pr = Number(c.priceNum) > 0 ? (' · $' + Number(c.priceNum).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '';
+              lines.push('• ' + nm + ' (' + (c.sku || c.s) + ')' + pr);
+            });
+          }
+          lines.push('', '¿Te preparo la cotización o te comparto más detalles?');
+          const msg = lines.join('\n');
+          copyTextSilent(msg);
+          if (typeof global.open === 'function') {
+            global.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+          }
+        }
       } else if (action === 'live-alerts') {
         if (typeof global.toggleLiveAlertsPermission === 'function') {
           global.toggleLiveAlertsPermission();

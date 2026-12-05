@@ -7,6 +7,18 @@ function doGet(e) {
   const reqPin = (e && e.parameter && e.parameter.pin) || '';
   const adminPin = getProp_('ADMIN_PIN');
 
+  if (action === 'inv_catalog_get') {
+    if (!checkRateLimitSilent_('cat_get', 80, 60)) {
+      return jsonResponse_({ ok: false, rateLimited: true, error: 'Demasiadas consultas; intenta en unos segundos.' });
+    }
+    try {
+      const catId = String((e && e.parameter && (e.parameter.id || e.parameter.catalogId)) || '').trim();
+      return jsonResponse_(handleInvCatalogAction_({ subAction: 'get', catalogId: catId }, true));
+    } catch (err) {
+      return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al cargar catálogo.' });
+    }
+  }
+
   if (action === 'init_now') {
     const gate = authorizePrivateTokenOrPin_(e, null, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'get_maint', maxHits: 20, windowSec: 60 });
     if (!gate.ok) return jsonResponse_({ ok: false });
@@ -483,12 +495,27 @@ function doPost(e) {
     }
     if (action === 'inv_catalog_action') {
       const catSub = String(body.subAction || '').trim().toLowerCase();
-      if (catSub === 'reply') {
-        if (!checkRateLimitSilent_('cat_reply', 40, 60)) return jsonResponse_(rateLimitErrPayload);
+      if (catSub === 'get' || catSub === 'reply') {
+        const bucket = catSub === 'get' ? 'cat_get' : 'cat_reply';
+        if (!checkRateLimitSilent_(bucket, catSub === 'get' ? 80 : 40, 60)) return jsonResponse_(rateLimitErrPayload);
         try {
           return jsonResponse_(handleInvCatalogAction_(body, true));
         } catch (err) {
-          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar respuesta.' });
+          try {
+            if (typeof registrarEventoHistorial_ === 'function') {
+              registrarEventoHistorial_(getSpreadsheet_(), {
+                clasificacion: 'FALLO DE CÓDIGO',
+                modulo: 'CREAR_CATALOGO',
+                evento: 'CATALOGO_ERROR_' + catSub.toUpperCase(),
+                estado: '❌ ERROR',
+                usuario: String(body.clientName || 'Cliente'),
+                sucursal: '',
+                referencia: String(body.catalogId || body.id || 'CAT'),
+                detalle: (err && err.message) ? err.message : String(err)
+              });
+            }
+          } catch (eLogC) {}
+          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogo.' });
         }
       }
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_cat_act', maxHits: 40, windowSec: 60 });
@@ -500,6 +527,20 @@ function doPost(e) {
         if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
         return jsonResponse_(handleInvCatalogAction_(body, false));
       } catch (err) {
+        try {
+          if (typeof registrarEventoHistorial_ === 'function') {
+            registrarEventoHistorial_(getSpreadsheet_(), {
+              clasificacion: 'FALLO DE CÓDIGO',
+              modulo: 'CREAR_CATALOGO',
+              evento: 'CATALOGO_ERROR_' + (catSub ? catSub.toUpperCase() : 'POST'),
+              estado: '❌ ERROR',
+              usuario: String(body.advisorEmail || 'Asesor'),
+              sucursal: String(body.erpStore || ''),
+              referencia: String(body.catalogId || 'CAT'),
+              detalle: (err && err.message) ? err.message : String(err)
+            });
+          }
+        } catch (eLogC2) {}
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
       }
     }

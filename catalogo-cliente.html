@@ -229,6 +229,8 @@
         '<rect width="320" height="240" fill="#faf8f4"/></svg>'
       );
 
+      var WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec';
+
       var st = {
         cfg: null,
         items: [],
@@ -240,7 +242,10 @@
         zoom: null,
         similarSku: '',
         orderOpen: false,
-        clientName: ''
+        clientName: '',
+        clientMessage: '',
+        loading: false,
+        loadError: ''
       };
 
       function esc(s) {
@@ -274,6 +279,15 @@
         return s;
       }
 
+      function extractShortCatalogIdFromUrl() {
+        var sp = new URLSearchParams(window.location.search || '');
+        var idQ = String(sp.get('id') || sp.get('cat') || '').trim();
+        if (/^CAT-\d{8}-\d{4}$/.test(idQ)) return idQ;
+        var h = String(window.location.hash || '');
+        var hm = h.match(/(?:^|[#&])id=(CAT-\d{8}-\d{4})(?:&|$)/);
+        return hm ? hm[1] : '';
+      }
+
       function parsePayloadFromUrl() {
         var raw = '';
         var h = String(window.location.hash || '');
@@ -285,6 +299,28 @@
         }
         if (!raw) return null;
         try { return decodeB64Url(raw); } catch (e) { return null; }
+      }
+
+      async function fetchPayloadById(catId) {
+        try {
+          var resp = await fetch(WEBAPP_URL + '?action=inv_catalog_get&id=' + encodeURIComponent(catId), { cache: 'no-store' });
+          if (resp && resp.ok) {
+            var data = await resp.json();
+            if (data && data.ok && data.payload) return data.payload;
+          }
+        } catch (eGet) {}
+        try {
+          var resp2 = await fetch(WEBAPP_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'inv_catalog_action', subAction: 'get', catalogId: catId })
+          });
+          if (resp2 && resp2.ok) {
+            var data2 = await resp2.json();
+            if (data2 && data2.ok && data2.payload) return data2.payload;
+          }
+        } catch (ePost) {}
+        return null;
       }
 
       async function unpackStaticDbMap() {
@@ -485,8 +521,12 @@
 
       function render() {
         var main = document.getElementById('ccMain');
+        if (st.loading) {
+          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Cargando catálogo...</strong></div>';
+          return;
+        }
         if (!st.cfg) {
-          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Enlace de catálogo no encontrado o incompleto.</strong></div>';
+          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>' + esc(st.loadError || 'Enlace de catálogo no encontrado o incompleto.') + '</strong></div>';
           return;
         }
         document.title = 'Catálogo de productos';
@@ -621,6 +661,8 @@
               '<div style="padding:12px;overflow-y:auto;">' +
                 '<label style="display:block;font-weight:800;margin-bottom:4px;">Tu nombre</label>' +
                 '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)"' + (st.sent ? ' disabled' : '') + '>' +
+                '<label style="display:block;font-weight:800;margin:8px 0 4px;">Comentario o duda (opcional)</label>' +
+                '<textarea class="cc-input" rows="2" placeholder="Ej. Me interesan en color beige o medidas similares" oninput="CCApp.setMessage(this.value)"' + (st.sent ? ' disabled' : '') + '>' + esc(st.clientMessage || '') + '</textarea>' +
                 '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Comprar.</div>') + '</div>' +
                 (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>✨ Solicito productos iguales a:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
                 (hasField('precio') ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
@@ -638,6 +680,7 @@
       function buildOrderText() {
         var lines = ['Hola, envío mi pedido del catálogo *' + (st.cfg.dn || 'catálogo') + '*:'];
         if (st.clientName || st.cfg.ct) lines.push('Cliente: ' + (st.clientName || st.cfg.ct));
+        if (st.clientMessage && String(st.clientMessage).trim()) lines.push('Mensaje: ' + String(st.clientMessage).trim());
         Object.keys(st.cart).forEach(function (sku) {
           var q = Number(st.cart[sku]) || 0;
           if (q <= 0) return;
@@ -653,7 +696,7 @@
         try {
           var cid = String((st.cfg && st.cfg.cid) || '');
           if (!/^CAT-\d{8}-\d{4}$/.test(cid)) return;
-          fetch('https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec', {
+          fetch(WEBAPP_URL, {
             method: 'POST', mode: 'no-cors', keepalive: true,
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ action: 'inv_catalog_action', subAction: 'reply', catalogId: cid, clientName: st.clientName || '', detail: String(detail || '').slice(0, 1500) })
@@ -704,6 +747,7 @@
         openOrder: function () { st.orderOpen = true; renderModals(); },
         closeModals: function () { st.zoom = null; st.similarSku = ''; st.orderOpen = false; renderModals(); },
         setClient: function (v) { st.clientName = v; },
+        setMessage: function (v) { st.clientMessage = v; },
         copyOrder: function () {
           var txt = buildOrderText();
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -717,7 +761,7 @@
           if (!hasSims && !hasCart) { toast('Selecciona productos primero'); return; }
           var txt = buildOrderText();
           reportReply(txt);
-          st.sent = { text: txt, at: new Date().toISOString(), cart: st.cart, similar: st.similar, clientName: st.clientName || '' };
+          st.sent = { text: txt, at: new Date().toISOString(), cart: st.cart, similar: st.similar, clientName: st.clientName || '', clientMessage: st.clientMessage || '' };
           try { localStorage.setItem('cc_sent_' + String((st.cfg && st.cfg.cid) || 'x'), JSON.stringify(st.sent)); } catch (e) {}
           toast('✅ Pedido enviado');
           render();
@@ -726,13 +770,28 @@
 
       async function boot() {
         var p = parsePayloadFromUrl();
+        if (!p) {
+          var shortId = extractShortCatalogIdFromUrl();
+          if (shortId) {
+            st.loading = true;
+            render();
+            p = await fetchPayloadById(shortId);
+            st.loading = false;
+            if (!p) {
+              st.loadError = 'No se pudo cargar el catálogo ' + shortId + '. Verifica el enlace o intenta de nuevo.';
+              render();
+              return;
+            }
+            if (!p.cid) p.cid = shortId;
+          }
+        }
         if (!p) { render(); return; }
         p.fieldsSet = new Set(Array.isArray(p.f) ? p.f : ['precio', 'sku', 'subcategoria', 'modelo', 'medidas', 'tela', 'colorTela', 'cantidad']);
         p.loSet = new Set(Array.isArray(p.lo) ? p.lo : ['zoomPhotos', 'requestSimilar', 'showStock', 'allowQty', 'allowBuy', 'clientFilters']);
         st.cfg = p;
         try {
           var sv = JSON.parse(localStorage.getItem('cc_sent_' + String(p.cid || 'x')) || 'null');
-          if (sv && sv.text) { st.sent = sv; st.cart = sv.cart || {}; st.similar = sv.similar || {}; st.clientName = sv.clientName || ''; }
+          if (sv && sv.text) { st.sent = sv; st.cart = sv.cart || {}; st.similar = sv.similar || {}; st.clientName = sv.clientName || ''; st.clientMessage = sv.clientMessage || ''; }
         } catch (e) {}
 
         var inlineBySku = new Map();
@@ -757,7 +816,9 @@
               pisoQty: Number(arr[13]) || 0,
               lpptQty: Number(arr[14]) || 0,
               image: resolveImg(arr[15]),
-              swatch: arr[16] ? resolveImg(arr[16]) : ''
+              swatch: arr[16] ? resolveImg(arr[16]) : '',
+              reqQty: Number(arr[17]) || 1,
+              note: arr[18] ? String(arr[18]) : ''
             });
           });
         }
@@ -778,7 +839,8 @@
       }
 
       boot().then(function () {
-        if (/[#&]print=1(?:&|$)/.test(String(window.location.hash || ''))) setTimeout(function () { window.print(); }, 900);
+        var spPrint = new URLSearchParams(window.location.search || '');
+        if (spPrint.get('print') === '1' || /[#&]print=1(?:&|$)/.test(String(window.location.hash || ''))) setTimeout(function () { window.print(); }, 900);
       });
     })();
   </script>

@@ -11669,6 +11669,119 @@
                 });
                 return callInvWebAppPost('inv_catalog_action', body, 15000, true);
             },
+            getMaxDiscountPct: function () {
+                return (typeof getMaxDiscountPct === 'function') ? getMaxDiscountPct() : 24;
+            },
+            getAdvisorRoleInfo: function () {
+                return (typeof getAdvisorRoleInfo === 'function') ? getAdvisorRoleInfo() : { puesto: 'ASESOR', isAdmin: false, isManager: false, maxPct: 24 };
+            },
+            logCatalogError: function (eventName, detail, ref) {
+                const ev = cleanStr(eventName) || 'CATALOGO_ERROR';
+                const det = cleanStr(detail).slice(0, 400);
+                const rf = cleanStr(ref) || 'CREAR_CATALOGO';
+                try {
+                    if (window.CreataLiveAlerts && typeof window.CreataLiveAlerts.notifyFailure === 'function') {
+                        window.CreataLiveAlerts.notifyFailure({
+                            classification: 'FALLO DE CÓDIGO',
+                            module: 'CREAR_CATALOGO',
+                            event: ev,
+                            status: '❌ ERROR',
+                            ref: rf,
+                            detail: det
+                        });
+                    }
+                } catch (eAl) {}
+                try {
+                    const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
+                    if (typeof callInvWebAppPost === 'function') {
+                        callInvWebAppPost('inv_log_event', {
+                            classification: 'FALLO DE CÓDIGO',
+                            module: 'CREAR_CATALOGO',
+                            event: ev,
+                            status: '❌ ERROR',
+                            ref: rf,
+                            detail: det,
+                            authToken: tok || '',
+                            advisorEmail: cleanStr(activeAdvisorSession && activeAdvisorSession.correo),
+                            erpStore: cleanStr((s && (s.erpStore || s.branchLabel)) || '')
+                        }, 10000, true).catch(function () {});
+                    }
+                } catch (eLog) {}
+            },
+            notifyCatalogCreated: function (info) {
+                try {
+                    if (window.CreataLiveAlerts && typeof window.CreataLiveAlerts.notifyCatalogCreated === 'function') {
+                        window.CreataLiveAlerts.notifyCatalogCreated(Object.assign({
+                            advisorName: cleanStr(s && (s.nombre || s.correo)),
+                            erpStore: cleanStr(s && (s.erpStore || s.branchLabel))
+                        }, info || {}));
+                    }
+                } catch (eNotif) {}
+            },
+            createQuoteFromCatalogReply: function (opts) {
+                if (typeof isGuestSession === 'function' && isGuestSession()) {
+                    return { ok: false, error: 'Modo invitado no puede crear cotizaciones.' };
+                }
+                const o = opts || {};
+                const reqItems = Array.isArray(o.items) ? o.items : [];
+                if (!reqItems.length) {
+                    return { ok: false, error: 'No se encontraron productos válidos en la respuesta del cliente.' };
+                }
+                const maxPct = (typeof getMaxDiscountPct === 'function') ? getMaxDiscountPct() : 24;
+                const reqDisc = Math.max(0, Number(o.discountPct) || 0);
+                const safeDisc = Math.min(maxPct, reqDisc);
+                const wasClamped = reqDisc > maxPct;
+                try {
+                    if (typeof window.createNewQuoteDraft === 'function') {
+                        window.createNewQuoteDraft(true);
+                    }
+                } catch (eDr) {}
+                let addedCount = 0;
+                const missingSkus = [];
+                for (let i = 0; i < reqItems.length; i++) {
+                    const row = reqItems[i] || {};
+                    const sku = String(row.sku || '').trim().toUpperCase();
+                    const qty = Math.max(1, Math.floor(Number(row.qty) || 1));
+                    if (!sku) continue;
+                    const invItem = (typeof bySkuMap !== 'undefined' && bySkuMap && bySkuMap.get) ? bySkuMap.get(sku) : null;
+                    if (!invItem || (typeof isQuotableItem === 'function' && !isQuotableItem(invItem))) {
+                        missingSkus.push(sku);
+                        continue;
+                    }
+                    if (typeof window.addToCart === 'function') {
+                        window.addToCart(sku, qty);
+                        if (cart && cart[sku]) {
+                            cart[sku].discountPct = safeDisc;
+                        }
+                        addedCount++;
+                    }
+                }
+                if (!addedCount) {
+                    return { ok: false, error: 'Los productos solicitados no están disponibles para cotizar actualmente.' };
+                }
+                if (typeof quoteDraftMeta === 'object' && quoteDraftMeta) {
+                    if (cleanStr(o.clientName)) quoteDraftMeta.clientName = cleanStr(o.clientName);
+                    if (cleanStr(o.clientPhone)) quoteDraftMeta.clientPhone = cleanStr(o.clientPhone).replace(/\D+/g, '').slice(0, 15);
+                    const refNote = [
+                        o.catalogId ? ('Desde catálogo ' + cleanStr(o.catalogId)) : '',
+                        cleanStr(o.notes)
+                    ].filter(Boolean).join(' · ');
+                    if (refNote) quoteDraftMeta.notes = refNote.slice(0, 240);
+                    quoteDraftMeta.extraDiscount = 0;
+                }
+                if (typeof saveCart === 'function') saveCart();
+                if (typeof syncActiveQuoteDraftStorage === 'function') syncActiveQuoteDraftStorage();
+                if (typeof window.closeInAppModules === 'function') window.closeInAppModules();
+                if (typeof window.openCartModal === 'function') window.openCartModal();
+                return {
+                    ok: true,
+                    addedCount: addedCount,
+                    missingSkus: missingSkus,
+                    appliedDiscount: safeDisc,
+                    maxPct: maxPct,
+                    wasClamped: wasClamped
+                };
+            },
             clientApi: async function (action, payload) {
                 const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
                 const body = Object.assign({}, payload || {}, {
