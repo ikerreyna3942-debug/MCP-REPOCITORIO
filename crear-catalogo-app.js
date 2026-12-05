@@ -372,6 +372,7 @@
     },
     // 4. Selección de fotos
     excludedIds: {},
+    pickedSkus: {},
     // Paso 2 (Catálogo Generado + Interacciones de Link)
     step2Crit: 'categorias',
     step2Sub: 'all',
@@ -803,6 +804,8 @@
     const hasSubFilter = state.selectedSubs.length > 0;
 
     let list = state.allItems.filter(function (it) {
+      // Piezas marcadas con el botón "Catálogo": siempre aparecen en la selección (sección 4)
+      if (state.pickedSkus[String(it.sku).toUpperCase()]) return true;
       // 1) Búsqueda libre (sobre lo que sea)
       if (activeFreeTerms.length > 0) {
         const matchesFree = activeFreeTerms.some(function (term) {
@@ -3268,6 +3271,7 @@
       state.descQuery = '';
       state.selectedDescTraits = [];
       state.excludedIds = {};
+      state.pickedSkus = {};
       _liveRenderLimit = 72;
       render();
       return;
@@ -3715,6 +3719,7 @@
         const pset = {};
         picked.forEach(function (k) { pset[String(k).toUpperCase()] = true; });
         resetAllFiltersForPicks();
+        state.pickedSkus = pset;
         state.allItems.forEach(function (it) {
           if (!pset[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
         });
