@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=17"><\/script>/, 'crear-catalogo-app.js?v=17 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=18"><\/script>/, 'crear-catalogo-app.js?v=18 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -585,8 +585,9 @@ test('Catálogo cliente: encabezado limpio solo logo + "Solicitud", sin leyenda 
   assert.doesNotMatch(cli, /Ir a inicio|ccHeaderTitle|ccHeaderSub|Catálogo Interactivo/, 'Header must not include legends or Ir a inicio button');
   assert.doesNotMatch(cli, /id="ccSearchInp"|CCApp\.setCat\(|Preparado para:/, 'Client catalog must not show top Catálogo de productos banner or client filters');
   assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);
-  assert.match(cli, /\.cc-editorial-img \{\s*order: -1;/, 'Editorial template must place photo first on mobile');
-  assert.match(cli, /\.cc-table td\[data-label\]::before/, 'Tabla template must adapt to mobile cards on Android/iOS');
+  assert.match(cli, /\.cc-editorial-row\.is-even \{ grid-template-columns: 39% 61%; \}/, 'Editorial template must keep alternating 2-col layout on mobile like PC');
+  assert.match(cli, /\.cc-editorial-row\.is-odd \{ grid-template-columns: 61% 39%; \}/, 'Editorial odd rows must keep alternating layout on mobile like PC');
+  assert.match(cli, /\.cc-dossier-row \{ grid-template-columns: 78px minmax\(0, 1fr\) 78px;/, 'Lista/Dossier template must keep 3-col horizontal layout on mobile');
   assert.match(cli, /env\(safe-area-inset-top/, 'Client catalog must support iOS/Android safe areas');
   assert.match(cli, /inv_catalog_action[\s\S]*subAction: 'reply'/);
   assert.ok(!/zoomPhotos/.test(app), 'zoomPhotos must remain removed');
@@ -601,7 +602,7 @@ test('Catálogo cliente: encabezado limpio solo logo + "Solicitud", sin leyenda 
   assert.match(readRepo('inventario.html'), /id="settingsCatLinkNameInput"/);
   assert.match(app, /copyCatalogHyperlinkSafe/, 'crear-catalogo-app.js must copy hyperlink with assigned display name');
   assert.match(app, /creata_inv_link_catalog_name_v1/, 'crear-catalogo-app.js must read assigned link name from Configuración');
-  assert.match(app, /\.ccat-comp-table td\[data-label\]::before/, 'Paso 2 tabla preview must also adapt to Android/iOS');
+  assert.match(app, /\.ccat-editorial-row\.is-even \{ grid-template-columns: 39% 61%; \}/, 'Paso 2 editorial preview must match client mobile layout');
 });
 
 test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CAT-...), updateExisting Editar URL, fuzzy/provider search, 4x6 grid, 19 selectable fields, 3-product live template previews, Responder y enviar, and go-home reset', () => {

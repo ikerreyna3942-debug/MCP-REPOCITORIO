@@ -2083,7 +2083,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v7';
+            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v8';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;

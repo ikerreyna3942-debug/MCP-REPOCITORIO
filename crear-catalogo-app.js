@@ -2453,7 +2453,7 @@
         .ccat-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       @media (max-width: 560px) {
-        .ccat-grid-recuadro { grid-template-columns: 1fr; gap: 9px; }
+        .ccat-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
       }
       .ccat-item-card {
         background: #FFFFFF;
@@ -2591,68 +2591,24 @@
         display: block;
       }
       @media (max-width: 780px) {
-        .ccat-dossier-row { grid-template-columns: 1fr; gap: 8px; padding: 9px; }
-        .ccat-dossier-img { height: 128px; }
-        .ccat-dossier-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; }
-        .ccat-dossier-price > div { margin-top: 0 !important; }
-        .ccat-editorial-row { grid-template-columns: 1fr; }
-        .ccat-editorial-img { order: -1; min-height: 165px; padding: 10px; border-right: none; border-bottom: 1px solid #EFECE6; }
-        .ccat-editorial-info { padding: 10px; }
+        .ccat-item-stage { height: 112px; padding: 6px; }
+        .ccat-dossier-row { grid-template-columns: 78px minmax(0, 1fr) 78px; gap: 7px; padding: 7px; }
+        .ccat-dossier-img { height: 78px; padding: 4px; }
+        .ccat-dossier-price { padding: 6px 5px; border-radius: 7px; }
+        .ccat-editorial-row.is-even { grid-template-columns: 39% 61%; }
+        .ccat-editorial-row.is-odd { grid-template-columns: 61% 39%; }
+        .ccat-editorial-img { min-height: 120px; padding: 8px; }
+        .ccat-editorial-info { padding: 8px 9px; }
+        .ccat-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
+        .ccat-comp-table th { padding: 6px; font-size: 9px; }
+        .ccat-comp-table td { padding: 5px 6px; font-size: 9px; }
+        .ccat-table-thumb { width: 34px; height: 34px; }
       }
-      @media (max-width: 680px) {
-        .ccat-item-stage { height: 160px; padding: 8px; }
-        .ccat-comp-table-wrap { background: transparent; border: none; border-radius: 0; overflow: visible; }
-        .ccat-comp-table, .ccat-comp-table tbody { display: block; width: 100%; }
-        .ccat-comp-table thead { display: none; }
-        .ccat-comp-table tr {
-          display: block;
-          width: 100%;
-          background: #FFFFFF;
-          border: 1px solid var(--cc-border);
-          border-radius: 10px;
-          padding: 10px;
-          margin-bottom: 10px;
-        }
-        .ccat-comp-table td {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 4px 0;
-          border-bottom: 1px solid #F3EFE8;
-          text-align: right;
-          overflow-wrap: anywhere;
-        }
-        .ccat-comp-table td:last-child { border-bottom: none; padding-bottom: 0; }
-        .ccat-comp-table td[data-label]::before {
-          content: attr(data-label);
-          font-weight: 700;
-          color: var(--cc-muted);
-          text-align: left;
-          flex-shrink: 0;
-        }
-        .ccat-comp-table td.ccat-td-img {
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          padding: 6px;
-          margin-bottom: 6px;
-          background: #FAF8F4;
-          border: 1px solid #EFECE6;
-          border-radius: 8px;
-        }
-        .ccat-comp-table td.ccat-td-img::before { display: none; }
-        .ccat-comp-table td.ccat-td-img .ccat-table-thumb { width: auto; height: 110px; max-width: 100%; border: none; background: transparent; }
-        .ccat-comp-table td.ccat-td-name {
-          display: block;
-          text-align: left;
-          min-width: 0 !important;
-          padding: 4px 0 6px;
-          border-bottom: 1px solid #EFECE6;
-        }
-        .ccat-comp-table td.ccat-td-name::before { display: none; }
-      }
-      @media (max-width: 390px) {
+      @media (max-width: 360px) {
+        .ccat-dossier-row { grid-template-columns: 66px minmax(0, 1fr) 68px; gap: 5px; padding: 6px; }
+        .ccat-dossier-img { height: 66px; }
+        .ccat-editorial-row.is-even { grid-template-columns: 36% 64%; }
+        .ccat-editorial-row.is-odd { grid-template-columns: 64% 36%; }
         .ccat-editorial-specs { grid-template-columns: 1fr; }
       }
       /* Controles interactivos de Link (Zoom, Iguales, Cantidad, Comprar) */
@@ -3436,7 +3392,7 @@
                   <div><strong>Cantidad:</strong> ${pQty}</div>
                 </div>
               </div>`;
-            return `<article class="ccat-editorial-row">${idx % 2 === 1 ? (infoBlock + imgBlock) : (imgBlock + infoBlock)}</article>`;
+            return `<article class="ccat-editorial-row ${idx % 2 === 1 ? 'is-odd' : 'is-even'}">${idx % 2 === 1 ? (infoBlock + imgBlock) : (imgBlock + infoBlock)}</article>`;
           }).join('')}
         </div>
       `;

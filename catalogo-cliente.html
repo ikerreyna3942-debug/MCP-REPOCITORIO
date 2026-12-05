@@ -164,86 +164,62 @@
     .cc-stepper button { width: 26px; height: 28px; border: none; background: var(--cc-subtle); font-weight: 800; cursor: pointer; touch-action: manipulation; }
     .cc-stepper span { min-width: 24px; text-align: center; font-weight: 800; }
 
-    /* Adaptación responsiva Android y iOS para las 4 plantillas */
+    /* Adaptación responsiva Android y iOS: conserva el diseño exacto de cada una de las 4 plantillas */
     @media (max-width: 900px) {
-      .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     }
     @media (max-width: 760px) {
-      .cc-dossier-row { grid-template-columns: 1fr; gap: 8px; padding: 9px; }
-      .cc-dossier-img { height: 130px; }
-      .cc-dossier-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; }
-      .cc-dossier-price > div { margin-top: 0 !important; }
-      .cc-editorial-row { grid-template-columns: 1fr; }
-      .cc-editorial-img { order: -1; min-height: 165px; padding: 10px; border-bottom: 1px solid #EFECE6; }
-      .cc-editorial-img img { max-height: 155px; }
-      .cc-editorial-info { padding: 10px; }
-    }
-    @media (max-width: 680px) {
-      .cc-table-wrap { background: transparent; border: none; border-radius: 0; overflow: visible; }
-      .cc-table, .cc-table tbody { display: block; width: 100%; }
-      .cc-table thead { display: none; }
-      .cc-table tr {
-        display: block;
-        width: 100%;
-        background: #FFF;
-        border: 1px solid var(--cc-border);
-        border-radius: 10px;
-        padding: 10px;
-        margin-bottom: 10px;
-      }
-      .cc-table td {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 4px 0;
-        border-bottom: 1px solid #F3EFE8;
-        text-align: right;
-        overflow-wrap: anywhere;
-      }
-      .cc-table td:last-child { border-bottom: none; padding-bottom: 0; }
-      .cc-table td[data-label]::before {
-        content: attr(data-label);
-        font-weight: 700;
-        color: var(--cc-muted);
-        text-align: left;
-        flex-shrink: 0;
-      }
-      .cc-table td.cc-td-img {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        padding: 6px;
-        margin-bottom: 6px;
-        background: #FAF8F4;
-        border: 1px solid #EFECE6;
-        border-radius: 8px;
-      }
-      .cc-table td.cc-td-img::before { display: none; }
-      .cc-table td.cc-td-img .cc-table-thumb { width: auto; height: 115px; max-width: 100%; }
-      .cc-table td.cc-td-name {
-        display: block;
-        text-align: left;
-        padding: 4px 0 6px;
-        border-bottom: 1px solid #EFECE6;
-      }
-      .cc-table td.cc-td-name::before { display: none; }
-      .cc-table td.cc-td-actions { display: block; text-align: left; padding-top: 2px; }
-      .cc-table td.cc-td-actions::before { display: none; }
-    }
-    @media (max-width: 560px) {
       .cc-header { padding: calc(7px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 7px calc(10px + env(safe-area-inset-left, 0px)); gap: 8px; }
-      .cc-header-logo { height: 40px; }
+      .cc-header-logo { height: 34px; }
       .cc-wrap { padding: 8px calc(8px + env(safe-area-inset-right, 0px)) 16px calc(8px + env(safe-area-inset-left, 0px)); }
-      .cc-card { padding: 10px; }
-      .cc-grid-recuadro { grid-template-columns: 1fr; gap: 9px; }
-      .cc-item-stage { height: 165px; padding: 8px; }
-      .cc-actions .cc-btn { flex: 1 1 auto; min-height: 34px; }
-      .cc-stepper button { width: 30px; height: 32px; }
+      .cc-card { padding: 9px; }
+
+      /* Compactar tipografía y controles dentro de las tarjetas para que cada plantilla mantenga su estructura exacta en celular */
+      .cc-wrap button, .cc-wrap span, .cc-wrap div, .cc-wrap p, .cc-wrap td, .cc-wrap th { font-size: 9px; line-height: 1.3; }
+      .cc-wrap h3, .cc-wrap .cc-title-sz { font-size: 10px; line-height: 1.25; }
+      .cc-extra { gap: 3px 6px; margin-top: 3px; }
+      .cc-extra img { width: 16px; height: 16px; }
+      .cc-actions { gap: 4px; margin-top: 6px; padding-top: 5px; }
+      .cc-actions .cc-btn { padding: 4px 6px; min-height: 25px; border-radius: 6px; font-size: 8.5px; gap: 3px; }
+      .cc-stepper { border-radius: 6px; }
+      .cc-stepper button { width: 21px; height: 23px; font-size: 9px; }
+      .cc-stepper span { min-width: 18px; font-size: 9px; }
+
+      /* 1. Recuadro: mantiene 2 columnas limpias en celular */
+      .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+      .cc-item-stage { height: 112px; padding: 6px; }
+      .cc-item-body { padding: 6px 7px; }
+      .cc-spec-cells { gap: 3px; margin-top: 4px; }
+      .cc-spec-cell { padding: 3px 4px; border-radius: 5px; }
+
+      /* 2. Lista Ejecutiva (Dossier): mantiene las 3 columnas horizontales (Foto | Info | Precio) */
+      .cc-dossier-row { grid-template-columns: 78px minmax(0, 1fr) 78px; gap: 7px; padding: 7px; margin-bottom: 7px; }
+      .cc-dossier-img { height: 78px; padding: 4px; }
+      .cc-dossier-price { padding: 6px 5px; border-radius: 7px; }
+
+      /* 3. Lookbook Editorial: mantiene el diseño alternado Foto-Izq/Info-Der e Info-Izq/Foto-Der igual que PC */
+      .cc-editorial-row { margin-bottom: 8px; border-radius: 10px; }
+      .cc-editorial-row.is-even { grid-template-columns: 39% 61%; }
+      .cc-editorial-row.is-odd { grid-template-columns: 61% 39%; }
+      .cc-editorial-img { min-height: 120px; padding: 8px; }
+      .cc-editorial-img img { max-height: 118px; }
+      .cc-editorial-info { padding: 8px 9px; }
+      .cc-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; }
+
+      /* 4. Tabla Comparativa: mantiene estructura real de tabla compacta con scroll táctil fluido */
+      .cc-table-wrap { border-radius: 8px; }
+      .cc-table th { padding: 6px 6px; font-size: 8.5px; }
+      .cc-table td { padding: 5px 6px; font-size: 8.5px; }
+      .cc-table-thumb { width: 34px; height: 34px; }
+
       .cc-overlay { padding: 8px; align-items: flex-end; }
       .cc-modal { max-height: 88dvh; border-radius: 14px 14px 10px 10px; }
     }
-    @media (max-width: 390px) {
+    @media (max-width: 360px) {
+      .cc-dossier-row { grid-template-columns: 66px minmax(0, 1fr) 68px; gap: 5px; padding: 6px; }
+      .cc-dossier-img { height: 66px; }
+      .cc-editorial-row.is-even { grid-template-columns: 36% 64%; }
+      .cc-editorial-row.is-odd { grid-template-columns: 64% 36%; }
       .cc-editorial-specs { grid-template-columns: 1fr; }
     }
 
@@ -577,7 +553,7 @@
               (hasField('madera') && has(it.wood) ? '<div><strong>Madera:</strong> ' + esc(it.wood) + '</div>' : '') +
               (qt ? '<div><strong>Stock:</strong> ' + esc(qt) + '</div>' : '') +
               '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>';
-            return '<article class="cc-editorial-row">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
+            return '<article class="cc-editorial-row ' + (idx % 2 === 1 ? 'is-odd' : 'is-even') + '">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
           }).join('');
         }
         if (tp === 'tabla') {
