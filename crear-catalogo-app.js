@@ -1499,11 +1499,20 @@
         docName: entry.nombre,
         clientTitle: entry.cliente,
         count: inc.length,
+        templateLabel: entry.plantilla || '',
         currentUrl: shortUrl,
         waUrl: cachedWaUrl || '',
+        pdfStatus: tipo === 'PDF' ? 'building' : '',
+        pdfBlob: null,
+        pdfFileName: tipo === 'PDF' ? (buildCatalogPdfFileBase() + '.pdf') : '',
+        pdfPages: 0,
+        pdfSizeKb: 0,
         reused: false,
         updated: isEditing
       };
+      if (tipo === 'PDF') {
+        preparePdfForResultModal(newId, inc);
+      }
       if (tipo === 'URL' && shortUrl && !cachedWaUrl) {
         shortenCatalogUrlForWhatsApp(shortUrl, newId, entry.nombre).then(function (masked) {
           if (masked && masked !== shortUrl) {
@@ -1707,12 +1716,17 @@
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
               </div>
             ` : `
-              <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);color:var(--cc-ink-2);font-weight:600;">
-                Documento PDF listo con logotipo CREATA, información de producto y cantidad (sin elementos interactivos).
+              <div style="padding:8px 10px;border-radius:8px;background:${rm.pdfStatus === 'ready' ? '#EDF8F2' : '#FAF8F4'};border:1px solid ${rm.pdfStatus === 'ready' ? '#B5E4CC' : 'var(--cc-border)'};color:${rm.pdfStatus === 'ready' ? '#146342' : 'var(--cc-ink-2)'};font-weight:700;">
+                ${rm.pdfStatus === 'building'
+                  ? ('⏳ Generando documento PDF real' + (rm.templateLabel ? (' (' + escapeHtml(rm.templateLabel) + ')') : '') + '...')
+                  : (rm.pdfStatus === 'ready'
+                    ? ('✅ PDF listo: ' + escapeHtml(rm.pdfFileName || 'Catalogo.pdf') + (rm.pdfPages ? (' · ' + rm.pdfPages + ' hojas') : '') + (rm.pdfSizeKb ? (' · ' + rm.pdfSizeKb + ' KB') : '') + (rm.templateLabel ? (' · ' + escapeHtml(rm.templateLabel)) : ''))
+                    : 'Documento PDF listo con logotipo CREATA, información de producto y cantidad (sin botones interactivos).')}
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf">⬇️ Descargar PDF</button>
-                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf">📲 Enviar PDF por WhatsApp</button>
+                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>⬇️ Descargar PDF</button>
+                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>📲 Enviar PDF por WhatsApp</button>
+                ${rm.pdfStatus === 'ready' ? `<button type="button" class="ccat-btn" data-ccat-action="result-view-pdf" title="Abrir vista previa del PDF generado">👁️ Ver PDF</button>` : ''}
               </div>
             `}
             <div>
@@ -3738,50 +3752,83 @@
       .trim();
   }
 
+  function normalizePdfImageUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^data:image\//i.test(s) || /^blob:/i.test(s)) return s;
+    if (/^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
+    const m = s.match(/[-\w]{25,}/);
+    if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
+      return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w800';
+    }
+    return s;
+  }
+
   function loadImageForPdf(src, maxSidePx) {
     return new Promise(function (resolve) {
       if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
-      const raw = String(src).trim();
+      const raw = normalizePdfImageUrl(src);
       if (!raw || raw.indexOf('data:image/svg+xml') === 0) return resolve(null);
       let done = false;
+      let tempObjUrl = '';
       const finish = function (val) {
         if (done) return;
         done = true;
+        if (tempObjUrl) { try { URL.revokeObjectURL(tempObjUrl); } catch (e) {} }
         resolve(val);
       };
-      const timer = setTimeout(function () { finish(null); }, 5500);
-      try {
-        const img = new Image();
-        if (!/^data:/i.test(raw)) img.crossOrigin = 'anonymous';
-        img.onload = function () {
+      const timer = setTimeout(function () { finish(null); }, 7000);
+
+      function drawFromSrc(imgSrc, useCors) {
+        try {
+          const img = new Image();
+          if (useCors) img.crossOrigin = 'anonymous';
+          img.onload = function () {
+            clearTimeout(timer);
+            try {
+              const nw = img.naturalWidth || img.width || 0;
+              const nh = img.naturalHeight || img.height || 0;
+              if (!nw || !nh) return finish(null);
+              const cap = maxSidePx || 720;
+              const ratio = Math.min(1, cap / Math.max(nw, nh));
+              const cw = Math.max(1, Math.round(nw * ratio));
+              const ch = Math.max(1, Math.round(nh * ratio));
+              const cv = document.createElement('canvas');
+              cv.width = cw;
+              cv.height = ch;
+              const ctx = cv.getContext('2d');
+              if (!ctx) return finish(null);
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, cw, ch);
+              ctx.drawImage(img, 0, 0, cw, ch);
+              const dataUrl = cv.toDataURL('image/jpeg', 0.86);
+              finish({ dataUrl: dataUrl, w: cw, h: ch, format: 'JPEG' });
+            } catch (e) {
+              finish(null);
+            }
+          };
+          img.onerror = function () { clearTimeout(timer); finish(null); };
+          img.src = imgSrc;
+        } catch (e) {
           clearTimeout(timer);
-          try {
-            const nw = img.naturalWidth || img.width || 0;
-            const nh = img.naturalHeight || img.height || 0;
-            if (!nw || !nh) return finish(null);
-            const cap = maxSidePx || 720;
-            const ratio = Math.min(1, cap / Math.max(nw, nh));
-            const cw = Math.max(1, Math.round(nw * ratio));
-            const ch = Math.max(1, Math.round(nh * ratio));
-            const cv = document.createElement('canvas');
-            cv.width = cw;
-            cv.height = ch;
-            const ctx = cv.getContext('2d');
-            if (!ctx) return finish(null);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, cw, ch);
-            ctx.drawImage(img, 0, 0, cw, ch);
-            const dataUrl = cv.toDataURL('image/jpeg', 0.86);
-            finish({ dataUrl: dataUrl, w: cw, h: ch, format: 'JPEG' });
-          } catch (e) {
-            finish(null);
-          }
-        };
-        img.onerror = function () { clearTimeout(timer); finish(null); };
-        img.src = raw;
-      } catch (e) {
-        clearTimeout(timer);
-        finish(null);
+          finish(null);
+        }
+      }
+
+      // Para URLs remotas, usar fetch CORS evita el conflicto con la caché <img> sin CORS de Chrome/Safari
+      if (/^https?:\/\//i.test(raw) && typeof fetch === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        fetch(raw, { mode: 'cors', credentials: 'omit' }).then(function (resp) {
+          if (!resp || !resp.ok) throw new Error('HTTP');
+          return resp.blob();
+        }).then(function (blob) {
+          if (!blob || !blob.size) throw new Error('EMPTY');
+          tempObjUrl = URL.createObjectURL(blob);
+          drawFromSrc(tempObjUrl, false);
+        }).catch(function () {
+          drawFromSrc(raw, true);
+        });
+      } else {
+        drawFromSrc(raw, !/^data:|^blob:/i.test(raw));
       }
     });
   }
@@ -4184,16 +4231,19 @@
         cursorY += rowH + gap;
       }
     } else {
-      // Plantilla 4: Tabla Comparativa (sin botones)
+      // Plantilla 4: Tabla Comparativa (sin botones, con todas las columnas seleccionadas)
+      const showExtraPdfCol = Boolean(f.sku || f.categoria || f.subcategoria || f.rawType || f.variantLabel || f.materials || f.desgloseStock || f.stockSucursal);
       const colsDef = [
-        { key: 'foto', label: 'FOTO', w: 18 },
-        { key: 'producto', label: 'PRODUCTO', w: 56 }
+        { key: 'foto', label: 'FOTO', w: 16 },
+        { key: 'producto', label: 'PRODUCTO', w: 46 }
       ];
-      if (f.medidas) colsDef.push({ key: 'medidas', label: 'MEDIDAS', w: 30 });
-      if (f.tela || f.colorTela) colsDef.push({ key: 'tela', label: 'TELA / COLOR', w: 32 });
-      if (f.madera || f.colorMadera) colsDef.push({ key: 'madera', label: 'MADERA', w: 22 });
-      colsDef.push({ key: 'cantidad', label: 'CANT.', w: 14 });
-      if (f.precio) colsDef.push({ key: 'precio', label: 'PRECIO', w: 24 });
+      if (f.modelo) colsDef.push({ key: 'modelo', label: 'MODELO', w: 20 });
+      if (f.medidas) colsDef.push({ key: 'medidas', label: 'MEDIDAS', w: 26 });
+      if (f.tela || f.colorTela) colsDef.push({ key: 'tela', label: 'TELA / COLOR', w: 28 });
+      if (f.madera || f.colorMadera) colsDef.push({ key: 'madera', label: 'MADERA', w: 20 });
+      if (showExtraPdfCol) colsDef.push({ key: 'extras', label: 'DETALLES', w: 30 });
+      colsDef.push({ key: 'cantidad', label: 'CANT.', w: 12 });
+      if (f.precio) colsDef.push({ key: 'precio', label: 'PRECIO', w: 22 });
 
       const rawSum = colsDef.reduce(function (a, c) { return a + c.w; }, 0);
       const scaleW = contentW / rawSum;
@@ -4204,11 +4254,11 @@
         pdf.setFillColor(37, 44, 50);
         pdf.rect(margin, cursorY, contentW, hh, 'F');
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(7);
+        pdf.setFontSize(6.6);
         pdf.setTextColor(255, 255, 255);
         let x = margin;
         colsDef.forEach(function (c) {
-          pdf.text(c.label, x + 1.8, cursorY + 4.7);
+          pdf.text(c.label, x + 1.5, cursorY + 4.7);
           x += c.w;
         });
         cursorY += hh;
@@ -4224,6 +4274,15 @@
         const it = items[i];
         const pQty = getPartidaQty(it.id);
         const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
+        const extraParts = [];
+        if (f.sku && hasVal(it.sku)) extraParts.push('SKU: ' + it.sku);
+        if (f.categoria && hasVal(it.mainCategory)) extraParts.push(it.mainCategory);
+        if (f.subcategoria && hasVal(it.subCategory)) extraParts.push(it.subCategory);
+        if (f.rawType && hasVal(it.rawType)) extraParts.push('Tipo: ' + it.rawType);
+        if (f.variantLabel && hasVal(it.variantLabel)) extraParts.push('Var: ' + it.variantLabel);
+        if (f.materials && hasVal(it.materials)) extraParts.push('Mat: ' + it.materials);
+        if (f.desgloseStock) extraParts.push('Bod ' + (it.bodegaQty || 0) + '/Piso ' + (it.pisoQty || 0) + '/LPPT ' + (it.lpptQty || 0));
+        if (f.stockSucursal && hasVal(it.branchStockText)) extraParts.push(it.branchStockText);
         if (i % 2 === 1) {
           pdf.setFillColor(250, 248, 244);
           pdf.rect(margin, cursorY, contentW, rowH, 'F');
@@ -4235,21 +4294,23 @@
         let x = margin;
         colsDef.forEach(function (c) {
           if (c.key === 'foto') {
-            drawPdfImageContain(pdf, imgMap[it.id], x + 1.5, cursorY + 1.5, c.w - 3, rowH - 3);
+            drawPdfImageContain(pdf, imgMap[it.id], x + 1.2, cursorY + 1.2, c.w - 2.4, rowH - 2.4);
           } else {
             let txt = '';
             if (c.key === 'producto') txt = pdfSafeText(it.name) + (pNote ? (' (' + pNote + ')') : '');
+            else if (c.key === 'modelo') txt = hasVal(it.model) ? pdfSafeText(it.model) : '-';
             else if (c.key === 'medidas') txt = hasVal(it.measures) ? pdfSafeText(it.measures) : '-';
             else if (c.key === 'tela') txt = pdfSafeText([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' - ') || '-');
             else if (c.key === 'madera') txt = pdfSafeText([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' - ') || '-');
+            else if (c.key === 'extras') txt = pdfSafeText(extraParts.join(' - ') || '-');
             else if (c.key === 'cantidad') txt = String(pQty);
             else if (c.key === 'precio') txt = Number(it.priceNum) > 0 ? pdfSafeText(formatItemPrice(it)) : '-';
 
             pdf.setFont('helvetica', (c.key === 'producto' || c.key === 'precio' || c.key === 'cantidad') ? 'bold' : 'normal');
-            pdf.setFontSize(7.2);
+            pdf.setFontSize(6.8);
             pdf.setTextColor(37, 44, 50);
-            const lines = pdf.splitTextToSize(txt, c.w - 3).slice(0, 3);
-            pdf.text(lines, x + 1.8, cursorY + 5.2);
+            const lines = pdf.splitTextToSize(txt, c.w - 2.5).slice(0, 3);
+            pdf.text(lines, x + 1.5, cursorY + 5);
           }
           x += c.w;
         });
@@ -4258,8 +4319,8 @@
     }
 
     // Pie de página con numeración (Hoja X / N) si está activado
+    const totalPages = pdf.getNumberOfPages();
     if (f.piePagina) {
-      const totalPages = pdf.getNumberOfPages();
       for (let pg = 1; pg <= totalPages; pg++) {
         pdf.setPage(pg);
         pdf.setDrawColor(239, 236, 230);
@@ -4272,70 +4333,175 @@
       }
     }
 
-    return { blob: pdf.output('blob'), fileName: fileName };
+    const outBlob = pdf.output('blob');
+    const sizeKb = Math.max(1, Math.round((outBlob && outBlob.size ? outBlob.size : 0) / 1024));
+    return { blob: outBlob, fileName: fileName, pageCount: totalPages, sizeKb: sizeKb };
+  }
+
+  function preparePdfForResultModal(catalogId, incItems) {
+    buildRealCatalogPdfBlob(incItems).then(function (built) {
+      if (!state.resultModal || state.resultModal.id !== catalogId) return;
+      if (built && built.blob) {
+        state.resultModal.pdfBlob = built.blob;
+        state.resultModal.pdfFileName = built.fileName;
+        state.resultModal.pdfPages = built.pageCount || 0;
+        state.resultModal.pdfSizeKb = built.sizeKb || 0;
+        state.resultModal.pdfStatus = 'ready';
+      } else {
+        state.resultModal.pdfStatus = 'fallback';
+      }
+      render();
+    }).catch(function (err) {
+      reportCatalogError('CATALOGO_PREBUILD_PDF_ERR', (err && err.message) || String(err), catalogId);
+      if (state.resultModal && state.resultModal.id === catalogId) {
+        state.resultModal.pdfStatus = 'fallback';
+        render();
+      }
+    });
+  }
+
+  function blobToBase64(blob) {
+    return new Promise(function (resolve) {
+      if (!blob || typeof FileReader === 'undefined') return resolve('');
+      try {
+        const fr = new FileReader();
+        fr.onloadend = function () {
+          const res = String(fr.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        fr.onerror = function () { resolve(''); };
+        fr.readAsDataURL(blob);
+      } catch (e) { resolve(''); }
+    });
   }
 
   function triggerBlobPdfDownload(blob, fileName) {
-    if (!blob || typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
+    if (!blob) return false;
+    const safeName = fileName || 'Catalogo_CREATA.pdf';
+    // Puente nativo APK Android si está disponible
+    if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.savePdf === 'function') {
+      blobToBase64(blob).then(function (b64) {
+        if (b64) window.AndroidPdfBridge.savePdf(b64, safeName, false);
+      });
+      return true;
+    }
+    if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
     try {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = fileName || 'Catalogo_CREATA.pdf';
+      a.download = safeName;
+      a.rel = 'noopener';
       a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
       setTimeout(function () {
         try { a.remove(); } catch (e) {}
         try { URL.revokeObjectURL(url); } catch (e) {}
-      }, 4000);
+      }, 10000);
       return true;
     } catch (e) {
       return false;
     }
   }
 
-  async function downloadRealCatalogPdf(opts) {
-    const o = opts || {};
-    showModuleToast('📄 Generando archivo PDF...');
-    try {
-      const built = await buildRealCatalogPdfBlob();
-      if (built && built.blob) {
-        if (o.shareWhatsApp) {
-          // En celular (Android/iOS), compartir el archivo .pdf directo por Web Share si está disponible
-          try {
-            if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
-              const pdfFile = new File([built.blob], built.fileName, { type: 'application/pdf' });
-              if (navigator.canShare({ files: [pdfFile] })) {
-                await navigator.share({
-                  title: o.docLabel || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '),
-                  text: o.message || '',
-                  files: [pdfFile]
-                });
-                showModuleToast('📄 Archivo PDF listo para enviar');
-                return true;
-              }
-            }
-          } catch (shareErr) {
-            if (shareErr && shareErr.name === 'AbortError') return true;
-          }
-          triggerBlobPdfDownload(built.blob, built.fileName);
-          if (typeof window !== 'undefined' && typeof window.open === 'function') {
-            window.open('https://wa.me/' + String(o.phone || '') + '?text=' + encodeURIComponent(o.message || ''), '_blank');
-          }
-          showModuleToast('📄 PDF descargado (' + built.fileName + ') y WhatsApp abierto');
-          return true;
-        }
-        if (triggerBlobPdfDownload(built.blob, built.fileName)) {
-          showModuleToast('✅ PDF descargado: ' + built.fileName);
-          return true;
-        }
+  function viewReadyCatalogPdf() {
+    const rm = state.resultModal;
+    if (rm && rm.pdfBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const url = URL.createObjectURL(rm.pdfBlob);
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(url, '_blank');
       }
-    } catch (e) {
-      reportCatalogError('CATALOGO_REAL_PDF_ERR', (e && e.message) || String(e), state.catalogId);
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+      return true;
     }
-    // Respaldo si jsPDF no pudo cargar (sin internet)
-    return openPrintableCatalogPdf();
+    return false;
+  }
+
+  function dispatchReadyPdfSync(blob, fileName, opts) {
+    const o = opts || {};
+    if (o.shareWhatsApp) {
+      // 1. Puente nativo Android APK (adjunta el archivo .pdf directo a WhatsApp)
+      if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.savePdf === 'function') {
+        blobToBase64(blob).then(function (b64) {
+          if (b64) window.AndroidPdfBridge.savePdf(b64, fileName, true);
+        });
+        showModuleToast('📄 Abriendo WhatsApp con el PDF adjunto...');
+        return true;
+      }
+      // 2. Celular Android Chrome / iOS Safari: Web Share API SINCRÓNICO dentro del toque del usuario
+      if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+        try {
+          const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+          if (navigator.canShare({ files: [pdfFile] })) {
+            navigator.share({
+              files: [pdfFile],
+              title: o.docLabel || fileName.replace(/\.pdf$/i, '')
+            }).then(function () {
+              showModuleToast('✅ PDF compartido');
+            }).catch(function (err) {
+              if (err && err.name === 'AbortError') return;
+              // Si el usuario no pudo compartir, descargar el archivo .pdf en el teléfono sin redirigir a texto plano
+              triggerBlobPdfDownload(blob, fileName);
+              showModuleToast('✅ PDF descargado en tu teléfono (' + fileName + ') — adjúntalo en WhatsApp');
+            });
+            return true;
+          }
+        } catch (e) {}
+      }
+      // 3. Escritorio PC: descargar el archivo .pdf primero y después abrir WhatsApp tras 700ms
+      triggerBlobPdfDownload(blob, fileName);
+      showModuleToast('✅ PDF descargado (' + fileName + ') — adjúntalo en WhatsApp');
+      setTimeout(function () {
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open('https://wa.me/' + String(o.phone || '') + '?text=' + encodeURIComponent(o.message || ''), '_blank');
+        }
+      }, 700);
+      return true;
+    }
+
+    if (triggerBlobPdfDownload(blob, fileName)) {
+      showModuleToast('✅ PDF descargado: ' + fileName);
+      return true;
+    }
+    return false;
+  }
+
+  function downloadRealCatalogPdf(opts) {
+    const o = opts || {};
+    const rm = state.resultModal;
+    // Ruta rápida 0ms (síncrona dentro del toque del usuario — evita bloqueo de navigator.share y descargas en celular)
+    if (rm && rm.pdfBlob) {
+      return dispatchReadyPdfSync(rm.pdfBlob, rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf'), o);
+    }
+    showModuleToast('📄 Generando archivo PDF...');
+    buildRealCatalogPdfBlob().then(function (built) {
+      if (built && built.blob) {
+        if (state.resultModal) {
+          state.resultModal.pdfBlob = built.blob;
+          state.resultModal.pdfFileName = built.fileName;
+          state.resultModal.pdfPages = built.pageCount || 0;
+          state.resultModal.pdfSizeKb = built.sizeKb || 0;
+          state.resultModal.pdfStatus = 'ready';
+          render();
+        }
+        if (o.shareWhatsApp) {
+          // Tras espera asíncrona en celular, primero descargar el .pdf sin secuestrar la pantalla con wa.me de solo texto
+          triggerBlobPdfDownload(built.blob, built.fileName);
+          showModuleToast('✅ PDF listo y descargado (' + built.fileName + '). Toca de nuevo Enviar PDF para compartir directo.');
+        } else {
+          triggerBlobPdfDownload(built.blob, built.fileName);
+          showModuleToast('✅ PDF descargado: ' + built.fileName);
+        }
+        return;
+      }
+      openPrintableCatalogPdf();
+    }).catch(function (e) {
+      reportCatalogError('CATALOGO_REAL_PDF_ERR', (e && e.message) || String(e), state.catalogId);
+      openPrintableCatalogPdf();
+    });
+    return true;
   }
 
   function openPrintableCatalogPdf() {
@@ -5079,18 +5245,30 @@
     }
     if (act === 'confirm-dup-open') {
       const prev = state.duplicateConfirmModal && state.duplicateConfirmModal.prev;
+      const dupInc = state.duplicateConfirmModal && state.duplicateConfirmModal.inc;
       state.duplicateConfirmModal = null;
       if (prev) {
+        const pTipo = prev.tipo || (state.deliveryMode === 'url' ? 'URL' : 'PDF');
         state.catalogId = prev.id;
         state.resultModal = {
           id: prev.id,
-          tipo: prev.tipo || (state.deliveryMode === 'url' ? 'URL' : 'PDF'),
+          tipo: pTipo,
           docName: prev.nombre || state.docName,
           clientTitle: prev.cliente || state.clientTitle,
           count: prev.productos || getIncludedItems().length,
-          currentUrl: prev.url || (prev.tipo === 'URL' ? buildShareableClientCatalogUrl(null, prev.id) : ''),
+          templateLabel: prev.plantilla || ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+          currentUrl: prev.url || (pTipo === 'URL' ? buildShareableClientCatalogUrl(null, prev.id) : ''),
+          waUrl: prev.waUrl || (pTipo === 'URL' ? getCachedShortUrl(prev.id) : ''),
+          pdfStatus: pTipo === 'PDF' ? 'building' : '',
+          pdfBlob: null,
+          pdfFileName: pTipo === 'PDF' ? (buildCatalogPdfFileBase() + '.pdf') : '',
+          pdfPages: 0,
+          pdfSizeKb: 0,
           reused: true
         };
+        if (pTipo === 'PDF') {
+          preparePdfForResultModal(prev.id, dupInc || getIncludedItems());
+        }
       }
       render();
       return;
@@ -5284,6 +5462,12 @@
       downloadRealCatalogPdf({ shareWhatsApp: false });
       return;
     }
+    if (act === 'result-view-pdf') {
+      if (!viewReadyCatalogPdf()) {
+        downloadRealCatalogPdf({ shareWhatsApp: false });
+      }
+      return;
+    }
     if (act === 'result-send-pdf') {
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
@@ -5397,6 +5581,7 @@
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       refreshUnseenReplies();
+      ensureJsPdfLoaded();
     },
     loadExternalCatalogDraft: function (opts) {
       if (!opts || !_mountedRoot) return;
