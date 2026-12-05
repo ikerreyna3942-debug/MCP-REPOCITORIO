@@ -612,6 +612,25 @@ function parseAdminPermCell_(rawVal, fallbackBool) {
   return !!fallbackBool;
 }
 
+function resolveAdminPermColumnsByHeader_(headerRowVals) {
+  const hdr = Array.isArray(headerRowVals) ? headerRowVals : [];
+  const colByKey = {};
+  for (let c = 0; c < hdr.length; c++) {
+    const norm = String(hdr[c] || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!norm) continue;
+    for (let k = 0; k < ADMIN_PERM_COLUMNS_.length; k++) {
+      const def = ADMIN_PERM_COLUMNS_[k];
+      if (norm === def.header || norm.indexOf(def.header) !== -1) colByKey[def.key] = c;
+    }
+  }
+  return colByKey;
+}
+
 function extractAdminPermissionsFromRow_(headerRowVals, rowVals, dispRowVals, emailRaw) {
   const perms = defaultAdminPermissionsForEmail_(emailRaw);
   const hdr = Array.isArray(headerRowVals) ? headerRowVals : [];

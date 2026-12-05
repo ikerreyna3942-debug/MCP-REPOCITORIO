@@ -2828,6 +2828,25 @@ function parseAdminPermCell_(rawVal, fallbackBool) {
   return !!fallbackBool;
 }
 
+function resolveAdminPermColumnsByHeader_(headerRowVals) {
+  const hdr = Array.isArray(headerRowVals) ? headerRowVals : [];
+  const colByKey = {};
+  for (let c = 0; c < hdr.length; c++) {
+    const norm = String(hdr[c] || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!norm) continue;
+    for (let k = 0; k < ADMIN_PERM_COLUMNS_.length; k++) {
+      const def = ADMIN_PERM_COLUMNS_[k];
+      if (norm === def.header || norm.indexOf(def.header) !== -1) colByKey[def.key] = c;
+    }
+  }
+  return colByKey;
+}
+
 function extractAdminPermissionsFromRow_(headerRowVals, rowVals, dispRowVals, emailRaw) {
   const perms = defaultAdminPermissionsForEmail_(emailRaw);
   const hdr = Array.isArray(headerRowVals) ? headerRowVals : [];
@@ -19920,13 +19939,16 @@ function handleHistAdminUserSave_(body) {
     sh.getRange(targetRow, 9).setValue(descVal);
 
     // Escribir permisos SI/NO en sus columnas exactas (preservando índices 13..14 y 15..25 sin desplazar nada)
+    // Misma resolución por encabezado que usa la lectura, para escribir en la columna que realmente se lee
     const permsIn = (u.perms && typeof u.perms === 'object') ? u.perms : {};
+    const permColByHdr = resolveAdminPermColumnsByHeader_(sh.getRange(hdrRow, 1, 1, Math.min(sh.getMaxColumns(), 28)).getDisplayValues()[0] || []);
     for (let k = 0; k < ADMIN_PERM_COLUMNS_.length; k++) {
       const def = ADMIN_PERM_COLUMNS_[k];
+      const zeroCol = (permColByHdr[def.key] !== undefined) ? permColByHdr[def.key] : def.colIndex;
       if (Object.prototype.hasOwnProperty.call(permsIn, def.key)) {
-        sh.getRange(targetRow, def.colIndex + 1).setValue(permsIn[def.key] ? 'SI' : 'NO');
+        sh.getRange(targetRow, zeroCol + 1).setValue(permsIn[def.key] ? 'SI' : 'NO');
       } else if (isNew) {
-        sh.getRange(targetRow, def.colIndex + 1).setValue(def.key === 'cotizador' ? 'SI' : 'NO');
+        sh.getRange(targetRow, zeroCol + 1).setValue(def.key === 'cotizador' ? 'SI' : 'NO');
       }
     }
 
