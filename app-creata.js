@@ -310,6 +310,22 @@
         updateActiveTabClasses();
     }
 
+    // Cambio de módulo desde un iframe hijo (misma pestaña, sin abrir ventanas nuevas)
+    window.creataShellSwitch = function (modId, url) {
+        if (!activeSession) return false;
+        const mod = MODULES_BY_ID[modId];
+        if (!mod) return false;
+        if (url) {
+            const fr = ensureModuleFrame(modId);
+            if (fr && fr.getAttribute('data-cur-url') !== url) {
+                fr.setAttribute('data-cur-url', url);
+                fr.src = url;
+            }
+        }
+        switchModule(modId);
+        return true;
+    };
+
     function clearMountedFrames() {
         const workspace = document.getElementById('appWorkspace');
         Object.keys(framesByModule).forEach((id) => {

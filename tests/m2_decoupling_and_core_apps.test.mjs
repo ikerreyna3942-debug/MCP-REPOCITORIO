@@ -415,6 +415,6 @@ test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guard
 
   // Cache-bust alignment in app-creata.html
   const appHtml = readRepo('app-creata.html');
-  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=10"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=10');
+  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=11"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=11');
 });
 

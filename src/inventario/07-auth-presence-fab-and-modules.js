@@ -3304,5 +3304,11 @@
                 _invBackNav.resetToBase();
             }
         } catch (e) {}
+        try {
+            if (window.parent && window.parent !== window && typeof window.parent.logoutCreataApp === 'function') {
+                window.parent.logoutCreataApp();
+                return;
+            }
+        } catch (eShellOut) {}
         openAuthModalForStartup();
     };

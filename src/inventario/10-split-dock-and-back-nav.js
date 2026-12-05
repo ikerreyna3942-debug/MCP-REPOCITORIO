@@ -8,8 +8,25 @@
             const sp = new URLSearchParams((window.location && window.location.search) || '');
             isEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
         } catch (e) {}
+        try {
+            if (isEmbed && window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
+                if (window.parent.creataShellSwitch('fotos', './fotos-productos.html?embed=1')) return;
+            }
+        } catch (eShell) {}
         window.location.href = isEmbed ? './fotos-productos.html?embed=1' : './fotos-productos.html';
     };
+
+    document.addEventListener('click', function (ev) {
+        const a = ev.target && ev.target.closest ? ev.target.closest('#uploadPhotoAppFotosLink') : null;
+        if (!a) return;
+        try {
+            if (window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
+                ev.preventDefault();
+                if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
+                window.parent.creataShellSwitch('fotos', a.getAttribute('href'));
+            }
+        } catch (eLnk) {}
+    }, true);
 
     // =========================================================================
     // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API)
