@@ -300,8 +300,23 @@
 
   let _mountedRoot = null;
   let _ctx = null;
-  let _liveRenderLimit = 24; // 4 columnas × 6 filas por página
+  let _liveRenderLimit = 24; // Escritorio PC: 4 columnas × 6 filas (24) · App Web móvil / Android: 3 × 3 (9)
   let _toastTimer = null;
+
+  function isMobileCatalogGridMode() {
+    try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+      const vw = (typeof window !== 'undefined' && typeof window.innerWidth === 'number') ? window.innerWidth : 0;
+      if (/Electron/i.test(ua) && (vw === 0 || vw > 768)) return false;
+      if (/Android/i.test(ua)) return true;
+      if (vw > 0 && vw <= 768) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function getCatalogGridPageSize() {
+    return isMobileCatalogGridMode() ? 9 : 24;
+  }
 
   const state = {
     step: 'questions',
@@ -2098,16 +2113,21 @@
         background: #FFFFFF;
         box-shadow: 0 2px 8px rgba(37,44,50,0.08);
       }
+      .ccat-linkopts-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+      @media (max-width: 420px) {
+        .ccat-linkopts-grid { grid-template-columns: 1fr; }
+      }
       .ccat-checks-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 6px;
       }
       @media (max-width: 920px) {
-        .ccat-checks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      }
-      @media (max-width: 480px) {
-        .ccat-checks-grid { grid-template-columns: 1fr; }
+        .ccat-checks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
       }
       .ccat-check-pill {
         display: flex;
@@ -2121,10 +2141,19 @@
         color: var(--cc-ink);
         cursor: pointer;
         user-select: none;
+        min-width: 0;
+      }
+      .ccat-check-pill span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 640px) {
+        .ccat-check-pill { padding: 5px 6px; gap: 5px; }
       }
       .ccat-check-pill input {
         accent-color: var(--cc-dark);
         margin: 0;
+        flex-shrink: 0;
       }
       /* 4 Plantillas con foto de referencia visual */
       .ccat-tpl-grid {
@@ -2176,7 +2205,7 @@
         font-weight: 800;
         cursor: pointer;
       }
-      /* 4. Productos y fotos del catálogo (4 columnas × 6 filas = 24 por página) */
+      /* 4. Productos y fotos del catálogo (PC: 4×6 = 24 · App Web móvil / Android: 3×3 = 9 fichas 40% más chicas) */
       .ccat-photos-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2184,9 +2213,6 @@
       }
       @media (max-width: 960px) {
         .ccat-photos-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      }
-      @media (max-width: 640px) {
-        .ccat-photos-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       .ccat-photo-card {
         position: relative;
@@ -2217,6 +2243,9 @@
         max-width: 100%;
         max-height: 100%;
         object-fit: contain;
+      }
+      .ccat-photo-body {
+        padding: 7px 8px;
       }
       .ccat-photo-check {
         position: absolute;
@@ -2252,6 +2281,90 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
+      }
+      /* App Web móvil y App Android: fichas 40% más chicas (3 por fila × 3 filas = 9 + botón Ver más) */
+      .ccat-photos-grid.ccat-mobile-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-card {
+        border-radius: 7px;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-thumb {
+        height: 67px;
+        padding: 3px;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-body {
+        padding: 4px 5px;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-body * {
+        font-size: 9px !important;
+        line-height: 1.25 !important;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-spec {
+        display: none;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-check {
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        font-size: 9px !important;
+      }
+      .ccat-photos-grid.ccat-mobile-grid .ccat-photo-zoom-btn {
+        top: 3px;
+        right: 3px;
+        width: 17px;
+        height: 17px;
+        border-radius: 4px;
+        font-size: 9px !important;
+      }
+      @media (max-width: 768px) {
+        .ccat-photos-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 5px;
+        }
+        .ccat-photos-grid .ccat-photo-card {
+          border-radius: 7px;
+        }
+        .ccat-photos-grid .ccat-photo-thumb {
+          height: 67px;
+          padding: 3px;
+        }
+        .ccat-photos-grid .ccat-photo-body {
+          padding: 4px 5px;
+        }
+        .ccat-photos-grid .ccat-photo-body * {
+          font-size: 9px !important;
+          line-height: 1.25 !important;
+        }
+        .ccat-photos-grid .ccat-photo-spec {
+          display: none;
+        }
+        .ccat-photos-grid .ccat-photo-check {
+          top: 3px;
+          left: 3px;
+          width: 16px;
+          height: 16px;
+          border-radius: 4px;
+          font-size: 9px !important;
+        }
+        .ccat-photos-grid .ccat-photo-zoom-btn {
+          top: 3px;
+          right: 3px;
+          width: 17px;
+          height: 17px;
+          border-radius: 4px;
+          font-size: 9px !important;
+        }
+        .ccat-bottom-bar {
+          padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+          gap: 6px;
+        }
+        .ccat-bottom-bar #ccatGenerateCatalogBtn {
+          width: 100%;
+        }
       }
       /* Barra inferior fija Generar Catálogo */
       .ccat-bottom-bar {
@@ -2835,9 +2948,9 @@
             </div>
           ` : ''}
 
-          <!-- Cuadrícula 4 columnas × 6 filas (24 por página) sin conteo de piezas en tarjeta -->
+          <!-- Cuadrícula (PC: 4×6 = 24 · App Web móvil y Android: 3×3 = 9 fichas 40% más chicas + botón Ver más) -->
           ${visibleItems.length ? `
-            <div class="ccat-photos-grid">
+            <div class="ccat-photos-grid${isMobileCatalogGridMode() ? ' ccat-mobile-grid' : ''}">
               ${visibleItems.map(function (it) {
                 const isInc = !state.excludedIds[it.id];
                 const srcOrigin = getPartidaSource(it);
@@ -2849,14 +2962,14 @@
                     <div class="ccat-photo-thumb">
                       <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                     </div>
-                    <div style="padding:7px 8px;">
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                    <div class="ccat-photo-body">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:3px;">
                         <div style="font-weight:800;color:var(--cc-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)} · ${escapeHtml(it.subCategory)}</div>
-                        ${isInc && srcOrigin !== 'Catálogo' ? `<span style="padding:1px 5px;border-radius:999px;background:#EDF8F2;color:#146342;font-weight:800;font-size:9px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>` : ''}
+                        ${isInc && srcOrigin !== 'Catálogo' ? `<span style="padding:1px 4px;border-radius:999px;background:#EDF8F2;color:#146342;font-weight:800;font-size:8.5px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>` : ''}
                       </div>
                       <div style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-                      ${specHint ? `<div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:3px;">
+                      ${specHint ? `<div class="ccat-photo-spec" style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:3px;margin-top:2px;">
                         <span style="font-weight:800;">${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</span>
                         <span style="color:var(--cc-muted);font-weight:700;">Stock: ${it.qty}</span>
                       </div>
@@ -2867,7 +2980,7 @@
             </div>
             ${matched.length > _liveRenderLimit ? `
               <div style="text-align:center;margin-top:10px;">
-                <button type="button" class="ccat-btn" data-ccat-action="show-more-live">Mostrar más productos (${matched.length - _liveRenderLimit} restantes · +24)</button>
+                <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="show-more-live">Ver más (${matched.length - _liveRenderLimit} restantes)</button>
               </div>
             ` : ''}
           ` : `
@@ -2960,7 +3073,7 @@
               </div>
               <p style="margin:0 0 8px;color:var(--cc-muted);">Enlace corto y limpio para que el cliente vea fotos, elija cantidades, solicite opciones iguales y envíe su respuesta.</p>
               ${state.deliveryMode === 'url' ? `
-                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;">
+                <div class="ccat-linkopts-grid">
                   ${LINK_OPTION_META.map(function (lo) {
                     return `
                       <label class="ccat-check-pill" onclick="event.stopPropagation()">
@@ -3717,7 +3830,7 @@
     state.replyModal = null;
     state.zoomModal = null;
     state.templatePreviewId = '';
-    _liveRenderLimit = 24;
+    _liveRenderLimit = getCatalogGridPageSize();
   }
 
   function applyPayloadToBuilder(payload, fallbackEntry) {
@@ -3774,7 +3887,7 @@
     state.histModal = null;
     state.replyModal = null;
     state.resultModal = null;
-    _liveRenderLimit = 24;
+    _liveRenderLimit = getCatalogGridPageSize();
     showModuleToast('✏️ Editando URL ' + (cid || '') + ' (' + getIncludedItems().length + ' partidas)');
     render();
   }
@@ -3814,7 +3927,7 @@
     state.replyModal = null;
     state.histModal = null;
     state.resultModal = null;
-    _liveRenderLimit = 24;
+    _liveRenderLimit = getCatalogGridPageSize();
     showModuleToast('💬 Productos del cliente cargados — agrega nuevas partidas y genera el enlace');
     render();
   }
@@ -3893,7 +4006,7 @@
       state.partidasMeta = {};
       state.editingCatalogId = '';
       state.replyingToEntry = null;
-      _liveRenderLimit = 24;
+      _liveRenderLimit = getCatalogGridPageSize();
       render();
       return;
     }
@@ -4109,7 +4222,7 @@
       return;
     }
     if (act === 'show-more-live') {
-      _liveRenderLimit += 24;
+      _liveRenderLimit += getCatalogGridPageSize();
       render();
       return;
     }
@@ -4415,7 +4528,7 @@
       state.resultModal = null;
       state.zoomModal = null;
       state.templatePreviewId = '';
-      _liveRenderLimit = 24;
+      _liveRenderLimit = getCatalogGridPageSize();
       render();
       refreshUnseenReplies();
     },

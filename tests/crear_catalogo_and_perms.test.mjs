@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=14"><\/script>/, 'crear-catalogo-app.js?v=14 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=15"><\/script>/, 'crear-catalogo-app.js?v=15 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -622,9 +622,13 @@ test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CA
   assert.match(appSrc, /hist-reply-send/, 'crear-catalogo-app.js must expose Responder y enviar in history modal');
   assert.match(appSrc, /hist-edit-url/, 'crear-catalogo-app.js must expose Editar URL in history modal');
 
-  // 4) 4x6 grid (4 columns, 24 items per page), no piece count on card badge, all 19 fields selectable, fuzzy + provider search
+  // 4) PC 4x6 grid (24/page) + Mobile Web & Android 3x3 grid (9/page, 40% smaller cards + Ver más button), no piece count on card badge, all 19 fields selectable, fuzzy + provider search
   assert.match(appSrc, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/, 'Product card grid must be 4 columns on desktop');
-  assert.match(appSrc, /_liveRenderLimit = 24/, 'Product card grid must render 24 items per page (4x6)');
+  assert.match(appSrc, /_liveRenderLimit = 24/, 'Product card grid must default to 24 items per page (4x6) on desktop');
+  assert.match(appSrc, /isMobileCatalogGridMode\(\)\s*\?\s*9\s*:\s*24/, 'Mobile Web & Android must render 9 items (3x3) per page');
+  assert.match(appSrc, /\.ccat-photos-grid\.ccat-mobile-grid\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Mobile/Android grid must show 3 cards per row');
+  assert.match(appSrc, /\.ccat-photos-grid\.ccat-mobile-grid \.ccat-photo-thumb\s*\{\s*height:\s*67px;/, 'Mobile/Android cards must be ~40% smaller (67px vs 112px thumb)');
+  assert.match(appSrc, /data-ccat-action="show-more-live">Ver más/, 'Grid pagination button must say Ver más');
   assert.match(appSrc, /ccat-photo-check">\$\{isInc \? '✓' : '\+'\}/, 'Product card check badge must not show piece count');
   for (const key of ['precio', 'sku', 'categoria', 'subcategoria', 'modelo', 'rawType', 'variantLabel', 'medidas', 'tela', 'colorTela', 'madera', 'colorMadera', 'materials', 'muestra', 'cantidad', 'desgloseStock', 'stockSucursal', 'notaPartida', 'piePagina']) {
     assert.match(appSrc, new RegExp("\\{\\s*key:\\s*'" + key + "'"), 'FIELD_OPTIONS must include ' + key);
