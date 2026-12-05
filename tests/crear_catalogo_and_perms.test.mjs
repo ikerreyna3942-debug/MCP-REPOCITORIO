@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=18"><\/script>/, 'crear-catalogo-app.js?v=18 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=19"><\/script>/, 'crear-catalogo-app.js?v=19 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -603,6 +603,12 @@ test('Catálogo cliente: encabezado limpio solo logo + "Solicitud", sin leyenda 
   assert.match(app, /copyCatalogHyperlinkSafe/, 'crear-catalogo-app.js must copy hyperlink with assigned display name');
   assert.match(app, /creata_inv_link_catalog_name_v1/, 'crear-catalogo-app.js must read assigned link name from Configuración');
   assert.match(app, /\.ccat-editorial-row\.is-even \{ grid-template-columns: 39% 61%; \}/, 'Paso 2 editorial preview must match client mobile layout');
+  assert.match(app, /async function buildRealCatalogPdfBlob\(/, 'crear-catalogo-app.js must generate real binary .pdf files via jsPDF');
+  assert.match(app, /async function downloadRealCatalogPdf\(/, 'crear-catalogo-app.js must trigger direct .pdf download');
+  assert.match(app, /async function shortenCatalogUrlForWhatsApp\(/, 'crear-catalogo-app.js must mask long GitHub Pages URLs for WhatsApp');
+  assert.match(cli, /property="og:title" content="CREATA Muebles"/, 'catalogo-cliente.html must expose Open Graph title for WhatsApp preview');
+  assert.match(cli, /property="og:image"/, 'catalogo-cliente.html must expose Open Graph image for WhatsApp preview');
+  assert.match(cli, /@media print \{\s*\.cc-no-print,[^\n]*button \{ display: none !important; \}/, 'catalogo-cliente.html print CSS must hide all buttons');
 });
 
 test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CAT-...), updateExisting Editar URL, fuzzy/provider search, 4x6 grid, 19 selectable fields, 3-product live template previews, Responder y enviar, and go-home reset', () => {

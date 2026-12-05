@@ -1149,6 +1149,78 @@
     return baseUrl + '?n=' + encodeURIComponent(slug || 'CREATA-Muebles') + '&id=' + encodeURIComponent(cid);
   }
 
+  const CATALOG_SHORT_URL_CACHE_KEY = 'creata_cat_short_urls_v1';
+  const _shortUrlMemCache = {};
+
+  function getCachedShortUrl(cacheKey) {
+    if (!cacheKey) return '';
+    if (_shortUrlMemCache[cacheKey]) return _shortUrlMemCache[cacheKey];
+    try {
+      const all = JSON.parse(localStorage.getItem(CATALOG_SHORT_URL_CACHE_KEY) || '{}') || {};
+      if (all[cacheKey] && /^https?:\/\//i.test(all[cacheKey])) {
+        _shortUrlMemCache[cacheKey] = all[cacheKey];
+        return all[cacheKey];
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  function saveCachedShortUrl(cacheKey, shortUrl) {
+    if (!cacheKey || !shortUrl || !/^https?:\/\//i.test(shortUrl)) return;
+    _shortUrlMemCache[cacheKey] = shortUrl;
+    try {
+      const all = JSON.parse(localStorage.getItem(CATALOG_SHORT_URL_CACHE_KEY) || '{}') || {};
+      all[cacheKey] = shortUrl;
+      const keys = Object.keys(all);
+      if (keys.length > 80) {
+        keys.slice(0, keys.length - 80).forEach(function (k) { delete all[k]; });
+      }
+      localStorage.setItem(CATALOG_SHORT_URL_CACHE_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  // Enmascara la URL larga de GitHub Pages en un enlace limpio y corto (is.gd) para WhatsApp
+  async function shortenCatalogUrlForWhatsApp(fullUrl, catalogId, displayName) {
+    const cleanFull = String(fullUrl || '').trim();
+    if (!cleanFull) return '';
+    if (/^https?:\/\/(is\.gd|tinyurl\.com|v\.gd)\//i.test(cleanFull)) return cleanFull;
+    const cacheKey = String(catalogId || cleanFull);
+    const cached = getCachedShortUrl(cacheKey);
+    if (cached) return cached;
+    if (typeof fetch !== 'function') return cleanFull;
+
+    const baseName = String(displayName || buildCatalogLinkDisplayName() || 'CREATA_Muebles')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 18) || 'CREATA';
+    const tail = String(catalogId || '').replace(/[^A-Za-z0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
+    const customAlias = (baseName + '_' + tail).slice(0, 26);
+
+    async function callIsGd(withAlias) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 3200) : null;
+      try {
+        let ep = 'https://is.gd/create.php?format=json&url=' + encodeURIComponent(cleanFull);
+        if (withAlias) ep += '&shorturl=' + encodeURIComponent(customAlias);
+        const res = await fetch(ep, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!res || !res.ok) return '';
+        const data = await res.json();
+        return (data && data.shorturl && /^https?:\/\//i.test(data.shorturl)) ? String(data.shorturl).trim() : '';
+      } catch (e) {
+        return '';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    let shortened = await callIsGd(true);
+    if (!shortened) shortened = await callIsGd(false);
+    if (shortened) {
+      saveCachedShortUrl(cacheKey, shortened);
+      return shortened;
+    }
+    return cleanFull;
+  }
+
   // ---- Historial de catálogos + ventana de resultado + análisis de respuestas ----
   const CATALOG_HIST_KEY = 'creata_catalogos_hist_v1';
   (function purgeLegacyCatalogHistoryOnce() {
@@ -1420,6 +1492,7 @@
         local.unshift(entry);
       }
       writeLocalCatalogHistory(local);
+      const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(newId) : '';
       state.resultModal = {
         id: newId,
         tipo: tipo,
@@ -1427,9 +1500,25 @@
         clientTitle: entry.cliente,
         count: inc.length,
         currentUrl: shortUrl,
+        waUrl: cachedWaUrl || '',
         reused: false,
         updated: isEditing
       };
+      if (tipo === 'URL' && shortUrl && !cachedWaUrl) {
+        shortenCatalogUrlForWhatsApp(shortUrl, newId, entry.nombre).then(function (masked) {
+          if (masked && masked !== shortUrl) {
+            if (state.resultModal && state.resultModal.id === newId) {
+              state.resultModal.waUrl = masked;
+            }
+            const curLocal = readLocalCatalogHistory();
+            const idxL = curLocal.findIndex(function (h) { return h && h.id === newId; });
+            if (idxL >= 0) {
+              curLocal[idxL].waUrl = masked;
+              writeLocalCatalogHistory(curLocal);
+            }
+          }
+        }).catch(function () {});
+      }
       if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
         _ctx.notifyCatalogCreated({
           catalogId: newId,
@@ -3583,7 +3672,7 @@
     .ccat-comp-table { width: 100%; border-collapse: collapse; }
     .ccat-comp-table th { background: #252C32; color: #FFFFFF; text-align: left; padding: 6px; font-weight: 800; }
     .ccat-comp-table td { padding: 6px; border-bottom: 1px solid #EFECE6; }
-    .ccat-no-print { display: none !important; }
+    .ccat-no-print, button, .ccat-btn, .ccat-link-actions, .ccat-qty-stepper { display: none !important; }
   </style>
 </head>
 <body>
@@ -3604,6 +3693,583 @@
   <script>window.onload = function () { setTimeout(function () { window.focus(); window.print(); }, 320); };<\/script>
 </body>
 </html>`;
+  }
+
+  let _jsPdfLoadPromise = null;
+  function ensureJsPdfLoaded() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(null);
+    if (window.jspdf && typeof window.jspdf.jsPDF === 'function') return Promise.resolve(window.jspdf.jsPDF);
+    if (typeof window.jsPDF === 'function') return Promise.resolve(window.jsPDF);
+    if (_jsPdfLoadPromise) return _jsPdfLoadPromise;
+    const urls = [
+      'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+    ];
+    _jsPdfLoadPromise = new Promise(function (resolve) {
+      let idx = 0;
+      function tryNext() {
+        if (window.jspdf && typeof window.jspdf.jsPDF === 'function') return resolve(window.jspdf.jsPDF);
+        if (idx >= urls.length) return resolve(null);
+        const s = document.createElement('script');
+        s.src = urls[idx++];
+        s.async = true;
+        s.onload = function () {
+          if (window.jspdf && typeof window.jspdf.jsPDF === 'function') resolve(window.jspdf.jsPDF);
+          else if (typeof window.jsPDF === 'function') resolve(window.jsPDF);
+          else tryNext();
+        };
+        s.onerror = function () { tryNext(); };
+        (document.head || document.documentElement).appendChild(s);
+      }
+      tryNext();
+    });
+    return _jsPdfLoadPromise;
+  }
+
+  function pdfSafeText(v) {
+    return String(v == null ? '' : v)
+      .replace(/[\u2014\u2013]/g, '-')
+      .replace(/\u00D7/g, 'x')
+      .replace(/[\u2022\u00B7]/g, ' - ')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\uD800-\uDFFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function loadImageForPdf(src, maxSidePx) {
+    return new Promise(function (resolve) {
+      if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      const raw = String(src).trim();
+      if (!raw || raw.indexOf('data:image/svg+xml') === 0) return resolve(null);
+      let done = false;
+      const finish = function (val) {
+        if (done) return;
+        done = true;
+        resolve(val);
+      };
+      const timer = setTimeout(function () { finish(null); }, 5500);
+      try {
+        const img = new Image();
+        if (!/^data:/i.test(raw)) img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          clearTimeout(timer);
+          try {
+            const nw = img.naturalWidth || img.width || 0;
+            const nh = img.naturalHeight || img.height || 0;
+            if (!nw || !nh) return finish(null);
+            const cap = maxSidePx || 720;
+            const ratio = Math.min(1, cap / Math.max(nw, nh));
+            const cw = Math.max(1, Math.round(nw * ratio));
+            const ch = Math.max(1, Math.round(nh * ratio));
+            const cv = document.createElement('canvas');
+            cv.width = cw;
+            cv.height = ch;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return finish(null);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, 0, 0, cw, ch);
+            const dataUrl = cv.toDataURL('image/jpeg', 0.86);
+            finish({ dataUrl: dataUrl, w: cw, h: ch, format: 'JPEG' });
+          } catch (e) {
+            finish(null);
+          }
+        };
+        img.onerror = function () { clearTimeout(timer); finish(null); };
+        img.src = raw;
+      } catch (e) {
+        clearTimeout(timer);
+        finish(null);
+      }
+    });
+  }
+
+  function drawPdfImageContain(pdf, imgObj, x, y, boxW, boxH) {
+    if (!imgObj || !imgObj.dataUrl || !imgObj.w || !imgObj.h) return;
+    const scale = Math.min(boxW / imgObj.w, boxH / imgObj.h);
+    const dw = imgObj.w * scale;
+    const dh = imgObj.h * scale;
+    const dx = x + (boxW - dw) / 2;
+    const dy = y + (boxH - dh) / 2;
+    try {
+      pdf.addImage(imgObj.dataUrl, imgObj.format || 'JPEG', dx, dy, dw, dh, undefined, 'FAST');
+    } catch (e) {}
+  }
+
+  // Genera un archivo .pdf binario REAL (application/pdf) estrictamente SIN botones de Solicitar ni controles interactivos
+  async function buildRealCatalogPdfBlob(includedOpt) {
+    const JsPDFCtor = await ensureJsPdfLoaded();
+    if (!JsPDFCtor) return null;
+    const items = Array.isArray(includedOpt) ? includedOpt : getIncludedItems();
+    const f = state.fields;
+    const logoSrc = getSafeLogoSrc();
+    const docTitle = pdfSafeText(state.docName || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '));
+    const fileName = buildCatalogPdfFileBase() + '.pdf';
+    const totalPieces = items.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
+
+    // Precarga paralela (lotes de 6) de logotipo + fotos de productos + muestras
+    const logoImg = logoSrc ? await loadImageForPdf(logoSrc, 640) : null;
+    const imgMap = {};
+    const swatchMap = {};
+    const batchSize = 6;
+    for (let i = 0; i < items.length; i += batchSize) {
+      const slice = items.slice(i, i + batchSize);
+      await Promise.all(slice.map(async function (it) {
+        if (it.image && !imgMap[it.id]) {
+          imgMap[it.id] = await loadImageForPdf(it.image, 680);
+        }
+        if (f.muestra && it.swatchImage && !swatchMap[it.id]) {
+          swatchMap[it.id] = await loadImageForPdf(it.swatchImage, 160);
+        }
+      }));
+    }
+
+    const pdf = new JsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
+    const pageW = pdf.internal.pageSize.getWidth();   // 215.9 mm
+    const pageH = pdf.internal.pageSize.getHeight();  // 279.4 mm
+    const margin = 12;
+    const contentW = pageW - margin * 2;
+    const footerReserve = f.piePagina ? 10 : 4;
+    const maxY = pageH - margin - footerReserve;
+
+    // 3 hojas iniciales con logotipo CREATA (si está habilitado)
+    let firstCatalogPage = true;
+    if (state.includeIntroLogoPages) {
+      for (let p = 0; p < 3; p++) {
+        if (p > 0) pdf.addPage();
+        if (logoImg) {
+          drawPdfImageContain(pdf, logoImg, (pageW - 92) / 2, (pageH - 42) / 2, 92, 42);
+        } else {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(18);
+          pdf.setTextColor(37, 44, 50);
+          pdf.text('CREATA MUEBLES', pageW / 2, pageH / 2, { align: 'center' });
+        }
+      }
+      pdf.addPage();
+    }
+
+    function drawCatalogHeader(isFirst) {
+      let y = margin;
+      if (logoImg) {
+        drawPdfImageContain(pdf, logoImg, pageW - margin - 38, y, 38, 13);
+      }
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(11);
+      pdf.setTextColor(37, 44, 50);
+      pdf.text(docTitle.toUpperCase().slice(0, 62), margin, y + 5.5);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      if (state.clientTitle) {
+        pdf.setTextColor(163, 130, 81);
+        pdf.text('Cliente: ' + pdfSafeText(state.clientTitle).slice(0, 56), margin, y + 10);
+      } else if (isFirst) {
+        pdf.setTextColor(111, 104, 96);
+        pdf.text(items.length + ' partidas - Cantidad total: ' + totalPieces, margin, y + 10);
+      }
+      if (state.clientTitle && isFirst) {
+        pdf.setTextColor(111, 104, 96);
+        pdf.text(items.length + ' partidas - Cantidad total: ' + totalPieces, margin, y + 13.8);
+        y += 16;
+      } else {
+        y += 14;
+      }
+      pdf.setDrawColor(37, 44, 50);
+      pdf.setLineWidth(0.5);
+      pdf.line(margin, y, pageW - margin, y);
+      return y + 4.5;
+    }
+
+    let cursorY = drawCatalogHeader(firstCatalogPage);
+    firstCatalogPage = false;
+
+    function startNewCatalogPage() {
+      pdf.addPage();
+      cursorY = drawCatalogHeader(false);
+    }
+
+    if (state.templateId === 'recuadro') {
+      const cols = 3;
+      const gap = 4;
+      const cardW = (contentW - gap * (cols - 1)) / cols;
+      const cardH = 74;
+      const stageH = 34;
+
+      for (let i = 0; i < items.length; i += cols) {
+        if (cursorY + cardH > maxY) startNewCatalogPage();
+        for (let c = 0; c < cols && (i + c) < items.length; c++) {
+          const it = items[i + c];
+          const cx = margin + c * (cardW + gap);
+          const cy = cursorY;
+          const pQty = getPartidaQty(it.id);
+          const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
+          const pairs = collectItemSpecPairs(it).slice(0, 6);
+
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(230, 225, 216);
+          pdf.setLineWidth(0.3);
+          pdf.roundedRect(cx, cy, cardW, cardH, 2.2, 2.2, 'FD');
+
+          // Foto
+          drawPdfImageContain(pdf, imgMap[it.id], cx + 2.5, cy + 2.5, cardW - 5, stageH - 5);
+          // Separador foto
+          pdf.setDrawColor(239, 236, 230);
+          pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
+
+          // Insignia Cantidad
+          pdf.setFillColor(37, 44, 50);
+          pdf.roundedRect(cx + 2, cy + 2, 16, 4.6, 1.5, 1.5, 'F');
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(6.5);
+          pdf.setTextColor(255, 255, 255);
+          pdf.text('Cant: ' + pQty, cx + 10, cy + 5.2, { align: 'center' });
+
+          // Muestra visual
+          if (f.muestra && swatchMap[it.id]) {
+            drawPdfImageContain(pdf, swatchMap[it.id], cx + cardW - 9, cy + stageH - 8.5, 6.5, 6.5);
+          }
+
+          // Cuerpo de datos (sin botones)
+          let ty = cy + stageH + 4;
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(7.5);
+          pdf.setTextColor(26, 24, 22);
+          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), cardW - 5).slice(0, 2);
+          pdf.text(nameLines, cx + 2.5, ty);
+          ty += nameLines.length * 3.1 + 0.5;
+
+          if (pNote) {
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(6.5);
+            pdf.setTextColor(111, 104, 96);
+            pdf.text(pdf.splitTextToSize(pNote, cardW - 5).slice(0, 1), cx + 2.5, ty);
+            ty += 3.1;
+          }
+
+          if (f.precio && Number(it.priceNum) > 0) {
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8);
+            pdf.setTextColor(163, 130, 81);
+            pdf.text(pdfSafeText(formatItemPrice(it)), cx + 2.5, ty);
+            ty += 3.6;
+          }
+
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(6.4);
+          pdf.setTextColor(74, 69, 63);
+          for (let s = 0; s < pairs.length && ty < cy + cardH - 2.5; s++) {
+            const line = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
+            const split = pdf.splitTextToSize(line, cardW - 5).slice(0, 1);
+            pdf.text(split, cx + 2.5, ty);
+            ty += 2.9;
+          }
+        }
+        cursorY += cardH + gap;
+      }
+    } else if (state.templateId === 'lista') {
+      const rowH = 34;
+      const gap = 3.5;
+      const imgColW = 36;
+      const priceColW = 36;
+      const infoColW = contentW - imgColW - priceColW - 8;
+
+      for (let i = 0; i < items.length; i++) {
+        if (cursorY + rowH > maxY) startNewCatalogPage();
+        const it = items[i];
+        const ry = cursorY;
+        const pQty = getPartidaQty(it.id);
+        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
+        const pairs = collectItemSpecPairs(it);
+
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(230, 225, 216);
+        pdf.setLineWidth(0.3);
+        pdf.roundedRect(margin, ry, contentW, rowH, 2.2, 2.2, 'FD');
+
+        // Foto izquierda
+        pdf.setFillColor(250, 248, 244);
+        pdf.roundedRect(margin + 2.5, ry + 2.5, imgColW, rowH - 5, 1.5, 1.5, 'F');
+        drawPdfImageContain(pdf, imgMap[it.id], margin + 3.5, ry + 3.5, imgColW - 2, rowH - 7);
+        if (f.muestra && swatchMap[it.id]) {
+          drawPdfImageContain(pdf, swatchMap[it.id], margin + imgColW - 5, ry + rowH - 9, 6, 6);
+        }
+
+        // Info central
+        const ix = margin + imgColW + 5;
+        let ty = ry + 6;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(37, 44, 50);
+        const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
+        pdf.text(nm, ix, ty);
+        ty += nm.length * 3.5 + 0.8;
+
+        if (pNote) {
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.2);
+          pdf.setTextColor(111, 104, 96);
+          pdf.text(pdf.splitTextToSize(pNote, infoColW).slice(0, 1), ix, ty);
+          ty += 3.3;
+        }
+
+        const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
+        if (specText) {
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7);
+          pdf.setTextColor(74, 69, 63);
+          const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, 4);
+          pdf.text(spLines, ix, ty);
+        }
+
+        // Caja oscura derecha (Precio y Cantidad)
+        const px = pageW - margin - priceColW - 2.5;
+        pdf.setFillColor(37, 44, 50);
+        pdf.roundedRect(px, ry + 4, priceColW, rowH - 8, 2, 2, 'F');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(255, 255, 255);
+        if (f.precio && Number(it.priceNum) > 0) {
+          pdf.text(pdfSafeText(formatItemPrice(it)), px + priceColW / 2, ry + rowH / 2 - 1.5, { align: 'center' });
+        }
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(225, 219, 197);
+        pdf.text('Cantidad: ' + pQty, px + priceColW / 2, ry + rowH / 2 + 4.5, { align: 'center' });
+
+        cursorY += rowH + gap;
+      }
+    } else if (state.templateId === 'editorial') {
+      const rowH = 54;
+      const gap = 4.5;
+      const imgW = contentW * 0.44;
+      const infoW = contentW - imgW;
+
+      for (let i = 0; i < items.length; i++) {
+        if (cursorY + rowH > maxY) startNewCatalogPage();
+        const it = items[i];
+        const ry = cursorY;
+        const isOdd = (i % 2 === 1);
+        const imgX = isOdd ? (margin + infoW) : margin;
+        const infoX = isOdd ? margin : (margin + imgW);
+        const pQty = getPartidaQty(it.id);
+        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
+        const pairs = collectItemSpecPairs(it).slice(0, 8);
+
+        // Panel info cálido
+        pdf.setFillColor(250, 248, 244);
+        pdf.rect(infoX, ry, infoW, rowH, 'F');
+        // Panel imagen blanco
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(imgX, ry, imgW, rowH, 'F');
+        // Borde exterior de tarjeta
+        pdf.setDrawColor(230, 225, 216);
+        pdf.setLineWidth(0.35);
+        pdf.roundedRect(margin, ry, contentW, rowH, 2.5, 2.5, 'S');
+
+        drawPdfImageContain(pdf, imgMap[it.id], imgX + 4, ry + 4, imgW - 8, rowH - 8);
+        if (f.muestra && swatchMap[it.id]) {
+          drawPdfImageContain(pdf, swatchMap[it.id], imgX + imgW - 10, ry + rowH - 10, 7, 7);
+        }
+
+        let ty = ry + 8;
+        const tx = infoX + 5;
+        const tw = infoW - 10;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(37, 44, 50);
+        const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
+        pdf.text(nm, tx, ty);
+        ty += nm.length * 4 + 1;
+
+        if (pNote) {
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.5);
+          pdf.setTextColor(111, 104, 96);
+          pdf.text(pdf.splitTextToSize(pNote, tw).slice(0, 1), tx, ty);
+          ty += 3.6;
+        }
+
+        if (f.precio && Number(it.priceNum) > 0) {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(9.5);
+          pdf.setTextColor(163, 130, 81);
+          pdf.text(pdfSafeText(formatItemPrice(it)), tx, ty);
+          ty += 4.8;
+        }
+
+        // Especificaciones en 2 columnas limpias
+        const colW2 = (tw - 3) / 2;
+        const allSpecs = pairs.concat([['Cantidad', String(pQty)]]);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.2);
+        pdf.setTextColor(74, 69, 63);
+        for (let s = 0; s < allSpecs.length; s += 2) {
+          if (ty > ry + rowH - 4) break;
+          const leftStr = pdfSafeText(allSpecs[s][0] + ': ' + allSpecs[s][1]);
+          pdf.text(pdf.splitTextToSize(leftStr, colW2).slice(0, 1), tx, ty);
+          if (allSpecs[s + 1]) {
+            const rightStr = pdfSafeText(allSpecs[s + 1][0] + ': ' + allSpecs[s + 1][1]);
+            pdf.text(pdf.splitTextToSize(rightStr, colW2).slice(0, 1), tx + colW2 + 3, ty);
+          }
+          ty += 3.7;
+        }
+
+        cursorY += rowH + gap;
+      }
+    } else {
+      // Plantilla 4: Tabla Comparativa (sin botones)
+      const colsDef = [
+        { key: 'foto', label: 'FOTO', w: 18 },
+        { key: 'producto', label: 'PRODUCTO', w: 56 }
+      ];
+      if (f.medidas) colsDef.push({ key: 'medidas', label: 'MEDIDAS', w: 30 });
+      if (f.tela || f.colorTela) colsDef.push({ key: 'tela', label: 'TELA / COLOR', w: 32 });
+      if (f.madera || f.colorMadera) colsDef.push({ key: 'madera', label: 'MADERA', w: 22 });
+      colsDef.push({ key: 'cantidad', label: 'CANT.', w: 14 });
+      if (f.precio) colsDef.push({ key: 'precio', label: 'PRECIO', w: 24 });
+
+      const rawSum = colsDef.reduce(function (a, c) { return a + c.w; }, 0);
+      const scaleW = contentW / rawSum;
+      colsDef.forEach(function (c) { c.w = c.w * scaleW; });
+
+      function drawTableHeader() {
+        const hh = 7;
+        pdf.setFillColor(37, 44, 50);
+        pdf.rect(margin, cursorY, contentW, hh, 'F');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7);
+        pdf.setTextColor(255, 255, 255);
+        let x = margin;
+        colsDef.forEach(function (c) {
+          pdf.text(c.label, x + 1.8, cursorY + 4.7);
+          x += c.w;
+        });
+        cursorY += hh;
+      }
+
+      drawTableHeader();
+      const rowH = 16;
+      for (let i = 0; i < items.length; i++) {
+        if (cursorY + rowH > maxY) {
+          startNewCatalogPage();
+          drawTableHeader();
+        }
+        const it = items[i];
+        const pQty = getPartidaQty(it.id);
+        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
+        if (i % 2 === 1) {
+          pdf.setFillColor(250, 248, 244);
+          pdf.rect(margin, cursorY, contentW, rowH, 'F');
+        }
+        pdf.setDrawColor(239, 236, 230);
+        pdf.setLineWidth(0.25);
+        pdf.line(margin, cursorY + rowH, pageW - margin, cursorY + rowH);
+
+        let x = margin;
+        colsDef.forEach(function (c) {
+          if (c.key === 'foto') {
+            drawPdfImageContain(pdf, imgMap[it.id], x + 1.5, cursorY + 1.5, c.w - 3, rowH - 3);
+          } else {
+            let txt = '';
+            if (c.key === 'producto') txt = pdfSafeText(it.name) + (pNote ? (' (' + pNote + ')') : '');
+            else if (c.key === 'medidas') txt = hasVal(it.measures) ? pdfSafeText(it.measures) : '-';
+            else if (c.key === 'tela') txt = pdfSafeText([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' - ') || '-');
+            else if (c.key === 'madera') txt = pdfSafeText([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' - ') || '-');
+            else if (c.key === 'cantidad') txt = String(pQty);
+            else if (c.key === 'precio') txt = Number(it.priceNum) > 0 ? pdfSafeText(formatItemPrice(it)) : '-';
+
+            pdf.setFont('helvetica', (c.key === 'producto' || c.key === 'precio' || c.key === 'cantidad') ? 'bold' : 'normal');
+            pdf.setFontSize(7.2);
+            pdf.setTextColor(37, 44, 50);
+            const lines = pdf.splitTextToSize(txt, c.w - 3).slice(0, 3);
+            pdf.text(lines, x + 1.8, cursorY + 5.2);
+          }
+          x += c.w;
+        });
+        cursorY += rowH;
+      }
+    }
+
+    // Pie de página con numeración (Hoja X / N) si está activado
+    if (f.piePagina) {
+      const totalPages = pdf.getNumberOfPages();
+      for (let pg = 1; pg <= totalPages; pg++) {
+        pdf.setPage(pg);
+        pdf.setDrawColor(239, 236, 230);
+        pdf.setLineWidth(0.25);
+        pdf.line(margin, pageH - margin - 5.5, pageW - margin, pageH - margin - 5.5);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(111, 104, 96);
+        pdf.text(docTitle.slice(0, 50) + '  -  Hoja ' + pg + ' / ' + totalPages, pageW - margin, pageH - margin - 1.5, { align: 'right' });
+      }
+    }
+
+    return { blob: pdf.output('blob'), fileName: fileName };
+  }
+
+  function triggerBlobPdfDownload(blob, fileName) {
+    if (!blob || typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'Catalogo_CREATA.pdf';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        try { a.remove(); } catch (e) {}
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      }, 4000);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function downloadRealCatalogPdf(opts) {
+    const o = opts || {};
+    showModuleToast('📄 Generando archivo PDF...');
+    try {
+      const built = await buildRealCatalogPdfBlob();
+      if (built && built.blob) {
+        if (o.shareWhatsApp) {
+          // En celular (Android/iOS), compartir el archivo .pdf directo por Web Share si está disponible
+          try {
+            if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+              const pdfFile = new File([built.blob], built.fileName, { type: 'application/pdf' });
+              if (navigator.canShare({ files: [pdfFile] })) {
+                await navigator.share({
+                  title: o.docLabel || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '),
+                  text: o.message || '',
+                  files: [pdfFile]
+                });
+                showModuleToast('📄 Archivo PDF listo para enviar');
+                return true;
+              }
+            }
+          } catch (shareErr) {
+            if (shareErr && shareErr.name === 'AbortError') return true;
+          }
+          triggerBlobPdfDownload(built.blob, built.fileName);
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open('https://wa.me/' + String(o.phone || '') + '?text=' + encodeURIComponent(o.message || ''), '_blank');
+          }
+          showModuleToast('📄 PDF descargado (' + built.fileName + ') y WhatsApp abierto');
+          return true;
+        }
+        if (triggerBlobPdfDownload(built.blob, built.fileName)) {
+          showModuleToast('✅ PDF descargado: ' + built.fileName);
+          return true;
+        }
+      }
+    } catch (e) {
+      reportCatalogError('CATALOGO_REAL_PDF_ERR', (e && e.message) || String(e), state.catalogId);
+    }
+    // Respaldo si jsPDF no pudo cargar (sin internet)
+    return openPrintableCatalogPdf();
   }
 
   function openPrintableCatalogPdf() {
@@ -4416,7 +5082,17 @@
     if (act === 'hist-copy') {
       const hid3 = el.getAttribute('data-id');
       const h3 = ((state.histModal && state.histModal.history) || []).find(function (x) { return x.id === hid3; });
-      if (h3 && h3.url) copyCatalogHyperlinkSafe(h3.url, h3.nombre || buildCatalogLinkDisplayName(), '🔗 Enlace copiado');
+      if (h3 && h3.url) {
+        const lbl3 = h3.nombre || buildCatalogLinkDisplayName();
+        const readyUrl = h3.waUrl || getCachedShortUrl(h3.id);
+        if (readyUrl) {
+          copyCatalogHyperlinkSafe(readyUrl, lbl3, '🔗 Enlace limpio copiado');
+        } else {
+          shortenCatalogUrlForWhatsApp(h3.url, h3.id, lbl3).then(function (masked) {
+            copyCatalogHyperlinkSafe(masked || h3.url, lbl3, '🔗 Enlace limpio copiado');
+          });
+        }
+      }
       return;
     }
     if (act === 'hist-edit-url') {
@@ -4524,35 +5200,52 @@
       return;
     }
     if (act === 'result-copy-url') {
-      const url = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
+      const cid = (state.resultModal && state.resultModal.id) || state.catalogId || '';
+      const fullUrl = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
       const lbl = (state.resultModal && state.resultModal.docName) || buildCatalogLinkDisplayName();
-      copyCatalogHyperlinkSafe(url, lbl, '🔗 Enlace copiado');
+      const ready = (state.resultModal && state.resultModal.waUrl) || getCachedShortUrl(cid);
+      if (ready) {
+        copyCatalogHyperlinkSafe(ready, lbl, '🔗 Enlace limpio copiado');
+      } else {
+        shortenCatalogUrlForWhatsApp(fullUrl, cid, lbl).then(function (masked) {
+          if (masked && state.resultModal && state.resultModal.id === cid) state.resultModal.waUrl = masked;
+          copyCatalogHyperlinkSafe(masked || fullUrl, lbl, '🔗 Enlace limpio copiado');
+        });
+      }
       return;
     }
     if (act === 'result-download-pdf') {
-      openPrintableCatalogPdf();
+      downloadRealCatalogPdf({ shareWhatsApp: false });
       return;
     }
     if (act === 'result-send-pdf') {
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
-      openPrintableCatalogPdf();
       const docLbl = (state.resultModal && state.resultModal.docName) || buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
       const msg = '*' + docLbl + '* (' + getIncludedItems().length + ' partidas).';
-      if (typeof window !== 'undefined' && typeof window.open === 'function') {
-        window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
-      }
-      showModuleToast('📄 PDF abierto para guardar y WhatsApp listo para adjuntarlo');
+      downloadRealCatalogPdf({ shareWhatsApp: true, phone: ph, docLabel: docLbl, message: msg });
       return;
     }
     if (act === 'result-send') {
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
-      const link = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
+      const cid = (state.resultModal && state.resultModal.id) || state.catalogId || '';
+      const fullUrl = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
       const lbl = (state.resultModal && state.resultModal.docName) || buildCatalogLinkDisplayName();
-      const msg = '*' + lbl + '*\n' + link;
-      if (typeof window !== 'undefined' && typeof window.open === 'function') {
-        window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
+      const openWaWith = function (cleanLink) {
+        const msg = '*' + lbl + '*\n' + cleanLink;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
+        }
+      };
+      const ready = (state.resultModal && state.resultModal.waUrl) || getCachedShortUrl(cid);
+      if (ready) {
+        openWaWith(ready);
+      } else {
+        shortenCatalogUrlForWhatsApp(fullUrl, cid, lbl).then(function (masked) {
+          if (masked && state.resultModal && state.resultModal.id === cid) state.resultModal.waUrl = masked;
+          openWaWith(masked || fullUrl);
+        });
       }
       return;
     }
