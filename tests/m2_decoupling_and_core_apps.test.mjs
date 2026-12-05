@@ -413,8 +413,10 @@ test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guard
   });
   assert.equal(received, fakeImg, 'Inline onerror must invoke handlePhotoImgError(this) once defined');
 
-  // Cache-bust alignment in app-creata.html
+  // Cache-bust alignment in app-creata.html & authorized pilot users
   const appHtml = readRepo('app-creata.html');
-  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=11"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=11');
+  const appJs = readRepo('app-creata.js');
+  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=12"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=12');
+  assert.match(appJs, /'daniela\.arroyo@creatamuebles\.com':\s*\{[\s\S]*?role:\s*'advisor'[\s\S]*?allowedModules:\s*\['cotizacion',\s*'seguimiento'\]/, 'app-creata.js must authorize daniela.arroyo@creatamuebles.com for mobile app and desktop PC app');
 });
 

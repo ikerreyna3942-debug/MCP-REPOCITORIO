@@ -9,6 +9,7 @@ App 4 en 1 en vivo conectada a Google Apps Script / Sheets / Drive:
 ## Accesos piloto configurados
 - **Dueño (`kevin.reyna@grupoanipa.com`):** Acceso completo a los 4 módulos.
 - **Asesor ejemplo (`preci3942@gmail.com` · Irvin K.):** Acceso exclusivo a **Cotización** y **Seguimiento**.
+- **Asesora (`daniela.arroyo@creatamuebles.com` · Daniela Arroyo):** Acceso a **Cotización** y **Seguimiento** (con selector de tienda Puerto Cancún / Casa Creata).
 
 ## Descarga e instalación (costo $0)
 1. **Android (`.apk`):** Descarga `CREATA-App-Android.apk` desde GitHub Releases (`creata-app-latest`) o desde el último run de **GitHub Actions → Build CREATA App**. Abre el archivo en tu Android y permite instalar apps de orígenes desconocidos.

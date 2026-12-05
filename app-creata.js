@@ -20,6 +20,13 @@
             displayName: 'Irvin K.',
             sheetTab: '',
             allowedModules: ['cotizacion', 'seguimiento']
+        },
+        'daniela.arroyo@creatamuebles.com': {
+            role: 'advisor',
+            label: 'Asesora · Daniela Arroyo',
+            displayName: 'Daniela Arroyo',
+            sheetTab: '',
+            allowedModules: ['cotizacion', 'seguimiento']
         }
     };
 
