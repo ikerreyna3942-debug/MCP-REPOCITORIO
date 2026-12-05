@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=4"><\/script>/, 'crear-catalogo-app.js?v=4 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=5"><\/script>/, 'crear-catalogo-app.js?v=5 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -341,32 +341,35 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   const genBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2');
   assert.ok(genBtn, 'Bottom Generar Catálogo button must exist');
   genBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().step, 'generated');
-  assert.match(rootEl.innerHTML, /data-intro-page="1"/, 'PDF preview must render Hoja 1');
-  assert.match(rootEl.innerHTML, /data-intro-page="2"/, 'PDF preview must render Hoja 2');
-  assert.match(rootEl.innerHTML, /data-intro-page="3"/, 'PDF preview must render Hoja 3');
-  assert.match(rootEl.innerHTML, /Hoja 4 · Inicio del Catálogo/, 'Catalog products must start on Hoja 4');
-  assert.match(rootEl.innerHTML, /3 PZAS/, 'cap3 quantity cap must cap 6 pieces to 3 PZAS');
+  assert.equal(mod.getStateSnapshot().step, 'questions', 'No second screen: Generar abre solo una ventana pequeña');
+  assert.equal(mod.getStateSnapshot().resultModalOpen, true, 'Generar must open the small result modal');
+  for (const label of ['Ver PDF', 'Ver URL', 'Descargar PDF', 'Enviar al cliente']) {
+    assert.ok(rootEl.innerHTML.includes(label), 'Result modal must include ' + label);
+  }
 
   const pdfDoc = mod.buildPrintablePdfHtml();
   assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 3, 'Printable PDF must output 3 intro logo sheets before Hoja 4');
   assert.ok(pdfDoc.includes(fakeLogoB64), 'Printable PDF intro sheets must embed official CREATA logo');
   assert.match(pdfDoc, /Hoja 4 · 2 productos/);
+  assert.match(pdfDoc, /3 PZAS/, 'cap3 quantity cap must cap 6 pieces to 3 PZAS');
+  assert.ok(!/MILANO-RED-02 ·|Mi pedido|Copiar/.test(pdfDoc), 'No SKU/category line, Mi pedido or Copiar in templates');
 
-  // Switch across all 4 templates in Step 2
+  // Close the small modal and check all 4 templates render through the printable document
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-result').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().resultModalOpen, false);
   for (const [tplId, expectedMarker] of [
     ['lista', 'ccat-dossier-row'],
     ['editorial', 'ccat-editorial-row'],
     ['tabla', 'ccat-comp-table'],
-    ['recuadro', 'ccat-grid-recuadro']
+    ['recuadro', 'ccat-item-card']
   ]) {
     const swBtn = dom.clickables.find(
-      b => b.getAttribute('data-ccat-action') === 'set-template-step2' && b.getAttribute('data-tpl') === tplId
+      b => b.getAttribute('data-ccat-action') === 'set-template' && b.getAttribute('data-tpl') === tplId
     );
-    assert.ok(swBtn, `Step 2 live template switcher must include ${tplId}`);
+    assert.ok(swBtn, `Template selector must include ${tplId}`);
     swBtn.listeners.click[0]();
     assert.equal(mod.getStateSnapshot().templateId, tplId);
-    assert.ok(rootEl.innerHTML.includes(expectedMarker), `Switching to ${tplId} must render ${expectedMarker}`);
+    assert.ok(mod.buildPrintablePdfHtml().includes(expectedMarker), `Template ${tplId} must render ${expectedMarker}`);
   }
 
   // Verify shareable Link URL points to catalogo-cliente.html#c=... and decodes back cleanly
@@ -379,11 +382,6 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   ));
   assert.equal(decodedPayload.dn, 'Catálogo Residencial Cancún');
   assert.deepEqual(decodedPayload.s, ['MILANO-RED-02', 'ARIA-DER-01']);
-
-  // Back navigation unwinds Step 2 -> Step 1 -> Close
-  const backStep2 = mod.handleBackAction();
-  assert.equal(backStep2.handled, true);
-  assert.equal(mod.getStateSnapshot().step, 'questions');
 
   const backRoot = mod.handleBackAction();
   assert.equal(backRoot.handled, true);
@@ -554,9 +552,25 @@ test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía
   const src = readRepo('src/inventario/07-auth-presence-fab-and-modules.js');
   assert.match(src, /if \(!imgUrl \|\| \/\^data:image/, 'getCatalogBuilderItems debe omitir items sin foto');
   assert.doesNotMatch(app, /\|\| PLACEHOLDER_SVG;\s*\n\s*const sw/, 'normalizeBuilderItems no debe usar placeholder');
-  for (const id of ['ccatFreeSearchInput','ccatFabricSearchInput','ccatWoodSearchInput','ccatDescSearchInput','ccatStep2SearchInput']) {
+  for (const id of ['ccatFreeSearchInput','ccatFabricSearchInput','ccatWoodSearchInput','ccatDescSearchInput']) {
     assert.match(app, new RegExp('id="' + id + '"[^>]*placeholder=""'), id + ' sin texto interno');
   }
   assert.doesNotMatch(app, /font-size:\s*16px;\s*\n\s*\}\s*\n\s*\}\s*\n\s*@media print/);
   assert.doesNotMatch(cli, /input \{ font-size: 16px; \}/);
+});
+
+test('Catálogo cliente: sin SKU/categoría, sin aumento, "Pedido", sin Copiar, título fijo, logo grande y registro de catálogos/respuestas', () => {
+  const cli = readRepo('catalogo-cliente.html');
+  const app = readRepo('crear-catalogo-app.js');
+  assert.match(cli, /<title>Catálogo de productos CREATA Muebles<\/title>/);
+  assert.ok(!/Aumento|CCApp\.zoom\(|Mi pedido|CCApp\.copyOrder\(\)/.test(cli.replace(/copyOrder: function[\s\S]*?\n        \},/, '')), 'client viewer must not expose zoom, Mi pedido or Copiar');
+  assert.match(cli, />\s*Pedido\s*</);
+  assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);
+  assert.match(cli, /inv_catalog_action[\s\S]*subAction: 'reply'/);
+  assert.ok(!/zoomPhotos/.test(app) && !/f\.sku/.test(app) && !/f\.categoria/.test(app));
+  for (const f of ['AppsScript_Creata_Drive_Sheets.gs', 'AppsScript_Parche_Fotos_V2.gs']) {
+    assert.match(readRepo(f), /action === 'inv_catalog_action'/, f + ' must route inv_catalog_action');
+  }
+  assert.match(readRepo('AppsScript_Creata_Drive_Sheets.gs'), /CATALOGOS_CREADOS/);
+  assert.match(readRepo('inventario.html'), /id="settingsCatDocPrefixInput"/);
 });

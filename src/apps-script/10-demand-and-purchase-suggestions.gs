@@ -478,3 +478,122 @@ function handleInvRegisterInitialQuestion_(body) {
   }
 }
 
+
+// ============================================================================
+// CATÁLOGOS CREADOS (CATALOGOS_CREADOS) · registro por asesor + retorno del cliente
+// ============================================================================
+const TAB_CATALOGOS_CREADOS_ = 'CATALOGOS_CREADOS';
+const CATALOGOS_CREADOS_HEADERS_ = [
+  'FECHA_HORA', 'ID_CATALOGO', 'TIPO', 'NOMBRE_DOCUMENTO', 'CLIENTE_PROYECTO', 'ASESOR', 'CORREO_ASESOR',
+  'TIENDA_SUCURSAL', 'WHATSAPP_ASESOR', 'PRODUCTOS', 'ESTATUS_CLIENTE', 'FECHA_RESPUESTA', 'RESPUESTA_CLIENTE', 'URL_CATALOGO'
+];
+
+function ensureCatalogosCreadosSheet_(ss) {
+  const book = ss || getSpreadsheet_();
+  let sh = book.getSheetByName(TAB_CATALOGOS_CREADOS_);
+  if (!sh) sh = book.insertSheet(TAB_CATALOGOS_CREADOS_);
+  const n = CATALOGOS_CREADOS_HEADERS_.length;
+  if (sh.getMaxColumns && sh.getMaxColumns() < n && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+  }
+  if (sh.getLastRow() < 2) {
+    const top = ['CREATA MUEBLES · CATÁLOGOS CREADOS'];
+    while (top.length < n) top.push('');
+    sh.getRange(1, 1, 1, n).setValues([top]);
+    sh.getRange(2, 1, 1, n).setValues([CATALOGOS_CREADOS_HEADERS_]);
+    try {
+      sh.getRange(1, 1, 1, n).merge().setFontWeight('bold').setBackground('#252C32').setFontColor('#FFFFFF');
+      sh.getRange(2, 1, 1, n).setFontWeight('bold').setBackground('#A38251').setFontColor('#FFFFFF').setHorizontalAlignment('center');
+      sh.setFrozenRows(2);
+    } catch (eFmt) {}
+  }
+  return sh;
+}
+
+function handleInvCatalogAction_(body, isPublicReply) {
+  const b = body || {};
+  const sub = String(b.subAction || '').trim().toLowerCase();
+  const ss = getSpreadsheet_();
+  const n = CATALOGOS_CREADOS_HEADERS_.length;
+
+  if (sub === 'reply') {
+    const catId = String(b.catalogId || '').trim();
+    if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
+    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+    if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
+    const ids = sh.getRange(3, 2, sh.getLastRow() - 2, 1).getValues();
+    let rowNum = 0;
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === catId) { rowNum = i + 3; break; }
+    }
+    if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
+    const clientName = sanitizeOverrideTextCell_(String(b.clientName || '').trim(), 80);
+    const detail = sanitizeOverrideTextCell_(String(b.detail || '').trim(), 1500);
+    sh.getRange(rowNum, 11, 1, 3).setValues([[
+      'RESPONDIÓ',
+      formatCancunNow_(),
+      escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
+    ]]);
+    return { ok: true, rowNum: rowNum };
+  }
+
+  const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+  const auth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+  if (!auth || !auth.ok || !auth.advisor) {
+    return { ok: false, authRequired: true, error: (auth && auth.error) || 'Sesión no válida.' };
+  }
+  const advisor = auth.advisor;
+  const advisorEmail = String(advisor.correo || '').trim().toLowerCase();
+
+  if (sub === 'list') {
+    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+    const out = [];
+    if (sh && sh.getLastRow() >= 3) {
+      const rows = sh.getRange(3, 1, sh.getLastRow() - 2, n).getValues();
+      for (let i = rows.length - 1; i >= 0 && out.length < 60; i--) {
+        const r = rows[i];
+        if (!advisor.isAdmin && String(r[6] || '').toLowerCase() !== advisorEmail) continue;
+        out.push({
+          fecha: String(r[0] || ''), id: String(r[1] || ''), tipo: String(r[2] || ''), nombre: String(r[3] || ''),
+          cliente: String(r[4] || ''), asesor: String(r[5] || ''), productos: Number(r[9]) || 0,
+          estatus: String(r[10] || ''), fechaRespuesta: String(r[11] || ''), respuesta: String(r[12] || ''),
+          url: String(r[13] || '')
+        });
+      }
+    }
+    return { ok: true, items: out };
+  }
+
+  if (sub === 'register') {
+    const tipo = String(b.tipo || '').toUpperCase() === 'PDF' ? 'PDF' : 'URL';
+    const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'yyyyMMdd');
+    let catId = String(b.catalogId || '').trim();
+    if (!/^CAT-\d{8}-\d{4}$/.test(catId)) catId = 'CAT-' + stamp + '-' + String(Math.floor(1000 + Math.random() * 9000));
+    const storeRaw = resolveAuthorizedUserStoreForLog_(advisor, auth.userMatches, b.erpStore || b.sucursal);
+    const lockState = acquireScriptLockSafe_(15000);
+    if (!lockState.ok) return { ok: false, retryable: true, error: 'Servidor ocupado; intenta en unos segundos.' };
+    try {
+      const sh = ensureCatalogosCreadosSheet_(ss);
+      const nextRow = Math.max(3, sh.getLastRow() + 1);
+      if (sh.getMaxRows && sh.getMaxRows() < nextRow && typeof sh.insertRowAfter === 'function') sh.insertRowAfter(sh.getMaxRows());
+      const url = String(b.url || '').slice(0, 45000);
+      sh.getRange(nextRow, 1, 1, n).setValues([[
+        formatCancunNow_(), catId, tipo,
+        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.docName || ''), 120)),
+        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.clientTitle || ''), 120)),
+        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario'), 100)),
+        escapeSheetPlainText_(advisorEmail),
+        escapeSheetPlainText_(sanitizeOverrideTextCell_(storeRaw || 'SIN ASIGNAR', 80)),
+        escapeSheetPlainText_(sanitizeOverrideTextCell_(String(b.whatsapp || ''), 24)),
+        Math.max(0, Number(b.count) || 0),
+        'SIN RESPUESTA', '', '',
+        /^https:\/\//i.test(url) ? url : ''
+      ]]);
+      SpreadsheetApp.flush();
+      return { ok: true, catalogId: catId, rowNum: nextRow };
+    } finally {
+      try { lockState.lock.releaseLock(); } catch (eRel) {}
+    }
+  }
+  return { ok: false, error: 'Acción de catálogo no reconocida.' };
+}

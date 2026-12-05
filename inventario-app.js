@@ -11655,6 +11655,16 @@
             onClose: function () { window.closeInAppModules(); },
             onGoHome: function () { window.goHomeFromLogo(); },
             onBackStatePush: notifyInvBackStatePush,
+            catalogApi: async function (subAction, payload) {
+                const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
+                const body = Object.assign({}, payload || {}, {
+                    subAction: subAction,
+                    authToken: tok || '',
+                    advisorEmail: cleanStr(activeAdvisorSession && activeAdvisorSession.correo),
+                    erpStore: cleanStr((s && (s.erpStore || s.branchLabel)) || '')
+                });
+                return callInvWebAppPost('inv_catalog_action', body, 15000, true);
+            },
             backNavManaged: Boolean(_invBackNav),
             getLiveInventorySnapshot: function () {
                 const map = {};
@@ -21665,6 +21675,20 @@
             }
         }
 
+        const catDocSec = document.getElementById('settingsCatalogDocNameSection');
+        if (catDocSec) {
+            const showCatDoc = Boolean(activeAdvisorSession && !activeAdvisorSession.mustChangeKey && !guestMode);
+            catDocSec.classList.toggle('hidden', !showCatDoc);
+            if (showCatDoc) {
+                const cp = readCatalogPdfNamePrefs();
+                const cPfx = document.getElementById('settingsCatDocPrefixInput');
+                const cCli = document.getElementById('settingsCatDocIncludeClient');
+                if (cPfx) cPfx.value = cp.prefix;
+                if (cCli) cCli.checked = cp.includeClient !== false;
+                window.updateSettingsCatalogDocNamePreview();
+            }
+        }
+
         // 3) Cambiar de bodega / tienda: usuarios en más de 1 hoja de tienda (y en Vista Asesor para previsualizar)
         if (branchSec) {
             const multiLocs = getUserMultiStoreList();
@@ -21895,6 +21919,56 @@
         if (cliEl) cliEl.checked = true;
         window.updateSettingsDocNamePreview();
         setSettingsStatusBox('settingsDocNameStatus', 'Se restauró el nombre predeterminado.', 'ok');
+    };
+
+    const INV_PDF_CATALOG_NAME_PREF_KEY = 'creata_inv_pdf_catalog_name_v1';
+    const DEFAULT_CATALOG_PDF_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
+
+    function readCatalogPdfNamePrefs() {
+        const def = { prefix: DEFAULT_CATALOG_PDF_PREFIX, includeClient: true };
+        try {
+            const raw = localStorage.getItem(INV_PDF_CATALOG_NAME_PREF_KEY);
+            if (!raw) return def;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object') return def;
+            return {
+                prefix: sanitizePdfDocPrefix(parsed.prefix) || DEFAULT_CATALOG_PDF_PREFIX,
+                includeClient: parsed.includeClient !== false
+            };
+        } catch (e) {
+            return def;
+        }
+    }
+
+    window.updateSettingsCatalogDocNamePreview = function () {
+        const pfxEl = document.getElementById('settingsCatDocPrefixInput');
+        const cliEl = document.getElementById('settingsCatDocIncludeClient');
+        const prevEl = document.getElementById('settingsCatDocNamePreview');
+        if (!prevEl) return;
+        const base = sanitizePdfDocPrefix(pfxEl ? pfxEl.value : '') || DEFAULT_CATALOG_PDF_PREFIX;
+        prevEl.textContent = base + ((cliEl ? cliEl.checked : true) ? '_Juan_Perez' : '') + '.pdf';
+    };
+
+    window.saveSettingsCatalogDocNamePrefs = function () {
+        const pfxEl = document.getElementById('settingsCatDocPrefixInput');
+        const cliEl = document.getElementById('settingsCatDocIncludeClient');
+        const cleanPrefix = sanitizePdfDocPrefix(pfxEl ? pfxEl.value : '') || DEFAULT_CATALOG_PDF_PREFIX;
+        try {
+            localStorage.setItem(INV_PDF_CATALOG_NAME_PREF_KEY, JSON.stringify({ prefix: cleanPrefix, includeClient: cliEl ? !!cliEl.checked : true }));
+        } catch (e) {}
+        if (pfxEl) pfxEl.value = cleanPrefix;
+        window.updateSettingsCatalogDocNamePreview();
+        setSettingsStatusBox('settingsCatDocNameStatus', 'Nombre del documento PDF guardado.', 'ok');
+    };
+
+    window.resetSettingsCatalogDocNamePrefs = function () {
+        try { localStorage.removeItem(INV_PDF_CATALOG_NAME_PREF_KEY); } catch (e) {}
+        const pfxEl = document.getElementById('settingsCatDocPrefixInput');
+        const cliEl = document.getElementById('settingsCatDocIncludeClient');
+        if (pfxEl) pfxEl.value = DEFAULT_CATALOG_PDF_PREFIX;
+        if (cliEl) cliEl.checked = true;
+        window.updateSettingsCatalogDocNamePreview();
+        setSettingsStatusBox('settingsCatDocNameStatus', 'Se restauró el nombre predeterminado.', 'ok');
     };
 
     window.submitSettingsPasswordChange = async function () {

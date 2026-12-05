@@ -30,7 +30,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="./creata-modules.css?v=13">
-    <link rel="stylesheet" href="./inventario-ui.css?v=36">
+    <link rel="stylesheet" href="./inventario-ui.css?v=37">
 </head>
 <body>
 
@@ -1144,6 +1144,29 @@
                     <div id="settingsDocNameStatus" class="inv-settings-status hidden"></div>
                 </section>
 
+                <section id="settingsCatalogDocNameSection" class="inv-settings-section hidden" aria-label="Nombre del PDF del catálogo">
+                    <div class="inv-settings-section-head">
+                        <h4 class="inv-settings-section-title">Nombre del documento PDF</h4>
+                        <span class="inv-settings-badge">Catálogo</span>
+                    </div>
+                    <p class="inv-settings-section-sub">Personaliza cómo se nombran los archivos PDF de tus catálogos al descargar o compartir.</p>
+                    <div class="inv-field">
+                        <label for="settingsCatDocPrefixInput" class="inv-field-label">Prefijo / nombre base</label>
+                        <input id="settingsCatDocPrefixInput" type="text" maxlength="60" class="inv-input"
+                               placeholder="Catalogo-de-productos-CREATA-muebles"
+                               oninput="updateSettingsCatalogDocNamePreview()">
+                    </div>
+                    <div class="inv-settings-checks">
+                        <label><input type="checkbox" id="settingsCatDocIncludeClient" checked onchange="updateSettingsCatalogDocNamePreview()"> Incluir nombre del cliente</label>
+                    </div>
+                    <div id="settingsCatDocNamePreview" class="inv-settings-preview-box">Catalogo-de-productos-CREATA-muebles_Juan_Perez.pdf</div>
+                    <div class="inv-settings-row">
+                        <button type="button" class="inv-btn-primary" onclick="saveSettingsCatalogDocNamePrefs()">Guardar nombre</button>
+                        <button type="button" class="inv-btn-secondary" onclick="resetSettingsCatalogDocNamePrefs()">Predeterminado</button>
+                    </div>
+                    <div id="settingsCatDocNameStatus" class="inv-settings-status hidden"></div>
+                </section>
+
                 <!-- SOLO USUARIOS EN MÁS DE 1 HOJA DE TIENDA: CAMBIAR DE BODEGA / TIENDA -->
                 <section id="settingsBranchSection" class="inv-settings-section hidden" aria-label="Cambiar de bodega">
                     <div class="inv-settings-section-head">
@@ -1675,7 +1698,7 @@
     <script src="./creata-live-alerts.js"></script>
     <script src="./seguimiento-app.js?v=17"></script>
     <script src="./historial-app.js?v=16"></script>
-    <script src="./crear-catalogo-app.js?v=4"></script>
-    <script src="inventario-app.js?v=122"></script>
+    <script src="./crear-catalogo-app.js?v=5"></script>
+    <script src="inventario-app.js?v=123"></script>
 </body>
 </html>

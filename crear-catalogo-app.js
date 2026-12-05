@@ -273,7 +273,6 @@
   ];
 
   const LINK_OPTION_META = [
-    { key: 'zoomPhotos', label: 'Aumento / Zoom HD en fotos' },
     { key: 'requestSimilar', label: 'Solicitar productos iguales' },
     { key: 'showStock', label: 'Mostrar estatus de stock' },
     { key: 'allowQty', label: 'Selector de cantidad (− 1 +)' },
@@ -312,6 +311,8 @@
     allItems: [],
     // Filtros básicos (4 búsquedas)
     searchTerms: [],
+    resultModal: null,
+    catalogId: '',
     liveSearchDraft: '',
     fabricQuery: '',
     selectedFabrics: [],
@@ -327,7 +328,7 @@
     selectedDescTraits: [],
     descMatchMode: 'smart', // 'smart' (OR mismo grupo, AND distinto grupo) | 'all' | 'any'
     // 3. Configuración del catálogo
-    docName: 'Catálogo CREATA Muebles',
+    docName: 'Catálogo de productos CREATA Muebles',
     clientTitle: '',
     clientNote: '',
     advisorWhatsapp: '',
@@ -355,7 +356,6 @@
       piePagina: true
     },
     linkOpts: {
-      zoomPhotos: true,
       requestSimilar: true,
       showStock: true,
       allowQty: true,
@@ -376,6 +376,11 @@
     orderModalOpen: false,
     orderClientName: ''
   };
+
+  function hasVal(v) {
+    const t = String(v == null ? '' : v).trim().toUpperCase();
+    return !!t && ['—', '-', 'ESTÁNDAR', 'ESTANDAR', 'NATURAL', 'POR CONFIRMAR', 'N/A', 'UNDEFINED', 'NULL'].indexOf(t) === -1;
+  }
 
   function escapeHtml(str) {
     return String(str === null || str === undefined ? '' : str)
@@ -607,7 +612,7 @@
       if (TEMPLATE_OPTIONS.some(function (t) { return t.id === p.templateId; })) state.templateId = p.templateId;
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
       if (typeof p.includeIntroLogoPages === 'boolean') state.includeIntroLogoPages = p.includeIntroLogoPages;
-      if (typeof p.docName === 'string' && p.docName.trim()) state.docName = p.docName.trim();
+      if (typeof p.docName === 'string' && p.docName.trim() && p.docName.trim() !== 'Catálogo CREATA Muebles') state.docName = p.docName.trim();
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
       if (p.sortMode) state.sortMode = p.sortMode;
       if (p.priceFormat) state.priceFormat = p.priceFormat;
@@ -899,10 +904,11 @@
     });
     const payload = {
       v: 2,
-      dn: state.docName || 'Catálogo CREATA Muebles',
+      dn: state.docName || 'Catálogo de productos CREATA Muebles',
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
       wa: state.advisorWhatsapp || '',
+      cid: state.catalogId || '',
       an: String(sess.nombre || '').trim(),
       st: String(sess.erpStore || sess.branchLabel || '').trim(),
       tp: state.templateId,
@@ -924,6 +930,136 @@
       }
     } catch (e) {}
     return baseUrl + '#c=' + encoded;
+  }
+
+
+  // ---- Nombre del PDF del catálogo (Configuración) ----
+  const CATALOG_PDF_NAME_KEY = 'creata_inv_pdf_catalog_name_v1';
+  const CATALOG_PDF_DEFAULT_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
+  function buildCatalogPdfFileBase() {
+    let prefix = CATALOG_PDF_DEFAULT_PREFIX;
+    let incClient = true;
+    try {
+      const raw = localStorage.getItem(CATALOG_PDF_NAME_KEY);
+      if (raw) {
+        const pr = JSON.parse(raw) || {};
+        const clean = String(pr.prefix || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, '-').replace(/\.pdf$/i, '').replace(/^-+|-+$/g, '').slice(0, 60);
+        if (clean) prefix = clean;
+        incClient = pr.includeClient !== false;
+      }
+    } catch (e) {}
+    const cli = String(state.clientTitle || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+    return (incClient && cli) ? (prefix + '_' + cli) : prefix;
+  }
+
+  // ---- Historial de catálogos + ventana pequeña de resultado ----
+  const CATALOG_HIST_KEY = 'creata_catalogos_hist_v1';
+  function readLocalCatalogHistory() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CATALOG_HIST_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function writeLocalCatalogHistory(list) {
+    const cut = list.slice(0, 40);
+    while (cut.length) {
+      try { localStorage.setItem(CATALOG_HIST_KEY, JSON.stringify(cut)); return; } catch (e) { cut.pop(); }
+    }
+  }
+  function genCatalogId() {
+    const d = new Date();
+    const ymd = String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return 'CAT-' + ymd + '-' + String(Math.floor(1000 + Math.random() * 9000));
+  }
+  function mergeCatalogHistory(serverItems) {
+    const byId = {};
+    readLocalCatalogHistory().forEach(function (h) { if (h && h.id) byId[h.id] = h; });
+    (serverItems || []).forEach(function (h) {
+      if (!h || !h.id) return;
+      const loc = byId[h.id] || {};
+      byId[h.id] = Object.assign({}, loc, {
+        id: h.id, fecha: h.fecha || loc.fecha || '', tipo: String(h.tipo || loc.tipo || 'URL').toUpperCase(),
+        nombre: h.nombre || loc.nombre || '', cliente: h.cliente || loc.cliente || '', asesor: h.asesor || loc.asesor || '',
+        productos: h.productos || loc.productos || 0, estatus: h.estatus || loc.estatus || 'SIN RESPUESTA',
+        fechaRespuesta: h.fechaRespuesta || '', url: h.url || loc.url || ''
+      });
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; }).sort(function (a, b) {
+      return String(b.id).localeCompare(String(a.id));
+    });
+  }
+  function refreshResultHistory() {
+    if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
+    _ctx.catalogApi('list', {}).then(function (res) {
+      if (!state.resultModal || !res || !res.ok) return;
+      state.resultModal.history = mergeCatalogHistory(res.items);
+      render();
+    }).catch(function () {});
+  }
+  function openResultModalForNewCatalog() {
+    const inc = getIncludedItems();
+    const sess = (_ctx && _ctx.session) ? _ctx.session : {};
+    state.catalogId = genCatalogId();
+    const tipo = state.deliveryMode === 'url' ? 'URL' : 'PDF';
+    const url = buildShareableClientCatalogUrl(inc);
+    const entry = {
+      id: state.catalogId, fecha: new Date().toLocaleString('es-MX'), tipo: tipo,
+      nombre: state.docName, cliente: state.clientTitle || '', asesor: String(sess.nombre || ''),
+      productos: inc.length, estatus: 'SIN RESPUESTA', fechaRespuesta: '', url: url
+    };
+    const local = readLocalCatalogHistory();
+    local.unshift(entry);
+    writeLocalCatalogHistory(local);
+    state.resultModal = { tab: '', history: mergeCatalogHistory([]), currentUrl: url };
+    if (_ctx && typeof _ctx.catalogApi === 'function') {
+      _ctx.catalogApi('register', {
+        catalogId: state.catalogId, tipo: tipo, docName: state.docName, clientTitle: state.clientTitle,
+        whatsapp: state.advisorWhatsapp, count: inc.length, url: url
+      }).then(function () { refreshResultHistory(); }).catch(function () {});
+    }
+  }
+  function renderResultModalHtml() {
+    const rm = state.resultModal;
+    const isUrl = state.deliveryMode === 'url';
+    const tab = rm.tab;
+    const list = (rm.history || []).filter(function (h) { return tab === 'pdf' ? h.tipo === 'PDF' : h.tipo === 'URL'; });
+    const rows = list.slice(0, 25).map(function (h) {
+      const replied = /RESPOND/i.test(String(h.estatus || ''));
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #EFECE6;">
+          <div style="min-width:0;flex:1;">
+            <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(h.nombre || h.id)}</strong>
+            <span style="color:var(--cc-muted);">${escapeHtml([h.fecha, h.cliente, h.asesor].filter(Boolean).join(' · '))}</span>
+          </div>
+          ${tab === 'url' ? `<span class="ccat-mini-chip ${replied ? 'is-on' : ''}" title="${escapeHtml(h.fechaRespuesta || '')}">${replied ? 'Respondió' : 'Sin respuesta'}</span>` : ''}
+          <button type="button" class="ccat-btn" data-ccat-action="${tab === 'url' ? 'result-hist-copy' : 'result-hist-download'}" data-id="${escapeHtml(h.id)}">${tab === 'url' ? 'Copiar' : 'Descargar'}</button>
+        </div>`;
+    }).join('');
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-result">
+        <div class="ccat-modal" style="max-width:440px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <strong class="ccat-title-sz">${escapeHtml(state.docName)}</strong>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-result" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="ccat-btn ${tab === 'pdf' ? 'ccat-btn-gold' : ''}" style="flex:1;" data-ccat-action="result-tab" data-tab="pdf">Ver PDF</button>
+              <button type="button" class="ccat-btn ${tab === 'url' ? 'ccat-btn-gold' : ''}" style="flex:1;" data-ccat-action="result-tab" data-tab="url">Ver URL</button>
+            </div>
+            ${tab ? `<div style="max-height:200px;overflow-y:auto;">${rows || ''}</div>` : ''}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${isUrl
+                ? `<button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">Copiar URL</button>`
+                : `<button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf">Descargar PDF</button>`}
+            </div>
+            <div style="display:flex;gap:6px;">
+              <input type="tel" id="ccatResultPhone" class="ccat-input" maxlength="24" placeholder="" value="">
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="result-send">Enviar al cliente</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
   }
 
   function showModuleToast(msg) {
@@ -1806,9 +1942,6 @@
     const simActive = !!state.similarRequests[it.sku];
 
     const parts = [];
-    if (lo.zoomPhotos) {
-      parts.push(`<button type="button" class="ccat-btn" data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}">🔍 Aumento</button>`);
-    }
     if (lo.requestSimilar) {
       parts.push(`<button type="button" class="ccat-btn ${simActive ? 'ccat-btn-gold' : ''}" data-ccat-action="open-similar" data-sku="${escapeHtml(it.sku)}">${simActive ? '✓ Iguales solicitado' : '✨ Productos iguales'}</button>`);
     }
@@ -2055,7 +2188,7 @@
           <div class="ccat-cfg-grid-4">
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">¿Cómo quieres que se llame el documento?</label>
-              <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo CREATA Muebles" value="${escapeHtml(state.docName)}">
+              <input type="text" id="ccatDocNameInput" class="ccat-input" maxlength="90" placeholder="Catálogo de productos CREATA Muebles" value="${escapeHtml(state.docName)}">
             </div>
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">Cliente o proyecto (opcional)</label>
@@ -2241,7 +2374,7 @@
       <!-- BOTÓN INFERIOR: GENERAR CATÁLOGO -->
       <div class="ccat-bottom-bar ccat-no-print">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>Documento:</strong> <span>${escapeHtml(state.docName || 'Catálogo CREATA Muebles')}</span>
+          <strong>Documento:</strong> <span>${escapeHtml(state.docName || 'Catálogo de productos CREATA Muebles')}</span>
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF Genérico (3 hojas logo + Hoja 4)'}</span>
           <span style="color:var(--cc-muted);">·</span>
@@ -2283,27 +2416,23 @@
             const qText = (state.deliveryMode === 'url' && !state.linkOpts.showStock) ? null : formatQty(it.qty);
             const bdText = (state.deliveryMode === 'url' && !state.linkOpts.showStock) ? '' : formatStockBreakdown(it);
             const cells = [];
-            if (f.modelo) cells.push(['Modelo', it.model]);
-            if (f.medidas) cells.push(['Medidas', it.measures]);
-            if (f.tela) cells.push(['Tela', it.fabric]);
-            if (f.colorTela) cells.push(['Color tela', it.fabricColor]);
-            if (f.madera) cells.push(['Madera', it.wood]);
+            if (f.modelo && hasVal(it.model)) cells.push(['Modelo', it.model]);
+            if (f.medidas && hasVal(it.measures)) cells.push(['Medidas', it.measures]);
+            if (f.tela && hasVal(it.fabric)) cells.push(['Tela', it.fabric]);
+            if (f.colorTela && hasVal(it.fabricColor)) cells.push(['Color tela', it.fabricColor]);
+            if (f.madera && hasVal(it.wood)) cells.push(['Madera', it.wood]);
             if (f.colorMadera && it.woodColor) cells.push(['Tono madera', it.woodColor]);
             return `
               <article class="ccat-item-card">
-                <div class="ccat-item-stage" ${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? `data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}" style="cursor:zoom-in;"` : ''}>
+                <div class="ccat-item-stage" >
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                   ${qText ? `<span style="position:absolute;top:7px;left:7px;padding:2px 7px;border-radius:999px;background:#252C32;color:#FFF;font-weight:800;">${escapeHtml(qText)}</span>` : ''}
                   ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:7px;right:7px;width:24px;height:24px;border-radius:50%;object-fit:cover;border:1.5px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,0.2);" onerror="this.style.display='none'">` : ''}
                 </div>
                 <div style="padding:9px 10px;display:flex;flex-direction:column;flex:1;justify-content:space-between;">
                   <div>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--cc-gold);font-weight:800;">
-                      <span>${f.categoria ? escapeHtml(it.mainCategory) : ''}${f.categoria && f.subcategoria ? ' · ' : ''}${f.subcategoria ? escapeHtml(it.subCategory) : ''}</span>
-                      ${f.sku ? `<span>${escapeHtml(it.sku)}</span>` : ''}
-                    </div>
                     <h4 class="ccat-title-sz" style="margin:3px 0 4px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
-                    ${f.precio ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                    ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                     ${bdText ? `<div style="color:var(--cc-muted);font-weight:700;margin-top:2px;">${escapeHtml(bdText)}</div>` : ''}
                     ${cells.length ? `
                       <div class="ccat-spec-cells">
@@ -2330,20 +2459,17 @@
             const bdText = (state.deliveryMode === 'url' && !state.linkOpts.showStock) ? '' : formatStockBreakdown(it);
             return `
               <article class="ccat-dossier-row">
-                <div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;cursor:${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? 'zoom-in' : 'default'};" ${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? `data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}"` : ''}>
+                <div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;cursor:default;" >
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                 </div>
                 <div>
-                  <div style="color:var(--cc-gold);font-weight:800;">
-                    ${f.sku ? escapeHtml(it.sku) + ' · ' : ''}${f.categoria ? escapeHtml(it.mainCategory) : ''}${f.subcategoria ? ' / ' + escapeHtml(it.subCategory) : ''}
-                  </div>
                   <h4 class="ccat-title-sz" style="margin:2px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
                   <div style="display:flex;flex-wrap:wrap;gap:8px;color:var(--cc-ink-2);font-weight:700;">
-                    ${f.modelo ? `<span><strong>Modelo:</strong> ${escapeHtml(it.model)}</span>` : ''}
-                    ${f.medidas ? `<span><strong>Medidas:</strong> ${escapeHtml(it.measures)}</span>` : ''}
-                    ${f.tela ? `<span><strong>Tela:</strong> ${escapeHtml(it.fabric)}</span>` : ''}
-                    ${f.colorTela ? `<span><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</span>` : ''}
-                    ${f.madera ? `<span><strong>Madera:</strong> ${escapeHtml(it.wood)}</span>` : ''}
+                    ${f.modelo && hasVal(it.model) ? `<span><strong>Modelo:</strong> ${escapeHtml(it.model)}</span>` : ''}
+                    ${f.medidas && hasVal(it.measures) ? `<span><strong>Medidas:</strong> ${escapeHtml(it.measures)}</span>` : ''}
+                    ${f.tela && hasVal(it.fabric) ? `<span><strong>Tela:</strong> ${escapeHtml(it.fabric)}</span>` : ''}
+                    ${f.colorTela && hasVal(it.fabricColor) ? `<span><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</span>` : ''}
+                    ${f.madera && hasVal(it.wood) ? `<span><strong>Madera:</strong> ${escapeHtml(it.wood)}</span>` : ''}
                     ${f.colorMadera && it.woodColor ? `<span><strong>Tono:</strong> ${escapeHtml(it.woodColor)}</span>` : ''}
                   </div>
                   ${f.muestra ? `
@@ -2355,7 +2481,7 @@
                   ${renderInteractiveLinkBar(it)}
                 </div>
                 <div style="background:#252C32;color:#FFFFFF;border-radius:9px;padding:10px;text-align:center;">
-                  ${f.precio ? `<div class="ccat-title-sz" style="font-weight:800;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                  ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                   ${qText ? `<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">${escapeHtml(qText)}</div>` : ''}
                   ${bdText ? `<div style="margin-top:3px;color:#CFC7B8;">${escapeHtml(bdText)}</div>` : ''}
                 </div>
@@ -2373,23 +2499,19 @@
             const qText = (state.deliveryMode === 'url' && !state.linkOpts.showStock) ? null : formatQty(it.qty);
             const bdText = (state.deliveryMode === 'url' && !state.linkOpts.showStock) ? '' : formatStockBreakdown(it);
             const imgBlock = `
-              <div style="min-height:220px;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;cursor:${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? 'zoom-in' : 'default'};" ${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? `data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}"` : ''}>
+              <div style="min-height:220px;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center;border-right:1px solid #EFECE6;cursor:default;" >
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:210px;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>`;
             const infoBlock = `
               <div style="padding:14px;background:#FAF8F4;display:flex;flex-direction:column;justify-content:center;">
-                <div style="color:var(--cc-gold);font-weight:800;letter-spacing:0.06em;text-transform:uppercase;">
-                  ${f.subcategoria ? escapeHtml(it.subCategory) : (f.categoria ? escapeHtml(it.mainCategory) : 'COLECCIÓN CREATA')}
-                  ${f.sku ? ' · ' + escapeHtml(it.sku) : ''}
-                </div>
                 <h4 class="ccat-title-sz" style="margin:4px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
-                ${f.precio ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;">
-                  ${f.modelo ? `<div><strong>Modelo:</strong> ${escapeHtml(it.model)}</div>` : ''}
-                  ${f.medidas ? `<div><strong>Medidas:</strong> ${escapeHtml(it.measures)}</div>` : ''}
-                  ${f.tela ? `<div><strong>Tela:</strong> ${escapeHtml(it.fabric)}</div>` : ''}
-                  ${f.colorTela ? `<div><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</div>` : ''}
-                  ${f.madera ? `<div><strong>Madera:</strong> ${escapeHtml(it.wood)}</div>` : ''}
+                  ${f.modelo && hasVal(it.model) ? `<div><strong>Modelo:</strong> ${escapeHtml(it.model)}</div>` : ''}
+                  ${f.medidas && hasVal(it.measures) ? `<div><strong>Medidas:</strong> ${escapeHtml(it.measures)}</div>` : ''}
+                  ${f.tela && hasVal(it.fabric) ? `<div><strong>Tela:</strong> ${escapeHtml(it.fabric)}</div>` : ''}
+                  ${f.colorTela && hasVal(it.fabricColor) ? `<div><strong>Color:</strong> ${escapeHtml(it.fabricColor)}</div>` : ''}
+                  ${f.madera && hasVal(it.wood) ? `<div><strong>Madera:</strong> ${escapeHtml(it.wood)}</div>` : ''}
                   ${qText ? `<div><strong>Disponibilidad:</strong> ${escapeHtml(qText)}</div>` : ''}
                 </div>
                 ${bdText ? `<div style="margin-top:5px;color:var(--cc-muted);font-weight:700;">${escapeHtml(bdText)}</div>` : ''}
@@ -2408,9 +2530,7 @@
           <thead>
             <tr>
               <th>Foto</th>
-              ${f.sku ? '<th>SKU</th>' : ''}
               <th>Producto</th>
-              ${(f.categoria || f.subcategoria) ? '<th>Categoría</th>' : ''}
               ${f.modelo ? '<th>Modelo</th>' : ''}
               ${f.medidas ? '<th>Medidas</th>' : ''}
               ${(f.tela || f.colorTela) ? '<th>Tela / Color</th>' : ''}
@@ -2426,17 +2546,15 @@
               return `
                 <tr>
                   <td>
-                    <img src="${escapeHtml(it.image)}" alt="" style="width:44px;height:44px;object-fit:contain;border:1px solid #EFECE6;border-radius:6px;background:#FFF;cursor:${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? 'zoom-in' : 'default'};" ${state.deliveryMode === 'url' && state.linkOpts.zoomPhotos ? `data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}"` : ''} onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                    <img src="${escapeHtml(it.image)}" alt="" style="width:44px;height:44px;object-fit:contain;border:1px solid #EFECE6;border-radius:6px;background:#FFF;cursor:default;"  onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                   </td>
-                  ${f.sku ? `<td style="font-weight:800;color:var(--cc-gold);white-space:nowrap;">${escapeHtml(it.sku)}</td>` : ''}
                   <td style="font-weight:800;color:var(--cc-dark);min-width:160px;">${escapeHtml(it.name)}</td>
-                  ${(f.categoria || f.subcategoria) ? `<td>${escapeHtml(f.subcategoria ? it.subCategory : it.mainCategory)}</td>` : ''}
-                  ${f.modelo ? `<td>${escapeHtml(it.model)}</td>` : ''}
-                  ${f.medidas ? `<td>${escapeHtml(it.measures)}</td>` : ''}
-                  ${(f.tela || f.colorTela) ? `<td>${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(Boolean).join(' · '))}</td>` : ''}
-                  ${(f.madera || f.colorMadera) ? `<td>${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(Boolean).join(' · '))}</td>` : ''}
-                  ${(f.cantidad && !(state.deliveryMode === 'url' && !state.linkOpts.showStock) && state.qtyMode !== 'hide') ? `<td style="font-weight:800;white-space:nowrap;">${escapeHtml(qText || '—')}</td>` : ''}
-                  ${f.precio ? `<td style="font-weight:800;white-space:nowrap;">${escapeHtml(formatItemPrice(it))}</td>` : ''}
+                  ${f.modelo ? `<td>${escapeHtml(hasVal(it.model) ? it.model : '')}</td>` : ''}
+                  ${f.medidas ? `<td>${escapeHtml(hasVal(it.measures) ? it.measures : '')}</td>` : ''}
+                  ${(f.tela || f.colorTela) ? `<td>${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
+                  ${(f.madera || f.colorMadera) ? `<td>${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' · '))}</td>` : ''}
+                  ${(f.cantidad && !(state.deliveryMode === 'url' && !state.linkOpts.showStock) && state.qtyMode !== 'hide') ? `<td style="font-weight:800;white-space:nowrap;">${escapeHtml(qText || '')}</td>` : ''}
+                  ${f.precio && Number(it.priceNum) > 0 ? `<td style="font-weight:800;white-space:nowrap;">${escapeHtml(formatItemPrice(it))}</td>` : ''}
                   ${state.deliveryMode === 'url' ? `<td class="ccat-no-print">${renderInteractiveLinkBar(it)}</td>` : ''}
                 </tr>
               `;
@@ -2448,6 +2566,7 @@
   }
 
   function renderModalsOverlayHtml(included) {
+    if (state.resultModal) return renderResultModalHtml();
     // 1) Zoom HD de foto
     if (state.zoomModal) {
       const z = state.zoomModal;
@@ -2614,123 +2733,12 @@
     return '';
   }
 
-  function renderStep2Html() {
-    const included = getIncludedItems();
-    const critMeta = STEP2_CRITERIA[state.step2Crit] || STEP2_CRITERIA.categorias;
-    const buckets = {};
-    for (let i = 0; i < included.length; i++) {
-      const val = included[i][critMeta.field] || 'General';
-      buckets[val] = (buckets[val] || 0) + 1;
-    }
-    const bucketKeys = Object.keys(buckets);
-    const cq = normPlain(state.step2ClientSearch);
-    const filteredStep2 = included.filter(function (it) {
-      if (state.step2Sub !== 'all' && (it[critMeta.field] || 'General') !== state.step2Sub) return false;
-      if (cq && it._searchBlob.indexOf(cq) === -1) return false;
-      return true;
-    });
-
-    const shareUrl = buildShareableClientCatalogUrl(included);
-    const cartCount = Object.keys(state.orderCart).reduce(function (acc, k) { return acc + (Number(state.orderCart[k]) || 0); }, 0);
-    const simCount = Object.keys(state.similarRequests).filter(function (k) { return !!state.similarRequests[k]; }).length;
-    const startPageNum = (state.deliveryMode === 'pdf' && state.includeIntroLogoPages) ? 4 : 1;
-
-    return `
-      <header class="ccat-topbar ccat-no-print">
-        <div class="ccat-topbar-left">
-          <button type="button" class="ccat-btn" data-ccat-action="back-step1">← Editar configuración</button>
-          <h2 class="ccat-mod-title">${escapeHtml(state.docName || 'Catálogo CREATA Muebles')}</h2>
-          <span class="ccat-count-pill">${filteredStep2.length} productos · ${state.deliveryMode === 'url' ? 'Link Interactivo' : ('PDF · Inicia en Hoja ' + startPageNum)}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          ${state.deliveryMode === 'url' ? `
-            <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="copy-share-link">🔗 Copiar Link Cliente</button>
-            <button type="button" class="ccat-btn" data-ccat-action="whatsapp-share-link">📲 Enviar Link WhatsApp</button>
-            <button type="button" class="ccat-btn" data-ccat-action="open-client-link">↗ Abrir URL</button>
-            <button type="button" class="ccat-btn" data-ccat-action="print-catalog-pdf">📄 PDF</button>
-          ` : `
-            <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="print-catalog-pdf">📄 Descargar / Imprimir PDF (Hojas 1-3 Logo + Hoja 4 Catálogo)</button>
-            <button type="button" class="ccat-btn" data-ccat-action="copy-share-link">🔗 Copiar también Link</button>
-          `}
-          <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-module">✕ Salir</button>
-        </div>
-      </header>
-
-      <div class="ccat-container ccat-print-area">
-        ${state.deliveryMode === 'url' ? `
-          <div class="ccat-card ccat-no-print" style="background:#FAF8F4;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1;">
-              <strong>🔗 Link interactivo listo para cliente (sin pedir contraseña):</strong>
-              <input type="text" readonly class="ccat-input" style="margin-top:4px;" value="${escapeHtml(shareUrl)}" onclick="this.select()">
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="copy-share-link">📋 Copiar URL</button>
-              ${(cartCount > 0 || simCount > 0) ? `<button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="open-order-modal">🛒 Ver pedido (${cartCount} pzas${simCount ? (' · ' + simCount + ' iguales') : ''})</button>` : ''}
-            </div>
-          </div>
-        ` : ''}
-
-        <!-- EN MODO PDF: 3 HOJAS DE INFORMACIÓN INICIAL CON LOGOTIPO CREATA ANTES DE LA HOJA 4 -->
-        ${renderIntroThreePagesHtml()}
-
-        <!-- ENCABEZADO DEL CATÁLOGO (HOJA 4 EN PDF / PORTADA EN LINK) -->
-        <section class="ccat-card" style="border-top:3px solid var(--cc-dark);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div>
-              ${state.deliveryMode === 'pdf' && state.includeIntroLogoPages ? `<div style="color:var(--cc-gold);font-weight:800;text-transform:uppercase;margin-bottom:2px;">Hoja 4 · Inicio del Catálogo de Productos</div>` : ''}
-              <h1 class="ccat-title-sz" style="margin:0;font-weight:800;color:var(--cc-dark);text-transform:uppercase;">${escapeHtml(state.docName || 'Catálogo CREATA Muebles')}</h1>
-              ${state.clientTitle ? `<div style="font-weight:800;color:var(--cc-gold);margin-top:2px;">Preparado para: ${escapeHtml(state.clientTitle)}</div>` : ''}
-              ${state.clientNote ? `<div style="color:var(--cc-muted);margin-top:2px;">${escapeHtml(state.clientNote)}</div>` : ''}
-            </div>
-            <div class="ccat-no-print" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-              <span style="font-weight:800;color:var(--cc-muted);">Plantilla:</span>
-              ${TEMPLATE_OPTIONS.map(function (tpl) {
-                return `<button type="button" class="ccat-mini-chip ${state.templateId === tpl.id ? 'is-on' : ''}" data-ccat-action="set-template-step2" data-tpl="${tpl.id}">${escapeHtml(tpl.short)}</button>`;
-              }).join('')}
-            </div>
-          </div>
-
-          ${(state.deliveryMode !== 'url' || state.linkOpts.clientFilters) ? `
-            <div class="ccat-no-print" style="margin-top:10px;padding-top:8px;border-top:1px solid #EFECE6;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                <button type="button" class="ccat-mini-chip ${state.step2Sub === 'all' ? 'is-on' : ''}" data-ccat-action="set-step2-sub" data-sub="all">Todos (${included.length})</button>
-                ${bucketKeys.map(function (bk) {
-                  return `<button type="button" class="ccat-mini-chip ${state.step2Sub === bk ? 'is-on' : ''}" data-ccat-action="set-step2-sub" data-sub="${escapeHtml(bk)}">${escapeHtml(bk)} (${buckets[bk]})</button>`;
-                }).join('')}
-              </div>
-              <input type="search" id="ccatStep2SearchInput" class="ccat-input" style="max-width:240px;" placeholder="" value="${escapeHtml(state.step2ClientSearch)}">
-            </div>
-          ` : ''}
-        </section>
-
-        ${renderCatalogItemsByTemplate(filteredStep2)}
-
-        ${state.fields.piePagina ? `
-          <footer style="text-align:center;color:var(--cc-muted);font-weight:700;padding:12px 6px;">
-            ${escapeHtml(state.docName || 'Catálogo CREATA Muebles')} · CREATA MUEBLES · ${state.deliveryMode === 'pdf' && state.includeIntroLogoPages ? ('Hojas 1-3 Institucionales + Catálogo desde Hoja 4 (' + filteredStep2.length + ' productos)') : (filteredStep2.length + ' productos seleccionados')}
-          </footer>
-        ` : ''}
-      </div>
-
-      ${state.deliveryMode === 'url' && (state.linkOpts.allowBuy || state.linkOpts.requestSimilar) ? `
-        <div class="ccat-bottom-bar ccat-no-print">
-          <div>
-            <strong>🛒 Selección activa:</strong> ${cartCount} pieza(s) ${simCount ? ('· ' + simCount + ' solicitud(es) de iguales') : ''}
-          </div>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="ccat-btn" data-ccat-action="copy-share-link">🔗 Copiar Link</button>
-            <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="open-order-modal">🛒 Comprar / Solicitar pedido</button>
-          </div>
-        </div>
-      ` : ''}
-    `;
-  }
-
   // Generación del documento PDF imprimible con Hojas 1, 2 y 3 con logotipo CREATA + inicio del catálogo en Hoja 4
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
     const logoSrc = getSafeLogoSrc();
-    const docTitle = state.docName || 'Catálogo CREATA Muebles';
+    const docTitle = state.docName || 'Catálogo de productos CREATA Muebles';
+    const pdfFileTitle = buildCatalogPdfFileBase();
     const prevMode = state.deliveryMode;
     state.deliveryMode = 'pdf';
     const catalogBodyHtml = renderCatalogItemsByTemplate(included);
@@ -2758,7 +2766,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>${escapeHtml(docTitle)}</title>
+  <title>${escapeHtml(pdfFileTitle)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
   <style>
@@ -2777,7 +2785,7 @@
       break-after: page;
     }
     .pdf-intro-center { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; }
-    .pdf-intro-logo { width: 220px; max-width: 70%; height: auto; object-fit: contain; }
+    .pdf-intro-logo { width: 340px; max-width: 80%; height: auto; object-fit: contain; }
     .pdf-sheet-foot { width: 100%; text-align: right; color: #6F6860; font-weight: 700; padding-top: 6px; border-top: 1px solid #EFECE6; }
     .pdf-cat-head {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -2807,7 +2815,7 @@
         ${state.clientNote ? `<div style="color:#6F6860;">${escapeHtml(state.clientNote)}</div>` : ''}
       </div>
       <div style="text-align:right;">
-        ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:26px;object-fit:contain;">` : '<strong>CREATA MUEBLES</strong>'}
+        ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:54px;object-fit:contain;">` : '<strong>CREATA MUEBLES</strong>'}
         ${state.fields.piePagina ? `<div style="color:#6F6860;font-weight:700;">Hoja ${startPage} · ${included.length} productos</div>` : ''}
       </div>
     </header>
@@ -2891,7 +2899,7 @@
     if (!_mountedRoot) return;
     ensureStylesInjected();
     const included = getIncludedItems();
-    const bodyHtml = state.step === 'generated' ? renderStep2Html() : renderStep1Html();
+    const bodyHtml = renderStep1Html();
     const overlayHtml = renderModalsOverlayHtml(included);
     _mountedRoot.innerHTML = `<div class="ccat-shell">${bodyHtml}${overlayHtml}</div>`;
     bindEvents();
@@ -3290,14 +3298,52 @@
         showModuleToast('Selecciona al menos 1 foto en la sección 4 para generar el catálogo');
         return;
       }
-      state.step = 'generated';
-      state.step2Sub = 'all';
-      state.step2ClientSearch = '';
-      if (_ctx && typeof _ctx.onBackStatePush === 'function') _ctx.onBackStatePush('crear_catalogo_step2');
-      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
+      openResultModalForNewCatalog();
       render();
+      return;
+    }
+    if (act === 'close-result') {
+      state.resultModal = null;
+      render();
+      return;
+    }
+    if (act === 'result-tab') {
+      if (!state.resultModal) return;
+      state.resultModal.tab = el.getAttribute('data-tab') || '';
+      render();
+      refreshResultHistory();
+      return;
+    }
+    if (act === 'result-copy-url') {
+      copyTextSafe(state.resultModal && state.resultModal.currentUrl ? state.resultModal.currentUrl : buildShareableClientCatalogUrl(), '🔗 URL copiada');
+      return;
+    }
+    if (act === 'result-hist-copy') {
+      const hid = el.getAttribute('data-id');
+      const hh = ((state.resultModal && state.resultModal.history) || []).find(function (x) { return x.id === hid; });
+      if (hh && hh.url) copyTextSafe(hh.url, '🔗 URL copiada');
+      return;
+    }
+    if (act === 'result-hist-download') {
+      const hid2 = el.getAttribute('data-id');
+      const h2 = ((state.resultModal && state.resultModal.history) || []).find(function (x) { return x.id === hid2; });
+      if (h2 && h2.url && typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(h2.url + '&print=1', '_blank');
+      }
+      return;
+    }
+    if (act === 'result-download-pdf') {
+      openPrintableCatalogPdf();
+      return;
+    }
+    if (act === 'result-send') {
+      const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
+      const ph = String((phoneEl && phoneEl.value) || '').replace(/\D+/g, '');
+      const link = (state.resultModal && state.resultModal.currentUrl) || buildShareableClientCatalogUrl();
+      const msg = state.docName + ':\n' + link;
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
+      }
       return;
     }
     if (act === 'back-step1') {
@@ -3446,6 +3492,7 @@
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       state.step = 'questions';
+      state.resultModal = null;
       state.zoomModal = null;
       state.templatePreviewId = '';
       state.similarModalSku = '';
@@ -3477,12 +3524,13 @@
       if (!_mountedRoot) return 0;
       let w = 1; // Módulo abierto
       if (state.step === 'generated') w += 1;
-      if (state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) w += 1;
+      if (state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) w += 1;
       return w;
     },
     handleBackAction: function () {
       if (!_mountedRoot) return { handled: false };
-      if (state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) {
+      if (state.resultModal || state.zoomModal || state.templatePreviewId || state.similarModalSku || state.orderModalOpen) {
+        state.resultModal = null;
         state.zoomModal = null;
         state.templatePreviewId = '';
         state.similarModalSku = '';
@@ -3515,7 +3563,8 @@
         includeIntroLogoPages: state.includeIntroLogoPages,
         docName: state.docName,
         matchedCount: getMatchedItems().length,
-        includedCount: getIncludedItems().length
+        includedCount: getIncludedItems().length,
+        resultModalOpen: Boolean(state.resultModal)
       };
     }
   };

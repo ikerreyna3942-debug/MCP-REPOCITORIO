@@ -1299,6 +1299,16 @@
             onClose: function () { window.closeInAppModules(); },
             onGoHome: function () { window.goHomeFromLogo(); },
             onBackStatePush: notifyInvBackStatePush,
+            catalogApi: async function (subAction, payload) {
+                const tok = (typeof recoverStoredInvAuthToken === 'function') ? recoverStoredInvAuthToken(activeAdvisorSession) : '';
+                const body = Object.assign({}, payload || {}, {
+                    subAction: subAction,
+                    authToken: tok || '',
+                    advisorEmail: cleanStr(activeAdvisorSession && activeAdvisorSession.correo),
+                    erpStore: cleanStr((s && (s.erpStore || s.branchLabel)) || '')
+                });
+                return callInvWebAppPost('inv_catalog_action', body, 15000, true);
+            },
             backNavManaged: Boolean(_invBackNav),
             getLiveInventorySnapshot: function () {
                 const map = {};

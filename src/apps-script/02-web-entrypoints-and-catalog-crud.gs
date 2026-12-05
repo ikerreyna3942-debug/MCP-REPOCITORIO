@@ -481,6 +481,28 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar pregunta inicial.' });
       }
     }
+    if (action === 'inv_catalog_action') {
+      const catSub = String(body.subAction || '').trim().toLowerCase();
+      if (catSub === 'reply') {
+        if (!checkRateLimitSilent_('cat_reply', 40, 60)) return jsonResponse_(rateLimitErrPayload);
+        try {
+          return jsonResponse_(handleInvCatalogAction_(body, true));
+        } catch (err) {
+          return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar respuesta.' });
+        }
+      }
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_cat_act', maxHits: 40, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleInvCatalogAction_(body, false));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
+      }
+    }
     if (action === 'hist_archive_and_analyze_kevin') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_kevin_arch', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {
