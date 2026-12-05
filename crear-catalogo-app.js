@@ -2004,10 +2004,7 @@
 
     return `
       <header class="ccat-topbar ccat-no-print">
-        <div class="ccat-topbar-left">
-          <h2 class="ccat-mod-title">Crear catálogo</h2>
-          <span class="ccat-count-pill">${included.length} de ${matched.length} seleccionados</span>
-        </div>
+        <div class="ccat-topbar-left"></div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button type="button" class="ccat-btn" data-ccat-action="reset-filters">↺ Limpiar filtros</button>
           <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-module">← Volver</button>
