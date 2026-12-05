@@ -23515,7 +23515,11 @@
         setSettingsStatusBox('initialQuestionStatus', 'Registrando respuesta...', 'warn');
 
         try {
-            const res = await callInvWebAppPost('inv_register_initial_question', payload, 15000, true);
+            let res = await callInvWebAppPost('inv_register_initial_question', payload, 25000, true);
+            if ((!res || !res.ok) && (!res || res.retryable || res.unavailable)) {
+                await new Promise(function (r) { setTimeout(r, 900); });
+                res = await callInvWebAppPost('inv_register_initial_question', payload, 25000, true);
+            }
             if (res && res.ok) {
                 const recId = cleanStr(res.recordId || '');
                 saveInitialQuestionLocalBackup(Object.assign({ synced: true, recordId: recId, savedAt: Date.now() }, payload));
@@ -23527,20 +23531,21 @@
                     window.closeInitialQuestionModal();
                 }, 420);
             } else {
-                saveInitialQuestionLocalBackup(Object.assign({ synced: false, savedAt: Date.now() }, payload));
-                // Respaldo inmediato en bitácora cloud por si falta publicar la nueva versión de Apps Script
+                const errReason = cleanStr(res && (res.error || (res.unavailable ? 'Timeout/red' : 'Sin respuesta')));
+                saveInitialQuestionLocalBackup(Object.assign({ synced: false, error: errReason, savedAt: Date.now() }, payload));
+                // Respaldo inmediato en bitácora cloud (ALERTA TÉCNICA para no disparar falsa alarma crítica)
                 callInvWebAppPost('inv_log_event', {
                     authToken: resolvedToken || '',
-                    classification: 'MOVIMIENTO',
+                    classification: 'ALERTA TÉCNICA',
                     module: 'Pregunta Inicial',
                     event: 'PREGUNTA INICIAL REGISTRADA',
-                    status: '✅ OK',
+                    status: '⚠️ RESPALDO',
                     user: cleanStr((activeAdvisorSession.nombre || '') + ' (' + (activeAdvisorSession.correo || '') + ')'),
                     branch: activeStore,
                     ref: chosenObj.key,
                     detail: chosenObj.label,
-                    analysis: 'Dispositivo: ' + devLabel
-                }, 8000).catch(function () {});
+                    analysis: 'Dispositivo: ' + devLabel + (errReason ? (' · Motivo respaldo: ' + errReason) : '')
+                }, 10000).catch(function () {});
                 if (typeof showToast === 'function') {
                     showToast('Respuesta guardada: ' + chosenObj.label);
                 }

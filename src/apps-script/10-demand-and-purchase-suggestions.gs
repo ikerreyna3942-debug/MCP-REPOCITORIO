@@ -389,8 +389,7 @@ function ensurePreguntaInicialSheet_(ss) {
 function handleInvRegisterInitialQuestion_(body) {
   const b = body || {};
   const ss = getSpreadsheet_();
-  const erpMeta = readErpAdvisorsFromPlantilla_(ss);
-  const auth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+  const auth = resolveAuthenticatedAdvisor_(ss, [], b);
   if (!auth || !auth.ok || !auth.advisor) {
     return {
       ok: false,
