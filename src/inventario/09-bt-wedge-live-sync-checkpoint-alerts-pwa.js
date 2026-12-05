@@ -1989,7 +1989,7 @@
         }
         if (inp) _invPrevSearchNonEmpty = Boolean(cleanStr(inp.value));
         initInventarioBackNav();
-        if (bootAuthReady && !bootModuleIntent && !bootRestoredModule && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+        if (bootAuthReady && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
             window.maybeTriggerStartupInitialQuestion();
         }
 

@@ -646,9 +646,9 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
   const requiredAssets = [
     '/MCP-REPOCITORIO/creata-back-nav.js?v=2',
     '/MCP-REPOCITORIO/seguimiento-app.js?v=17',
-    '/MCP-REPOCITORIO/historial-app.js?v=15',
-    '/MCP-REPOCITORIO/inventario-app.js?v=120',
-    '/MCP-REPOCITORIO/inventario-ui.css?v=34',
+    '/MCP-REPOCITORIO/historial-app.js?v=16',
+    '/MCP-REPOCITORIO/inventario-app.js?v=121',
+    '/MCP-REPOCITORIO/inventario-ui.css?v=35',
     '/MCP-REPOCITORIO/creata-modules.css?v=13'
   ];
   for (const asset of requiredAssets) {
@@ -658,8 +658,8 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
   // Verify load order: creata-back-nav.js BEFORE seguimiento-app.js, historial-app.js, inventario-app.js
   const idxBackNav = INV_HTML_SRC.indexOf('./creata-back-nav.js?v=2');
   const idxSeg = INV_HTML_SRC.indexOf('./seguimiento-app.js?v=17');
-  const idxHist = INV_HTML_SRC.indexOf('./historial-app.js?v=15');
-  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=120');
+  const idxHist = INV_HTML_SRC.indexOf('./historial-app.js?v=16');
+  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=121');
   assert.ok(idxBackNav > 0 && idxBackNav < idxSeg && idxSeg < idxHist && idxHist < idxInv, 'Script order must load creata-back-nav.js before module scripts and inventario-app.js');
 });
 

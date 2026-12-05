@@ -2079,11 +2079,10 @@
         if (window.__CREATA_SKIP_STARTUP_QUESTION__ === true) return false;
         if (!window.CREATA_LOGO_B64 && window.__CREATA_ENABLE_STARTUP_QUESTION__ !== true) return false;
         try {
-            const sp = new URLSearchParams((window.location && window.location.search) || '');
-            if (sp.get('embed') === '1') return false;
-            if (typeof window !== 'undefined' && window.parent && window.parent !== window) return false;
+            if (typeof window !== 'undefined' && window.frameElement && window.frameElement.id === 'fotosSplitCotizadorFrame') {
+                return false;
+            }
         } catch (e) {}
-        if (activeInAppModule && activeInAppModule !== 'home') return false;
         if (!canSeePreguntaInicial()) return false;
         const opened = window.openInitialQuestionModal({ isStartup: true });
         if (opened) {

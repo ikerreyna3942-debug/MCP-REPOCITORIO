@@ -1147,6 +1147,13 @@
       }
     }
     try {
+      const savedCreds = readJsonStorage('creata_app4_saved_creds_v1', null);
+      if (savedCreds && normalizeEmail(savedCreds.e) === emailNorm && savedCreds.p) {
+        const decPw = cleanStr(decodeURIComponent(escape(atob(String(savedCreds.p)))));
+        if (decPw) return decPw;
+      }
+    } catch (eSaved) {}
+    try {
       const pendingMap = readJsonStorage('creata_inv_updated_keys_v1', null);
       if (pendingMap && pendingMap[emailNorm] && cleanStr(pendingMap[emailNorm].newKey)) {
         return cleanStr(pendingMap[emailNorm].newKey);
@@ -1173,6 +1180,7 @@
     if (!targetEmail) return;
     const candidateKeys = [
       INV_SESSION_KEY,
+      'creata_app4_pilot_session_v1',
       'creata_private_kevin_fotos_v1',
       'creata_private_kevin_hist_v1'
     ];
@@ -1180,6 +1188,9 @@
       const obj = readJsonStorage(candidateKeys[i], null);
       if (obj && normalizeEmail(obj.correo) === targetEmail) {
         obj.authToken = tok;
+        if (obj.invSession && typeof obj.invSession === 'object') {
+          obj.invSession.authToken = tok;
+        }
         writeJsonStorage(candidateKeys[i], obj);
       }
     }
@@ -1192,13 +1203,15 @@
     if (!targetEmail) return '';
     const candidateKeys = [
       INV_SESSION_KEY,
+      'creata_app4_pilot_session_v1',
       'creata_private_kevin_fotos_v1',
       'creata_private_kevin_hist_v1'
     ];
     for (let i = 0; i < candidateKeys.length; i++) {
       const obj = readJsonStorage(candidateKeys[i], null);
-      if (obj && normalizeEmail(obj.correo) === targetEmail && cleanStr(obj.authToken)) {
-        state.session.authToken = cleanStr(obj.authToken);
+      const candTok = cleanStr((obj && obj.authToken) || (obj && obj.invSession && obj.invSession.authToken));
+      if (obj && normalizeEmail(obj.correo) === targetEmail && candTok) {
+        state.session.authToken = candTok;
         return state.session.authToken;
       }
     }
@@ -1215,12 +1228,15 @@
       const targetEmail = normalizeEmail(state.session.correo);
       const candidateKeys = [
         INV_SESSION_KEY,
+        'creata_app4_pilot_session_v1',
         'creata_private_kevin_fotos_v1',
         'creata_private_kevin_hist_v1'
       ];
       for (let i = 0; i < candidateKeys.length; i++) {
         const obj = readJsonStorage(candidateKeys[i], null);
-        const storedTok = obj && normalizeEmail(obj.correo) === targetEmail ? cleanStr(obj.authToken) : '';
+        const storedTok = obj && normalizeEmail(obj.correo) === targetEmail
+          ? cleanStr(obj.authToken || (obj.invSession && obj.invSession.authToken))
+          : '';
         if (storedTok && storedTok !== currentTok) {
           persistRenewedAuthToken(storedTok);
           return storedTok;
@@ -1960,7 +1976,7 @@
         <section id="hist_tabPanel_users" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
           <div class="cm-hist-subbar">
             <div class="cm-hist-subbar-group">
-              <strong style="font-size:12px;">CUENTAS ADMINISTRATIVAS (Permisos J:T · Tiendas V:Z · Contraseñas)</strong>
+              <strong style="font-size:12px;">CUENTAS ADMINISTRATIVAS (Permisos J:AB · Tiendas V:Z · Contraseñas)</strong>
             </div>
             <div class="cm-hist-subbar-group">
               <button type="button" id="hist_btnReloadUsers" class="cm-btn" data-hist-action="reload-admin-users">↻ Recargar hoja</button>
@@ -2635,15 +2651,53 @@
     showToast(`✅ ${recordId} marcado como ${nextStatus}`);
   }
 
+  async function reauthAdminUsersInline() {
+    if (!state.session || !cleanStr(state.session.correo)) return;
+    const inp = $('hist_reauthPwInput');
+    const pw = inp ? cleanStr(inp.value) : '';
+    if (!pw) {
+      showToast('Ingresa tu contraseña para renovar la sesión.');
+      if (inp && typeof inp.focus === 'function') inp.focus();
+      return;
+    }
+    showToast('⏳ Verificando contraseña y renovando sesión...');
+    const loginRes = await callWebAppPost('inv_login', {
+      email: state.session.correo,
+      accessKey: pw,
+      sheetTab: state.session.sheetTab || 'CUENTAS ADMINISTRATIVAS'
+    }, 15000);
+    const freshTok = cleanStr(
+      (loginRes && (loginRes.authToken || (loginRes.user && loginRes.user.authToken))) || ''
+    );
+    if (!loginRes || !loginRes.ok || !freshTok) {
+      showToast((loginRes && loginRes.error) || 'Contraseña incorrecta o sin conexión.');
+      return;
+    }
+    persistRenewedAuthToken(freshTok);
+    try {
+      const encodedPw = btoa(unescape(encodeURIComponent(pw)));
+      writeJsonStorage('creata_app4_saved_creds_v1', {
+        e: normalizeEmail(state.session.correo),
+        p: encodedPw,
+        savedAt: Date.now()
+      });
+    } catch (eSave) {}
+    state.adminUsersAuthRequired = false;
+    state.adminUsersError = '';
+    loadAdminUsersFromServer(true);
+  }
+
   async function loadAdminUsersFromServer(force) {
     if (!isExclusiveKevinSession()) return;
     if (state.adminUsersLoading || (!force && state.adminUsersLoaded)) return;
     state.adminUsersLoading = true;
     state.adminUsersError = '';
+    state.adminUsersAuthRequired = false;
     renderAdminUsersTab();
     try {
       const res = await callKevinAdminPost('hist_admin_users_list', {}, 25000);
       if (!res || !res.ok) {
+        state.adminUsersAuthRequired = Boolean(res && res.authRequired);
         state.adminUsersError = (res && res.needsRedeploy)
           ? 'Falta actualizar tu Apps Script en Google Sheets: pega AppsScript_Creata_Drive_Sheets.gs en Control de Productos → Extensiones → Apps Script → Implementar → Administrar implementaciones → Editar (✏️) → Nueva versión → Implementar.'
           : ((res && res.error) || 'No se pudo cargar CUENTAS ADMINISTRATIVAS.');
@@ -2651,6 +2705,7 @@
       }
       state.adminUsers = Array.isArray(res.users) ? res.users : [];
       state.adminUsersLoaded = true;
+      state.adminUsersAuthRequired = false;
       const cntEl = $('hist_tabCountUsers');
       if (cntEl) cntEl.textContent = String(state.adminUsers.length);
     } catch (err) {
@@ -2669,7 +2724,15 @@
       return;
     }
     if (state.adminUsersError) {
-      container.innerHTML = `<div class="cm-empty-state">⚠️ ${escapeHtml(state.adminUsersError)}</div>`;
+      container.innerHTML = state.adminUsersAuthRequired
+        ? `<div class="cm-empty-state" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;">
+            <div>⚠️ ${escapeHtml(state.adminUsersError)} Confirma tu contraseña una sola vez para renovar tu sesión:</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="password" id="hist_reauthPwInput" class="cm-input" placeholder="Tu contraseña..." style="width:200px;font-size:11px;">
+              <button type="button" class="cm-btn cm-btn-primary" data-hist-action="reauth-admin-users" style="font-size:11px;">🔑 Renovar sesión y cargar Usuarios</button>
+            </div>
+          </div>`
+        : `<div class="cm-empty-state">⚠️ ${escapeHtml(state.adminUsersError)}</div>`;
       return;
     }
     const q = normalizeSearchText(state.searchQuery);
@@ -4590,6 +4653,8 @@
         );
       } else if (action === 'reload-admin-users') {
         loadAdminUsersFromServer(true);
+      } else if (action === 'reauth-admin-users') {
+        reauthAdminUsersInline();
       } else if (action === 'new-admin-user') {
         openUserEditModal(-1);
       } else if (action === 'edit-admin-user') {

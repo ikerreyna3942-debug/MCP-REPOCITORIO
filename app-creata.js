@@ -366,6 +366,56 @@
         }
     }
 
+    function readRememberedPasswordForEmail(emailRaw) {
+        const em = normalizeEmail(emailRaw);
+        if (!em) return '';
+        try {
+            const raw = localStorage.getItem(REMEMBER_CREDS_KEY);
+            if (!raw) return '';
+            const parsed = JSON.parse(raw);
+            if (!parsed || normalizeEmail(parsed.e) !== em || !parsed.p) return '';
+            return cleanStr(decodeURIComponent(escape(atob(String(parsed.p)))));
+        } catch (e) {
+            return '';
+        }
+    }
+
+    async function refreshRestoredSessionSilently(profile, candidateEmail, currentTab) {
+        const savedPw = readRememberedPasswordForEmail(candidateEmail);
+        if (!savedPw || !candidateEmail) return;
+        try {
+            const cloudRes = await callWebAppPost('inv_login', {
+                email: candidateEmail,
+                accessKey: savedPw,
+                sheetTab: cleanStr(currentTab || profile.sheetTab || ''),
+                deviceId: getDeviceId(),
+                deviceLabel: 'CREATA Muebles'
+            }, 14000);
+            if (!cloudRes || !cloudRes.ok) return;
+            const locations = Array.isArray(cloudRes.locations) && cloudRes.locations.length
+                ? cloudRes.locations.slice()
+                : (Array.isArray(cloudRes.allLocationsForEmail) && cloudRes.allLocationsForEmail.length
+                    ? cloudRes.allLocationsForEmail.slice()
+                    : (cloudRes.user ? [cloudRes.user] : []));
+            const primaryUser = cloudRes.user || locations[0] || null;
+            const freshTok = cleanStr(cloudRes.authToken || (primaryUser && primaryUser.authToken) || '');
+            if (!freshTok || !primaryUser) return;
+            const invSessionObj = buildInvSessionObject(
+                Object.assign({}, primaryUser, { correo: candidateEmail }),
+                locations,
+                freshTok,
+                profile
+            );
+            if (activeSession && normalizeEmail(activeSession.correo) === candidateEmail) {
+                activeSession.authToken = freshTok;
+                activeSession.invSession = invSessionObj;
+                activeSession.verifiedAt = Date.now();
+                localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(activeSession));
+            }
+            syncRoleStorageKeys(profile, invSessionObj, freshTok);
+        } catch (e) {}
+    }
+
     function restoreExistingSession() {
         try {
             let parsed = null;
@@ -428,6 +478,7 @@
             syncRoleStorageKeys(profile, invSessionObj, bestToken);
             activeSession = mergedApp4;
             openAppShell();
+            refreshRestoredSessionSilently(profile, candidateEmail, invSessionObj.sheetTab);
             return true;
         } catch (e) {
             return false;

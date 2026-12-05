@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=2"><\/script>/, 'crear-catalogo-app.js?v=2 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=3"><\/script>/, 'crear-catalogo-app.js?v=3 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -391,3 +391,159 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
   mod.unmount();
   assert.equal(mod.isMounted(), false);
 });
+
+test('Desktop App & PWA (?embed=1): Pregunta Inicial opens on startup inside app-creata.html iframe and Historial Usuarios auto-renews expired tokens from creata_app4_saved_creds_v1', async () => {
+  const invJs = readRepo('inventario-app.js');
+  const histJs = readRepo('historial-app.js');
+  const appJs = readRepo('app-creata.js');
+
+  // 1) Static contract checks for Desktop App (?embed=1) startup & token auto-renewal
+  assert.ok(!invJs.includes("sp.get('embed') === '1') return false"), 'Startup question must NOT be blocked by ?embed=1 used by app-creata.html Desktop App');
+  assert.ok(invJs.includes("creata_app4_saved_creds_v1"), 'inventario-app.js must recover accessKey fallback from creata_app4_saved_creds_v1');
+  assert.ok(histJs.includes("creata_app4_saved_creds_v1"), 'historial-app.js must recover accessKey fallback from creata_app4_saved_creds_v1');
+  assert.ok(appJs.includes('refreshRestoredSessionSilently'), 'app-creata.js must silently refresh restored session tokens on startup');
+
+  // 2) Runtime test on CreataHistorialModule: expired token -> auto-mints fresh token via creata_app4_saved_creds_v1 -> loads Usuarios without "Sesión no válida."
+  const byId = new Map();
+  function mkHistEl(tag, id = '') {
+    const classes = new Set();
+    const listeners = {};
+    let html = '';
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      id,
+      value: '',
+      disabled: false,
+      style: {},
+      textContent: '',
+      classList: {
+        add: (...c) => c.forEach(x => classes.add(x)),
+        remove: (...c) => c.forEach(x => classes.delete(x)),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute(k, v) { if (k === 'id') { this.id = v; byId.set(v, this); } },
+      getAttribute() { return null; },
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      removeEventListener() {},
+      appendChild() {},
+      removeChild() {},
+      querySelector(sel) { return (sel && sel.startsWith('#')) ? (byId.get(sel.slice(1)) || null) : null; },
+      querySelectorAll() { return []; },
+      get innerHTML() { return html; },
+      set innerHTML(v) {
+        html = String(v || '');
+        const re = /\bid="([^"]+)"/g;
+        let m;
+        while ((m = re.exec(html)) !== null) {
+          if (!byId.has(m[1])) byId.set(m[1], mkHistEl('div', m[1]));
+        }
+      }
+    };
+    if (id) byId.set(id, el);
+    return el;
+  }
+
+  const storage = new Map();
+  const encodedPw = Buffer.from(encodeURIComponent('KevinDesktop2026!').replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16))), 'binary').toString('base64');
+  storage.set('creata_app4_saved_creds_v1', JSON.stringify({
+    e: 'kevin.reyna@grupoanipa.com',
+    p: encodedPw,
+    savedAt: Date.now()
+  }));
+
+  let loginCalled = 0;
+  let listCalls = 0;
+  const histWin = {
+    document: {
+      visibilityState: 'visible',
+      head: mkHistEl('head'),
+      body: mkHistEl('body'),
+      getElementById: (id) => byId.get(id) || null,
+      createElement: (t) => mkHistEl(t),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {}
+    },
+    location: { href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1' },
+    navigator: { onLine: true, userAgent: 'Electron CREATA Muebles' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    fetch: async (_url, opts) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      if (body.action === 'hist_admin_users_list') {
+        listCalls++;
+        if (body.authToken === 'EXPIRED_TOKEN_OLD') {
+          return { ok: true, json: async () => ({ ok: false, authRequired: true, error: 'Sesión no válida.' }) };
+        }
+        if (body.authToken === 'FRESH_MINTED_TOKEN_777') {
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              users: [{
+                rowNum: 3,
+                area: 'ADMINISTRACIÓN GENERAL',
+                nombre: 'Irvin Kevin Reyna',
+                puesto: 'ADMINISTRADOR GENERAL',
+                correo: 'kevin.reyna@grupoanipa.com',
+                descuento: '100%',
+                perms: { crearCatalogo: true, preguntaInicial: true },
+                stores: { PTC: true }
+              }]
+            })
+          };
+        }
+      }
+      if (body.action === 'inv_login' && body.accessKey === 'KevinDesktop2026!') {
+        loginCalled++;
+        return { ok: true, json: async () => ({ ok: true, authToken: 'FRESH_MINTED_TOKEN_777', user: { correo: 'kevin.reyna@grupoanipa.com', authToken: 'FRESH_MINTED_TOKEN_777' } }) };
+      }
+      return { ok: true, json: async () => ({ ok: true, users: [] }), text: async () => '' };
+    },
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    escape,
+    unescape,
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout: (fn, ms) => (Number(ms) > 2000 ? 0 : setTimeout(fn, ms)),
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {}
+  };
+  histWin.window = histWin;
+  vm.runInNewContext(histJs, histWin);
+
+  const rootHist = mkHistEl('div', 'histRootTest');
+  histWin.CreataHistorialModule.mount(rootHist, {
+    session: {
+      correo: 'kevin.reyna@grupoanipa.com',
+      nombre: 'Kevin Reyna',
+      puesto: 'ADMINISTRADOR GENERAL',
+      isAdmin: true,
+      sheetTab: 'CUENTAS ADMINISTRATIVAS',
+      authToken: 'EXPIRED_TOKEN_OLD'
+    }
+  });
+  histWin.CreataHistorialModule.selectTab('users');
+  await new Promise(r => setTimeout(r, 40));
+
+  assert.equal(loginCalled, 1, 'Historial must automatically call inv_login using saved Desktop App credentials when token is expired');
+  assert.ok(listCalls >= 2, 'Historial must retry hist_admin_users_list with the newly minted token');
+  const usersHtml = byId.get('hist_adminUsersContainer').innerHTML;
+  assert.ok(!usersHtml.includes('Sesión no válida'), 'Usuarios tab must NOT get stuck on Sesión no válida');
+  assert.match(usersHtml, /Irvin Kevin Reyna/, 'Usuarios table must render loaded users after auto-renewal');
+  assert.match(usersHtml, /Pregunta Inicial/, 'Usuarios table must display the new Pregunta Inicial column');
+  histWin.CreataHistorialModule.unmount();
+});
+

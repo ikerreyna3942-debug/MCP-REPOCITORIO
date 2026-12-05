@@ -11345,6 +11345,7 @@
         if (!targetEmail) return '';
         const candidateKeys = [
             AUTH_SESSION_KEY,
+            'creata_app4_pilot_session_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -11353,8 +11354,9 @@
                 const raw = localStorage.getItem(candidateKeys[i]);
                 const obj = raw ? JSON.parse(raw) : null;
                 const objMail = cleanStr(obj && obj.correo).toLowerCase().replace(/,/g, '.');
-                if (obj && objMail === targetEmail && cleanStr(obj.authToken)) {
-                    s.authToken = cleanStr(obj.authToken);
+                const candTok = cleanStr((obj && obj.authToken) || (obj && obj.invSession && obj.invSession.authToken));
+                if (obj && objMail === targetEmail && candTok) {
+                    s.authToken = candTok;
                     return s.authToken;
                 }
             } catch (e) {}
@@ -11384,6 +11386,14 @@
             } catch (e) {}
         }
         try {
+            const rawSaved = localStorage.getItem('creata_app4_saved_creds_v1');
+            const savedObj = rawSaved ? JSON.parse(rawSaved) : null;
+            if (savedObj && cleanStr(savedObj.e).toLowerCase().replace(/,/g, '.') === targetEmail && savedObj.p) {
+                const decPw = cleanStr(decodeURIComponent(escape(atob(String(savedObj.p)))));
+                if (decPw) return decPw;
+            }
+        } catch (eSaved) {}
+        try {
             const pendingMap = loadUpdatedKeysMap();
             if (pendingMap && pendingMap[targetEmail] && cleanStr(pendingMap[targetEmail].newKey)) {
                 return cleanStr(pendingMap[targetEmail].newKey);
@@ -11407,6 +11417,7 @@
         }
         if (!targetEmail) return;
         const syncKeys = [
+            'creata_app4_pilot_session_v1',
             'creata_private_kevin_fotos_v1',
             'creata_private_kevin_hist_v1'
         ];
@@ -11418,6 +11429,9 @@
                 const objMail = cleanStr(obj && obj.correo).toLowerCase().replace(/,/g, '.');
                 if (obj && objMail === targetEmail) {
                     obj.authToken = tok;
+                    if (obj.invSession && typeof obj.invSession === 'object') {
+                        obj.invSession.authToken = tok;
+                    }
                     localStorage.setItem(syncKeys[i], JSON.stringify(obj));
                 }
             } catch (e) {}
@@ -12076,21 +12090,23 @@
         pendingPostAuthModuleIntent = '';
         if (intent === 'seguimiento' && !isGuestSession()) {
             window.openInAppSeguimiento();
+            if (typeof window.maybeTriggerStartupInitialQuestion === 'function') window.maybeTriggerStartupInitialQuestion();
             return;
         }
         if (intent === 'historial' && !isGuestSession()) {
             window.openInAppHistorial();
+            if (typeof window.maybeTriggerStartupInitialQuestion === 'function') window.maybeTriggerStartupInitialQuestion();
             return;
         }
         if (intent === 'crear_catalogo' && !isGuestSession()) {
             window.handleCreateCatalogFabClick();
+            if (typeof window.maybeTriggerStartupInitialQuestion === 'function') window.maybeTriggerStartupInitialQuestion();
             return;
         }
-        let restoredMod = '';
         if (typeof restoreInvWorkspaceCheckpoint === 'function') {
-            restoredMod = restoreInvWorkspaceCheckpoint() || '';
+            restoreInvWorkspaceCheckpoint();
         }
-        if (!restoredMod && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+        if (typeof window.maybeTriggerStartupInitialQuestion === 'function') {
             window.maybeTriggerStartupInitialQuestion();
         }
     }
@@ -19829,7 +19845,7 @@
         }
         if (inp) _invPrevSearchNonEmpty = Boolean(cleanStr(inp.value));
         initInventarioBackNav();
-        if (bootAuthReady && !bootModuleIntent && !bootRestoredModule && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+        if (bootAuthReady && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
             window.maybeTriggerStartupInitialQuestion();
         }
 
@@ -23136,11 +23152,10 @@
         if (window.__CREATA_SKIP_STARTUP_QUESTION__ === true) return false;
         if (!window.CREATA_LOGO_B64 && window.__CREATA_ENABLE_STARTUP_QUESTION__ !== true) return false;
         try {
-            const sp = new URLSearchParams((window.location && window.location.search) || '');
-            if (sp.get('embed') === '1') return false;
-            if (typeof window !== 'undefined' && window.parent && window.parent !== window) return false;
+            if (typeof window !== 'undefined' && window.frameElement && window.frameElement.id === 'fotosSplitCotizadorFrame') {
+                return false;
+            }
         } catch (e) {}
-        if (activeInAppModule && activeInAppModule !== 'home') return false;
         if (!canSeePreguntaInicial()) return false;
         const opened = window.openInitialQuestionModal({ isStartup: true });
         if (opened) {
