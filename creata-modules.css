@@ -2478,7 +2478,175 @@
   padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px));
 }
 
+/* =========================================================
+   COMPACT STICKY USERS MATRIX (CUENTAS ADMINISTRATIVAS)
+   ========================================================= */
+#inAppHistorialRoot .cm-users-scroll-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-height: calc(100dvh - 195px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-radius);
+  box-shadow: var(--cm-shadow-xs);
+}
 
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--cm-ui-font);
+}
 
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 6px 6px;
+  background: var(--cm-surface-subtle);
+  color: var(--cm-ink-2);
+  font-size: var(--cm-ui-font);
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  vertical-align: middle;
+  border-bottom: 2px solid var(--cm-border);
+  border-right: 1px solid var(--cm-border-subtle);
+  white-space: nowrap;
+}
 
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table thead th.cm-ucol-perm-hd {
+  background: #F6F0E4;
+  border-bottom-color: var(--cm-accent-border);
+  text-align: center;
+  white-space: normal;
+  min-width: 58px;
+  max-width: 72px;
+}
 
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table thead th.cm-ucol-store-hd {
+  background: #EDEAE2;
+  text-align: center;
+  white-space: normal;
+  min-width: 56px;
+  max-width: 70px;
+}
+
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table tbody td {
+  padding: 5px 6px;
+  background: var(--cm-surface);
+  border-bottom: 1px solid var(--cm-border-subtle);
+  border-right: 1px solid var(--cm-border-subtle);
+  vertical-align: middle;
+  font-size: var(--cm-ui-font);
+  line-height: 1.22;
+}
+
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table tbody tr:nth-child(even) td {
+  background: #FCFBF9;
+}
+
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table tbody tr:hover td {
+  background: var(--cm-surface-hover);
+}
+
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table .cm-ucol-sticky-1 {
+  position: sticky;
+  left: 0;
+  width: 166px;
+  min-width: 166px;
+  max-width: 166px;
+  z-index: 3;
+}
+
+#inAppHistorialRoot .cm-hist-table.cm-users-compact-table thead th.cm-ucol-sticky-1 {
+  z-index: 7;
+  background: var(--cm-surface-subtle);
+}
+
+@media (min-width: 680px) {
+  #inAppHistorialRoot .cm-hist-table.cm-users-compact-table .cm-ucol-sticky-2 {
+    position: sticky;
+    left: 166px;
+    width: 132px;
+    min-width: 132px;
+    max-width: 132px;
+    z-index: 3;
+    border-right: 2px solid var(--cm-border);
+    box-shadow: 3px 0 6px -3px rgba(26, 24, 22, 0.1);
+  }
+  #inAppHistorialRoot .cm-hist-table.cm-users-compact-table thead th.cm-ucol-sticky-2 {
+    z-index: 7;
+    background: var(--cm-surface-subtle);
+  }
+}
+
+@media (max-width: 679px) {
+  #inAppHistorialRoot .cm-hist-table.cm-users-compact-table .cm-ucol-sticky-1 {
+    width: 146px;
+    min-width: 146px;
+    max-width: 146px;
+    border-right: 2px solid var(--cm-border);
+    box-shadow: 3px 0 6px -3px rgba(26, 24, 22, 0.1);
+  }
+}
+
+#inAppHistorialRoot .cm-users-area-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: var(--cm-ui-font);
+  font-weight: 700;
+  line-height: 1.18;
+  white-space: normal;
+  word-break: break-word;
+  background: var(--cm-slate-bg);
+  color: var(--cm-slate-ink);
+  border: 1px solid var(--cm-slate-bd);
+}
+
+#inAppHistorialRoot .cm-users-area-pill.is-admin {
+  background: var(--cm-accent-soft);
+  color: var(--cm-accent-hover);
+  border-color: var(--cm-accent-border);
+}
+
+#inAppHistorialRoot .cm-users-area-pill.is-store {
+  background: var(--cm-amber-bg);
+  color: var(--cm-amber-ink);
+  border-color: var(--cm-amber-bd);
+}
+
+#inAppHistorialRoot .cm-users-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--cm-radius-pill);
+  font-size: var(--cm-ui-font);
+  font-weight: 800;
+  user-select: none;
+  pointer-events: none;
+}
+
+#inAppHistorialRoot .cm-users-flag.is-yes {
+  background: var(--cm-emerald-bg);
+  color: var(--cm-emerald-ink);
+  border: 1px solid var(--cm-emerald-bd);
+}
+
+#inAppHistorialRoot .cm-users-flag.is-no {
+  background: var(--cm-rose-bg);
+  color: var(--cm-rose-ink);
+  border: 1px solid var(--cm-rose-bd);
+  opacity: 0.78;
+}

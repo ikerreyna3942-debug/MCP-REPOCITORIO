@@ -2505,18 +2505,25 @@
   }
 
   const ADMIN_PERM_UI_META = [
-    { key: 'cotizador', short: 'Cotiz.', header: 'VER_COTIZADOR' },
-    { key: 'seguimiento', short: 'Seg.', header: 'VER_SEGUIMIENTO' },
-    { key: 'historial', short: 'Hist.', header: 'VER_HISTORIAL' },
-    { key: 'fotosApp', short: 'Fotos', header: 'VER_FOTOS_APP' },
-    { key: 'equipoInvitados', short: 'Equipo', header: 'VER_EQUIPO_Y_INVITADOS' },
-    { key: 'cambiarRol', short: 'Rol', header: 'VER_CAMBIAR_ROL' },
-    { key: 'gestionProductos', short: 'Prod.', header: 'VER_GESTION_PRODUCTOS' },
-    { key: 'subirFoto', short: 'Sub.Foto', header: 'VER_SUBIR_FOTO' },
-    { key: 'cambiarTienda', short: 'Tienda', header: 'VER_CAMBIAR_TIENDA' },
-    { key: 'crearCatalogo', short: 'Catál.', header: 'VER_CREAR_CATALOGO' }
+    { key: 'cotizador', label: 'Cotización', header: 'VER_COTIZADOR' },
+    { key: 'seguimiento', label: 'Seguimiento', header: 'VER_SEGUIMIENTO' },
+    { key: 'historial', label: 'Historial', header: 'VER_HISTORIAL' },
+    { key: 'fotosApp', label: 'Alta de Fotos', header: 'VER_FOTOS_APP' },
+    { key: 'equipoInvitados', label: 'Equipo e Invitados', header: 'VER_EQUIPO_Y_INVITADOS' },
+    { key: 'cambiarRol', label: 'Cambiar Rol', header: 'VER_CAMBIAR_ROL' },
+    { key: 'gestionProductos', label: 'Gestión Productos', header: 'VER_GESTION_PRODUCTOS' },
+    { key: 'subirFoto', label: 'Subir Foto', header: 'VER_SUBIR_FOTO' },
+    { key: 'cambiarTienda', label: 'Cambiar Tienda', header: 'VER_CAMBIAR_TIENDA' },
+    { key: 'crearCatalogo', label: 'Crear Catálogo', header: 'VER_CREAR_CATALOGO' }
   ];
   const ADMIN_STORE_UI_TABS = ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'];
+  const ADMIN_STORE_UI_LABELS = {
+    'COLOCIO': 'Colosio',
+    'PLAYA': 'Playa',
+    'PTC': 'Puerto Cancún',
+    'CASA CREATA': 'Casa Creata',
+    'PROYECTOS': 'Proyectos'
+  };
 
   async function callKevinAdminPost(action, extraPayload, timeoutMs) {
     let token = tryRecoverSessionAuthToken();
@@ -2674,8 +2681,8 @@
       return;
     }
 
-    const permHeaders = ADMIN_PERM_UI_META.map(p => `<th title="${escapeHtml(p.header)}" style="text-align:center;font-size:11px;">${escapeHtml(p.short)}</th>`).join('');
-    const storeHeaders = ADMIN_STORE_UI_TABS.map(s => `<th style="text-align:center;font-size:11px;">${escapeHtml(s.replace('CASA CREATA', 'CREATA'))}</th>`).join('');
+    const permHeaders = ADMIN_PERM_UI_META.map(p => `<th class="cm-ucol-perm-hd" title="${escapeHtml(p.header)}">${escapeHtml(p.label)}</th>`).join('');
+    const storeHeaders = ADMIN_STORE_UI_TABS.map(s => `<th class="cm-ucol-store-hd" title="Tienda ${escapeHtml(ADMIN_STORE_UI_LABELS[s] || s)}">${escapeHtml(ADMIN_STORE_UI_LABELS[s] || s)}</th>`).join('');
 
     const rowsHtml = list.map((u) => {
       const realIdx = state.adminUsers.indexOf(u);
@@ -2685,66 +2692,71 @@
       const pwDisplay = defPw
         ? (pwVisible ? escapeHtml(defPw) : '••••••')
         : '<span style="color:var(--cm-muted);">—</span>';
+
+      const areaUpper = normalizeSearchText(u.area || '');
+      const areaTone = /admin/.test(areaUpper) ? ' is-admin' : (/suc|multitienda/.test(areaUpper) ? ' is-store' : '');
+      const displayArea = String(u.area || '—').replace(/COLOCIO/gi, 'COLOSIO');
+
       const permCells = ADMIN_PERM_UI_META.map(p => {
         const on = Boolean(u.perms && u.perms[p.key]);
-        return `<td style="text-align:center;padding:4px 3px;">
-          <select class="cm-select" data-hist-change="user-perm" data-user-idx="${realIdx}" data-perm-key="${p.key}" style="min-width:48px;width:48px;padding:2px 4px;font-size:11px;font-weight:700;border-radius:6px;text-align:center;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">
-            <option value="SI"${on ? ' selected' : ''}>SI</option>
-            <option value="NO"${!on ? ' selected' : ''}>NO</option>
-          </select>
+        return `<td style="text-align:center;padding:4px 4px;">
+          <span class="cm-users-flag ${on ? 'is-yes' : 'is-no'}">${on ? 'SI' : 'NO'}</span>
         </td>`;
       }).join('');
+
       const storeCells = ADMIN_STORE_UI_TABS.map(stName => {
         const on = Boolean(u.stores && u.stores[stName]);
-        return `<td style="text-align:center;padding:4px 3px;">
-          <select class="cm-select" data-hist-change="user-store" data-user-idx="${realIdx}" data-store-tab="${escapeHtml(stName)}" style="min-width:48px;width:48px;padding:2px 4px;font-size:11px;font-weight:700;border-radius:6px;text-align:center;background:${on ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.16)'};color:${on ? '#16a34a' : '#dc2626'};border-color:${on ? 'rgba(22,163,74,0.45)' : 'rgba(220,38,38,0.4)'};">
-            <option value="SI"${on ? ' selected' : ''}>SI</option>
-            <option value="NO"${!on ? ' selected' : ''}>NO</option>
-          </select>
+        return `<td style="text-align:center;padding:4px 4px;">
+          <span class="cm-users-flag ${on ? 'is-yes' : 'is-no'}">${on ? 'SI' : 'NO'}</span>
         </td>`;
       }).join('');
 
       return `
         <tr>
-          <td style="font-size:11px;white-space:nowrap;">${escapeHtml(u.area)}</td>
-          <td><strong>${escapeHtml(u.nombre)}</strong><div style="font-size:11px;color:var(--cm-muted);">${escapeHtml(u.puesto)}</div></td>
-          <td class="cm-mono" style="font-size:11px;">${escapeHtml(u.correo)}</td>
+          <td class="cm-ucol-sticky-1">
+            <div style="font-weight:800;color:var(--cm-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(u.nombre)}">${escapeHtml(u.nombre)}</div>
+            <div style="font-size:11px;color:var(--cm-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(u.puesto)}">${escapeHtml(u.puesto)}</div>
+          </td>
+          <td class="cm-ucol-sticky-2">
+            <span class="cm-users-area-pill${areaTone}">${escapeHtml(displayArea)}</span>
+          </td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">${escapeHtml(u.correo)}</td>
           <td class="cm-mono" style="font-size:11px;white-space:nowrap;">
             <div style="display:flex;align-items:center;gap:3px;">
-              <input type="text" class="cm-input cm-mono" id="hist_tmpPw_${realIdx}" data-hist-temp-pw-idx="${realIdx}" value="${escapeHtml(tmpPw)}" placeholder="Clave temp." style="width:92px;padding:2px 5px;font-size:11px;height:24px;">
-              <button type="button" class="cm-btn" data-hist-action="save-user-temp-pw" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;" title="Guardar contraseña temporal en Google Sheets">💾</button>
+              <input type="text" class="cm-input cm-mono" id="hist_tmpPw_${realIdx}" data-hist-temp-pw-idx="${realIdx}" value="${escapeHtml(tmpPw)}" placeholder="Temporal" style="width:74px;padding:2px 5px;font-size:11px;height:22px;">
+              <button type="button" class="cm-btn" data-hist-action="save-user-temp-pw" data-user-idx="${realIdx}" style="padding:1px 5px;font-size:11px;min-height:22px;" title="Guardar contraseña temporal en Google Sheets">💾</button>
             </div>
           </td>
           <td class="cm-mono" style="font-size:11px;white-space:nowrap;">
             <span>${pwDisplay}</span>
-            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="toggle-user-pw-vis" data-user-email="${escapeHtml(u.correo)}" style="padding:1px 5px;font-size:11px;margin-left:4px;" title="Ver / ocultar contraseña">${pwVisible ? '🙈' : '👁️'}</button>` : ''}
-            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="copy-user-pw" data-user-idx="${realIdx}" style="padding:1px 5px;font-size:11px;margin-left:2px;" title="Copiar contraseña">📋</button>` : ''}
+            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="toggle-user-pw-vis" data-user-email="${escapeHtml(u.correo)}" style="padding:1px 5px;font-size:11px;margin-left:3px;min-height:22px;" title="Ver / ocultar contraseña">${pwVisible ? '🙈' : '👁️'}</button>` : ''}
+            ${defPw ? `<button type="button" class="cm-btn" data-hist-action="copy-user-pw" data-user-idx="${realIdx}" style="padding:1px 5px;font-size:11px;margin-left:2px;min-height:22px;" title="Copiar contraseña">📋</button>` : ''}
           </td>
-          <td class="cm-tabular" style="text-align:center;font-weight:700;">${escapeHtml(u.descuento || '0%')}</td>
+          <td class="cm-tabular" style="text-align:center;font-weight:800;white-space:nowrap;">${escapeHtml(u.descuento || '0%')}</td>
           ${permCells}
           ${storeCells}
-          <td style="white-space:nowrap;">
-            <button type="button" class="cm-btn" data-hist-action="edit-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;">✏️</button>
-            ${u.correo !== OWNER_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:3px 7px;font-size:11px;color:#dc2626;" title="Eliminar">🗑️</button>` : ''}
+          <td style="white-space:nowrap;text-align:center;">
+            <button type="button" class="cm-btn" data-hist-action="edit-admin-user" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;min-height:22px;" title="Editar permisos, tiendas y datos">✏️</button>
+            ${u.correo !== OWNER_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;min-height:22px;color:#dc2626;" title="Eliminar usuario">🗑️</button>` : ''}
           </td>
         </tr>
       `;
     }).join('');
 
     container.innerHTML = `
-      <div style="display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--cm-surface);border:1px solid var(--cm-border);border-radius:var(--cm-radius);">
-        <table class="cm-hist-table" style="min-width:1280px;width:100%;">
+      <div class="cm-users-scroll-wrap">
+        <table class="cm-hist-table cm-users-compact-table">
           <thead>
             <tr>
-              <th>Área</th>
-              <th>Nombre / Puesto</th>
-              <th>Correo</th>
-              <th>Clave Temp.</th>
+              <th class="cm-ucol-sticky-1">Nombre y Puesto</th>
+              <th class="cm-ucol-sticky-2">Área / Sucursal</th>
+              <th>Correo Electrónico</th>
+              <th>Clave Temporal</th>
               <th>Contraseña</th>
-              <th style="text-align:center;">Desc.</th>
+              <th style="text-align:center;">Descuento</th>
               ${permHeaders}
               ${storeHeaders}
-              <th>Acc.</th>
+              <th style="text-align:center;">Acciones</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -2817,16 +2829,16 @@
     if (title) title.textContent = isNew ? '➕ Nuevo usuario en CUENTAS ADMINISTRATIVAS' : `✏️ Editar: ${u.nombre}`;
 
     const permChecks = ADMIN_PERM_UI_META.map(p => `
-      <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
+      <label style="display:flex;align-items:center;gap:6px;font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
         <input type="checkbox" id="hist_ue_perm_${p.key}" ${(u.perms && u.perms[p.key]) ? 'checked' : ''}>
-        <span>${escapeHtml(p.header)}</span>
+        <span>${escapeHtml(p.label)}</span>
       </label>
     `).join('');
 
     const storeChecks = ADMIN_STORE_UI_TABS.map(st => `
-      <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
+      <label style="display:flex;align-items:center;gap:6px;font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.25);">
         <input type="checkbox" id="hist_ue_store_${st.replace(/\s+/g, '_')}" ${(u.stores && u.stores[st]) ? 'checked' : ''}>
-        <span>${escapeHtml(st)}</span>
+        <span>${escapeHtml(ADMIN_STORE_UI_LABELS[st] || st)}</span>
       </label>
     `).join('');
 
@@ -4585,18 +4597,6 @@
         saveAdminUserFromModal();
       } else if (action === 'delete-admin-user') {
         deleteAdminUserByIdx(parseInt(actBtn.getAttribute('data-user-idx'), 10));
-      } else if (action === 'toggle-user-perm') {
-        toggleAdminUserFlag(
-          parseInt(actBtn.getAttribute('data-user-idx'), 10),
-          'perm',
-          actBtn.getAttribute('data-perm-key')
-        );
-      } else if (action === 'toggle-user-store') {
-        toggleAdminUserFlag(
-          parseInt(actBtn.getAttribute('data-user-idx'), 10),
-          'store',
-          actBtn.getAttribute('data-store-tab')
-        );
       } else if (action === 'save-user-temp-pw') {
         saveInlineTempPassword(parseInt(actBtn.getAttribute('data-user-idx'), 10));
       } else if (action === 'toggle-user-pw-vis') {
@@ -4651,20 +4651,6 @@
         if (state.stockSugStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderStockSugTab();
         saveHistCheckpointNow();
-      } else if (kind === 'user-perm') {
-        toggleAdminUserFlag(
-          parseInt(el.getAttribute('data-user-idx'), 10),
-          'perm',
-          el.getAttribute('data-perm-key'),
-          String(el.value || '').toUpperCase() === 'SI'
-        );
-      } else if (kind === 'user-store') {
-        toggleAdminUserFlag(
-          parseInt(el.getAttribute('data-user-idx'), 10),
-          'store',
-          el.getAttribute('data-store-tab'),
-          String(el.value || '').toUpperCase() === 'SI'
-        );
       }
     };
 

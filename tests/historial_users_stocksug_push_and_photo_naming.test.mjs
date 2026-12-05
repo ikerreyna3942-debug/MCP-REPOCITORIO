@@ -590,54 +590,53 @@ test('historial-app.js VM Runtime: Usuarios tab renders full CUENTAS ADMINISTRAT
   await new Promise((r) => setTimeout(r, 30));
 
   const usersHtml = byId.get('hist_adminUsersContainer').innerHTML;
-  assert.match(usersHtml, /<table class="cm-hist-table"/, 'Must render the full Usuarios table');
+  assert.match(usersHtml, /<table class="cm-hist-table cm-users-compact-table"/, 'Must render the compact sticky Usuarios table');
   assert.match(usersHtml, /Irvin Kevin Reyna/, 'Must display Kevin row');
   assert.match(usersHtml, /JULIO CRUZ/, 'Must display Julio row');
-  assert.match(usersHtml, /data-hist-change="user-perm"/, 'Must render SI/NO select dropdowns for permissions');
-  assert.match(usersHtml, /data-hist-change="user-store"/, 'Must render SI/NO select dropdowns for stores');
+
+  // Verify column 1 is "Nombre y Puesto" (sticky 1) and column 2 is "Área / Sucursal" (sticky 2), with full header names
+  const col1Idx = usersHtml.indexOf('<th class="cm-ucol-sticky-1">Nombre y Puesto</th>');
+  const col2Idx = usersHtml.indexOf('<th class="cm-ucol-sticky-2">Área / Sucursal</th>');
+  assert.ok(col1Idx > 0, 'First header column must be sticky Nombre y Puesto');
+  assert.ok(col2Idx > col1Idx, 'Second header column must be sticky Área / Sucursal');
+  for (const hdr of [
+    'Correo Electrónico', 'Clave Temporal', 'Contraseña', 'Descuento',
+    'Cotización', 'Seguimiento', 'Historial', 'Alta de Fotos', 'Equipo e Invitados',
+    'Cambiar Rol', 'Gestión Productos', 'Subir Foto', 'Cambiar Tienda', 'Crear Catálogo',
+    'Colosio', 'Playa', 'Puerto Cancún', 'Casa Creata', 'Proyectos', 'Acciones'
+  ]) {
+    assert.ok(usersHtml.includes(hdr), `Usuarios table header must include full name "${hdr}"`);
+  }
+
+  // Verify SI/NO cells are read-only visual badges with ZERO interactive <select> dropdowns
+  assert.doesNotMatch(usersHtml, /data-hist-change="user-perm"/, 'SI/NO permission cells must NOT be interactive select dropdowns');
+  assert.doesNotMatch(usersHtml, /data-hist-change="user-store"/, 'SI/NO store cells must NOT be interactive select dropdowns');
+  assert.match(usersHtml, /class="cm-users-flag is-yes">SI<\/span>/, 'Must render visual SI badge');
+  assert.match(usersHtml, /class="cm-users-flag is-no">NO<\/span>/, 'Must render visual NO badge');
+
   assert.match(usersHtml, /id="hist_tmpPw_1"/, 'Must render inline editable Clave Temp input');
   assert.match(usersHtml, /••••••/, 'Password must be masked before reveal');
   assert.doesNotMatch(usersHtml, /⚠️/, 'Must NOT show any error message');
   assert.equal(byId.get('hist_tabCountUsers').textContent, '2', 'Users badge count must show 2');
 
-  // 2) Select NO on Julio's cotizador permission -> immediate optimistic UI flip + POST save
-  const permSelect = {
-    value: 'NO',
-    getAttribute: (k) => ({ 'data-hist-change': 'user-perm', 'data-user-idx': '1', 'data-perm-key': 'cotizador' }[k] || null)
-  };
-  rootEl.dispatchChange(permSelect);
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(savedPayloads.length, 1, 'Permission SI->NO must POST hist_admin_user_save');
-  assert.equal(savedPayloads[0].perms.cotizador, false, 'Saved cotizador perm must be false');
-
-  // 2b) Select SI on Julio's COLOCIO store -> immediate optimistic UI flip + POST save
-  const storeSelect = {
-    value: 'SI',
-    getAttribute: (k) => ({ 'data-hist-change': 'user-store', 'data-user-idx': '1', 'data-store-tab': 'COLOCIO' }[k] || null)
-  };
-  rootEl.dispatchChange(storeSelect);
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(savedPayloads.length, 2, 'Store NO->SI must POST hist_admin_user_save');
-  assert.equal(savedPayloads[1].stores.COLOCIO, true, 'Saved COLOCIO store must be true');
-
-  // 2c) Edit Julio's inline Clave Temp input and click save button -> POSTs new claveTemp & updates DOM
+  // 2) Edit Julio's inline Clave Temp input and click save button -> POSTs new claveTemp & updates DOM
   const tmpInput = byId.get('hist_tmpPw_1');
   tmpInput.value = 'TMP-777';
   const saveTmpBtn = { getAttribute: (k) => ({ 'data-hist-action': 'save-user-temp-pw', 'data-user-idx': '1' }[k] || null) };
   saveTmpBtn.closest = (s) => (s === '[data-hist-action]' ? saveTmpBtn : null);
   rootEl.dispatchClick(saveTmpBtn);
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(savedPayloads.length, 3, 'Inline temp password save button must POST hist_admin_user_save');
-  assert.equal(savedPayloads[2].claveTemp, 'TMP-777', 'Saved claveTemp must match typed value');
+  assert.equal(savedPayloads.length, 1, 'Inline temp password save button must POST hist_admin_user_save');
+  assert.equal(savedPayloads[0].claveTemp, 'TMP-777', 'Saved claveTemp must match typed value');
   assert.match(byId.get('hist_adminUsersContainer').innerHTML, /value="TMP-777"/, 'Updated claveTemp must render in input');
 
-  // 2d) Pressing Enter inside inline Clave Temp input also saves immediately
+  // 2b) Pressing Enter inside inline Clave Temp input also saves immediately
   byId.get('hist_tmpPw_1').value = 'TMP-888';
   const enterTarget = { getAttribute: (k) => (k === 'data-hist-temp-pw-idx' ? '1' : null) };
   rootEl.dispatchKeyDown(enterTarget, 'Enter');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(savedPayloads.length, 4, 'Enter key on temp password input must POST hist_admin_user_save');
-  assert.equal(savedPayloads[3].claveTemp, 'TMP-888', 'Enter save must persist TMP-888');
+  assert.equal(savedPayloads.length, 2, 'Enter key on temp password input must POST hist_admin_user_save');
+  assert.equal(savedPayloads[1].claveTemp, 'TMP-888', 'Enter save must persist TMP-888');
 
   // 3) Click eye icon to reveal Julio's password
   const eyeBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'toggle-user-pw-vis' : (k === 'data-user-email' ? 'juliocruz@creatamuebles.com' : null)) };
@@ -645,11 +644,12 @@ test('historial-app.js VM Runtime: Usuarios tab renders full CUENTAS ADMINISTRAT
   rootEl.dispatchClick(eyeBtn);
   assert.match(byId.get('hist_adminUsersContainer').innerHTML, /JulioPass2026/, 'Must reveal advisor password cleanly');
 
-  // 4) Click edit button -> opens user edit modal with Julio's fields
+  // 4) Click edit button -> opens user edit modal with Julio's fields & clean permission labels
   const editBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'edit-admin-user' : (k === 'data-user-idx' ? '1' : null)) };
   editBtn.closest = (s) => (s === '[data-hist-action]' ? editBtn : null);
   rootEl.dispatchClick(editBtn);
   assert.match(byId.get('hist_userEditBody').innerHTML, /JulioPass2026/, 'Edit modal must populate password field');
+  assert.match(byId.get('hist_userEditBody').innerHTML, /Crear Catálogo/, 'Edit modal must show clean Crear Catálogo checkbox');
 
   // 5) Click Push 24/7 button -> opens modal with saved topic
   const pushBtn = { getAttribute: (k) => (k === 'data-hist-action' ? 'open-push247' : null) };
