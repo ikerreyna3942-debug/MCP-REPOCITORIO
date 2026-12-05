@@ -2704,6 +2704,9 @@
         return;
       }
       state.adminUsers = Array.isArray(res.users) ? res.users : [];
+      if (Array.isArray(res.permCols) && !res.permCols.some(function (c) { return c && c.key === 'crearCatalogo'; })) {
+        showToast('⚠️ Tu Apps Script publicado es una versión vieja (no maneja Crear Catálogo / Pregunta Inicial). Pega el código nuevo y publica una nueva versión.');
+      }
       state.adminUsersLoaded = true;
       state.adminUsersAuthRequired = false;
       const cntEl = $('hist_tabCountUsers');
