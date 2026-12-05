@@ -154,9 +154,10 @@ self.addEventListener('fetch', (event) => {
             }
             try {
                 // Solo aplicar timeout corto si YA tenemos copia en caché; si no hay caché, esperar la red lenta sin matar la carga
+                const freshReq = new Request(req, { cache: 'no-cache' });
                 const netRes = cached
-                    ? await fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
-                    : await fetch(req);
+                    ? await fetchWithTimeout(freshReq, NETWORK_TIMEOUT_MS)
+                    : await fetch(freshReq);
                 if (netRes && netRes.ok) {
                     cache.put(PAGE_URL, netRes.clone()).catch(() => {});
                     return netRes;
@@ -172,7 +173,35 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // CSS, JS, fuentes e íconos: Stale-While-Revalidate (instantáneo desde caché y nunca abortar a los 4.5s si aún no está cacheado)
+    // CSS, JS, manifest del mismo origen: Network-First (siempre código fresco en Apple sin abortar si no hay copia en caché)
+    if (url.origin === self.location.origin && /\.(?:js|css|json)$/i.test(url.pathname)) {
+        event.respondWith((async () => {
+            const cache = await caches.open(CACHE_NAME);
+            const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+            if (isOfflineNow() && cached) {
+                return cached;
+            }
+            try {
+                const freshReq = new Request(req, { cache: 'no-cache' });
+                const netRes = cached
+                    ? await fetchWithTimeout(freshReq, NETWORK_TIMEOUT_MS)
+                    : await fetch(freshReq);
+                if (netRes && netRes.ok) {
+                    cache.put(req, netRes.clone()).catch(() => {});
+                    return netRes;
+                }
+            } catch (e) {}
+            if (cached) return cached;
+            try {
+                return await fetch(req);
+            } catch (e2) {
+                return Response.error();
+            }
+        })());
+        return;
+    }
+
+    // Fuentes e íconos estáticos: Stale-While-Revalidate
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
         const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));

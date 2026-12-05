@@ -2443,5 +2443,42 @@
   font-size: var(--cm-ui-close-font);
 }
 
+/* =========================================================
+   APPLE iOS / iPadOS ERGONOMICS (0% AUTO-ZOOM & KEYBOARD)
+   ========================================================= */
+#inAppSeguimientoRoot button,
+#inAppSeguimientoRoot a,
+#inAppSeguimientoRoot label,
+#inAppHistorialRoot button,
+#inAppHistorialRoot a,
+#inAppHistorialRoot label {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#inAppSeguimientoRoot input,
+#inAppSeguimientoRoot textarea,
+#inAppSeguimientoRoot select,
+#inAppHistorialRoot input,
+#inAppHistorialRoot textarea,
+#inAppHistorialRoot select {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#inAppSeguimientoRoot .cm-modal-backdrop,
+#inAppHistorialRoot .cm-modal-backdrop,
+#inAppSeguimientoRoot .cm-modal-card,
+#inAppHistorialRoot .cm-modal-card {
+  overscroll-behavior: contain;
+}
+
+#inAppSeguimientoRoot .cm-modal-backdrop,
+#inAppHistorialRoot .cm-modal-backdrop {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px));
+}
+
+
+
 
 

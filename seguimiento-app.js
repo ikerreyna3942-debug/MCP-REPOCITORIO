@@ -363,6 +363,7 @@
     try {
       const fetchOpts = {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(enriched)
       };
@@ -624,6 +625,7 @@
       try {
         const resp = await fetch(getWebAppUrl(), {
           method: 'POST',
+          cache: 'no-store',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: 'inv_my_directory', authToken: activeToken })
         });

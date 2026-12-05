@@ -905,6 +905,7 @@
             const body = Object.assign({}, payloadObj || {}, { action: action });
             const resp = await fetch(targetUrl, {
                 method: 'POST',
+                cache: 'no-store',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify(body),
                 signal: controller ? controller.signal : undefined

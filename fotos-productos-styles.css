@@ -5478,3 +5478,48 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
     font-size: 11px;
 }
 
+/* =========================================================
+   APPLE iOS / iPadOS ERGONOMICS (0% AUTO-ZOOM & KEYBOARD)
+   ========================================================= */
+input,
+textarea,
+select,
+[contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+button,
+[role="button"],
+a,
+label {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.private-gate-backdrop,
+.photo-lightbox-backdrop,
+.inbox-grid-scroll,
+.sku-list-scroll {
+    overscroll-behavior: contain;
+}
+
+.private-gate-backdrop {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px));
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select,
+    body.fotos-studio-v2 .field-input,
+    body.fotos-studio-v2 .search-input,
+    body.fotos-studio-v2 .inbox-search-input,
+    .dest-select,
+    .info-edit-input,
+    .visual-url-row .search-input,
+    .visual-rename-row .search-input {
+        font-size: max(16px, 1rem) !important;
+    }
+}
+
+

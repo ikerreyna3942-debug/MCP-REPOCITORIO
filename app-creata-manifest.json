@@ -2,25 +2,46 @@
   "name": "CREATA Muebles",
   "short_name": "CREATA Muebles",
   "description": "Cotización, Seguimiento, Subida de Fotos e Historial en vivo de CREATA Muebles.",
+  "id": "./app-creata.html",
   "start_url": "./app-creata.html",
-  "scope": "./app-creata.html",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#11161D",
   "theme_color": "#11161D",
   "lang": "es-MX",
+  "categories": ["business", "productivity"],
   "icons": [
     {
       "src": "./inventario-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./inventario-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "./inventario-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./inventario-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./inventario-apple-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

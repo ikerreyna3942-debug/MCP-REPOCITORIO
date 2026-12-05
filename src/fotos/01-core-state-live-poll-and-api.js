@@ -809,6 +809,7 @@
         try {
             const resp = await fetch(targetUrl, {
                 method: 'POST',
+                cache: 'no-store',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify(Object.assign({}, payloadObj || {}, { action: action })),
                 signal: controller ? controller.signal : undefined

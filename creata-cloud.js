@@ -929,6 +929,7 @@ let targetUrl = `${apiUrl}${sep}mode=${encodeURIComponent(mode)}&_t=${Date.now()
 if (mode === 'admin') { const pin = CREATA_CLOUD_CONFIG.getAdminPin();
 if (pin) targetUrl += `&pin=${encodeURIComponent(pin)}`; }
 const resp = await fetch(targetUrl, { method: 'GET',
+cache: 'no-store',
 signal: controller ? controller.signal : undefined });
 if (resp.ok) { const data = await resp.json();
 if (data && data.ok && Array.isArray(data.products) && data.products.length > 0) { return data.products; } } } catch (err) { console.warn('[Creata Cloud WebApp Fetch]', err);
@@ -988,6 +989,7 @@ preparedPayload.product = packProductForCloudSave(preparedPayload.product); }
 const body = Object.assign({}, preparedPayload, { action: action,
 pin: CREATA_CLOUD_CONFIG.getAdminPin() });
 const resp = await fetch(apiUrl, { method: 'POST',
+cache: 'no-store',
 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
 body: JSON.stringify(body),
 signal: controller ? controller.signal : undefined });

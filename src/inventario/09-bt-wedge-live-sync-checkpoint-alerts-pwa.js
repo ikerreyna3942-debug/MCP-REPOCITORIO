@@ -2079,7 +2079,42 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            navigator.serviceWorker.register('inventario-sw.js', { scope: './inventario' }).catch(function () {});
+            let invSwReloading = false;
+            const hadInvController = !!navigator.serviceWorker.controller;
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                if (!hadInvController || invSwReloading) return;
+                // Evitar interrumpir si hay un campo enfocado escribiendo en ese instante
+                const active = document.activeElement;
+                const isTyping = active && /^(INPUT|TEXTAREA|SELECT)$/.test(String(active.tagName || '').toUpperCase());
+                if (isTyping) return;
+                invSwReloading = true;
+                try { window.location.reload(); } catch (eRel) {}
+            });
+            navigator.serviceWorker.register('inventario-sw.js', {
+                scope: './inventario',
+                updateViaCache: 'none'
+            }).then(function (reg) {
+                if (!reg) return;
+                reg.addEventListener('updatefound', function () {
+                    const nw = reg.installing;
+                    if (!nw) return;
+                    nw.addEventListener('statechange', function () {
+                        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                            try { saveInvWorkspaceCheckpointNow(); } catch (eCk) {}
+                        }
+                    });
+                });
+                const checkInvSwUpdate = function () {
+                    try {
+                        if (typeof reg.update === 'function') reg.update().catch(function () {});
+                    } catch (eUpd) {}
+                };
+                checkInvSwUpdate();
+                document.addEventListener('visibilitychange', function () {
+                    if (document.visibilityState === 'visible') checkInvSwUpdate();
+                });
+                window.addEventListener('online', checkInvSwUpdate);
+            }).catch(function () {});
         }
         syncPwaInstallButtonState();
     });

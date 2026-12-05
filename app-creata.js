@@ -124,6 +124,7 @@
         try {
             const resp = await fetch(CANONICAL_WEBAPP_URL, {
                 method: 'POST',
+                cache: 'no-store',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify(Object.assign({}, payloadObj || {}, { action: action })),
                 signal: controller ? controller.signal : undefined
@@ -827,7 +828,38 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./app-creata-sw.js', { scope: './app-creata' }).catch(() => {});
+            let swReloading = false;
+            const hadController = !!navigator.serviceWorker.controller;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadController || swReloading) return;
+                swReloading = true;
+                try { window.location.reload(); } catch (e) {}
+            });
+            navigator.serviceWorker.register('./app-creata-sw.js', {
+                scope: './app-creata',
+                updateViaCache: 'none'
+            }).then((reg) => {
+                if (!reg) return;
+                reg.addEventListener('updatefound', () => {
+                    const nw = reg.installing;
+                    if (!nw) return;
+                    nw.addEventListener('statechange', () => {
+                        if (nw.state === 'installed' && navigator.serviceWorker.controller && typeof reg.update === 'function') {
+                            try { reg.update().catch(() => {}); } catch (e) {}
+                        }
+                    });
+                });
+                const checkSwUpdate = () => {
+                    try {
+                        if (typeof reg.update === 'function') reg.update().catch(() => {});
+                    } catch (e) {}
+                };
+                checkSwUpdate();
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') checkSwUpdate();
+                });
+                window.addEventListener('online', checkSwUpdate);
+            }).catch(() => {});
         });
     }
 

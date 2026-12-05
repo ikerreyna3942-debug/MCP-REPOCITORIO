@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Manual CREATA" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png" />
   <title>Manual de Uso: Asesores y Gerentes | CREATA Muebles</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -27,6 +33,14 @@
       color: #0f172a;
       overflow-x: hidden;
     }
+    button, a, select {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input, textarea, select, [contenteditable="true"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
     header.no-print {
       padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
       padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
@@ -41,8 +55,11 @@
       font-size: var(--sm-ui-font);
     }
     @media (pointer: coarse), (max-width: 768px) {
-      #slideSelector {
-        font-size: var(--sm-ui-font);
+      #slideSelector,
+      input:not([type="checkbox"]):not([type="radio"]),
+      textarea,
+      select {
+        font-size: max(16px, 1rem) !important;
       }
     }
     .slide-canvas {

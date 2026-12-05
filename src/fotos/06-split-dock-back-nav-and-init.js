@@ -280,14 +280,37 @@
     function initFotosApp() {
         try {
             if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol)) {
+                let fotosSwReloading = false;
+                const hadFotosController = !!navigator.serviceWorker.controller;
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (!hadFotosController || fotosSwReloading) return;
+                    const active = document.activeElement;
+                    const isTyping = active && /^(INPUT|TEXTAREA|SELECT)$/.test(String(active.tagName || '').toUpperCase());
+                    if (isTyping) return;
+                    fotosSwReloading = true;
+                    try { window.location.reload(); } catch (eRel) {}
+                });
                 navigator.serviceWorker.register('./fotos-sw.js', {
                     scope: './fotos-productos',
                     updateViaCache: 'none'
                 }).then((reg) => {
                     _fotosSwRegistration = reg || null;
-                    if (reg && typeof reg.update === 'function') {
-                        reg.update().catch(() => {});
+                    if (reg) {
+                        reg.addEventListener('updatefound', () => {
+                            const nw = reg.installing;
+                            if (!nw) return;
+                            nw.addEventListener('statechange', () => {
+                                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                                    triggerFotosSwUpdate();
+                                }
+                            });
+                        });
                     }
+                    triggerFotosSwUpdate();
+                    document.addEventListener('visibilitychange', () => {
+                        if (document.visibilityState === 'visible') triggerFotosSwUpdate();
+                    });
+                    window.addEventListener('online', triggerFotosSwUpdate);
                 }).catch(() => {});
             }
         } catch (eSw) {}

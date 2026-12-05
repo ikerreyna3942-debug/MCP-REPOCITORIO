@@ -1,4 +1,4 @@
-const CACHE_NAME = 'creata-app4-shell-v8';
+const CACHE_NAME = 'creata-app4-shell-v9';
 const SHELL_ASSETS = [
   './app-creata.html',
   './app-creata-styles.css',
@@ -13,7 +13,15 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          fetch(new Request(asset, { cache: 'reload' }))
+            .then((res) => (res && res.ok ? cache.put(asset, res.clone()) : null))
+            .catch(() => {})
+        )
+      )
+    ).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -26,9 +34,8 @@ self.addEventListener('activate', (event) => {
           .filter((k) => k.startsWith('creata-app4-shell-') && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -38,20 +45,23 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.includes('app-creata') && !url.pathname.includes('creata-logo') && !url.pathname.includes('creata-back-nav')) return;
 
-  // Stale-While-Revalidate: apertura instantánea desde caché local + actualización silenciosa en segundo plano
-  event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.match(req).then((cached) => {
-        const netPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-            return res;
-          })
-          .catch(() => cached);
-        return cached || netPromise;
-      })
-    )
-  );
+  // Network-First: siempre entrega la versión más reciente en Apple/PC/Android y cae a caché solo si falla la red
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const fresh = await fetch(new Request(req, { cache: 'no-cache' }));
+      if (fresh && fresh.ok) {
+        cache.put(req, fresh.clone()).catch(() => {});
+        return fresh;
+      }
+      const fallback = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+      return fallback || fresh;
+    } catch (e) {
+      const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? await cache.match('./app-creata.html') : null);
+      if (cached) return cached;
+      return Response.error();
+    }
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -4942,3 +4942,56 @@ button, a, input, select, textarea {
 #detManagerPhotoWrap {
     display: none !important;
 }
+
+/* =========================================================
+   APPLE iOS / iPadOS ERGONOMICS (0% AUTO-ZOOM & KEYBOARD)
+   ========================================================= */
+button,
+[role="button"],
+a,
+label,
+.inv-hdr-btn,
+.inv-cat-pill,
+.inv-sub-pill,
+.inv-fab-item,
+.inv-load-more-btn {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.modal-backdrop,
+.modal-backdrop .inv-modal-card,
+.inv-cart-scroll,
+#visualPhotoLightboxModal {
+    overscroll-behavior: contain;
+}
+
+.modal-backdrop {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px));
+}
+
+.modal-backdrop .inv-modal-card {
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--creata-kb-inset, 0px));
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select,
+    #invHeader #invSearchInput,
+    #cartItemsContainer .inv-cart-disc-input,
+    .modal-backdrop input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    .modal-backdrop select,
+    .modal-backdrop textarea {
+        font-size: max(16px, 1rem) !important;
+    }
+}
+

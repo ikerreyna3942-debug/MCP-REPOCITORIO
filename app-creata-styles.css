@@ -307,3 +307,45 @@ html, body {
 .module-frame.hidden {
     display: none !important;
 }
+
+/* =========================================================
+   APPLE iOS / iPadOS ERGONOMICS (0% AUTO-ZOOM & KEYBOARD)
+   ========================================================= */
+button,
+[role="button"],
+a,
+label,
+.btn-gold,
+.btn-ghost,
+.pwd-toggle,
+.branch-btn {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.gate-backdrop {
+    overscroll-behavior: contain;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px));
+}
+
+.branch-list {
+    overscroll-behavior: contain;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+    .text-input,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+        font-size: max(16px, 1rem) !important;
+    }
+}
+

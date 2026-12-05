@@ -987,10 +987,8 @@
             '</tr>';
         }).join('');
 
-        const win = window.open('', '_blank');
-        if (!win) return;
-        win.document.write(
-            '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>' + escapeHtml(docHeading) + (folioTxt ? (' — ' + escapeHtml(folioTxt)) : '') + ' — ' + escapeHtml(payload.clientName) + '</title>' +
+        const printableHtml =
+            '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>' + escapeHtml(docHeading) + (folioTxt ? (' — ' + escapeHtml(folioTxt)) : '') + ' — ' + escapeHtml(payload.clientName) + '</title>' +
             '<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">' +
             '<style>body{font-family:"Plus Jakarta Sans",sans-serif;color:#1A1816;margin:28px;font-size:12px;} ' +
             'table{width:100%;border-collapse:collapse;margin-top:16px;} th{background:#1A1816;color:#FFF;padding:9px 8px;text-transform:uppercase;font-size:11px;letter-spacing:0.04em;} ' +
@@ -1024,9 +1022,38 @@
             '<div class="no-print" style="margin-top:20px;text-align:right;">' +
                 '<button onclick="window.print()" style="background:#9E7B4F;color:#FFF;border:none;padding:10px 20px;border-radius:999px;font-weight:800;cursor:pointer;text-transform:uppercase;">Imprimir / Guardar PDF</button>' +
             '</div>' +
-            '</body></html>'
-        );
-        win.document.close();
+            '</body></html>';
+
+        const win = window.open('', '_blank');
+        if (win && win.document) {
+            win.document.write(printableHtml);
+            win.document.close();
+            return;
+        }
+        // Fallback sin pop-up para Safari iOS/iPadOS cuando bloquea window.open: imprimir mediante iframe oculto
+        try {
+            const printFrame = document.createElement('iframe');
+            printFrame.setAttribute('aria-hidden', 'true');
+            printFrame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+            document.body.appendChild(printFrame);
+            const fDoc = printFrame.contentDocument || (printFrame.contentWindow && printFrame.contentWindow.document);
+            if (fDoc) {
+                fDoc.open();
+                fDoc.write(printableHtml);
+                fDoc.close();
+                setTimeout(() => {
+                    try {
+                        if (printFrame.contentWindow) {
+                            printFrame.contentWindow.focus();
+                            printFrame.contentWindow.print();
+                        }
+                    } catch (ePr) {}
+                    setTimeout(() => {
+                        if (printFrame.parentNode) printFrame.parentNode.removeChild(printFrame);
+                    }, 3000);
+                }, 350);
+            }
+        } catch (eFrame) {}
     }
 
     window.printQuoteTemplate = function () {
@@ -1082,28 +1109,85 @@
         return new Blob([bytes], { type: 'application/pdf' });
     }
 
+    function isAppleTouchDeviceForPdf() {
+        try {
+            const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+            const platform = (typeof navigator !== 'undefined' && navigator.platform) ? String(navigator.platform) : '';
+            const touchPts = (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints)) || 0;
+            return /iPad|iPhone|iPod/i.test(ua) || (/MacIntel/i.test(platform) && touchPts > 1);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    let lastGeneratedPdfBlobState = null;
+
+    window.openLastGeneratedPdfFallback = function () {
+        if (!lastGeneratedPdfBlobState || !lastGeneratedPdfBlobState.blob) return false;
+        const { blob, url, name } = lastGeneratedPdfBlobState;
+        if (typeof File === 'function' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+            try {
+                const pdfFile = new File([blob], name, { type: 'application/pdf' });
+                if (navigator.canShare({ files: [pdfFile] })) {
+                    navigator.share({ files: [pdfFile], title: name }).catch(function () {
+                        try { window.open(url, '_blank', 'noopener'); } catch (e2) {}
+                    });
+                    return true;
+                }
+            } catch (eShare) {}
+        }
+        try {
+            const opened = window.open(url, '_blank', 'noopener');
+            if (!opened) window.location.href = url;
+            return true;
+        } catch (eOpen) {
+            return false;
+        }
+    };
+
+    function showIosPdfManualActionPrompt(finalName) {
+        const actionHtml =
+            '<div>📄 PDF listo: <strong>' + escapeHtml(finalName) + '</strong> ' +
+            '<button type="button" onclick="openLastGeneratedPdfFallback()" style="margin-left:6px;padding:4px 10px;border-radius:999px;border:none;background:#1A1816;color:#FFF;font-weight:800;cursor:pointer;">Abrir / Guardar PDF</button></div>';
+        const modalEl = document.getElementById('quoteAcceptedModal');
+        if (modalEl && modalEl.classList.contains('open')) {
+            setAcceptedModalPdfStatus('ok', actionHtml);
+        } else {
+            renderQuoteStatusBanner('ok', actionHtml);
+        }
+    }
+
     function triggerBase64PdfBrowserDownload(base64Str, fileName) {
         const blob = base64ToPdfBlob(base64Str);
         const safeName = cleanStr(fileName) || 'CREATA-muebles-cotización.pdf';
         const finalName = /\.pdf$/i.test(safeName) ? safeName : (safeName + '.pdf');
 
-        // En iPhone instalado en Pantalla de Inicio (standalone), <a download> suele bloquearse:
-        // usar Hoja de Compartir nativa de iOS o abrir vista previa PDF con botón Guardar/Compartir.
+        if (lastGeneratedPdfBlobState && lastGeneratedPdfBlobState.url) {
+            try { URL.revokeObjectURL(lastGeneratedPdfBlobState.url); } catch (eRev) {}
+        }
+        const blobUrl = URL.createObjectURL(blob);
+        lastGeneratedPdfBlobState = { blob: blob, url: blobUrl, name: finalName };
+
+        // En iPhone/iPad (Safari y PWA standalone), <a download> sobre blob tras await suele ignorarse o bloquearse:
+        // priorizar Hoja de Compartir nativa de iOS y ofrecer botón síncrono si el gesto expiró.
         const isIosStandalone = typeof navigator !== 'undefined' && navigator.standalone === true;
-        if (isIosStandalone && typeof File === 'function' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+        const isAppleTouch = isIosStandalone || isAppleTouchDeviceForPdf();
+        if (isAppleTouch && typeof File === 'function' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {
                 const pdfFile = new File([blob], finalName, { type: 'application/pdf' });
                 if (navigator.canShare({ files: [pdfFile] })) {
-                    navigator.share({ files: [pdfFile], title: finalName }).catch(function () {});
+                    navigator.share({ files: [pdfFile], title: finalName }).catch(function (err) {
+                        if (err && err.name === 'AbortError') return;
+                        showIosPdfManualActionPrompt(finalName);
+                    });
                     return blob;
                 }
             } catch (eIosShare) {}
         }
 
-        const blobUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = blobUrl;
-        if (isIosStandalone) {
+        if (isAppleTouch) {
             link.target = '_blank';
         } else {
             link.download = finalName;
@@ -1115,7 +1199,11 @@
         setTimeout(() => {
             if (link.parentNode) link.parentNode.removeChild(link);
         }, 250);
+        if (isAppleTouch) {
+            showIosPdfManualActionPrompt(finalName);
+        }
         setTimeout(() => {
+            if (lastGeneratedPdfBlobState && lastGeneratedPdfBlobState.url === blobUrl) return;
             try { URL.revokeObjectURL(blobUrl); } catch (e) {}
         }, 60000);
         return blob;

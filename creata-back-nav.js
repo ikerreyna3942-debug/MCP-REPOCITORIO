@@ -781,13 +781,101 @@
         return true;
     }
 
+    function installIosKeyboardViewportGuard(options) {
+        const opts = options || {};
+        const win = opts.win || (typeof window !== 'undefined' ? window : null);
+        const doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
+        if (!win || !doc) return false;
+        if (win.__creataKbViewportGuardInstalled) return true;
+        win.__creataKbViewportGuardInstalled = true;
+
+        function isEditableField(el) {
+            if (!el || el.nodeType !== 1) return false;
+            const tag = String(el.tagName || '').toUpperCase();
+            if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+            if (tag === 'INPUT') {
+                const t = String(el.type || 'text').toLowerCase();
+                return t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'button' && t !== 'submit' && t !== 'reset' && t !== 'file';
+            }
+            return !!el.isContentEditable;
+        }
+
+        function setKeyboardInsetPx(px) {
+            try {
+                const root = doc.documentElement;
+                if (root && root.style && typeof root.style.setProperty === 'function') {
+                    root.style.setProperty('--creata-kb-inset', Math.max(0, Math.round(px)) + 'px');
+                }
+            } catch (eSet) {}
+        }
+
+        function syncKeyboardInset() {
+            try {
+                const vv = win.visualViewport;
+                if (!vv || !Number.isFinite(vv.height)) {
+                    setKeyboardInsetPx(0);
+                    return 0;
+                }
+                const layoutH = Number(win.innerHeight) || Number(doc.documentElement && doc.documentElement.clientHeight) || 0;
+                const rawInset = layoutH - vv.height - (Number(vv.offsetTop) || 0);
+                const kbInset = rawInset > 90 ? Math.min(rawInset, Math.round(layoutH * 0.65)) : 0;
+                setKeyboardInsetPx(kbInset);
+                return kbInset;
+            } catch (eSync) {
+                return 0;
+            }
+        }
+
+        function keepFocusedFieldVisible(targetEl) {
+            try {
+                const el = targetEl || doc.activeElement;
+                if (!isEditableField(el) || typeof el.scrollIntoView !== 'function') return;
+                const vv = win.visualViewport;
+                if (!vv || typeof el.getBoundingClientRect !== 'function') return;
+                const rect = el.getBoundingClientRect();
+                const visibleBottom = vv.offsetTop + vv.height - 16;
+                const visibleTop = vv.offsetTop + 16;
+                if (rect.bottom > visibleBottom || rect.top < visibleTop) {
+                    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+                }
+            } catch (eScroll) {}
+        }
+
+        try {
+            if (win.visualViewport && typeof win.visualViewport.addEventListener === 'function') {
+                const onViewportChange = function () {
+                    const kb = syncKeyboardInset();
+                    if (kb > 0) keepFocusedFieldVisible(doc.activeElement);
+                };
+                win.visualViewport.addEventListener('resize', onViewportChange, { passive: true });
+                win.visualViewport.addEventListener('scroll', onViewportChange, { passive: true });
+            }
+            if (typeof doc.addEventListener === 'function') {
+                doc.addEventListener('focusin', function (ev) {
+                    const target = ev && ev.target;
+                    if (!isEditableField(target)) return;
+                    setTimeout(function () {
+                        syncKeyboardInset();
+                        keepFocusedFieldVisible(target);
+                    }, 180);
+                }, true);
+                doc.addEventListener('focusout', function () {
+                    setTimeout(syncKeyboardInset, 120);
+                }, true);
+            }
+        } catch (eGuard) {}
+
+        return true;
+    }
+
     const api = Object.freeze({
         version: ENGINE_VERSION,
         createController: createCreataBackNavController,
         showToast: showToast,
         hideToast: hideToast,
         replaceIframeUrl: replaceIframeUrl,
-        installZoomLock: installZoomLock
+        installZoomLock: installZoomLock,
+        installIosKeyboardViewportGuard: installIosKeyboardViewportGuard
     });
 
     if (typeof window !== 'undefined') {
@@ -795,6 +883,8 @@
         window.CreataBackNav = api;
         if (typeof document !== 'undefined') {
             installZoomLock({ win: window, doc: document });
+            installIosKeyboardViewportGuard({ win: window, doc: document });
         }
     }
 })();
+
