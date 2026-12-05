@@ -5258,9 +5258,9 @@
     state.role = adopted.role;
     state.allowedTabs = adopted.isAdmin
       ? (isExclusiveKevinSession()
-        ? ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos', 'users']
-        : ['overview', 'quotes', 'seguimiento', 'historial', 'stocksug', 'photos'])
-      : ['quotes', 'seguimiento', 'presence'];
+        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users']
+        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos'])
+      : ['quotes', 'seguimiento', 'catalogs', 'presence'];
     state.activeTab = adopted.isAdmin ? 'overview' : 'quotes';
     state.searchQuery = '';
     state.historialClassFilter = 'ALL';
