@@ -20131,17 +20131,42 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
+            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v3';
+            const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
+            let pendingInvSwReload = false;
             const hadInvController = !!navigator.serviceWorker.controller;
-            navigator.serviceWorker.addEventListener('controllerchange', function () {
+            const triggerSafeSwReload = function () {
                 if (!hadInvController || invSwReloading) return;
-                // Evitar interrumpir si hay un campo enfocado escribiendo en ese instante
                 const active = document.activeElement;
                 const isTyping = active && /^(INPUT|TEXTAREA|SELECT)$/.test(String(active.tagName || '').toUpperCase());
-                if (isTyping) return;
+                if (isTyping) {
+                    pendingInvSwReload = true;
+                    return;
+                }
+                pendingInvSwReload = false;
                 invSwReloading = true;
+                try { saveInvWorkspaceCheckpointNow(); } catch (eCk2) {}
                 try { window.location.reload(); } catch (eRel) {}
+            };
+            navigator.serviceWorker.addEventListener('controllerchange', triggerSafeSwReload);
+            document.addEventListener('focusout', function () {
+                if (pendingInvSwReload) setTimeout(triggerSafeSwReload, 400);
             });
+            // Limpieza silenciosa de caché de scripts 1 sola vez por nueva versión (sin cerrar sesión del usuario)
+            try {
+                const prevRelease = localStorage.getItem(RELEASE_TAG_KEY);
+                if (prevRelease !== CURRENT_RELEASE_TAG) {
+                    localStorage.setItem(RELEASE_TAG_KEY, CURRENT_RELEASE_TAG);
+                    if (typeof caches !== 'undefined' && caches && typeof caches.keys === 'function') {
+                        caches.keys().then(function (keys) {
+                            return Promise.all((keys || [])
+                                .filter(function (k) { return k.indexOf('creata-inventario-offline-v') === 0; })
+                                .map(function (k) { return caches.delete(k); }));
+                        }).catch(function () {});
+                    }
+                }
+            } catch (eRelTag) {}
             navigator.serviceWorker.register('inventario-sw.js', {
                 scope: './inventario',
                 updateViaCache: 'none'
@@ -20162,8 +20187,14 @@
                     } catch (eUpd) {}
                 };
                 checkInvSwUpdate();
-                document.addEventListener('visibilitychange', function () {
+                setInterval(function () {
                     if (document.visibilityState === 'visible') checkInvSwUpdate();
+                }, 10 * 60 * 1000);
+                document.addEventListener('visibilitychange', function () {
+                    if (document.visibilityState === 'visible') {
+                        if (pendingInvSwReload) triggerSafeSwReload();
+                        else checkInvSwUpdate();
+                    }
                 });
                 window.addEventListener('online', checkInvSwUpdate);
             }).catch(function () {});
