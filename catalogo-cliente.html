@@ -169,9 +169,6 @@
       font-weight: 800; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
     }
     .cc-toast.on { opacity: 1; }
-    @media (pointer: coarse), (max-width: 768px) {
-      input { font-size: 16px; }
-    }
     @media print {
       .cc-no-print, .cc-actions, .cc-bottom-bar, .cc-header { display: none !important; }
       body { background: #FFF; padding: 0; }
@@ -517,7 +514,7 @@
                     return '<button type="button" class="cc-chip ' + (st.catFilter === c ? 'is-on' : '') + '" onclick="CCApp.setCat(\'' + esc(c) + '\')">' + esc(c) + ' (' + cats[c] + ')</button>';
                   }).join('') +
                 '</div>' +
-                '<input type="search" id="ccSearchInp" class="cc-input" style="max-width:240px;" placeholder="Buscar modelo, color, medida..." value="' + esc(st.query) + '" oninput="CCApp.onQuery(this.value)">' +
+                '<input type="search" id="ccSearchInp" class="cc-input" style="max-width:240px;" placeholder="" value="' + esc(st.query) + '" oninput="CCApp.onQuery(this.value)">' +
               '</div>'
             ) : '') +
           '</section>' +

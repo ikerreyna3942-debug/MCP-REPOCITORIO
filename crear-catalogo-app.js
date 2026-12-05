@@ -528,7 +528,8 @@
       const pis = Number(r.pisoQty) || 0;
       const lp = Number(r.lpptQty) || 0;
       const qty = Math.max(0, Number(r.qty) || (bod + pis + lp));
-      const img = String(r.image || '').trim() || PLACEHOLDER_SVG;
+      const img = String(r.image || '').trim();
+      if (!img || img === PLACEHOLDER_SVG || /^data:image\/svg\+xml/i.test(img)) continue;
       const sw = String(r.swatchImage || '').trim() || img;
 
       const cleanFab = cleanFinishToken(r.rawFabric || r.fabric);
@@ -1715,13 +1716,6 @@
         opacity: 1;
         transform: translateX(-50%) translateY(0);
       }
-      @media (pointer: coarse), (max-width: 768px) {
-        .ccat-shell input:not([type="checkbox"]):not([type="radio"]),
-        .ccat-shell select,
-        .ccat-shell textarea {
-          font-size: 16px;
-        }
-      }
       @media print {
         body * { visibility: hidden; }
         .ccat-print-area, .ccat-print-area * { visibility: visible; }
@@ -1903,7 +1897,7 @@
             <div class="ccat-basic-box">
               <div class="ccat-basic-lbl">1. Búsqueda general (lo que sea)</div>
               <div style="display:flex;gap:5px;">
-                <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="SKU, modelo, nombre, medida..." value="${escapeHtml(state.liveSearchDraft)}">
+                <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.liveSearchDraft)}">
                 <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="add-free-term">+</button>
               </div>
               ${state.searchTerms.length ? `
@@ -1921,7 +1915,7 @@
                 <span class="ccat-basic-lbl">2. Todas las telas</span>
                 ${state.selectedFabrics.length ? `<button type="button" class="ccat-mini-chip" data-ccat-action="clear-fabrics">Limpiar (${state.selectedFabrics.length})</button>` : ''}
               </div>
-              <input type="search" id="ccatFabricSearchInput" class="ccat-input" placeholder="Buscar tela (Lino, Bouclé, Piel...)" value="${escapeHtml(state.fabricQuery)}">
+              <input type="search" id="ccatFabricSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.fabricQuery)}">
               ${state.selectedFabrics.length ? `
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">
                   ${state.selectedFabrics.map(function (f) {
@@ -1943,7 +1937,7 @@
                 <span class="ccat-basic-lbl">3. Acabados de maderas y tonos</span>
                 ${state.selectedWoodsAndTones.length ? `<button type="button" class="ccat-mini-chip" data-ccat-action="clear-woods">Limpiar (${state.selectedWoodsAndTones.length})</button>` : ''}
               </div>
-              <input type="search" id="ccatWoodSearchInput" class="ccat-input" placeholder="Parota, Nogal, Roble, Marfil, Arena..." value="${escapeHtml(state.woodToneQuery)}">
+              <input type="search" id="ccatWoodSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.woodToneQuery)}">
               ${state.selectedWoodsAndTones.length ? `
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">
                   ${state.selectedWoodsAndTones.map(function (w) {
@@ -2025,7 +2019,6 @@
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">2</span>
               <h3 class="ccat-sec-title">2. Descripción</h3>
-              <span style="color:var(--cc-muted);font-weight:600;">(Ej. Cuadrado, Marfil, Redonda, Cristal, 4 Patas, Set de 2, Sala Der...)</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button type="button" class="ccat-mini-chip ${state.descMatchMode === 'smart' ? 'is-on' : ''}" data-ccat-action="set-desc-mode" data-mode="smart" title="Combina características distintas y agrupa equivalentes">Modo inteligente</button>
@@ -2036,7 +2029,7 @@
           </div>
 
           <div style="margin-bottom:8px;max-width:420px;">
-            <input type="search" id="ccatDescSearchInput" class="ccat-input" placeholder="Filtrar en descripción (ej. cristal, marfil, redonda, 4 patas, set 2, sala der)..." value="${escapeHtml(state.descQuery)}">
+            <input type="search" id="ccatDescSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.descQuery)}">
           </div>
 
           <div class="ccat-desc-grid">
@@ -2066,15 +2059,15 @@
             </div>
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">Cliente o proyecto (opcional)</label>
-              <input type="text" id="ccatClientTitleInput" class="ccat-input" maxlength="90" placeholder="Ej. Residencial Puerto Cancún" value="${escapeHtml(state.clientTitle)}">
+              <input type="text" id="ccatClientTitleInput" class="ccat-input" maxlength="90" placeholder="" value="${escapeHtml(state.clientTitle)}">
             </div>
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">Nota / Vigencia (opcional)</label>
-              <input type="text" id="ccatClientNoteInput" class="ccat-input" maxlength="140" placeholder="Ej. Precios sujetos a disponibilidad" value="${escapeHtml(state.clientNote)}">
+              <input type="text" id="ccatClientNoteInput" class="ccat-input" maxlength="140" placeholder="" value="${escapeHtml(state.clientNote)}">
             </div>
             <div>
               <label style="display:block;font-weight:800;margin-bottom:4px;">WhatsApp pedidos del Link (opcional)</label>
-              <input type="tel" id="ccatWhatsappInput" class="ccat-input" maxlength="24" placeholder="Ej. 529981234567" value="${escapeHtml(state.advisorWhatsapp)}">
+              <input type="tel" id="ccatWhatsappInput" class="ccat-input" maxlength="24" placeholder="" value="${escapeHtml(state.advisorWhatsapp)}">
             </div>
           </div>
 
@@ -2594,7 +2587,7 @@
             <div style="padding:12px;overflow-y:auto;">
               <div style="margin-bottom:8px;">
                 <label style="display:block;font-weight:800;margin-bottom:3px;">Nombre del cliente (opcional)</label>
-                <input type="text" id="ccatOrderClientInput" class="ccat-input" placeholder="Tu nombre o proyecto" value="${escapeHtml(state.orderClientName || state.clientTitle)}">
+                <input type="text" id="ccatOrderClientInput" class="ccat-input" placeholder="" value="${escapeHtml(state.orderClientName || state.clientTitle)}">
               </div>
               ${linesHtml || '<div style="padding:10px;color:var(--cc-muted);">Aún no has agregado piezas con el botón Comprar.</div>'}
               ${simSkus.length ? `
@@ -2705,7 +2698,7 @@
                   return `<button type="button" class="ccat-mini-chip ${state.step2Sub === bk ? 'is-on' : ''}" data-ccat-action="set-step2-sub" data-sub="${escapeHtml(bk)}">${escapeHtml(bk)} (${buckets[bk]})</button>`;
                 }).join('')}
               </div>
-              <input type="search" id="ccatStep2SearchInput" class="ccat-input" style="max-width:240px;" placeholder="Buscar dentro del catálogo..." value="${escapeHtml(state.step2ClientSearch)}">
+              <input type="search" id="ccatStep2SearchInput" class="ccat-input" style="max-width:240px;" placeholder="" value="${escapeHtml(state.step2ClientSearch)}">
             </div>
           ` : ''}
         </section>

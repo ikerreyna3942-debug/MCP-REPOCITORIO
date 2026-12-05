@@ -5130,3 +5130,14 @@ select,
 }
 
 
+
+/* Pregunta Inicial: cabecera oscura idéntica a authModal/cartModal */
+.inv-initq-top-actions { background: #252C32; }
+.inv-initq-brand-head { background: #252C32; border-bottom: 2px solid #A38251; padding: 0 16px 12px; }
+.inv-initq-logo { filter: brightness(0) invert(1); }
+.inv-initq-title { color: #FFFFFF; text-transform: uppercase; }
+.inv-initq-subtitle { color: #E1DBC5; }
+.inv-initq-top-actions .inv-modal-close { color: #FFFFFF; font-size: var(--inv-ui-close-font, 14px); }
+.inv-initq-option-card.is-selected { border-color: #A38251; }
+.inv-initq-option-card.is-selected .inv-initq-radio-ring { border-color: #A38251; }
+.inv-initq-modal-card .inv-modal-body { background: #FAF9F6; }

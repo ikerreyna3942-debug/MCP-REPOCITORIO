@@ -33,7 +33,7 @@ test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBt
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=3"><\/script>/, 'crear-catalogo-app.js?v=3 must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=4"><\/script>/, 'crear-catalogo-app.js?v=4 must be loaded in inventario.html');
 
   // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
   assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
@@ -547,3 +547,16 @@ test('Desktop App & PWA (?embed=1): Pregunta Inicial opens on startup inside app
   histWin.CreataHistorialModule.unmount();
 });
 
+
+test('Crear catálogo: solo productos con foto, buscadores vacíos y tipografía 11px unificada', () => {
+  const app = readRepo('crear-catalogo-app.js');
+  const cli = readRepo('catalogo-cliente.html');
+  const src = readRepo('src/inventario/07-auth-presence-fab-and-modules.js');
+  assert.match(src, /if \(!imgUrl \|\| \/\^data:image/, 'getCatalogBuilderItems debe omitir items sin foto');
+  assert.doesNotMatch(app, /\|\| PLACEHOLDER_SVG;\s*\n\s*const sw/, 'normalizeBuilderItems no debe usar placeholder');
+  for (const id of ['ccatFreeSearchInput','ccatFabricSearchInput','ccatWoodSearchInput','ccatDescSearchInput','ccatStep2SearchInput']) {
+    assert.match(app, new RegExp('id="' + id + '"[^>]*placeholder=""'), id + ' sin texto interno');
+  }
+  assert.doesNotMatch(app, /font-size:\s*16px;\s*\n\s*\}\s*\n\s*\}\s*\n\s*@media print/);
+  assert.doesNotMatch(cli, /input \{ font-size: 16px; \}/);
+});

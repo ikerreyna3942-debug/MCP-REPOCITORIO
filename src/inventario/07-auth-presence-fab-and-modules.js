@@ -1368,6 +1368,7 @@
                     if (lpptQty > 0) chips.push({ label: 'Lppt: ' + lpptQty, type: 'amber' });
 
                     const imgUrl = typeof photoUrlForItem === 'function' ? (photoUrlForItem(it) || '') : '';
+                    if (!imgUrl || /^data:image\/svg\+xml/i.test(imgUrl)) continue;
                     let swatchUrl = '';
                     try {
                         if (typeof findMatchingFabricSwatchForItem === 'function') {
