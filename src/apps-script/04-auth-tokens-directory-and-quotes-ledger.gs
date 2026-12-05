@@ -390,7 +390,7 @@ function readAllBranchUsers_(ss, erpAdvisors, opts) {
     if (numRows <= 0) continue;
 
     const isUnifiedTab = (cfg.tab === TAB_CUENTAS_ADMIN_);
-    const maxReadCols = isUnifiedTab ? 27 : 10;
+    const maxReadCols = isUnifiedTab ? 28 : 10;
     const colsToRead = Math.min(sh.getMaxColumns(), maxReadCols);
     const hdrVals = (isUnifiedTab && hdrRow >= 1)
       ? (sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [])

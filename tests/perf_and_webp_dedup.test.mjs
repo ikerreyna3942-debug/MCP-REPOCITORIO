@@ -574,11 +574,11 @@ test('All static and dynamic <img> tags across modifiable pages/apps declare dim
     }
   }
 
-  assert.equal(totalImgs, 43, 'Expected all 43 <img> tags across modifiable files to be audited');
+  assert.equal(totalImgs, 44, 'Expected all 44 <img> tags across modifiable files to be audited');
 
   // Verify specific above-the-fold logos & primary stages use fetchpriority="high" (never loading="lazy")
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
-  for (const id of ['headerLogoImg', 'detPhotoImg', 'authLogoImg']) {
+  for (const id of ['headerLogoImg', 'detPhotoImg', 'authLogoImg', 'initialQuestionLogoImg']) {
     const m = invHtml.match(new RegExp(`<img\\b[^>]*id="${id}"[^>]*>`, 'i'));
     assert.ok(m, `Missing #${id} in inventario.html`);
     assert.match(m[0], /fetchpriority="high"/i, `#${id} must use fetchpriority="high"`);

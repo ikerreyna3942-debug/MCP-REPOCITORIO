@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#252C32">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Catálogo Interactivo · CREATA Muebles</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <script src="./creata-logo.js"></script>
+  <script src="./creata-back-nav.js?v=2"></script>
+  <style>
+    :root {
+      --cc-font: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --cc-fs: 11px;
+      --cc-fs-title: 12px;
+      --cc-fs-close: 14px;
+      --cc-bg: #F8F6F2;
+      --cc-card: #FFFFFF;
+      --cc-subtle: #F3EFE8;
+      --cc-border: #E6E1D8;
+      --cc-ink: #1A1816;
+      --cc-ink-2: #4A453F;
+      --cc-muted: #6F6860;
+      --cc-gold: #A38251;
+      --cc-dark: #252C32;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--cc-bg);
+      color: var(--cc-ink);
+      font-family: var(--cc-font);
+      font-size: var(--cc-fs);
+      line-height: 1.4;
+      -webkit-text-size-adjust: 100%;
+      overflow-x: hidden;
+    }
+    body { padding-bottom: 76px; }
+    button, input, select, textarea, span, div, p, td, th, label {
+      font-family: var(--cc-font);
+      font-size: var(--cc-fs);
+    }
+    h1, h2, h3, h4, .cc-title-sz {
+      font-family: var(--cc-font);
+      font-size: var(--cc-fs-title);
+    }
+    .cc-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--cc-dark);
+      color: #FFFFFF;
+      padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .cc-header-logo {
+      height: 28px;
+      width: auto;
+      object-fit: contain;
+      filter: brightness(0) invert(1);
+    }
+    .cc-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px 11px;
+      min-height: 30px;
+      border-radius: 8px;
+      border: 1px solid var(--cc-border);
+      background: #FFFFFF;
+      color: var(--cc-dark);
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+    }
+    .cc-btn-dark { background: var(--cc-dark); color: #FFFFFF; border-color: var(--cc-dark); }
+    .cc-btn-gold { background: var(--cc-gold); color: #FFFFFF; border-color: var(--cc-gold); }
+    .cc-btn-ok { background: #EDF8F2; color: #146342; border-color: #B5E4CC; }
+    .cc-wrap { max-width: 1200px; margin: 0 auto; padding: 12px; }
+    .cc-card {
+      background: var(--cc-card);
+      border: 1px solid var(--cc-border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .cc-input {
+      width: 100%;
+      min-height: 30px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--cc-border);
+      background: #FFFFFF;
+      color: var(--cc-ink);
+      font-weight: 600;
+      outline: none;
+    }
+    .cc-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--cc-border);
+      background: #FFFFFF;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cc-chip.is-on { background: var(--cc-dark); color: #FFFFFF; border-color: var(--cc-dark); }
+    .cc-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 900px) { .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .cc-grid-recuadro { grid-template-columns: 1fr; } }
+    .cc-item-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+    .cc-item-stage { height: 190px; padding: 10px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; cursor: zoom-in; }
+    .cc-item-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .cc-spec-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+    .cc-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 6px; padding: 4px 6px; }
+    .cc-dossier-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 170px 1fr 165px; gap: 12px; align-items: center; }
+    @media (max-width: 760px) { .cc-dossier-row { grid-template-columns: 1fr; } }
+    .cc-editorial-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; margin-bottom: 12px; display: grid; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 760px) { .cc-editorial-row { grid-template-columns: 1fr; } }
+    .cc-table-wrap { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow-x: auto; }
+    .cc-table { width: 100%; border-collapse: collapse; }
+    .cc-table th { background: var(--cc-dark); color: #FFF; text-align: left; padding: 7px 8px; font-weight: 800; white-space: nowrap; }
+    .cc-table td { padding: 7px 8px; border-bottom: 1px solid #EFECE6; }
+    .cc-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--cc-border); }
+    .cc-stepper { display: inline-flex; align-items: center; border: 1px solid var(--cc-border); border-radius: 7px; overflow: hidden; background: #FFF; }
+    .cc-stepper button { width: 24px; height: 24px; border: none; background: var(--cc-subtle); font-weight: 800; cursor: pointer; }
+    .cc-stepper span { min-width: 24px; text-align: center; font-weight: 800; }
+    .cc-bottom-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+      background: rgba(255,255,255,0.97); backdrop-filter: blur(8px);
+      border-top: 1px solid var(--cc-border);
+      padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .cc-overlay {
+      position: fixed; inset: 0; z-index: 90; background: rgba(17,22,29,0.74);
+      display: flex; align-items: center; justify-content: center; padding: 12px;
+    }
+    .cc-modal {
+      background: #FFF; border-radius: 14px; border: 1px solid var(--cc-border);
+      width: 100%; max-width: 760px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .cc-modal-head {
+      padding: 9px 12px; background: var(--cc-dark); color: #FFF;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .cc-close {
+      width: 26px; height: 26px; border-radius: 999px; border: none;
+      background: rgba(255,255,255,0.16); color: #FFF; font-size: var(--cc-fs-close); cursor: pointer;
+    }
+    .cc-intro-sheet { display: none; }
+    .cc-toast {
+      position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%);
+      background: var(--cc-dark); color: #FFF; padding: 7px 14px; border-radius: 999px;
+      font-weight: 800; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+    }
+    .cc-toast.on { opacity: 1; }
+    @media (pointer: coarse), (max-width: 768px) {
+      input { font-size: 16px; }
+    }
+    @media print {
+      .cc-no-print, .cc-actions, .cc-bottom-bar, .cc-header { display: none !important; }
+      body { background: #FFF; padding: 0; }
+      .cc-intro-sheet.is-enabled {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        min-height: 92vh; page-break-after: always; break-after: page;
+      }
+      .cc-item-card, .cc-dossier-row, .cc-editorial-row { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="cc-header cc-no-print">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <img id="ccHeaderLogo" src="" alt="CREATA MUEBLES" class="cc-header-logo">
+      <div>
+        <div id="ccHeaderTitle" class="cc-title-sz" style="font-weight:800;text-transform:uppercase;">Catálogo CREATA Muebles</div>
+        <div id="ccHeaderSub" style="color:#E1DBC5;">Catálogo Interactivo</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="cc-btn" onclick="window.print()">📄 Descargar PDF</button>
+      <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">🛒 Mi pedido (0)</button>
+    </div>
+  </header>
+
+  <div id="ccPrintIntroPages"></div>
+  <main id="ccMain" class="cc-wrap"></main>
+  <div id="ccBottomWrap"></div>
+  <div id="ccModalWrap"></div>
+  <div id="ccToast" class="cc-toast"></div>
+
+  <script src="./inventario-data-1.js?v=45"></script>
+  <script src="./inventario-data-2.js?v=45"></script>
+  <script src="./inventario-data-3.js?v=45"></script>
+  <script>
+    (function () {
+      'use strict';
+      if (window.CREATA_LOGO_B64) {
+        var hl = document.getElementById('ccHeaderLogo');
+        if (hl) hl.src = window.CREATA_LOGO_B64;
+      }
+
+      var PLACEHOLDER = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">' +
+        '<rect width="320" height="240" fill="#faf8f4"/><text x="160" y="122" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#6f6860">CREATA MUEBLES</text></svg>'
+      );
+
+      var st = {
+        cfg: null,
+        items: [],
+        catFilter: 'all',
+        query: '',
+        cart: {},
+        similar: {},
+        zoom: null,
+        similarSku: '',
+        orderOpen: false,
+        clientName: ''
+      };
+
+      function esc(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function norm(s) {
+        return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+      }
+      function fmtMxn(n) {
+        return '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      function decodeB64Url(str) {
+        var b64 = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var bin = atob(b64);
+        var pct = '';
+        for (var i = 0; i < bin.length; i++) {
+          pct += '%' + ('00' + bin.charCodeAt(i).toString(16)).slice(-2);
+        }
+        return JSON.parse(decodeURIComponent(pct));
+      }
+      function resolveImg(raw) {
+        var s = String(raw || '').trim();
+        if (!s) return PLACEHOLDER;
+        if (/^data:image\//i.test(s) || /^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
+        var m = s.match(/[-\w]{25,}/);
+        if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
+          return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w800';
+        }
+        return s;
+      }
+
+      function parsePayloadFromUrl() {
+        var raw = '';
+        var h = String(window.location.hash || '');
+        var m = h.match(/(?:^|[#&])c=([^&]+)/);
+        if (m) raw = m[1];
+        if (!raw) {
+          var sp = new URLSearchParams(window.location.search || '');
+          raw = sp.get('c') || '';
+        }
+        if (!raw) return null;
+        try { return decodeB64Url(raw); } catch (e) { return null; }
+      }
+
+      async function unpackStaticDbMap() {
+        var map = new Map();
+        var gz = Array.isArray(window.CREATA_INV_GZ) ? window.CREATA_INV_GZ.join('') : String(window.CREATA_INV_GZ || '');
+        if (!gz || typeof DecompressionStream === 'undefined') return map;
+        try {
+          var bin = atob(gz);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          var ds = new DecompressionStream('gzip');
+          var txt = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).text();
+          var cols = JSON.parse(txt);
+          if (Array.isArray(cols) && cols.length >= 16 && Array.isArray(cols[0])) {
+            for (var k = 0; k < cols[0].length; k++) {
+              var sku = String(cols[0][k] || '').trim().toUpperCase();
+              if (!sku) continue;
+              var stocks = Array.isArray(cols[15][k]) ? cols[15][k] : [];
+              var lp = Number(stocks[0]) || 0;
+              var bod = (Number(stocks[1]) || 0) + (Number(stocks[3]) || 0) + (Number(stocks[5]) || 0) + (Number(stocks[7]) || 0) + (Number(stocks[9]) || 0);
+              var pis = (Number(stocks[2]) || 0) + (Number(stocks[4]) || 0) + (Number(stocks[6]) || 0) + (Number(stocks[8]) || 0) + (Number(stocks[10]) || 0);
+              var prRaw = cols.length > 16 ? String(cols[16][k] || '').replace(/[^0-9.-]/g, '') : '0';
+              map.set(sku, {
+                sku: sku,
+                name: String(cols[3][k] || sku),
+                mainCategory: String(cols[6][k] || 'MUEBLES').toUpperCase(),
+                subCategory: String(cols[1][k] || cols[6][k] || 'MUEBLES').toUpperCase(),
+                model: String(cols[2][k] || '—'),
+                measures: String(cols[12][k] || 'Por confirmar'),
+                fabric: String(cols[7][k] || cols[11][k] || 'ESTÁNDAR'),
+                fabricColor: String(cols[8][k] || cols[10][k] || 'NATURAL'),
+                wood: String(cols[9][k] || cols[11][k] || 'ESTÁNDAR'),
+                woodColor: String(cols[10][k] || ''),
+                priceNum: parseFloat(prRaw) || 0,
+                qty: bod + pis + lp,
+                bodegaQty: bod,
+                pisoQty: pis,
+                lpptQty: lp,
+                image: resolveImg(cols[5][k])
+              });
+            }
+          }
+        } catch (e) {}
+        return map;
+      }
+
+      function unitPrice(it) {
+        var base = Number(it.priceNum) || 0;
+        if (st.cfg.pf === 'descuento') {
+          var pct = Math.max(0, Math.min(95, Number(st.cfg.dp) || 0));
+          return base * (1 - pct / 100);
+        }
+        return base;
+      }
+      function fmtPrice(it) {
+        var base = Number(it.priceNum) || 0;
+        if (st.cfg.pf === 'exacto') return fmtMxn(base);
+        if (st.cfg.pf === 'iva') return fmtMxn(base) + ' (IVA inc.)';
+        if (st.cfg.pf === 'descuento') {
+          var pct = Math.max(0, Math.min(95, Number(st.cfg.dp) || 0));
+          return pct > 0 ? (fmtMxn(unitPrice(it)) + ' (-' + pct + '%)') : fmtMxn(base);
+        }
+        return 'Desde ' + fmtMxn(base);
+      }
+      function hasField(k) { return st.cfg.fieldsSet.has(k); }
+      function hasLinkOpt(k) { return st.cfg.loSet.has(k); }
+      function fmtQty(qRaw) {
+        if (!hasField('cantidad') || !hasLinkOpt('showStock') || st.cfg.qm === 'hide') return '';
+        var q = Math.max(0, Math.floor(Number(qRaw) || 0));
+        if (st.cfg.qm === 'available_only') return q > 0 ? 'DISPONIBLE' : 'BAJO PEDIDO';
+        if (st.cfg.qm === 'cap1') return Math.min(q, 1) + ' PZA';
+        if (st.cfg.qm === 'cap3') { var v3 = Math.min(q, 3); return v3 + (v3 === 1 ? ' PZA' : ' PZAS'); }
+        if (st.cfg.qm === 'cap5') { var v5 = Math.min(q, 5); return v5 + (v5 === 1 ? ' PZA' : ' PZAS'); }
+        return q + (q === 1 ? ' PZA' : ' PZAS');
+      }
+
+      function toast(msg) {
+        var el = document.getElementById('ccToast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('on');
+        setTimeout(function () { el.classList.remove('on'); }, 2200);
+      }
+
+      function renderItemActions(it) {
+        var q = Number(st.cart[it.sku]) || 0;
+        var sim = !!st.similar[it.sku];
+        var out = [];
+        if (hasLinkOpt('zoomPhotos')) {
+          out.push('<button type="button" class="cc-btn" onclick="CCApp.zoom(\'' + esc(it.sku) + '\')">🔍 Aumento</button>');
+        }
+        if (hasLinkOpt('requestSimilar')) {
+          out.push('<button type="button" class="cc-btn ' + (sim ? 'cc-btn-gold' : '') + '" onclick="CCApp.openSim(\'' + esc(it.sku) + '\')">' + (sim ? '✓ Iguales solicitado' : '✨ Productos iguales') + '</button>');
+        }
+        if (hasLinkOpt('allowQty')) {
+          out.push('<div class="cc-stepper"><button type="button" onclick="CCApp.dec(\'' + esc(it.sku) + '\')">−</button><span>' + (q || 1) + '</span><button type="button" onclick="CCApp.inc(\'' + esc(it.sku) + '\')">+</button></div>');
+        }
+        if (hasLinkOpt('allowBuy')) {
+          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En pedido (' + q + ')') : '🛒 Comprar / Solicitar') + '</button>');
+        }
+        return out.length ? ('<div class="cc-actions">' + out.join('') + '</div>') : '';
+      }
+
+      function renderItems(list) {
+        if (!list.length) return '<div class="cc-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin coincidencias en este filtro.</div>';
+        var tp = st.cfg.tp || 'recuadro';
+        if (tp === 'lista') {
+          return list.map(function (it) {
+            var qt = fmtQty(it.qty);
+            return '<article class="cc-dossier-row">' +
+              '<div style="height:132px;background:#FAF8F4;border:1px solid #EFECE6;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:center;cursor:zoom-in;" onclick="CCApp.zoom(\'' + esc(it.sku) + '\')"><img src="' + esc(it.image) + '" alt="" style="max-width:100%;max-height:100%;object-fit:contain;"></div>' +
+              '<div><div style="color:var(--cc-gold);font-weight:800;">' + (hasField('sku') ? esc(it.sku) + ' · ' : '') + (hasField('subcategoria') ? esc(it.subCategory) : '') + '</div>' +
+              '<h3 class="cc-title-sz" style="margin:3px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;font-weight:700;color:var(--cc-ink-2);">' +
+              (hasField('modelo') ? '<span>Modelo: ' + esc(it.model) + '</span>' : '') +
+              (hasField('medidas') ? '<span>Medidas: ' + esc(it.measures) + '</span>' : '') +
+              (hasField('tela') ? '<span>Tela: ' + esc(it.fabric) + '</span>' : '') +
+              (hasField('colorTela') ? '<span>Color: ' + esc(it.fabricColor) + '</span>' : '') +
+              (hasField('madera') ? '<span>Madera: ' + esc(it.wood) + '</span>' : '') +
+              '</div>' + renderItemActions(it) + '</div>' +
+              '<div style="background:#252C32;color:#FFF;border-radius:9px;padding:10px;text-align:center;">' +
+              (hasField('precio') ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
+              (qt ? '<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">' + esc(qt) + '</div>' : '') +
+              '</div></article>';
+          }).join('');
+        }
+        if (tp === 'editorial') {
+          return list.map(function (it, idx) {
+            var qt = fmtQty(it.qty);
+            var imgB = '<div style="min-height:210px;padding:12px;display:flex;align-items:center;justify-content:center;background:#FFF;cursor:zoom-in;" onclick="CCApp.zoom(\'' + esc(it.sku) + '\')"><img src="' + esc(it.image) + '" alt="" style="max-width:100%;max-height:200px;object-fit:contain;"></div>';
+            var infB = '<div style="padding:14px;background:#FAF8F4;display:flex;flex-direction:column;justify-content:center;">' +
+              '<div style="color:var(--cc-gold);font-weight:800;">' + (hasField('subcategoria') ? esc(it.subCategory) : '') + (hasField('sku') ? ' · ' + esc(it.sku) : '') + '</div>' +
+              '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
+              (hasField('precio') ? '<div class="cc-title-sz" style="font-weight:800;margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+              (hasField('modelo') ? '<div><strong>Modelo:</strong> ' + esc(it.model) + '</div>' : '') +
+              (hasField('medidas') ? '<div><strong>Medidas:</strong> ' + esc(it.measures) + '</div>' : '') +
+              (hasField('tela') ? '<div><strong>Tela:</strong> ' + esc(it.fabric) + '</div>' : '') +
+              (qt ? '<div><strong>Stock:</strong> ' + esc(qt) + '</div>' : '') +
+              '</div>' + renderItemActions(it) + '</div>';
+            return '<article class="cc-editorial-row">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
+          }).join('');
+        }
+        if (tp === 'tabla') {
+          return '<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Foto</th>' +
+            (hasField('sku') ? '<th>SKU</th>' : '') + '<th>Producto</th>' +
+            (hasField('medidas') ? '<th>Medidas</th>' : '') +
+            (hasField('tela') ? '<th>Tela / Color</th>' : '') +
+            (hasField('cantidad') && hasLinkOpt('showStock') ? '<th>Stock</th>' : '') +
+            (hasField('precio') ? '<th>Precio</th>' : '') +
+            '<th class="cc-no-print">Acciones</th></tr></thead><tbody>' +
+            list.map(function (it) {
+              return '<tr><td><img src="' + esc(it.image) + '" alt="" style="width:44px;height:44px;object-fit:contain;cursor:zoom-in;" onclick="CCApp.zoom(\'' + esc(it.sku) + '\')"></td>' +
+                (hasField('sku') ? '<td style="font-weight:800;color:var(--cc-gold);">' + esc(it.sku) + '</td>' : '') +
+                '<td style="font-weight:800;">' + esc(it.name) + '</td>' +
+                (hasField('medidas') ? '<td>' + esc(it.measures) + '</td>' : '') +
+                (hasField('tela') ? '<td>' + esc(it.fabric + ' · ' + it.fabricColor) + '</td>' : '') +
+                (hasField('cantidad') && hasLinkOpt('showStock') ? '<td style="font-weight:800;">' + esc(fmtQty(it.qty) || '—') + '</td>' : '') +
+                (hasField('precio') ? '<td style="font-weight:800;">' + esc(fmtPrice(it)) + '</td>' : '') +
+                '<td class="cc-no-print">' + renderItemActions(it) + '</td></tr>';
+            }).join('') + '</tbody></table></div>';
+        }
+        return '<div class="cc-grid-recuadro">' + list.map(function (it) {
+          var qt = fmtQty(it.qty);
+          return '<article class="cc-item-card">' +
+            '<div class="cc-item-stage" onclick="CCApp.zoom(\'' + esc(it.sku) + '\')">' +
+              '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+              (qt ? '<span style="position:absolute;top:7px;left:7px;padding:2px 7px;border-radius:999px;background:#252C32;color:#FFF;font-weight:800;">' + esc(qt) + '</span>' : '') +
+            '</div>' +
+            '<div style="padding:9px 10px;display:flex;flex-direction:column;flex:1;justify-content:space-between;">' +
+              '<div>' +
+                '<div style="display:flex;justify-content:space-between;color:var(--cc-gold);font-weight:800;">' +
+                  '<span>' + (hasField('subcategoria') ? esc(it.subCategory) : '') + '</span>' +
+                  (hasField('sku') ? '<span>' + esc(it.sku) + '</span>' : '') +
+                '</div>' +
+                '<h3 class="cc-title-sz" style="margin:3px 0 4px;font-weight:800;">' + esc(it.name) + '</h3>' +
+                (hasField('precio') ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
+                '<div class="cc-spec-cells">' +
+                  (hasField('modelo') ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Modelo</div><strong>' + esc(it.model) + '</strong></div>' : '') +
+                  (hasField('medidas') ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Medidas</div><strong>' + esc(it.measures) + '</strong></div>' : '') +
+                  (hasField('tela') ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Tela</div><strong>' + esc(it.fabric) + '</strong></div>' : '') +
+                  (hasField('colorTela') ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Color</div><strong>' + esc(it.fabricColor) + '</strong></div>' : '') +
+                '</div>' +
+              '</div>' +
+              renderItemActions(it) +
+            '</div></article>';
+        }).join('') + '</div>';
+      }
+
+      function render() {
+        var main = document.getElementById('ccMain');
+        if (!st.cfg) {
+          main.innerHTML = '<div class="cc-card" style="text-align:center;padding:30px;"><strong>Enlace de catálogo no encontrado o incompleto.</strong></div>';
+          return;
+        }
+        document.title = (st.cfg.dn || 'Catálogo CREATA Muebles') + ' · CREATA';
+        document.getElementById('ccHeaderTitle').textContent = st.cfg.dn || 'Catálogo CREATA Muebles';
+        document.getElementById('ccHeaderSub').textContent = [st.cfg.ct ? ('Para: ' + st.cfg.ct) : '', st.cfg.an ? ('Asesor: ' + st.cfg.an) : 'Catálogo Interactivo'].filter(Boolean).join(' · ');
+
+        var cartTotalQty = Object.keys(st.cart).reduce(function (a, k) { return a + (Number(st.cart[k]) || 0); }, 0);
+        var simCount = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; }).length;
+        var topBtn = document.getElementById('ccTopOrderBtn');
+        if (topBtn) topBtn.textContent = '🛒 Mi pedido (' + cartTotalQty + (simCount ? (' + ' + simCount + ' iguales') : '') + ')';
+
+        // 3 hojas iniciales con logotipo CREATA para impresión PDF
+        var introWrap = document.getElementById('ccPrintIntroPages');
+        if (introWrap) {
+          var enabled = st.cfg.bp !== 0;
+          introWrap.innerHTML = [1, 2, 3].map(function () {
+            return '<div class="cc-intro-sheet ' + (enabled ? 'is-enabled' : '') + '">' +
+              (window.CREATA_LOGO_B64 ? '<img src="' + esc(window.CREATA_LOGO_B64) + '" alt="CREATA MUEBLES" style="width:220px;height:auto;">' : '<strong>CREATA MUEBLES</strong>') +
+              '</div>';
+          }).join('');
+        }
+
+        var cats = {};
+        st.items.forEach(function (it) { cats[it.subCategory] = (cats[it.subCategory] || 0) + 1; });
+        var qNorm = norm(st.query);
+        var filtered = st.items.filter(function (it) {
+          if (st.catFilter !== 'all' && it.subCategory !== st.catFilter) return false;
+          if (qNorm && norm(it.sku + ' ' + it.name + ' ' + it.model + ' ' + it.fabric + ' ' + it.fabricColor + ' ' + it.wood).indexOf(qNorm) === -1) return false;
+          return true;
+        });
+
+        main.innerHTML =
+          '<section class="cc-card">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+              '<div>' +
+                '<h1 class="cc-title-sz" style="margin:0;font-weight:800;text-transform:uppercase;">' + esc(st.cfg.dn) + '</h1>' +
+                (st.cfg.ct ? '<div style="color:var(--cc-gold);font-weight:800;">Preparado para: ' + esc(st.cfg.ct) + '</div>' : '') +
+                (st.cfg.cn ? '<div style="color:var(--cc-muted);">' + esc(st.cfg.cn) + '</div>' : '') +
+              '</div>' +
+              '<span style="font-weight:800;color:var(--cc-muted);">' + filtered.length + ' productos</span>' +
+            '</div>' +
+            (hasLinkOpt('clientFilters') ? (
+              '<div class="cc-no-print" style="margin-top:10px;padding-top:8px;border-top:1px solid #EFECE6;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                  '<button type="button" class="cc-chip ' + (st.catFilter === 'all' ? 'is-on' : '') + '" onclick="CCApp.setCat(\'all\')">Todos (' + st.items.length + ')</button>' +
+                  Object.keys(cats).map(function (c) {
+                    return '<button type="button" class="cc-chip ' + (st.catFilter === c ? 'is-on' : '') + '" onclick="CCApp.setCat(\'' + esc(c) + '\')">' + esc(c) + ' (' + cats[c] + ')</button>';
+                  }).join('') +
+                '</div>' +
+                '<input type="search" id="ccSearchInp" class="cc-input" style="max-width:240px;" placeholder="Buscar modelo, color, medida..." value="' + esc(st.query) + '" oninput="CCApp.onQuery(this.value)">' +
+              '</div>'
+            ) : '') +
+          '</section>' +
+          renderItems(filtered);
+
+        var bw = document.getElementById('ccBottomWrap');
+        bw.innerHTML = (hasLinkOpt('allowBuy') || hasLinkOpt('requestSimilar'))
+          ? '<div class="cc-bottom-bar cc-no-print">' +
+              '<div><strong>🛒 Tu selección:</strong> ' + cartTotalQty + ' pieza(s)' + (simCount ? (' · ' + simCount + ' solicitud(es) de iguales') : '') + '</div>' +
+              '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Comprar / Enviar solicitud →</button>' +
+            '</div>'
+          : '';
+
+        renderModals();
+      }
+
+      function renderModals() {
+        var mw = document.getElementById('ccModalWrap');
+        if (st.zoom) {
+          var z = st.zoom;
+          var pct = Math.round(z.scale * 100);
+          mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
+            '<div class="cc-modal" style="max-width:860px;" onclick="event.stopPropagation()">' +
+              '<div class="cc-modal-head">' +
+                '<div><strong class="cc-title-sz">' + esc(z.it.name) + '</strong><div style="color:#E1DBC5;">' + esc(z.it.sku) + (hasField('precio') ? (' · ' + esc(fmtPrice(z.it))) : '') + '</div></div>' +
+                '<div style="display:flex;align-items:center;gap:5px;">' +
+                  '<button type="button" class="cc-btn" onclick="CCApp.zStep(-0.4)">−</button>' +
+                  '<span style="font-weight:800;min-width:42px;text-align:center;">' + pct + '%</span>' +
+                  '<button type="button" class="cc-btn" onclick="CCApp.zStep(0.4)">+</button>' +
+                  '<button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button>' +
+                '</div>' +
+              '</div>' +
+              '<div style="flex:1;overflow:auto;padding:12px;display:flex;align-items:center;justify-content:center;min-height:300px;background:#FFF;">' +
+                '<img src="' + esc(z.it.image) + '" alt="" style="max-width:' + pct + '%;max-height:' + (z.scale > 1 ? 'none' : '68vh') + ';object-fit:contain;">' +
+              '</div>' +
+              '<div style="padding:8px 12px;border-top:1px solid var(--cc-border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
+                '<span>' + esc(z.it.measures) + ' · ' + esc(z.it.fabric) + '</span>' +
+                '<div style="display:flex;gap:6px;">' +
+                  (hasLinkOpt('requestSimilar') ? '<button type="button" class="cc-btn" onclick="CCApp.openSim(\'' + esc(z.it.sku) + '\')">✨ Solicitar iguales</button>' : '') +
+                  (hasLinkOpt('allowBuy') ? '<button type="button" class="cc-btn cc-btn-dark" onclick="CCApp.buy(\'' + esc(z.it.sku) + '\')">🛒 Agregar</button>' : '') +
+                '</div>' +
+              '</div>' +
+            '</div></div>';
+          return;
+        }
+        if (st.similarSku) {
+          var base = st.items.find(function (x) { return x.sku === st.similarSku; });
+          var rel = st.items.filter(function (x) { return base && x.sku !== base.sku && x.subCategory === base.subCategory; }).slice(0, 6);
+          var on = !!st.similar[st.similarSku];
+          mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
+            '<div class="cc-modal" onclick="event.stopPropagation()">' +
+              '<div class="cc-modal-head"><strong class="cc-title-sz">✨ Productos iguales a ' + esc(base ? base.name : st.similarSku) + '</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
+              '<div style="padding:12px;overflow-y:auto;">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#FAF8F4;border:1px solid var(--cc-border);border-radius:8px;margin-bottom:10px;">' +
+                  '<span>Solicita a tu asesor más opciones iguales en diseño, medida o acabado:</span>' +
+                  '<button type="button" class="cc-btn ' + (on ? 'cc-btn-ok' : 'cc-btn-gold') + '" onclick="CCApp.toggleSim(\'' + esc(st.similarSku) + '\')">' + (on ? '✓ Solicitud agregada' : '+ Solicitar opciones iguales') + '</button>' +
+                '</div>' +
+                (rel.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px;">' + rel.map(function (r) {
+                  return '<div style="border:1px solid var(--cc-border);border-radius:8px;padding:7px;text-align:center;">' +
+                    '<img src="' + esc(r.image) + '" alt="" style="height:80px;max-width:100%;object-fit:contain;">' +
+                    '<div style="font-weight:800;margin-top:4px;">' + esc(r.name) + '</div>' +
+                    '<button type="button" class="cc-btn cc-btn-dark" style="width:100%;margin-top:5px;" onclick="CCApp.buy(\'' + esc(r.sku) + '\')">🛒 Agregar</button></div>';
+                }).join('') + '</div>' : '') +
+              '</div></div></div>';
+          return;
+        }
+        if (st.orderOpen) {
+          var skus = Object.keys(st.cart).filter(function (k) { return Number(st.cart[k]) > 0; });
+          var sims = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; });
+          var tot = 0;
+          var rows = skus.map(function (sku) {
+            var it = st.items.find(function (x) { return x.sku === sku; });
+            var q = Number(st.cart[sku]) || 1;
+            var sub = (it ? unitPrice(it) : 0) * q;
+            tot += sub;
+            return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #EFECE6;">' +
+              '<div><strong>' + esc(it ? it.name : sku) + '</strong><div style="color:var(--cc-muted);">SKU: ' + esc(sku) + ' · Cant: ' + q + '</div></div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' + (hasField('precio') ? '<strong>' + esc(fmtMxn(sub)) + '</strong>' : '') +
+              '<button type="button" class="cc-btn" onclick="CCApp.rm(\'' + esc(sku) + '\')">✕</button></div></div>';
+          }).join('');
+          mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
+            '<div class="cc-modal" style="max-width:540px;" onclick="event.stopPropagation()">' +
+              '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Enviar pedido / solicitud</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
+              '<div style="padding:12px;overflow-y:auto;">' +
+                '<label style="display:block;font-weight:800;margin-bottom:4px;">Tu nombre</label>' +
+                '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)">' +
+                '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Comprar.</div>') + '</div>' +
+                (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>✨ Solicito productos iguales a:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
+                (hasField('precio') ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
+                '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">' +
+                  '<button type="button" class="cc-btn" onclick="CCApp.copyOrder()">📋 Copiar</button>' +
+                  '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendWa()">📲 Enviar por WhatsApp</button>' +
+                '</div>' +
+              '</div></div></div>';
+          return;
+        }
+        mw.innerHTML = '';
+      }
+
+      function buildOrderText() {
+        var lines = ['Hola CREATA, envío mi pedido del catálogo *' + (st.cfg.dn || 'CREATA Muebles') + '*:'];
+        if (st.clientName || st.cfg.ct) lines.push('Cliente: ' + (st.clientName || st.cfg.ct));
+        Object.keys(st.cart).forEach(function (sku) {
+          var q = Number(st.cart[sku]) || 0;
+          if (q <= 0) return;
+          var it = st.items.find(function (x) { return x.sku === sku; });
+          lines.push('• ' + q + 'x ' + (it ? it.name : sku) + ' (SKU: ' + sku + ')' + (hasField('precio') && it ? (' — ' + fmtPrice(it)) : ''));
+        });
+        var sims = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; });
+        if (sims.length) lines.push('✨ Solicito opciones iguales/similares a SKU: ' + sims.join(', '));
+        return lines.join('\n');
+      }
+
+      window.CCApp = {
+        setCat: function (c) { st.catFilter = c; render(); },
+        onQuery: function (v) {
+          st.query = v;
+          render();
+          var el = document.getElementById('ccSearchInp');
+          if (el) { el.focus(); try { el.setSelectionRange(v.length, v.length); } catch (e) {} }
+        },
+        zoom: function (sku) {
+          var it = st.items.find(function (x) { return x.sku === sku; });
+          if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); }
+        },
+        zStep: function (d) {
+          if (st.zoom) { st.zoom.scale = Math.max(1, Math.min(2.6, Number((st.zoom.scale + d).toFixed(2)))); renderModals(); }
+        },
+        openSim: function (sku) { st.zoom = null; st.similarSku = sku; renderModals(); },
+        toggleSim: function (sku) {
+          if (st.similar[sku]) delete st.similar[sku]; else st.similar[sku] = true;
+          toast('✨ Actualizado en tu solicitud');
+          render();
+        },
+        inc: function (sku) { st.cart[sku] = (Number(st.cart[sku]) || 1) + 1; render(); },
+        dec: function (sku) {
+          var c = Number(st.cart[sku]) || 1;
+          if (c <= 1) delete st.cart[sku]; else st.cart[sku] = c - 1;
+          render();
+        },
+        buy: function (sku) {
+          st.cart[sku] = (Number(st.cart[sku]) || 0) + 1;
+          toast('🛒 Agregado a tu pedido');
+          render();
+        },
+        rm: function (sku) { delete st.cart[sku]; render(); },
+        openOrder: function () { st.orderOpen = true; renderModals(); },
+        closeModals: function () { st.zoom = null; st.similarSku = ''; st.orderOpen = false; renderModals(); },
+        setClient: function (v) { st.clientName = v; },
+        copyOrder: function () {
+          var txt = buildOrderText();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function () { toast('📋 Pedido copiado'); });
+          }
+        },
+        sendWa: function () {
+          var ph = String((st.cfg && st.cfg.wa) || '').replace(/\D+/g, '');
+          var base = ph ? ('https://wa.me/' + ph) : 'https://wa.me/';
+          window.open(base + '?text=' + encodeURIComponent(buildOrderText()), '_blank');
+        }
+      };
+
+      async function boot() {
+        var p = parsePayloadFromUrl();
+        if (!p) { render(); return; }
+        p.fieldsSet = new Set(Array.isArray(p.f) ? p.f : ['precio', 'sku', 'subcategoria', 'modelo', 'medidas', 'tela', 'colorTela', 'cantidad']);
+        p.loSet = new Set(Array.isArray(p.lo) ? p.lo : ['zoomPhotos', 'requestSimilar', 'showStock', 'allowQty', 'allowBuy', 'clientFilters']);
+        st.cfg = p;
+
+        var inlineBySku = new Map();
+        if (Array.isArray(p.d)) {
+          p.d.forEach(function (arr) {
+            if (!Array.isArray(arr) || !arr[0]) return;
+            var sku = String(arr[0]).toUpperCase();
+            inlineBySku.set(sku, {
+              sku: sku,
+              name: arr[1] || sku,
+              mainCategory: arr[2] || 'MUEBLES',
+              subCategory: arr[3] || 'MUEBLES',
+              model: arr[4] || '—',
+              measures: arr[5] || 'Por confirmar',
+              fabric: arr[6] || 'ESTÁNDAR',
+              fabricColor: arr[7] || 'NATURAL',
+              wood: arr[8] || 'ESTÁNDAR',
+              woodColor: arr[9] || '',
+              priceNum: Number(arr[10]) || 0,
+              qty: Number(arr[11]) || 0,
+              bodegaQty: Number(arr[12]) || 0,
+              pisoQty: Number(arr[13]) || 0,
+              lpptQty: Number(arr[14]) || 0,
+              image: resolveImg(arr[15])
+            });
+          });
+        }
+
+        var wantedSkus = Array.isArray(p.s) ? p.s : [];
+        if (wantedSkus.every(function (s) { return inlineBySku.has(String(s).toUpperCase()); })) {
+          st.items = wantedSkus.map(function (s) { return inlineBySku.get(String(s).toUpperCase()); }).filter(Boolean);
+          render();
+          return;
+        }
+
+        var dbMap = await unpackStaticDbMap();
+        st.items = wantedSkus.map(function (s) {
+          var k = String(s).toUpperCase();
+          return inlineBySku.get(k) || dbMap.get(k) || null;
+        }).filter(Boolean);
+        render();
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

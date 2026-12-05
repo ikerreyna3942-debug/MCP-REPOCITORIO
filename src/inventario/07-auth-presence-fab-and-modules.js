@@ -1373,16 +1373,31 @@
                         mainCategory: cleanStr(it._main || 'COMPLEMENTOS'),
                         subCategory: cleanStr(it._cat || it.tp || 'MUEBLES'),
                         categoryLabel: cleanStr(it._cat || it._main || it.tp || 'MUEBLES'),
+                        rawType: cleanStr(it.tp || ''),
                         model: cleanStr(it.mo || it._grpMo || '—'),
+                        variantLabel: cleanStr(it.vr || ''),
                         measures: cleanStr(it.m || 'Por confirmar'),
                         fabric: cleanStr(it.tl || it.mt || 'ESTÁNDAR'),
+                        rawFabric: cleanStr(it.tl || ''),
                         fabricColor: cleanStr(it.ct || it.cm || 'NATURAL'),
+                        rawFabricColor: cleanStr(it.ct || ''),
                         wood: cleanStr(it.md || it.cm || it.mt || 'ESTÁNDAR'),
+                        rawWood: cleanStr(it.md || ''),
+                        woodColor: cleanStr(it.cm || ''),
+                        materials: cleanStr(it.mt || ''),
                         priceNum: parsePriceNum(it.pr) || 0,
                         priceFormatted: cleanStr(it.pr),
                         bodegaQty: bodegaQty,
                         pisoQty: pisoQty,
                         lpptQty: lpptQty,
+                        cedisBod: cedisBod,
+                        cedisPis: cedisPis,
+                        cedisQty: cedisBod + cedisPis,
+                        casaQty: casaBod + casaPis,
+                        ptcQty: ptcBod + ptcPis,
+                        colQty: colBod + colPis,
+                        plaQty: plaBod + plaPis,
+                        outQty: outBod + outPis,
                         qty: totalQty,
                         stockChips: chips,
                         image: imgUrl,
@@ -1690,6 +1705,15 @@
         return intent;
     }
 
+    window.openInAppHistorialUsers = function () {
+        if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
+        if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
+        window.openInAppHistorial();
+        if (window.CreataHistorialModule && typeof window.CreataHistorialModule.selectTab === 'function') {
+            window.CreataHistorialModule.selectTab('users');
+        }
+    };
+
     function applyPostAuthRestoreFlow() {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
         const intent = pendingPostAuthModuleIntent || readAndConsumeOpenModuleIntent();
@@ -1702,8 +1726,16 @@
             window.openInAppHistorial();
             return;
         }
+        if (intent === 'crear_catalogo' && !isGuestSession()) {
+            window.handleCreateCatalogFabClick();
+            return;
+        }
+        let restoredMod = '';
         if (typeof restoreInvWorkspaceCheckpoint === 'function') {
-            restoreInvWorkspaceCheckpoint();
+            restoredMod = restoreInvWorkspaceCheckpoint() || '';
+        }
+        if (!restoredMod && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+            window.maybeTriggerStartupInitialQuestion();
         }
     }
 
@@ -2386,6 +2418,7 @@
         const fabCalculatorBtn = document.getElementById('fabCalculatorBtn');
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
+        const fabInitialQuestionBtn = document.getElementById('fabInitialQuestionBtn');
         const fabUploadPhotoBtn = document.getElementById('fabUploadPhotoBtn');
         const fabFotosAppBtn = document.getElementById('fabFotosAppBtn');
         const fabSettingsBtn = document.getElementById('fabSettingsBtn');
@@ -2408,6 +2441,7 @@
         const canSeeCotizador = !guestMode && (effectiveAdmin ? hasAdminPerm('cotizador') : (!nonAdminUserPerms || nonAdminUserPerms.cotizador !== false));
         const canSeeSeguimiento = !guestMode && (effectiveAdmin ? hasAdminPerm('seguimiento') : (!nonAdminUserPerms || nonAdminUserPerms.seguimiento !== false));
         const canOpenCrearCatalogo = canAccessCrearCatalogo();
+        const canOpenPreguntaInicial = canSeePreguntaInicial();
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
 
         if (headerHistBtn) {
@@ -2421,6 +2455,9 @@
         }
         if (!canOpenCrearCatalogo && activeInAppModule === 'crear_catalogo' && typeof window.closeInAppModules === 'function') {
             window.closeInAppModules();
+        }
+        if (!canOpenPreguntaInicial && typeof window.closeInitialQuestionModal === 'function') {
+            window.closeInitialQuestionModal();
         }
 
         if (fabRoot) {
@@ -2437,6 +2474,7 @@
         }
         if (fabSeguimientoBtn) fabSeguimientoBtn.classList.toggle('hidden', !canSeeSeguimiento);
         if (fabPurchaseSuggestionBtn) fabPurchaseSuggestionBtn.classList.toggle('hidden', !isAuthed);
+        if (fabInitialQuestionBtn) fabInitialQuestionBtn.classList.toggle('hidden', !canOpenPreguntaInicial);
         if (fabUploadPhotoBtn) fabUploadPhotoBtn.classList.toggle('hidden', !canUploadDrivePhotos);
         if (fabFotosAppBtn) fabFotosAppBtn.classList.toggle('hidden', !isOwnerFotos);
         if (fabSettingsBtn) fabSettingsBtn.classList.toggle('hidden', !isAuthed || guestMode);
@@ -3190,6 +3228,8 @@
         if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
         if (typeof window.closeOutOfStockRequestModal === 'function') window.closeOutOfStockRequestModal();
         if (typeof window.closePurchaseSuggestionModal === 'function') window.closePurchaseSuggestionModal();
+        if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
+        if (typeof window.resetStartupInitialQuestionFlag === 'function') window.resetStartupInitialQuestionFlag();
         if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
         if (typeof window.clearPriceCalculator === 'function') window.clearPriceCalculator(true);
         try {
@@ -3209,6 +3249,7 @@
             localStorage.removeItem(QUOTE_META_STORAGE_ALT);
             localStorage.removeItem(INV_OOS_LOCAL_BACKUP_KEY);
             localStorage.removeItem(INV_PURCHASE_SUG_LOCAL_BACKUP_KEY);
+            localStorage.removeItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY);
             localStorage.removeItem('creata_seg_closures_v1');
             localStorage.removeItem('creata_seg_phones_v1');
             localStorage.removeItem('creata_seg_contacted_v1');

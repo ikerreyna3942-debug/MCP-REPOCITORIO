@@ -568,6 +568,10 @@
                 }).join('');
                 if (chipsEl) chipsEl.innerHTML = chipsHtml;
                 if (countBadgeEl) countBadgeEl.textContent = activeCount + '/' + ADMIN_PERM_COLUMNS_CLIENT.length + ' activos';
+                const cfgUsersBtn = document.getElementById('btnSettingsConfigureUsersPerms');
+                if (cfgUsersBtn) {
+                    cfgUsersBtn.classList.toggle('hidden', !(isRealKevinOwner() && !kevinAdvisor && hasAdminPerm('historial')));
+                }
             }
         }
 
@@ -1969,6 +1973,211 @@
             if (btnEl) {
                 btnEl.disabled = false;
                 btnEl.textContent = 'Enviar sugerencia';
+            }
+        }
+    };
+
+    // ========================================================================
+    // PREGUNTA INICIAL AL ABRIR LA APP (HOJA "PREGUNTA_INICIAL" · PERMISO VER_PREGUNTA_INICIAL)
+    // ========================================================================
+    const INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY = 'creata_inv_initial_question_backup_v1';
+    const INITIAL_QUESTION_OPTIONS = [
+        { key: 'redes_sociales', label: 'Redes sociales (Instagram, Facebook, TikTok, Pinterest)' },
+        { key: 'publicidad_internet', label: 'Publicidad en internet (Google, anuncios, IA)' },
+        { key: 'recomendacion_amigo', label: 'Recomendación de un amigo o familiar' },
+        { key: 'recomendacion_profesional', label: 'Recomendación de arquitecto, diseñador o interiorista' },
+        { key: 'publicidad_tradicional', label: 'Publicidad tradicional (espectaculares, radio, revistas)' },
+        { key: 'eventos_exposiciones', label: 'Eventos o exposiciones' },
+        { key: 'whatsapp_correo', label: 'WhatsApp o correo electrónico' },
+        { key: 'showroom_proyectos', label: 'Showroom, Proyectos de interiorismo, hotelería o Airbnb.' },
+        { key: 'pase_frente_tienda', label: 'Pasé frente a la tienda' },
+        { key: 'ya_era_cliente', label: 'Ya era cliente de CREATA' }
+    ];
+    let initialQuestionInFlight = false;
+    let initialQuestionSelectedKey = '';
+    let initialQuestionShownThisBoot = false;
+
+    function saveInitialQuestionLocalBackup(entry) {
+        try {
+            const safeEntry = Object.assign({}, entry || {});
+            delete safeEntry.authToken;
+            delete safeEntry.accessKey;
+            const raw = localStorage.getItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY);
+            const arr = raw ? (JSON.parse(raw) || []) : [];
+            if (Array.isArray(arr)) {
+                arr.unshift(safeEntry);
+                localStorage.setItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY, JSON.stringify(arr.slice(0, 80)));
+            }
+        } catch (e) {}
+    }
+
+    function syncInitialQuestionOptionUi(keyVal) {
+        const cleanKey = cleanStr(keyVal);
+        const found = INITIAL_QUESTION_OPTIONS.find(function (o) { return o.key === cleanKey; });
+        initialQuestionSelectedKey = found ? found.key : '';
+        for (let i = 0; i < INITIAL_QUESTION_OPTIONS.length; i++) {
+            const opt = INITIAL_QUESTION_OPTIONS[i];
+            const cardEl = document.getElementById('initQCard_' + opt.key);
+            const radioEl = document.getElementById('initQRadio_' + opt.key);
+            const isSel = initialQuestionSelectedKey === opt.key;
+            if (cardEl) cardEl.classList.toggle('is-selected', isSel);
+            if (radioEl) radioEl.checked = isSel;
+        }
+        const submitBtn = document.getElementById('btnInitialQuestionSubmit');
+        if (submitBtn && !initialQuestionInFlight) {
+            submitBtn.disabled = !initialQuestionSelectedKey;
+        }
+    }
+
+    window.selectInitialQuestionOption = function (keyVal) {
+        syncInitialQuestionOptionUi(keyVal);
+    };
+
+    window.openInitialQuestionModal = function (opts) {
+        const o = opts || {};
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;
+        if (!canSeePreguntaInicial()) return false;
+        const modal = document.getElementById('initialQuestionModal');
+        if (!modal) return false;
+
+        const logoImg = document.getElementById('initialQuestionLogoImg');
+        if (logoImg && window.CREATA_LOGO_B64 && !logoImg.getAttribute('src')) {
+            logoImg.setAttribute('src', window.CREATA_LOGO_B64);
+        }
+
+        const permsBtn = document.getElementById('btnInitialQuestionManagePerms');
+        if (permsBtn) {
+            permsBtn.classList.toggle('hidden', !(isRealKevinOwner() && !isKevinAdvisorPreviewActive() && hasAdminPerm('historial')));
+        }
+
+        syncInitialQuestionOptionUi('');
+        const submitBtn = document.getElementById('btnInitialQuestionSubmit');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Continuar';
+        }
+        setSettingsStatusBox('initialQuestionStatus', '', 'ok');
+
+        modal.classList.add('open');
+        if (!o.silentBackNav) {
+            notifyInvBackStatePush('initial_question_modal');
+        }
+        return true;
+    };
+
+    window.closeInitialQuestionModal = function () {
+        const modal = document.getElementById('initialQuestionModal');
+        if (modal) modal.classList.remove('open');
+    };
+
+    window.resetStartupInitialQuestionFlag = function () {
+        initialQuestionShownThisBoot = false;
+    };
+
+    window.maybeTriggerStartupInitialQuestion = function () {
+        if (initialQuestionShownThisBoot) return false;
+        if (window.__CREATA_SKIP_STARTUP_QUESTION__ === true) return false;
+        if (!window.CREATA_LOGO_B64 && window.__CREATA_ENABLE_STARTUP_QUESTION__ !== true) return false;
+        try {
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            if (sp.get('embed') === '1') return false;
+            if (typeof window !== 'undefined' && window.parent && window.parent !== window) return false;
+        } catch (e) {}
+        if (activeInAppModule && activeInAppModule !== 'home') return false;
+        if (!canSeePreguntaInicial()) return false;
+        const opened = window.openInitialQuestionModal({ isStartup: true });
+        if (opened) {
+            initialQuestionShownThisBoot = true;
+        }
+        return opened;
+    };
+
+    window.submitInitialQuestion = async function (ev) {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (initialQuestionInFlight || !activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
+
+        let chosenKey = initialQuestionSelectedKey;
+        if (!chosenKey) {
+            for (let i = 0; i < INITIAL_QUESTION_OPTIONS.length; i++) {
+                const rEl = document.getElementById('initQRadio_' + INITIAL_QUESTION_OPTIONS[i].key);
+                if (rEl && rEl.checked) {
+                    chosenKey = INITIAL_QUESTION_OPTIONS[i].key;
+                    break;
+                }
+            }
+        }
+        const chosenObj = INITIAL_QUESTION_OPTIONS.find(function (o) { return o.key === chosenKey; });
+        if (!chosenObj) {
+            setSettingsStatusBox('initialQuestionStatus', 'Selecciona una opción para continuar.', 'err');
+            return;
+        }
+
+        const activeStore = isKevinAdvisorPreviewActive()
+            ? getKevinAdvisorPreviewStore()
+            : cleanStr(activeAdvisorSession.erpStore || activeAdvisorSession.branchLabel || activeAdvisorSession.sheetTab || 'SIN ASIGNAR');
+        const resolvedToken = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (resolvedToken && !activeAdvisorSession.authToken) {
+            activeAdvisorSession.authToken = resolvedToken;
+        }
+        const devLabel = (typeof getClientDeviceLabel === 'function') ? getClientDeviceLabel() : 'Navegador';
+        const payload = {
+            authToken: resolvedToken || '',
+            advisorEmail: cleanStr(activeAdvisorSession.correo),
+            sheetTab: cleanStr(activeAdvisorSession.sheetTab),
+            erpStore: activeStore,
+            optionKey: chosenObj.key,
+            optionLabel: chosenObj.label,
+            deviceLabel: devLabel
+        };
+
+        initialQuestionInFlight = true;
+        const btnEl = document.getElementById('btnInitialQuestionSubmit');
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = 'Guardando...';
+        }
+        setSettingsStatusBox('initialQuestionStatus', 'Registrando respuesta...', 'warn');
+
+        try {
+            const res = await callInvWebAppPost('inv_register_initial_question', payload, 15000, true);
+            if (res && res.ok) {
+                const recId = cleanStr(res.recordId || '');
+                saveInitialQuestionLocalBackup(Object.assign({ synced: true, recordId: recId, savedAt: Date.now() }, payload));
+                setSettingsStatusBox('initialQuestionStatus', '✓ Respuesta registrada' + (recId ? (' · ' + recId) : ''), 'ok');
+                if (typeof showToast === 'function') {
+                    showToast('Respuesta registrada: ' + chosenObj.label);
+                }
+                setTimeout(function () {
+                    window.closeInitialQuestionModal();
+                }, 420);
+            } else {
+                saveInitialQuestionLocalBackup(Object.assign({ synced: false, savedAt: Date.now() }, payload));
+                // Respaldo inmediato en bitácora cloud por si falta publicar la nueva versión de Apps Script
+                callInvWebAppPost('inv_log_event', {
+                    authToken: resolvedToken || '',
+                    classification: 'MOVIMIENTO',
+                    module: 'Pregunta Inicial',
+                    event: 'PREGUNTA INICIAL REGISTRADA',
+                    status: '✅ OK',
+                    user: cleanStr((activeAdvisorSession.nombre || '') + ' (' + (activeAdvisorSession.correo || '') + ')'),
+                    branch: activeStore,
+                    ref: chosenObj.key,
+                    detail: chosenObj.label,
+                    analysis: 'Dispositivo: ' + devLabel
+                }, 8000).catch(function () {});
+                if (typeof showToast === 'function') {
+                    showToast('Respuesta guardada: ' + chosenObj.label);
+                }
+                window.closeInitialQuestionModal();
+            }
+        } catch (err) {
+            saveInitialQuestionLocalBackup(Object.assign({ synced: false, savedAt: Date.now() }, payload));
+            window.closeInitialQuestionModal();
+        } finally {
+            initialQuestionInFlight = false;
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = 'Continuar';
             }
         }
     };

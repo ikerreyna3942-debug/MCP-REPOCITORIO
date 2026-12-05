@@ -8,7 +8,7 @@ import { createMockGasEnvironment } from './gas_mock_env.mjs';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const readRepo = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-test('FAB Menu: "Crear catálogo" (#fabCreateCatalogBtn) sits immediately below "Cotización" (#fabQuoteBtn) and stays visible with Próximamente modal wired', () => {
+test('FAB Menu & Pregunta Inicial Markup: "Crear catálogo" (#fabCreateCatalogBtn) sits below "Cotización" (#fabQuoteBtn), and #initialQuestionModal + #fabInitialQuestionBtn are wired cleanly', () => {
   const invHtml = readRepo('inventario.html');
   const invJs = readRepo('inventario-app.js');
 
@@ -16,11 +16,13 @@ test('FAB Menu: "Crear catálogo" (#fabCreateCatalogBtn) sits immediately below 
   const quoteIdx = invHtml.indexOf('id="fabQuoteBtn"', fabMenuIdx);
   const createCatIdx = invHtml.indexOf('id="fabCreateCatalogBtn"', fabMenuIdx);
   const calcIdx = invHtml.indexOf('id="fabCalculatorBtn"', fabMenuIdx);
+  const initQFabIdx = invHtml.indexOf('id="fabInitialQuestionBtn"', fabMenuIdx);
 
   assert.ok(fabMenuIdx > 0, '#invFabMenu must exist');
   assert.ok(quoteIdx > fabMenuIdx, '#fabQuoteBtn must be inside #invFabMenu');
   assert.ok(createCatIdx > quoteIdx, '#fabCreateCatalogBtn must appear right below #fabQuoteBtn');
   assert.ok(calcIdx > createCatIdx, '#fabCreateCatalogBtn must appear above #fabCalculatorBtn');
+  assert.ok(initQFabIdx > calcIdx, '#fabInitialQuestionBtn must exist inside #invFabMenu');
 
   const btnSnippet = invHtml.slice(createCatIdx - 40, calcIdx);
   assert.match(btnSnippet, /Crear catálogo/, 'Button label must be "Crear catálogo"');
@@ -31,14 +33,22 @@ test('FAB Menu: "Crear catálogo" (#fabCreateCatalogBtn) sits immediately below 
   assert.match(invHtml, /id="inAppCrearCatalogoRoot"/, '#inAppCrearCatalogoRoot must exist in inventario.html');
   assert.match(invHtml, /id="comingSoonCatalogModal"/, '#comingSoonCatalogModal must exist in inventario.html');
   assert.match(invHtml, /Próximamente/, '#comingSoonCatalogModal must show "Próximamente"');
-  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=1"><\/script>/, 'crear-catalogo-app.js must be loaded in inventario.html');
+  assert.match(invHtml, /<script src="\.\/crear-catalogo-app\.js\?v=2"><\/script>/, 'crear-catalogo-app.js?v=2 must be loaded in inventario.html');
 
-  // Visibility rule: button stays visible for all authenticated users, and shows Próximamente if !canAccessCrearCatalogo()
+  // Pregunta Inicial modal & 10 options + Kevin permission shortcut button
+  assert.match(invHtml, /id="initialQuestionModal"/, '#initialQuestionModal must exist in inventario.html');
+  assert.match(invHtml, /¿Cómo te enteraste de CREATA\?/, 'Initial Question title must match prototype');
+  assert.match(invHtml, /id="btnInitialQuestionManagePerms"/, 'Initial Question must include Kevin permission configuration button');
+  assert.match(invHtml, /Redes sociales \(Instagram, Facebook, TikTok, Pinterest\)/);
+  assert.match(invHtml, /Ya era cliente de CREATA/);
+
+  // Visibility rules
   assert.match(invJs, /if \(fabCreateCatalogBtn\) fabCreateCatalogBtn\.classList\.toggle\('hidden', !isAuthed\);/);
+  assert.match(invJs, /if \(fabInitialQuestionBtn\) fabInitialQuestionBtn\.classList\.toggle\('hidden', !canOpenPreguntaInicial\);/);
   assert.match(invJs, /if \(!canAccessCrearCatalogo\(\)\)\s*\{\s*window\.openComingSoonCatalogModal\(\);\s*return;\s*\}/);
 });
 
-test('RBAC Sheets & GAS: VER_CREAR_CATALOGO (colIndex 26 / AA) defaults SI ONLY for Kevin Reyna and NO for all other admins/advisors while honoring explicit sheet overrides', () => {
+test('RBAC & PREGUNTA_INICIAL Cloud Sheet: VER_CREAR_CATALOGO (AA/26) and VER_PREGUNTA_INICIAL (AB/27) default SI ONLY for Kevin Reyna and inv_register_initial_question records answers in PREGUNTA_INICIAL', () => {
   const PUBLIC_INV_ID = '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8';
   const PRIVATE_AUTH_ID = '1CqZyNaHUU5YiOFrN-8hXuTvJqoD_IgSvULhiffSF_lQ';
 
@@ -47,32 +57,32 @@ test('RBAC Sheets & GAS: VER_CREAR_CATALOGO (colIndex 26 / AA) defaults SI ONLY 
     scriptProperties: { INV_AUTH_SECRET: 'test-crear-catalogo-secret-2026' }
   });
 
-  env.makeSpreadsheet(PUBLIC_INV_ID, 'CONTROL DE PRODUCTOS', {
+  const publicSs = env.makeSpreadsheet(PUBLIC_INV_ID, 'CONTROL DE PRODUCTOS', {
     HISTORIAL: [['FECHA', 'CLAS', 'MOD', 'EV', 'EST', 'USR', 'SUC', 'REF', 'DET', 'ANA']]
   });
 
-  const header27 = [
+  const header28 = [
     'NO', 'TIPO / ÁREA', 'Nombre', 'Puesto', 'Correo', 'CLAVE TEMPORAL', 'CLAVE DEFINITIVA', 'Asesor ERP', 'Descuento',
     'VER_COTIZADOR', 'VER_SEGUIMIENTO', 'VER_HISTORIAL', 'VER_FOTOS_APP', 'VER_PROMPTS_IA', 'VER_PANEL_SUITE',
     'VER_EQUIPO_Y_INVITADOS', 'VER_CAMBIAR_ROL', 'VER_GESTION_PRODUCTOS', 'VER_SUBIR_FOTO', 'VER_CAMBIAR_TIENDA',
-    'NOTAS', 'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO'
+    'NOTAS', 'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO', 'VER_PREGUNTA_INICIAL'
   ];
 
   env.makeSpreadsheet(PRIVATE_AUTH_ID, 'CREATA_AUTH_PRIVADO_NO_COMPARTIR', {
     'CUENTAS ADMINISTRATIVAS': [
       ['USUARIOS Y CUENTAS ADMINISTRATIVAS'],
-      header27,
+      header28,
       [
         '1', 'ADMINISTRACIÓN GENERAL', 'Irvin Kevin Reyna', 'ADMINISTRADOR GENERAL', 'kevin.reyna@grupoanipa.com', '', 'Kevin2026!', '', '100%',
-        'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', '', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI'
+        'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', '', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI', 'SI'
       ],
       [
         '2', 'ADMINISTRACIÓN GENERAL', 'SANTIAGO TORRES', 'Dirección', 'santiago.torres@grupoanipa.com', '', 'Santi2026!', '', '100%',
-        'SI', 'SI', 'SI', 'NO', 'NO', 'NO', 'SI', 'SI', 'NO', 'SI', 'SI', '', 'SI', 'SI', 'SI', 'SI', 'SI', 'NO'
+        'SI', 'SI', 'SI', 'NO', 'NO', 'NO', 'SI', 'SI', 'NO', 'SI', 'SI', '', 'SI', 'SI', 'SI', 'SI', 'SI', 'NO', 'NO'
       ],
       [
         '3', 'SUC. PLAYA', 'JULIO CRUZ', 'Asesor Interiorista', 'juliocruz@creatamuebles.com', '', 'Julio2026!', '', '30%',
-        'SI', 'SI', 'NO', 'NO', 'NO', 'NO', 'NO', 'NO', 'NO', 'SI', 'NO', '', 'NO', 'SI', 'NO', 'NO', 'NO', 'NO'
+        'SI', 'SI', 'NO', 'NO', 'NO', 'NO', 'NO', 'NO', 'NO', 'SI', 'NO', '', 'NO', 'SI', 'NO', 'NO', 'NO', 'NO', 'NO'
       ]
     ],
     INVITADOS: [
@@ -90,132 +100,51 @@ test('RBAC Sheets & GAS: VER_CREAR_CATALOGO (colIndex 26 / AA) defaults SI ONLY 
   const kevLogin = post({ action: 'inv_login', email: 'kevin.reyna@grupoanipa.com', accessKey: 'Kevin2026!', deviceId: 'd1' });
   assert.equal(kevLogin.ok, true);
   assert.equal(kevLogin.user.adminPermissions.crearCatalogo, true, 'Kevin must have crearCatalogo=true');
+  assert.equal(kevLogin.user.adminPermissions.preguntaInicial, true, 'Kevin must have preguntaInicial=true');
 
   const santiLogin = post({ action: 'inv_login', email: 'santiago.torres@grupoanipa.com', accessKey: 'Santi2026!', deviceId: 'd2' });
   assert.equal(santiLogin.ok, true);
   assert.equal(santiLogin.user.adminPermissions.crearCatalogo, false, 'Santiago must have crearCatalogo=false');
+  assert.equal(santiLogin.user.adminPermissions.preguntaInicial, false, 'Santiago must have preguntaInicial=false');
 
   const julioLogin = post({ action: 'inv_login', email: 'juliocruz@creatamuebles.com', accessKey: 'Julio2026!', deviceId: 'd3' });
   assert.equal(julioLogin.ok, true);
   assert.equal(julioLogin.user.userPermissions.crearCatalogo, false, 'Advisor with NO must have crearCatalogo=false');
+  assert.equal(julioLogin.user.userPermissions.preguntaInicial, false, 'Advisor with NO must have preguntaInicial=false');
+
+  // Register Initial Question response -> creates/writes to PREGUNTA_INICIAL tab
+  const regRes = post({
+    action: 'inv_register_initial_question',
+    authToken: kevLogin.authToken || kevLogin.user.authToken,
+    advisorEmail: 'kevin.reyna@grupoanipa.com',
+    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+    erpStore: 'CEDIS',
+    optionKey: 'redes_sociales',
+    optionLabel: 'Redes sociales (Instagram, Facebook, TikTok, Pinterest)',
+    deviceLabel: 'iPhone iOS 18'
+  });
+  assert.equal(regRes.ok, true, 'inv_register_initial_question must succeed: ' + JSON.stringify(regRes));
+  assert.match(regRes.recordId, /^INI-/, 'Record ID must use INI- prefix');
+  assert.equal(regRes.sheetName, 'PREGUNTA_INICIAL');
+
+  const pregSheet = publicSs.getSheetByName('PREGUNTA_INICIAL');
+  assert.ok(pregSheet, 'PREGUNTA_INICIAL sheet must be created inside CONTROL DE PRODUCTOS');
+  const rows = pregSheet.getRange(1, 1, pregSheet.getLastRow(), 9).getValues();
+  assert.ok(rows.length >= 3, 'PREGUNTA_INICIAL must contain banner, headers, and registered row');
+  const savedRow = rows[rows.length - 1];
+  assert.equal(savedRow[2], 'redes_sociales');
+  assert.equal(savedRow[3], 'Redes sociales (Instagram, Facebook, TikTok, Pinterest)');
+  assert.equal(savedRow[6], 'kevin.reyna@grupoanipa.com');
+  assert.equal(savedRow[8], 'iPhone iOS 18');
 });
 
-test('CreataCrearCatalogoModule: mounts with live inventory items and renders all 4 templates (recuadro, lista, editorial, tabla)', () => {
+test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CREATA logo PDF intro pages + Page 4 start, select/deselect all photos, and catalogo-cliente.html shareable link', () => {
   const catSrc = readRepo('crear-catalogo-app.js');
+  const clientHtml = readRepo('catalogo-cliente.html');
+  assert.match(clientHtml, /Plus Jakarta Sans/, 'catalogo-cliente.html must use uniform Plus Jakarta Sans font');
+  assert.match(clientHtml, /--cc-fs:\s*11px;/, 'catalogo-cliente.html must enforce uniform 11px body/button scale');
+  assert.match(clientHtml, /Productos iguales/, 'catalogo-cliente.html must support requesting similar products');
 
-  function makeMiniElement(tag) {
-    const el = {
-      tagName: String(tag || 'div').toUpperCase(),
-      id: '',
-      className: '',
-      style: { cssText: '' },
-      textContent: '',
-      _innerHTML: '',
-      checked: true,
-      value: '',
-      attributes: {},
-      listeners: {},
-      children: [],
-      parentNode: null,
-      setAttribute(k, v) { this.attributes[k] = String(v); if (k === 'id') this.id = String(v); },
-      getAttribute(k) { return this.attributes[k] !== undefined ? this.attributes[k] : null; },
-      appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
-      removeChild(child) { this.children = this.children.filter(c => c !== child); },
-      addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
-      querySelector() { return null; },
-      querySelectorAll() { return []; }
-    };
-    Object.defineProperty(el, 'innerHTML', {
-      get() { return this._innerHTML; },
-      set(v) { this._innerHTML = String(v || ''); }
-    });
-    return el;
-  }
-
-  const headEl = makeMiniElement('head');
-  const bodyEl = makeMiniElement('body');
-  const rootEl = makeMiniElement('div');
-  const storage = new Map();
-
-  const sandbox = {
-    window: null,
-    document: {
-      head: headEl,
-      body: bodyEl,
-      getElementById(id) {
-        return headEl.children.find(c => c.id === id) || bodyEl.children.find(c => c.id === id) || null;
-      },
-      createElement: makeMiniElement
-    },
-    localStorage: {
-      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-      setItem: (k, v) => storage.set(k, String(v))
-    },
-    scrollTo: () => {},
-    setTimeout,
-    clearTimeout
-  };
-  sandbox.window = sandbox;
-  vm.runInNewContext(catSrc, sandbox);
-
-  const mod = sandbox.window.CreataCrearCatalogoModule;
-  assert.ok(mod && typeof mod.mount === 'function', 'CreataCrearCatalogoModule must register on window');
-
-  const sampleItems = [
-    {
-      sku: 'ARIA-MOD-01',
-      name: 'SALA MODULAR ARIA',
-      mainCategory: 'SALAS',
-      subCategory: 'SALAS MODULARES',
-      categoryLabel: 'SALAS MODULARES',
-      model: 'ARIA',
-      measures: '285 x 210 x 82 CM',
-      fabric: 'LINO ARENA',
-      fabricColor: 'BEIGE / ARENA',
-      wood: 'PINO ESTUFADO',
-      priceNum: 42724.03,
-      bodegaQty: 4,
-      pisoQty: 2,
-      lpptQty: 0,
-      qty: 6,
-      image: 'https://lh3.googleusercontent.com/d/fake_aria'
-    },
-    {
-      sku: 'MILANO-COM-06',
-      name: 'COMEDOR MILANO 6 SILLAS',
-      mainCategory: 'COMEDORES',
-      subCategory: 'MESAS',
-      categoryLabel: 'COMEDORES',
-      model: 'MILANO',
-      measures: '220 x 105 x 76 CM',
-      fabric: 'LINO CREMA',
-      fabricColor: 'NOGAL Y CREMA',
-      wood: 'MADERA NOGAL',
-      priceNum: 28450,
-      bodegaQty: 10,
-      pisoQty: 2,
-      lpptQty: 0,
-      qty: 12,
-      image: 'https://lh3.googleusercontent.com/d/fake_milano'
-    }
-  ];
-
-  let closed = false;
-  mod.mount(rootEl, {
-    getCatalogBuilderItems: () => sampleItems,
-    onClose: () => { closed = true; },
-    onBackStatePush: () => {}
-  });
-
-  assert.equal(mod.isMounted(), true);
-  assert.match(rootEl.innerHTML, /Busca por nombre o elige categoría y subcategoría/);
-  assert.match(rootEl.innerHTML, /1\. Recuadro \(3 columnas\)/);
-  assert.match(rootEl.innerHTML, /2\. Lista Ejecutiva \(Dossier\)/);
-  assert.match(rootEl.innerHTML, /3\. Lookbook Editorial/);
-  assert.match(rootEl.innerHTML, /4\. Tabla Comparativa/);
-  assert.match(rootEl.innerHTML, /SALA MODULAR ARIA/);
-
-  // Verify Step 2 actual rendered HTML across all 4 templates + cap3 quantity cap
   function makeInteractiveMiniDom() {
     const clickables = [];
     function mkEl(tag) {
@@ -248,12 +177,15 @@ test('CreataCrearCatalogoModule: mounts with live inventory items and renders al
         set(v) {
           this._innerHTML = String(v || '');
           clickables.length = 0;
-          const re = /data-ccat-action="([^"]+)"(?:\s+data-template-id="([^"]+)")?/g;
+          const tagRe = /<([a-z0-9]+)\b([^>]*data-ccat-action="[^"]+"[^>]*)>/gi;
           let m;
-          while ((m = re.exec(this._innerHTML)) !== null) {
-            const btn = mkEl('button');
-            btn.setAttribute('data-ccat-action', m[1]);
-            if (m[2]) btn.setAttribute('data-template-id', m[2]);
+          while ((m = tagRe.exec(this._innerHTML)) !== null) {
+            const btn = mkEl(m[1]);
+            const attrRe = /\b(data-[a-z0-9-]+)="([^"]*)"/gi;
+            let am;
+            while ((am = attrRe.exec(m[2])) !== null) {
+              btn.setAttribute(am[1], am[2]);
+            }
             clickables.push(btn);
           }
         }
@@ -263,44 +195,198 @@ test('CreataCrearCatalogoModule: mounts with live inventory items and renders al
     return { mkEl, clickables };
   }
 
-  const dom2 = makeInteractiveMiniDom();
-  const root2 = dom2.mkEl('div');
-  storage.set('creata_crear_catalogo_prefs_v1', JSON.stringify({
+  const dom = makeInteractiveMiniDom();
+  const headEl = dom.mkEl('head');
+  const bodyEl = dom.mkEl('body');
+  const rootEl = dom.mkEl('div');
+  const storage = new Map();
+
+  const fakeLogoB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const sandbox = {
+    window: null,
+    CREATA_LOGO_B64: fakeLogoB64,
+    location: { href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html', protocol: 'https:' },
+    document: {
+      head: headEl,
+      body: bodyEl,
+      getElementById(id) {
+        return headEl.children.find(c => c.id === id) || bodyEl.children.find(c => c.id === id) || null;
+      },
+      createElement: dom.mkEl
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v))
+    },
+    URL,
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    scrollTo: () => {},
+    setTimeout,
+    clearTimeout
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(catSrc, sandbox);
+
+  const mod = sandbox.window.CreataCrearCatalogoModule;
+  assert.ok(mod && typeof mod.mount === 'function', 'CreataCrearCatalogoModule must register on window');
+
+  const sampleItems = [
+    {
+      sku: 'ARIA-DER-01',
+      name: 'SALA MODULAR ARIA SALA DER MARFIL',
+      mainCategory: 'SALAS',
+      subCategory: 'SALAS MODULARES',
+      categoryLabel: 'SALAS MODULARES',
+      model: 'ARIA',
+      measures: '285 x 210 x 82 CM',
+      fabric: 'LINO MARFIL',
+      rawFabric: 'LINO MARFIL',
+      fabricColor: 'MARFIL',
+      rawFabricColor: 'MARFIL',
+      wood: 'PAROTA',
+      rawWood: 'PAROTA',
+      priceNum: 42724.03,
+      bodegaQty: 4,
+      pisoQty: 2,
+      lpptQty: 0,
+      qty: 6,
+      image: 'https://lh3.googleusercontent.com/d/fake_aria'
+    },
+    {
+      sku: 'MILANO-RED-02',
+      name: 'MESA REDONDA CRISTAL 4 PATAS SET DE 2',
+      mainCategory: 'COMEDORES',
+      subCategory: 'MESAS',
+      categoryLabel: 'COMEDORES',
+      model: 'MILANO',
+      measures: '150 x 150 x 76 CM',
+      fabric: 'TERCIOPELO ARENA',
+      rawFabric: 'TERCIOPELO ARENA',
+      fabricColor: 'ARENA',
+      rawFabricColor: 'ARENA',
+      wood: 'NOGAL',
+      rawWood: 'NOGAL',
+      priceNum: 28450,
+      bodegaQty: 10,
+      pisoQty: 2,
+      lpptQty: 0,
+      qty: 12,
+      image: 'https://lh3.googleusercontent.com/d/fake_milano'
+    }
+  ];
+
+  storage.set('creata_crear_catalogo_prefs_v2', JSON.stringify({
     templateId: 'recuadro',
-    qtyMode: 'cap3',
-    fields: { precio: true, tela: true, categoria: true, modelo: true, medidas: true, colorTela: true, madera: true, cantidad: true }
+    deliveryMode: 'pdf',
+    includeIntroLogoPages: true,
+    docName: 'Catálogo Residencial Cancún',
+    qtyMode: 'cap3'
   }));
-  mod.mount(root2, { getCatalogBuilderItems: () => sampleItems, onClose: () => { closed = true; }, onBackStatePush: () => {} });
 
-  const genBtn = dom2.clickables.find(b => b.getAttribute('data-ccat-action') === 'generate-catalog');
-  assert.ok(genBtn, 'Generate button must be wired');
+  let closed = false;
+  mod.mount(rootEl, {
+    getCatalogBuilderItems: () => sampleItems,
+    onClose: () => { closed = true; },
+    onBackStatePush: () => {}
+  });
+
+  // 1) Duplicate logo removed from topbar
+  const topbarMatch = rootEl.innerHTML.match(/<header class="ccat-topbar[\s\S]*?<\/header>/);
+  assert.ok(topbarMatch, 'Topbar must render');
+  assert.ok(!/CREATA MUEBLES|<img[^>]*logo/i.test(topbarMatch[0]), 'Topbar must NOT repeat the CREATA logo');
+
+  // 2) "Filtros básicos" with 4 searches
+  assert.match(rootEl.innerHTML, /Filtros básicos/);
+  assert.match(rootEl.innerHTML, /1\. Búsqueda general/);
+  assert.match(rootEl.innerHTML, /2\. Todas las telas/);
+  assert.match(rootEl.innerHTML, /3\. Acabados de maderas y tonos/);
+  assert.match(rootEl.innerHTML, /4\. Por stock y ubicación/);
+
+  // 3) "1. Búsqueda por categoría" + expanded categories
+  assert.match(rootEl.innerHTML, /1\. Búsqueda por categoría/);
+  assert.match(rootEl.innerHTML, /EXTERIOR Y DECORACIÓN/);
+  assert.match(rootEl.innerHTML, /TAPETES &amp; ALFOMBRAS/);
+
+  // 4) "2. Descripción" with mined traits (Redonda, Cristal, 4 Patas, Set de 2, Sala Der, Marfil)
+  assert.match(rootEl.innerHTML, /2\. Descripción/);
+  assert.match(rootEl.innerHTML, /Redonda \/ Circular/);
+  assert.match(rootEl.innerHTML, /Cristal \/ Vidrio/);
+  assert.match(rootEl.innerHTML, /4 Patas/);
+  assert.match(rootEl.innerHTML, /Set de 2/);
+  assert.match(rootEl.innerHTML, /Sala Der \/ Derecha/);
+  assert.match(rootEl.innerHTML, /Marfil \/ Ivory/);
+
+  // 5) "3. Configuración del catálogo" + 4 templates with visual reference images
+  assert.match(rootEl.innerHTML, /3\. Configuración del catálogo/);
+  assert.match(rootEl.innerHTML, /¿Cómo quieres que se llame el documento\?/);
+  assert.match(rootEl.innerHTML, /1\. Recuadro \(3 columnas\)/);
+  assert.match(rootEl.innerHTML, /2\. Lista Ejecutiva \(Dossier\)/);
+  assert.match(rootEl.innerHTML, /3\. Lookbook Editorial/);
+  assert.match(rootEl.innerHTML, /4\. Tabla Comparativa/);
+  assert.match(rootEl.innerHTML, /ccat-tpl-ref-stage/, 'Each template must display a visual reference preview');
+
+  // 6) Section 4: Deselect all / Select all photos buttons work
+  const excludeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'exclude-all');
+  assert.ok(excludeAllBtn, 'Deselect all photos button must exist');
+  excludeAllBtn.listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 0, 'exclude-all must deselect all matching photos');
+
+  const includeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all');
+  assert.ok(includeAllBtn, 'Select all photos button must exist');
+  includeAllBtn.listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 2, 'include-all must re-select all matching photos');
+
+  // 7) Generate Catalog -> Step 2 (PDF mode renders 3 initial CREATA logo sheets + starts catalog on Hoja 4)
+  const genBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2');
+  assert.ok(genBtn, 'Bottom Generar Catálogo button must exist');
   genBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshotForTest().step, 'generated');
-  assert.match(root2.innerHTML, /ccat-tpl-recuadro-grid/, 'Template 1 (Recuadro) must render');
-  assert.match(root2.innerHTML, /3 PZAS/, 'cap3 quantity cap must cap 6 pieces to 3 PZAS');
+  assert.equal(mod.getStateSnapshot().step, 'generated');
+  assert.match(rootEl.innerHTML, /data-intro-page="1"/, 'PDF preview must render Hoja 1');
+  assert.match(rootEl.innerHTML, /data-intro-page="2"/, 'PDF preview must render Hoja 2');
+  assert.match(rootEl.innerHTML, /data-intro-page="3"/, 'PDF preview must render Hoja 3');
+  assert.match(rootEl.innerHTML, /Hoja 4 · Inicio del Catálogo/, 'Catalog products must start on Hoja 4');
+  assert.match(rootEl.innerHTML, /3 PZAS/, 'cap3 quantity cap must cap 6 pieces to 3 PZAS');
 
+  const pdfDoc = mod.buildPrintablePdfHtml();
+  assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 3, 'Printable PDF must output 3 intro logo sheets before Hoja 4');
+  assert.ok(pdfDoc.includes(fakeLogoB64), 'Printable PDF intro sheets must embed official CREATA logo');
+  assert.match(pdfDoc, /Hoja 4 · 2 productos/);
+
+  // Switch across all 4 templates in Step 2
   for (const [tplId, expectedMarker] of [
-    ['lista', 'ccat-dossier-card'],
-    ['editorial', 'ccat-editorial-card'],
-    ['tabla', 'ccat-table'],
-    ['recuadro', 'ccat-tpl-recuadro-grid']
+    ['lista', 'ccat-dossier-row'],
+    ['editorial', 'ccat-editorial-row'],
+    ['tabla', 'ccat-comp-table'],
+    ['recuadro', 'ccat-grid-recuadro']
   ]) {
-    const swBtn = dom2.clickables.find(
-      b => b.getAttribute('data-ccat-action') === 'switch-step2-template' && b.getAttribute('data-template-id') === tplId
+    const swBtn = dom.clickables.find(
+      b => b.getAttribute('data-ccat-action') === 'set-template-step2' && b.getAttribute('data-tpl') === tplId
     );
     assert.ok(swBtn, `Step 2 live template switcher must include ${tplId}`);
     swBtn.listeners.click[0]();
-    assert.equal(mod.getStateSnapshotForTest().templateId, tplId);
-    assert.ok(root2.innerHTML.includes(expectedMarker), `Switching to ${tplId} must render ${expectedMarker}`);
+    assert.equal(mod.getStateSnapshot().templateId, tplId);
+    assert.ok(rootEl.innerHTML.includes(expectedMarker), `Switching to ${tplId} must render ${expectedMarker}`);
   }
 
-  // First back unwinds Step 2 -> Step 1, second back closes module
+  // Verify shareable Link URL points to catalogo-cliente.html#c=... and decodes back cleanly
+  const shareUrl = mod.buildShareUrl();
+  assert.match(shareUrl, /catalogo-cliente\.html#c=/);
+  const encodedPart = shareUrl.split('#c=')[1];
+  const b64 = encodedPart.replace(/-/g, '+').replace(/_/g, '/');
+  const decodedPayload = JSON.parse(decodeURIComponent(
+    Buffer.from(b64, 'base64').toString('binary').split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+  ));
+  assert.equal(decodedPayload.dn, 'Catálogo Residencial Cancún');
+  assert.deepEqual(decodedPayload.s, ['MILANO-RED-02', 'ARIA-DER-01']);
+
+  // Back navigation unwinds Step 2 -> Step 1 -> Close
   const backStep2 = mod.handleBackAction();
   assert.equal(backStep2.handled, true);
-  assert.equal(mod.getStateSnapshotForTest().step, 'questions');
+  assert.equal(mod.getStateSnapshot().step, 'questions');
 
-  const backRes = mod.handleBackAction();
-  assert.equal(backRes.handled, true);
+  const backRoot = mod.handleBackAction();
+  assert.equal(backRoot.handled, true);
   assert.equal(closed, true);
   mod.unmount();
   assert.equal(mod.isMounted(), false);

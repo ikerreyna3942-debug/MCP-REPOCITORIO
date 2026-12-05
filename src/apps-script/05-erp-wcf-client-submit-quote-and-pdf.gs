@@ -2937,6 +2937,8 @@ function organizarCuentasYDescuentosEnHojas(opts) {
     'HISTORIAL': true,
     'DEMANDA_SIN_STOCK': true,
     'SUGERENCIAS_DE_COMPRA': true,
+    'PREGUNTA_INICIAL': true,
+    'RESGUARDO_HISTORIAL': true,
     'FOTOS NUEVAS CARGADO': true,
     'FOTOS NUEVAS': true,
     '_CREATA_CONFIG': true

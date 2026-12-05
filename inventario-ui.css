@@ -4995,3 +4995,138 @@ select,
     }
 }
 
+/* =========================================================
+   PREGUNTA INICIAL CREATA (COMPUTADORA 2 COLS · CELULAR 1 COL)
+   ========================================================= */
+.inv-initq-modal-card {
+    max-width: 760px;
+    width: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #FFFFFF;
+}
+
+.inv-initq-top-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px 4px;
+}
+
+.inv-initq-brand-head {
+    text-align: center;
+    padding: 4px 16px 10px;
+}
+
+.inv-initq-logo {
+    display: block;
+    height: 36px;
+    width: auto;
+    max-width: 180px;
+    margin: 0 auto 8px;
+    object-fit: contain;
+}
+
+.inv-initq-title {
+    margin: 0 0 3px;
+    font-size: var(--inv-ui-title-font);
+    font-weight: 800;
+    color: #252C32;
+    letter-spacing: 0.01em;
+}
+
+.inv-initq-subtitle {
+    margin: 0;
+    font-size: var(--inv-ui-font);
+    font-weight: 600;
+    color: #6F6860;
+}
+
+.inv-initq-options-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+@media (min-width: 680px) {
+    .inv-initq-options-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px 10px;
+    }
+}
+
+.inv-initq-option-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1.5px solid #E6E1D8;
+    border-radius: 10px;
+    background: #FFFFFF;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inv-initq-option-card:hover {
+    border-color: #C8BBA6;
+    background: #FAF8F4;
+}
+
+.inv-initq-option-card.is-selected {
+    border-color: #252C32;
+    background: #F8F6F2;
+    box-shadow: 0 1px 4px rgba(37, 44, 50, 0.08);
+}
+
+.inv-initq-option-card input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.inv-initq-radio-ring {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1.8px solid #BEB6AA;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: #FFFFFF;
+    transition: border-color 0.15s ease;
+}
+
+.inv-initq-radio-ring::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #252C32;
+    transform: scale(0);
+    transition: transform 0.15s ease;
+}
+
+.inv-initq-option-card.is-selected .inv-initq-radio-ring {
+    border-color: #252C32;
+}
+
+.inv-initq-option-card.is-selected .inv-initq-radio-ring::after {
+    transform: scale(1);
+}
+
+.inv-initq-option-label {
+    font-size: var(--inv-ui-font);
+    font-weight: 600;
+    line-height: 1.35;
+    color: #252C32;
+}
+
+.inv-initq-option-card.is-selected .inv-initq-option-label {
+    font-weight: 800;
+    color: #1A1816;
+}
+
+

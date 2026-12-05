@@ -345,3 +345,136 @@ function handleInvRegisterPurchaseSuggestion_(body) {
     try { lock.releaseLock(); } catch (eRel) {}
   }
 }
+
+// ============================================================================
+// REGISTRO DE PREGUNTA INICIAL (PREGUNTA_INICIAL — ¿CÓMO TE ENTERASTE DE CREATA?)
+// ============================================================================
+const TAB_PREGUNTA_INICIAL_ = 'PREGUNTA_INICIAL';
+
+function ensurePreguntaInicialSheet_(ss) {
+  const book = ss || getSpreadsheet_();
+  let sh = book.getSheetByName(TAB_PREGUNTA_INICIAL_);
+  if (!sh) {
+    sh = book.insertSheet(TAB_PREGUNTA_INICIAL_);
+  }
+  const headers = [
+    'FECHA_HORA',
+    'ID_REGISTRO',
+    'OPCION_CLAVE',
+    'COMO_SE_ENTERO',
+    'TIENDA_SUCURSAL',
+    'ASESOR_USUARIO',
+    'CORREO_ASESOR',
+    'PUESTO_ROL',
+    'DISPOSITIVO'
+  ];
+  if (sh.getMaxColumns && sh.getMaxColumns() < headers.length && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
+  }
+  if (sh.getLastRow() < 2) {
+    sh.getRange(1, 1, 1, headers.length).setValues([[
+      'CREATA MUEBLES · REGISTRO DE PREGUNTA INICIAL (¿CÓMO TE ENTERASTE DE CREATA?)',
+      '', '', '', '', '', '', '', ''
+    ]]);
+    sh.getRange(2, 1, 1, headers.length).setValues([headers]);
+    try {
+      sh.getRange(1, 1, 1, headers.length).merge().setFontWeight('bold').setBackground('#252C32').setFontColor('#FFFFFF');
+      sh.getRange(2, 1, 1, headers.length).setFontWeight('bold').setBackground('#A38251').setFontColor('#FFFFFF').setHorizontalAlignment('center');
+      sh.setFrozenRows(2);
+    } catch (eFmt) {}
+  }
+  return sh;
+}
+
+function handleInvRegisterInitialQuestion_(body) {
+  const b = body || {};
+  const ss = getSpreadsheet_();
+  const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+  const auth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+  if (!auth || !auth.ok || !auth.advisor) {
+    return {
+      ok: false,
+      authRequired: true,
+      error: (auth && auth.error) || 'Sesión no válida.'
+    };
+  }
+  const advisor = auth.advisor;
+
+  const optionKey = sanitizeOverrideTextCell_(String(b.optionKey || b.opcionClave || '').trim(), 80);
+  const optionLabel = sanitizeOverrideTextCell_(String(b.optionLabel || b.comoSeEntero || '').trim(), 240);
+  const deviceLabel = sanitizeOverrideTextCell_(String(b.deviceLabel || b.deviceType || b.dispositivo || 'Web / App').trim(), 80);
+
+  if (!optionKey && !optionLabel) {
+    return { ok: false, error: 'Selecciona cómo te enteraste de CREATA.' };
+  }
+
+  const storeRaw = resolveAuthorizedUserStoreForLog_(advisor, auth.userMatches, b.erpStore || b.sucursal);
+  const storeSafe = sanitizeOverrideTextCell_(storeRaw || 'SIN ASIGNAR', 80);
+  const advisorNameSafe = sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario').trim(), 100);
+  const advisorRoleRaw = advisor.isGuest
+    ? (String(advisor.puesto || '').trim() || 'INVITADO')
+    : (String(advisor.puesto || advisor.rol || (advisor.isAdmin ? 'ADMINISTRADOR' : 'ASESOR')).trim());
+  const advisorRoleSafe = sanitizeOverrideTextCell_(advisorRoleRaw || 'ASESOR', 80);
+  const advisorEmailSafe = sanitizeOverrideTextCell_(String(advisor.correo || '').trim().toLowerCase(), 120);
+
+  const nowStr = formatCancunNow_();
+  const nowDt = new Date();
+  const stamp = Utilities.formatDate(nowDt, 'America/Cancun', 'yyyyMMdd');
+  const randSuffix = String(Math.floor(1000 + Math.random() * 9000));
+  const recordId = 'INI-' + stamp + '-' + randSuffix;
+
+  const lockState = acquireScriptLockSafe_(15000);
+  if (!lockState.ok) {
+    return {
+      ok: false,
+      retryable: true,
+      error: 'Servidor ocupado; intenta continuar en unos segundos.'
+    };
+  }
+  const lock = lockState.lock;
+  try {
+    const sh = ensurePreguntaInicialSheet_(ss);
+    const nextRow = Math.max(3, sh.getLastRow() + 1);
+    if (sh.getMaxRows && sh.getMaxRows() < nextRow && typeof sh.insertRowAfter === 'function') {
+      sh.insertRowAfter(sh.getMaxRows());
+    }
+    const rowValues = [[
+      nowStr,
+      recordId,
+      escapeSheetPlainText_(optionKey || optionLabel),
+      escapeSheetPlainText_(optionLabel || optionKey),
+      escapeSheetPlainText_(storeSafe),
+      escapeSheetPlainText_(advisorNameSafe),
+      escapeSheetPlainText_(advisorEmailSafe),
+      escapeSheetPlainText_(advisorRoleSafe),
+      escapeSheetPlainText_(deviceLabel)
+    ]];
+    sh.getRange(nextRow, 1, 1, 9).setValues(rowValues);
+    SpreadsheetApp.flush();
+
+    try {
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Pregunta Inicial',
+        evento: 'PREGUNTA INICIAL',
+        estado: '✅ REGISTRADO',
+        usuario: advisorNameSafe + (advisorEmailSafe ? (' (' + advisorEmailSafe + ')') : ''),
+        sucursal: storeSafe,
+        referencia: recordId,
+        detalle: (optionLabel || optionKey).replace(/^'/, ''),
+        analisis: 'Registrado en ' + TAB_PREGUNTA_INICIAL_ + ' (' + recordId + ').'
+      });
+    } catch (eHist) {}
+
+    return {
+      ok: true,
+      recordId: recordId,
+      tabName: TAB_PREGUNTA_INICIAL_,
+      sheetName: TAB_PREGUNTA_INICIAL_,
+      rowNum: nextRow
+    };
+  } finally {
+    try { lock.releaseLock(); } catch (eRel) {}
+  }
+}
+

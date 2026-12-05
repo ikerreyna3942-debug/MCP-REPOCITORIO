@@ -288,6 +288,19 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar sugerencia de compra.' });
       }
     }
+    if (action === 'inv_register_initial_question' && typeof handleInvRegisterInitialQuestion_ === 'function') {
+      var gateInitQ = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: false, rateBucket: 'post_init_q', maxHits: 40, windowSec: 60 });
+      if (!gateInitQ.ok) {
+        if (gateInitQ.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleInvRegisterInitialQuestion_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar pregunta inicial.' });
+      }
+    }
     if (action === 'hist_archive_and_analyze_kevin' && typeof handleHistArchiveAndAnalyzeKevin_ === 'function') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_kevin_arch', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {

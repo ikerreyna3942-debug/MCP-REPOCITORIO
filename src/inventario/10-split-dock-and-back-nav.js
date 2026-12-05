@@ -149,6 +149,13 @@
                     undo: function () { window.closePurchaseSuggestionModal(); },
                     escapeAllowed: true
                 },
+                // Priority 2a-ter: Initial Question Modal (z-index: 94)
+                {
+                    id: 'initial_question_modal',
+                    isActive: function () { return isModalOpenById('initialQuestionModal'); },
+                    undo: function () { window.closeInitialQuestionModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 2b: Settings Modal (z-index: 86)
                 {
                     id: 'settings_modal',

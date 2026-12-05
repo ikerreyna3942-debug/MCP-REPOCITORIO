@@ -38,6 +38,7 @@
             if (isMandatoryAuthGateActive()) { ev.__creataEscapeHandled = true; return; }
             if (isModalOpenById('scanModal')) { ev.__creataEscapeHandled = true; window.closeBarcodeScanner(); return; }
             if (isModalOpenById('priceCalculatorModal')) { ev.__creataEscapeHandled = true; window.closePriceCalculatorModal(); return; }
+            if (isModalOpenById('initialQuestionModal')) { ev.__creataEscapeHandled = true; window.closeInitialQuestionModal(); return; }
             if (isModalOpenById('installAppModal')) { ev.__creataEscapeHandled = true; window.closeInstallAppModal(); return; }
             if (isOptionalAuthModalActive()) {
                 ev.__creataEscapeHandled = true;
@@ -1988,6 +1989,9 @@
         }
         if (inp) _invPrevSearchNonEmpty = Boolean(cleanStr(inp.value));
         initInventarioBackNav();
+        if (bootAuthReady && !bootModuleIntent && !bootRestoredModule && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+            window.maybeTriggerStartupInitialQuestion();
+        }
 
         const loadMoreSentinel = document.getElementById('invLoadMoreWrap');
         if (loadMoreSentinel && typeof IntersectionObserver !== 'undefined') {

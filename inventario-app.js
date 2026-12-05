@@ -8736,7 +8736,8 @@
         { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos', label: 'Gestionar SKUs' },
         { colIndex: 18, header: 'VER_SUBIR_FOTO',         key: 'subirFoto',        label: 'Subir foto' },
         { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda',    label: 'Cambiar tienda' },
-        { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo',    label: 'Crear catálogo' }
+        { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo',    label: 'Crear catálogo' },
+        { colIndex: 27, header: 'VER_PREGUNTA_INICIAL',   key: 'preguntaInicial',  label: 'Pregunta inicial' }
     ];
 
     function defaultAdminPermissionsForEmailClient(emailRaw) {
@@ -8752,7 +8753,8 @@
             gestionProductos: isOwnerKevin,
             subirFoto: true,
             cambiarTienda: true,
-            crearCatalogo: isOwnerKevin
+            crearCatalogo: isOwnerKevin,
+            preguntaInicial: isOwnerKevin
         };
     }
 
@@ -8943,6 +8945,20 @@
         }
         return false;
     }
+
+    function canSeePreguntaInicial() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;
+        if (typeof isGuestSession === 'function' && isGuestSession()) return false;
+        if (isKevinAdvisorPreviewActive()) return false;
+        if (isEffectiveAdminSession()) {
+            return hasAdminPerm('preguntaInicial');
+        }
+        if (activeAdvisorSession.userPermissions && typeof activeAdvisorSession.userPermissions.preguntaInicial === 'boolean') {
+            return activeAdvisorSession.userPermissions.preguntaInicial === true;
+        }
+        return false;
+    }
+    window.canSeePreguntaInicial = canSeePreguntaInicial;
     window.canAccessCrearCatalogo = canAccessCrearCatalogo;
 
     function canManageProductPhotos() {
@@ -11713,16 +11729,31 @@
                         mainCategory: cleanStr(it._main || 'COMPLEMENTOS'),
                         subCategory: cleanStr(it._cat || it.tp || 'MUEBLES'),
                         categoryLabel: cleanStr(it._cat || it._main || it.tp || 'MUEBLES'),
+                        rawType: cleanStr(it.tp || ''),
                         model: cleanStr(it.mo || it._grpMo || '—'),
+                        variantLabel: cleanStr(it.vr || ''),
                         measures: cleanStr(it.m || 'Por confirmar'),
                         fabric: cleanStr(it.tl || it.mt || 'ESTÁNDAR'),
+                        rawFabric: cleanStr(it.tl || ''),
                         fabricColor: cleanStr(it.ct || it.cm || 'NATURAL'),
+                        rawFabricColor: cleanStr(it.ct || ''),
                         wood: cleanStr(it.md || it.cm || it.mt || 'ESTÁNDAR'),
+                        rawWood: cleanStr(it.md || ''),
+                        woodColor: cleanStr(it.cm || ''),
+                        materials: cleanStr(it.mt || ''),
                         priceNum: parsePriceNum(it.pr) || 0,
                         priceFormatted: cleanStr(it.pr),
                         bodegaQty: bodegaQty,
                         pisoQty: pisoQty,
                         lpptQty: lpptQty,
+                        cedisBod: cedisBod,
+                        cedisPis: cedisPis,
+                        cedisQty: cedisBod + cedisPis,
+                        casaQty: casaBod + casaPis,
+                        ptcQty: ptcBod + ptcPis,
+                        colQty: colBod + colPis,
+                        plaQty: plaBod + plaPis,
+                        outQty: outBod + outPis,
                         qty: totalQty,
                         stockChips: chips,
                         image: imgUrl,
@@ -12030,6 +12061,15 @@
         return intent;
     }
 
+    window.openInAppHistorialUsers = function () {
+        if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
+        if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
+        window.openInAppHistorial();
+        if (window.CreataHistorialModule && typeof window.CreataHistorialModule.selectTab === 'function') {
+            window.CreataHistorialModule.selectTab('users');
+        }
+    };
+
     function applyPostAuthRestoreFlow() {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
         const intent = pendingPostAuthModuleIntent || readAndConsumeOpenModuleIntent();
@@ -12042,8 +12082,16 @@
             window.openInAppHistorial();
             return;
         }
+        if (intent === 'crear_catalogo' && !isGuestSession()) {
+            window.handleCreateCatalogFabClick();
+            return;
+        }
+        let restoredMod = '';
         if (typeof restoreInvWorkspaceCheckpoint === 'function') {
-            restoreInvWorkspaceCheckpoint();
+            restoredMod = restoreInvWorkspaceCheckpoint() || '';
+        }
+        if (!restoredMod && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+            window.maybeTriggerStartupInitialQuestion();
         }
     }
 
@@ -12726,6 +12774,7 @@
         const fabCalculatorBtn = document.getElementById('fabCalculatorBtn');
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
+        const fabInitialQuestionBtn = document.getElementById('fabInitialQuestionBtn');
         const fabUploadPhotoBtn = document.getElementById('fabUploadPhotoBtn');
         const fabFotosAppBtn = document.getElementById('fabFotosAppBtn');
         const fabSettingsBtn = document.getElementById('fabSettingsBtn');
@@ -12748,6 +12797,7 @@
         const canSeeCotizador = !guestMode && (effectiveAdmin ? hasAdminPerm('cotizador') : (!nonAdminUserPerms || nonAdminUserPerms.cotizador !== false));
         const canSeeSeguimiento = !guestMode && (effectiveAdmin ? hasAdminPerm('seguimiento') : (!nonAdminUserPerms || nonAdminUserPerms.seguimiento !== false));
         const canOpenCrearCatalogo = canAccessCrearCatalogo();
+        const canOpenPreguntaInicial = canSeePreguntaInicial();
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
 
         if (headerHistBtn) {
@@ -12761,6 +12811,9 @@
         }
         if (!canOpenCrearCatalogo && activeInAppModule === 'crear_catalogo' && typeof window.closeInAppModules === 'function') {
             window.closeInAppModules();
+        }
+        if (!canOpenPreguntaInicial && typeof window.closeInitialQuestionModal === 'function') {
+            window.closeInitialQuestionModal();
         }
 
         if (fabRoot) {
@@ -12777,6 +12830,7 @@
         }
         if (fabSeguimientoBtn) fabSeguimientoBtn.classList.toggle('hidden', !canSeeSeguimiento);
         if (fabPurchaseSuggestionBtn) fabPurchaseSuggestionBtn.classList.toggle('hidden', !isAuthed);
+        if (fabInitialQuestionBtn) fabInitialQuestionBtn.classList.toggle('hidden', !canOpenPreguntaInicial);
         if (fabUploadPhotoBtn) fabUploadPhotoBtn.classList.toggle('hidden', !canUploadDrivePhotos);
         if (fabFotosAppBtn) fabFotosAppBtn.classList.toggle('hidden', !isOwnerFotos);
         if (fabSettingsBtn) fabSettingsBtn.classList.toggle('hidden', !isAuthed || guestMode);
@@ -13530,6 +13584,8 @@
         if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
         if (typeof window.closeOutOfStockRequestModal === 'function') window.closeOutOfStockRequestModal();
         if (typeof window.closePurchaseSuggestionModal === 'function') window.closePurchaseSuggestionModal();
+        if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
+        if (typeof window.resetStartupInitialQuestionFlag === 'function') window.resetStartupInitialQuestionFlag();
         if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
         if (typeof window.clearPriceCalculator === 'function') window.clearPriceCalculator(true);
         try {
@@ -13549,6 +13605,7 @@
             localStorage.removeItem(QUOTE_META_STORAGE_ALT);
             localStorage.removeItem(INV_OOS_LOCAL_BACKUP_KEY);
             localStorage.removeItem(INV_PURCHASE_SUG_LOCAL_BACKUP_KEY);
+            localStorage.removeItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY);
             localStorage.removeItem('creata_seg_closures_v1');
             localStorage.removeItem('creata_seg_phones_v1');
             localStorage.removeItem('creata_seg_contacted_v1');
@@ -17821,6 +17878,7 @@
             if (isMandatoryAuthGateActive()) { ev.__creataEscapeHandled = true; return; }
             if (isModalOpenById('scanModal')) { ev.__creataEscapeHandled = true; window.closeBarcodeScanner(); return; }
             if (isModalOpenById('priceCalculatorModal')) { ev.__creataEscapeHandled = true; window.closePriceCalculatorModal(); return; }
+            if (isModalOpenById('initialQuestionModal')) { ev.__creataEscapeHandled = true; window.closeInitialQuestionModal(); return; }
             if (isModalOpenById('installAppModal')) { ev.__creataEscapeHandled = true; window.closeInstallAppModal(); return; }
             if (isOptionalAuthModalActive()) {
                 ev.__creataEscapeHandled = true;
@@ -19771,6 +19829,9 @@
         }
         if (inp) _invPrevSearchNonEmpty = Boolean(cleanStr(inp.value));
         initInventarioBackNav();
+        if (bootAuthReady && !bootModuleIntent && !bootRestoredModule && typeof window.maybeTriggerStartupInitialQuestion === 'function') {
+            window.maybeTriggerStartupInitialQuestion();
+        }
 
         const loadMoreSentinel = document.getElementById('invLoadMoreWrap');
         if (loadMoreSentinel && typeof IntersectionObserver !== 'undefined') {
@@ -20496,6 +20557,13 @@
                     id: 'purchase_suggestion_modal',
                     isActive: function () { return isModalOpenById('purchaseSuggestionModal'); },
                     undo: function () { window.closePurchaseSuggestionModal(); },
+                    escapeAllowed: true
+                },
+                // Priority 2a-ter: Initial Question Modal (z-index: 94)
+                {
+                    id: 'initial_question_modal',
+                    isActive: function () { return isModalOpenById('initialQuestionModal'); },
+                    undo: function () { window.closeInitialQuestionModal(); },
                     escapeAllowed: true
                 },
                 // Priority 2b: Settings Modal (z-index: 86)
@@ -21557,6 +21625,10 @@
                 }).join('');
                 if (chipsEl) chipsEl.innerHTML = chipsHtml;
                 if (countBadgeEl) countBadgeEl.textContent = activeCount + '/' + ADMIN_PERM_COLUMNS_CLIENT.length + ' activos';
+                const cfgUsersBtn = document.getElementById('btnSettingsConfigureUsersPerms');
+                if (cfgUsersBtn) {
+                    cfgUsersBtn.classList.toggle('hidden', !(isRealKevinOwner() && !kevinAdvisor && hasAdminPerm('historial')));
+                }
             }
         }
 
@@ -22958,6 +23030,211 @@
             if (btnEl) {
                 btnEl.disabled = false;
                 btnEl.textContent = 'Enviar sugerencia';
+            }
+        }
+    };
+
+    // ========================================================================
+    // PREGUNTA INICIAL AL ABRIR LA APP (HOJA "PREGUNTA_INICIAL" · PERMISO VER_PREGUNTA_INICIAL)
+    // ========================================================================
+    const INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY = 'creata_inv_initial_question_backup_v1';
+    const INITIAL_QUESTION_OPTIONS = [
+        { key: 'redes_sociales', label: 'Redes sociales (Instagram, Facebook, TikTok, Pinterest)' },
+        { key: 'publicidad_internet', label: 'Publicidad en internet (Google, anuncios, IA)' },
+        { key: 'recomendacion_amigo', label: 'Recomendación de un amigo o familiar' },
+        { key: 'recomendacion_profesional', label: 'Recomendación de arquitecto, diseñador o interiorista' },
+        { key: 'publicidad_tradicional', label: 'Publicidad tradicional (espectaculares, radio, revistas)' },
+        { key: 'eventos_exposiciones', label: 'Eventos o exposiciones' },
+        { key: 'whatsapp_correo', label: 'WhatsApp o correo electrónico' },
+        { key: 'showroom_proyectos', label: 'Showroom, Proyectos de interiorismo, hotelería o Airbnb.' },
+        { key: 'pase_frente_tienda', label: 'Pasé frente a la tienda' },
+        { key: 'ya_era_cliente', label: 'Ya era cliente de CREATA' }
+    ];
+    let initialQuestionInFlight = false;
+    let initialQuestionSelectedKey = '';
+    let initialQuestionShownThisBoot = false;
+
+    function saveInitialQuestionLocalBackup(entry) {
+        try {
+            const safeEntry = Object.assign({}, entry || {});
+            delete safeEntry.authToken;
+            delete safeEntry.accessKey;
+            const raw = localStorage.getItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY);
+            const arr = raw ? (JSON.parse(raw) || []) : [];
+            if (Array.isArray(arr)) {
+                arr.unshift(safeEntry);
+                localStorage.setItem(INV_INITIAL_QUESTION_LOCAL_BACKUP_KEY, JSON.stringify(arr.slice(0, 80)));
+            }
+        } catch (e) {}
+    }
+
+    function syncInitialQuestionOptionUi(keyVal) {
+        const cleanKey = cleanStr(keyVal);
+        const found = INITIAL_QUESTION_OPTIONS.find(function (o) { return o.key === cleanKey; });
+        initialQuestionSelectedKey = found ? found.key : '';
+        for (let i = 0; i < INITIAL_QUESTION_OPTIONS.length; i++) {
+            const opt = INITIAL_QUESTION_OPTIONS[i];
+            const cardEl = document.getElementById('initQCard_' + opt.key);
+            const radioEl = document.getElementById('initQRadio_' + opt.key);
+            const isSel = initialQuestionSelectedKey === opt.key;
+            if (cardEl) cardEl.classList.toggle('is-selected', isSel);
+            if (radioEl) radioEl.checked = isSel;
+        }
+        const submitBtn = document.getElementById('btnInitialQuestionSubmit');
+        if (submitBtn && !initialQuestionInFlight) {
+            submitBtn.disabled = !initialQuestionSelectedKey;
+        }
+    }
+
+    window.selectInitialQuestionOption = function (keyVal) {
+        syncInitialQuestionOptionUi(keyVal);
+    };
+
+    window.openInitialQuestionModal = function (opts) {
+        const o = opts || {};
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;
+        if (!canSeePreguntaInicial()) return false;
+        const modal = document.getElementById('initialQuestionModal');
+        if (!modal) return false;
+
+        const logoImg = document.getElementById('initialQuestionLogoImg');
+        if (logoImg && window.CREATA_LOGO_B64 && !logoImg.getAttribute('src')) {
+            logoImg.setAttribute('src', window.CREATA_LOGO_B64);
+        }
+
+        const permsBtn = document.getElementById('btnInitialQuestionManagePerms');
+        if (permsBtn) {
+            permsBtn.classList.toggle('hidden', !(isRealKevinOwner() && !isKevinAdvisorPreviewActive() && hasAdminPerm('historial')));
+        }
+
+        syncInitialQuestionOptionUi('');
+        const submitBtn = document.getElementById('btnInitialQuestionSubmit');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Continuar';
+        }
+        setSettingsStatusBox('initialQuestionStatus', '', 'ok');
+
+        modal.classList.add('open');
+        if (!o.silentBackNav) {
+            notifyInvBackStatePush('initial_question_modal');
+        }
+        return true;
+    };
+
+    window.closeInitialQuestionModal = function () {
+        const modal = document.getElementById('initialQuestionModal');
+        if (modal) modal.classList.remove('open');
+    };
+
+    window.resetStartupInitialQuestionFlag = function () {
+        initialQuestionShownThisBoot = false;
+    };
+
+    window.maybeTriggerStartupInitialQuestion = function () {
+        if (initialQuestionShownThisBoot) return false;
+        if (window.__CREATA_SKIP_STARTUP_QUESTION__ === true) return false;
+        if (!window.CREATA_LOGO_B64 && window.__CREATA_ENABLE_STARTUP_QUESTION__ !== true) return false;
+        try {
+            const sp = new URLSearchParams((window.location && window.location.search) || '');
+            if (sp.get('embed') === '1') return false;
+            if (typeof window !== 'undefined' && window.parent && window.parent !== window) return false;
+        } catch (e) {}
+        if (activeInAppModule && activeInAppModule !== 'home') return false;
+        if (!canSeePreguntaInicial()) return false;
+        const opened = window.openInitialQuestionModal({ isStartup: true });
+        if (opened) {
+            initialQuestionShownThisBoot = true;
+        }
+        return opened;
+    };
+
+    window.submitInitialQuestion = async function (ev) {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (initialQuestionInFlight || !activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
+
+        let chosenKey = initialQuestionSelectedKey;
+        if (!chosenKey) {
+            for (let i = 0; i < INITIAL_QUESTION_OPTIONS.length; i++) {
+                const rEl = document.getElementById('initQRadio_' + INITIAL_QUESTION_OPTIONS[i].key);
+                if (rEl && rEl.checked) {
+                    chosenKey = INITIAL_QUESTION_OPTIONS[i].key;
+                    break;
+                }
+            }
+        }
+        const chosenObj = INITIAL_QUESTION_OPTIONS.find(function (o) { return o.key === chosenKey; });
+        if (!chosenObj) {
+            setSettingsStatusBox('initialQuestionStatus', 'Selecciona una opción para continuar.', 'err');
+            return;
+        }
+
+        const activeStore = isKevinAdvisorPreviewActive()
+            ? getKevinAdvisorPreviewStore()
+            : cleanStr(activeAdvisorSession.erpStore || activeAdvisorSession.branchLabel || activeAdvisorSession.sheetTab || 'SIN ASIGNAR');
+        const resolvedToken = recoverStoredInvAuthToken(activeAdvisorSession);
+        if (resolvedToken && !activeAdvisorSession.authToken) {
+            activeAdvisorSession.authToken = resolvedToken;
+        }
+        const devLabel = (typeof getClientDeviceLabel === 'function') ? getClientDeviceLabel() : 'Navegador';
+        const payload = {
+            authToken: resolvedToken || '',
+            advisorEmail: cleanStr(activeAdvisorSession.correo),
+            sheetTab: cleanStr(activeAdvisorSession.sheetTab),
+            erpStore: activeStore,
+            optionKey: chosenObj.key,
+            optionLabel: chosenObj.label,
+            deviceLabel: devLabel
+        };
+
+        initialQuestionInFlight = true;
+        const btnEl = document.getElementById('btnInitialQuestionSubmit');
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = 'Guardando...';
+        }
+        setSettingsStatusBox('initialQuestionStatus', 'Registrando respuesta...', 'warn');
+
+        try {
+            const res = await callInvWebAppPost('inv_register_initial_question', payload, 15000, true);
+            if (res && res.ok) {
+                const recId = cleanStr(res.recordId || '');
+                saveInitialQuestionLocalBackup(Object.assign({ synced: true, recordId: recId, savedAt: Date.now() }, payload));
+                setSettingsStatusBox('initialQuestionStatus', '✓ Respuesta registrada' + (recId ? (' · ' + recId) : ''), 'ok');
+                if (typeof showToast === 'function') {
+                    showToast('Respuesta registrada: ' + chosenObj.label);
+                }
+                setTimeout(function () {
+                    window.closeInitialQuestionModal();
+                }, 420);
+            } else {
+                saveInitialQuestionLocalBackup(Object.assign({ synced: false, savedAt: Date.now() }, payload));
+                // Respaldo inmediato en bitácora cloud por si falta publicar la nueva versión de Apps Script
+                callInvWebAppPost('inv_log_event', {
+                    authToken: resolvedToken || '',
+                    classification: 'MOVIMIENTO',
+                    module: 'Pregunta Inicial',
+                    event: 'PREGUNTA INICIAL REGISTRADA',
+                    status: '✅ OK',
+                    user: cleanStr((activeAdvisorSession.nombre || '') + ' (' + (activeAdvisorSession.correo || '') + ')'),
+                    branch: activeStore,
+                    ref: chosenObj.key,
+                    detail: chosenObj.label,
+                    analysis: 'Dispositivo: ' + devLabel
+                }, 8000).catch(function () {});
+                if (typeof showToast === 'function') {
+                    showToast('Respuesta guardada: ' + chosenObj.label);
+                }
+                window.closeInitialQuestionModal();
+            }
+        } catch (err) {
+            saveInitialQuestionLocalBackup(Object.assign({ synced: false, savedAt: Date.now() }, payload));
+            window.closeInitialQuestionModal();
+        } finally {
+            initialQuestionInFlight = false;
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = 'Continuar';
             }
         }
     };

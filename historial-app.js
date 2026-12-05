@@ -2514,7 +2514,8 @@
     { key: 'gestionProductos', label: 'Gestión Productos', header: 'VER_GESTION_PRODUCTOS' },
     { key: 'subirFoto', label: 'Subir Foto', header: 'VER_SUBIR_FOTO' },
     { key: 'cambiarTienda', label: 'Cambiar Tienda', header: 'VER_CAMBIAR_TIENDA' },
-    { key: 'crearCatalogo', label: 'Crear Catálogo', header: 'VER_CREAR_CATALOGO' }
+    { key: 'crearCatalogo', label: 'Crear Catálogo', header: 'VER_CREAR_CATALOGO' },
+    { key: 'preguntaInicial', label: 'Pregunta Inicial', header: 'VER_PREGUNTA_INICIAL' }
   ];
   const ADMIN_STORE_UI_TABS = ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'];
   const ADMIN_STORE_UI_LABELS = {
@@ -2824,7 +2825,7 @@
     if (!modal || !body) return;
     const isNew = (userIdx === null || userIdx === undefined || userIdx < 0 || !state.adminUsers[userIdx]);
     const u = isNew
-      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false, crearCatalogo: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
+      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false, crearCatalogo: false, preguntaInicial: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
       : state.adminUsers[userIdx];
     if (title) title.textContent = isNew ? '➕ Nuevo usuario en CUENTAS ADMINISTRATIVAS' : `✏️ Editar: ${u.nombre}`;
 
@@ -5115,12 +5116,20 @@
     return mounted;
   }
 
+  function selectTab(tabName) {
+    if (!mounted) return false;
+    if (!tabName || !state.allowedTabs.includes(tabName)) return false;
+    switchHistoryTab(tabName);
+    return true;
+  }
+
   global.CreataHistorialModule = {
     mount,
     unmount,
     saveCheckpoint,
     refresh,
     isMounted,
+    selectTab,
     handleBackAction,
     hasActiveOverlay,
     getBackDepthWeight

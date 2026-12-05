@@ -1396,6 +1396,19 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar sugerencia de compra.' });
       }
     }
+    if (action === 'inv_register_initial_question') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: false, rateBucket: 'post_init_q', maxHits: 40, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleInvRegisterInitialQuestion_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al registrar pregunta inicial.' });
+      }
+    }
     if (action === 'hist_archive_and_analyze_kevin') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_kevin_arch', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {
@@ -2756,8 +2769,9 @@ const ADMIN_PERM_COLUMNS_ = [
   { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos' },
   { colIndex: 18, header: 'VER_SUBIR_FOTO',         key: 'subirFoto' },
   { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda' },
-  // Columnas 20..25 son NOTAS + Tiendas (COLOCIO..PROYECTOS); columna 26 (AA) sin desplazar índices previos
-  { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo' }
+  // Columnas 20..25 son NOTAS + Tiendas (COLOCIO..PROYECTOS); columnas 26..27 (AA..AB) sin desplazar índices previos
+  { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo' },
+  { colIndex: 27, header: 'VER_PREGUNTA_INICIAL',   key: 'preguntaInicial' }
 ];
 
 function defaultAdminPermissionsForEmail_(emailRaw) {
@@ -2773,7 +2787,8 @@ function defaultAdminPermissionsForEmail_(emailRaw) {
     gestionProductos: isOwnerKevin,
     subirFoto: true,
     cambiarTienda: true,
-    crearCatalogo: isOwnerKevin
+    crearCatalogo: isOwnerKevin,
+    preguntaInicial: isOwnerKevin
   };
 }
 
@@ -2946,16 +2961,16 @@ function ensureCuentasAdministrativasSheet_(ss) {
   if (!sh) {
     sh = book.insertSheet(TAB_CUENTAS_ADMIN_, book.getSheets().length);
   }
-  if (sh.getMaxColumns() < 27 && typeof sh.insertColumnsAfter === 'function') {
-    sh.insertColumnsAfter(sh.getMaxColumns(), 27 - sh.getMaxColumns());
+  if (sh.getMaxColumns() < 28 && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), 28 - sh.getMaxColumns());
   }
   if (sh.getMaxRows() < 40 && typeof sh.insertRowsAfter === 'function') {
     sh.insertRowsAfter(sh.getMaxRows(), 40 - sh.getMaxRows());
   }
   const hdrRow = findUserHeaderRow1Based_(sh);
   if (createdNew || hdrRow < 1) {
-    sh.getRange(1, 2, 1, 26).merge()
-      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T, AA) Y TIENDAS ASIGNADAS (V:Z) · CAMBIA SI / NO')
+    sh.getRange(1, 2, 1, 27).merge()
+      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T, AA:AB) Y TIENDAS ASIGNADAS (V:Z) · CAMBIA SI / NO')
       .setBackground('#252C32')
       .setFontColor('#FFFFFF')
       .setFontWeight('bold')
@@ -2964,13 +2979,13 @@ function ensureCuentasAdministrativasSheet_(ss) {
       '', 'TIPO / ÁREA', 'Nombre', 'Puesto', 'Correo', 'Contraseña Temporal', 'Contraseña', 'Asesor ERP', 'Descuento',
       'VER_COTIZADOR', 'VER_SEGUIMIENTO', 'VER_HISTORIAL', 'VER_FOTOS_APP', 'VER_PROMPTS_IA', 'VER_PANEL_SUITE',
       'VER_EQUIPO_Y_INVITADOS', 'VER_CAMBIAR_ROL', 'VER_GESTION_PRODUCTOS', 'VER_SUBIR_FOTO', 'VER_CAMBIAR_TIENDA', 'NOTAS',
-      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO'
+      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO', 'VER_PREGUNTA_INICIAL'
     ]];
-    sh.getRange(2, 1, 1, 27).setValues(hdrVals);
+    sh.getRange(2, 1, 1, 28).setValues(hdrVals);
     sh.getRange(2, 2, 1, 8).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 10, 1, 11).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 21, 1, 6).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
-    sh.getRange(2, 27, 1, 1).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.getRange(2, 27, 1, 2).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.setFrozenRows(2);
   }
   return sh;
@@ -4021,7 +4036,7 @@ function readAllBranchUsers_(ss, erpAdvisors, opts) {
     if (numRows <= 0) continue;
 
     const isUnifiedTab = (cfg.tab === TAB_CUENTAS_ADMIN_);
-    const maxReadCols = isUnifiedTab ? 27 : 10;
+    const maxReadCols = isUnifiedTab ? 28 : 10;
     const colsToRead = Math.min(sh.getMaxColumns(), maxReadCols);
     const hdrVals = (isUnifiedTab && hdrRow >= 1)
       ? (sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [])
@@ -8362,6 +8377,8 @@ function organizarCuentasYDescuentosEnHojas(opts) {
     'HISTORIAL': true,
     'DEMANDA_SIN_STOCK': true,
     'SUGERENCIAS_DE_COMPRA': true,
+    'PREGUNTA_INICIAL': true,
+    'RESGUARDO_HISTORIAL': true,
     'FOTOS NUEVAS CARGADO': true,
     'FOTOS NUEVAS': true,
     '_CREATA_CONFIG': true
@@ -17988,6 +18005,139 @@ function handleInvRegisterPurchaseSuggestion_(body) {
 }
 
 // ============================================================================
+// REGISTRO DE PREGUNTA INICIAL (PREGUNTA_INICIAL — ¿CÓMO TE ENTERASTE DE CREATA?)
+// ============================================================================
+const TAB_PREGUNTA_INICIAL_ = 'PREGUNTA_INICIAL';
+
+function ensurePreguntaInicialSheet_(ss) {
+  const book = ss || getSpreadsheet_();
+  let sh = book.getSheetByName(TAB_PREGUNTA_INICIAL_);
+  if (!sh) {
+    sh = book.insertSheet(TAB_PREGUNTA_INICIAL_);
+  }
+  const headers = [
+    'FECHA_HORA',
+    'ID_REGISTRO',
+    'OPCION_CLAVE',
+    'COMO_SE_ENTERO',
+    'TIENDA_SUCURSAL',
+    'ASESOR_USUARIO',
+    'CORREO_ASESOR',
+    'PUESTO_ROL',
+    'DISPOSITIVO'
+  ];
+  if (sh.getMaxColumns && sh.getMaxColumns() < headers.length && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
+  }
+  if (sh.getLastRow() < 2) {
+    sh.getRange(1, 1, 1, headers.length).setValues([[
+      'CREATA MUEBLES · REGISTRO DE PREGUNTA INICIAL (¿CÓMO TE ENTERASTE DE CREATA?)',
+      '', '', '', '', '', '', '', ''
+    ]]);
+    sh.getRange(2, 1, 1, headers.length).setValues([headers]);
+    try {
+      sh.getRange(1, 1, 1, headers.length).merge().setFontWeight('bold').setBackground('#252C32').setFontColor('#FFFFFF');
+      sh.getRange(2, 1, 1, headers.length).setFontWeight('bold').setBackground('#A38251').setFontColor('#FFFFFF').setHorizontalAlignment('center');
+      sh.setFrozenRows(2);
+    } catch (eFmt) {}
+  }
+  return sh;
+}
+
+function handleInvRegisterInitialQuestion_(body) {
+  const b = body || {};
+  const ss = getSpreadsheet_();
+  const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+  const auth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+  if (!auth || !auth.ok || !auth.advisor) {
+    return {
+      ok: false,
+      authRequired: true,
+      error: (auth && auth.error) || 'Sesión no válida.'
+    };
+  }
+  const advisor = auth.advisor;
+
+  const optionKey = sanitizeOverrideTextCell_(String(b.optionKey || b.opcionClave || '').trim(), 80);
+  const optionLabel = sanitizeOverrideTextCell_(String(b.optionLabel || b.comoSeEntero || '').trim(), 240);
+  const deviceLabel = sanitizeOverrideTextCell_(String(b.deviceLabel || b.deviceType || b.dispositivo || 'Web / App').trim(), 80);
+
+  if (!optionKey && !optionLabel) {
+    return { ok: false, error: 'Selecciona cómo te enteraste de CREATA.' };
+  }
+
+  const storeRaw = resolveAuthorizedUserStoreForLog_(advisor, auth.userMatches, b.erpStore || b.sucursal);
+  const storeSafe = sanitizeOverrideTextCell_(storeRaw || 'SIN ASIGNAR', 80);
+  const advisorNameSafe = sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario').trim(), 100);
+  const advisorRoleRaw = advisor.isGuest
+    ? (String(advisor.puesto || '').trim() || 'INVITADO')
+    : (String(advisor.puesto || advisor.rol || (advisor.isAdmin ? 'ADMINISTRADOR' : 'ASESOR')).trim());
+  const advisorRoleSafe = sanitizeOverrideTextCell_(advisorRoleRaw || 'ASESOR', 80);
+  const advisorEmailSafe = sanitizeOverrideTextCell_(String(advisor.correo || '').trim().toLowerCase(), 120);
+
+  const nowStr = formatCancunNow_();
+  const nowDt = new Date();
+  const stamp = Utilities.formatDate(nowDt, 'America/Cancun', 'yyyyMMdd');
+  const randSuffix = String(Math.floor(1000 + Math.random() * 9000));
+  const recordId = 'INI-' + stamp + '-' + randSuffix;
+
+  const lockState = acquireScriptLockSafe_(15000);
+  if (!lockState.ok) {
+    return {
+      ok: false,
+      retryable: true,
+      error: 'Servidor ocupado; intenta continuar en unos segundos.'
+    };
+  }
+  const lock = lockState.lock;
+  try {
+    const sh = ensurePreguntaInicialSheet_(ss);
+    const nextRow = Math.max(3, sh.getLastRow() + 1);
+    if (sh.getMaxRows && sh.getMaxRows() < nextRow && typeof sh.insertRowAfter === 'function') {
+      sh.insertRowAfter(sh.getMaxRows());
+    }
+    const rowValues = [[
+      nowStr,
+      recordId,
+      escapeSheetPlainText_(optionKey || optionLabel),
+      escapeSheetPlainText_(optionLabel || optionKey),
+      escapeSheetPlainText_(storeSafe),
+      escapeSheetPlainText_(advisorNameSafe),
+      escapeSheetPlainText_(advisorEmailSafe),
+      escapeSheetPlainText_(advisorRoleSafe),
+      escapeSheetPlainText_(deviceLabel)
+    ]];
+    sh.getRange(nextRow, 1, 1, 9).setValues(rowValues);
+    SpreadsheetApp.flush();
+
+    try {
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Pregunta Inicial',
+        evento: 'PREGUNTA INICIAL',
+        estado: '✅ REGISTRADO',
+        usuario: advisorNameSafe + (advisorEmailSafe ? (' (' + advisorEmailSafe + ')') : ''),
+        sucursal: storeSafe,
+        referencia: recordId,
+        detalle: (optionLabel || optionKey).replace(/^'/, ''),
+        analisis: 'Registrado en ' + TAB_PREGUNTA_INICIAL_ + ' (' + recordId + ').'
+      });
+    } catch (eHist) {}
+
+    return {
+      ok: true,
+      recordId: recordId,
+      tabName: TAB_PREGUNTA_INICIAL_,
+      sheetName: TAB_PREGUNTA_INICIAL_,
+      rowNum: nextRow
+    };
+  } finally {
+    try { lock.releaseLock(); } catch (eRel) {}
+  }
+}
+
+
+// ============================================================================
 // CORTE, RESGUARDO MULTI-HOJA Y ANÁLISIS DE NO CIERRE DE VENTAS (SOLO KEVIN)
 // ============================================================================
 const KEVIN_EXCLUSIVE_EMAIL_ = 'kevin.reyna@grupoanipa.com';
@@ -19493,7 +19643,7 @@ function handleHistAdminUsersList_(body) {
     return { ok: true, users: [], sheetName: sh.getName(), permCols: ADMIN_PERM_COLUMNS_, storeCols: UNIFIED_STORE_COLUMNS_ };
   }
   const numRows = sh.getLastRow() - hdrRow;
-  const colsToRead = Math.min(sh.getMaxColumns(), 27);
+  const colsToRead = Math.min(sh.getMaxColumns(), 28);
   const hdrDisp = sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [];
   const rawVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getValues();
   const dispVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getDisplayValues();
@@ -19570,10 +19720,12 @@ function handleHistAdminUserSave_(body) {
     if (!sh) return { ok: false, error: 'No se encontró la hoja ' + TAB_CUENTAS_ADMIN_ + '.' };
     const hdrRow = findUserHeaderRow1Based_(sh);
     if (hdrRow < 1) return { ok: false, error: 'Encabezados inválidos en ' + TAB_CUENTAS_ADMIN_ + '.' };
-    if (sh.getMaxColumns() < 27 && typeof sh.insertColumnsAfter === 'function') {
-      sh.insertColumnsAfter(sh.getMaxColumns(), 27 - sh.getMaxColumns());
+    if (sh.getMaxColumns() < 28 && typeof sh.insertColumnsAfter === 'function') {
+      sh.insertColumnsAfter(sh.getMaxColumns(), 28 - sh.getMaxColumns());
       const aaHdr = String(sh.getRange(hdrRow, 27).getDisplayValue() || '').trim();
       if (!aaHdr) sh.getRange(hdrRow, 27).setValue('VER_CREAR_CATALOGO');
+      const abHdr = String(sh.getRange(hdrRow, 28).getDisplayValue() || '').trim();
+      if (!abHdr) sh.getRange(hdrRow, 28).setValue('VER_PREGUNTA_INICIAL');
     }
 
     const reqRowNum = parseInt(u.rowNum, 10) || 0;

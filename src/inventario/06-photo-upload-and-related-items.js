@@ -21,7 +21,8 @@
         { colIndex: 17, header: 'VER_GESTION_PRODUCTOS',  key: 'gestionProductos', label: 'Gestionar SKUs' },
         { colIndex: 18, header: 'VER_SUBIR_FOTO',         key: 'subirFoto',        label: 'Subir foto' },
         { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda',    label: 'Cambiar tienda' },
-        { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo',    label: 'Crear catálogo' }
+        { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo',    label: 'Crear catálogo' },
+        { colIndex: 27, header: 'VER_PREGUNTA_INICIAL',   key: 'preguntaInicial',  label: 'Pregunta inicial' }
     ];
 
     function defaultAdminPermissionsForEmailClient(emailRaw) {
@@ -37,7 +38,8 @@
             gestionProductos: isOwnerKevin,
             subirFoto: true,
             cambiarTienda: true,
-            crearCatalogo: isOwnerKevin
+            crearCatalogo: isOwnerKevin,
+            preguntaInicial: isOwnerKevin
         };
     }
 
@@ -228,6 +230,20 @@
         }
         return false;
     }
+
+    function canSeePreguntaInicial() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return false;
+        if (typeof isGuestSession === 'function' && isGuestSession()) return false;
+        if (isKevinAdvisorPreviewActive()) return false;
+        if (isEffectiveAdminSession()) {
+            return hasAdminPerm('preguntaInicial');
+        }
+        if (activeAdvisorSession.userPermissions && typeof activeAdvisorSession.userPermissions.preguntaInicial === 'boolean') {
+            return activeAdvisorSession.userPermissions.preguntaInicial === true;
+        }
+        return false;
+    }
+    window.canSeePreguntaInicial = canSeePreguntaInicial;
     window.canAccessCrearCatalogo = canAccessCrearCatalogo;
 
     function canManageProductPhotos() {
