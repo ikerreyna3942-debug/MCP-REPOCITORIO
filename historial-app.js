@@ -2983,8 +2983,19 @@
         return;
       }
       closeModal('user-edit');
-      showToast(`✅ Usuario guardado en CUENTAS ADMINISTRATIVAS (${payloadUser.correo})`);
       await loadAdminUsersFromServer(true);
+      // Verificación contra la hoja: comparar lo enviado con lo que realmente quedó guardado
+      const srvU = (state.adminUsers || []).find(function (x) { return x.correo === String(payloadUser.correo).trim().toLowerCase(); });
+      const diffs = [];
+      if (srvU) {
+        Object.keys(perms).forEach(function (k) { if (Boolean(srvU.perms && srvU.perms[k]) !== perms[k]) diffs.push(k); });
+        Object.keys(stores).forEach(function (k) { if (Boolean(srvU.stores && srvU.stores[k]) !== stores[k]) diffs.push(k); });
+      }
+      if (diffs.length) {
+        showToast('⚠️ No quedaron guardados en la hoja: ' + diffs.join(', ') + '. Publica la nueva versión de Apps Script e inténtalo de nuevo.');
+      } else {
+        showToast(`✅ Usuario guardado en CUENTAS ADMINISTRATIVAS (${payloadUser.correo})`);
+      }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '💾 Guardar en Google Sheets'; }
     }
