@@ -2014,7 +2014,7 @@
         <section id="hist_tabPanel_users" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
           <div class="cm-hist-subbar">
             <div class="cm-hist-subbar-group">
-              <strong style="font-size:12px;">CUENTAS ADMINISTRATIVAS (Permisos J:AB · Tiendas V:Z · Contraseñas)</strong>
+              <strong style="font-size:12px;">CUENTAS ADMINISTRATIVAS (Permisos J:AB · Plataformas AC:AF · Tiendas V:Z · Contraseñas)</strong>
             </div>
             <div class="cm-hist-subbar-group">
               <button type="button" id="hist_btnReloadUsers" class="cm-btn" data-hist-action="reload-admin-users">↻ Recargar hoja</button>

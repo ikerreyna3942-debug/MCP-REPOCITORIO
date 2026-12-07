@@ -3,39 +3,40 @@
 
     const CANONICAL_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec';
 
-    // Lista estricta de acceso piloto solicitada:
-    // - Dueño: acceso completo (Cotización, Seguimiento, Subida de Fotos, Historial)
-    // - Asesor ejemplo: acceso exclusivo a Cotización y Seguimiento
-    const PILOT_USERS = {
-        'kevin.reyna@grupoanipa.com': {
-            role: 'owner',
-            label: 'Dueño · Kevin',
-            displayName: 'Kevin Reyna',
-            sheetTab: 'CUENTAS ADMINISTRATIVAS',
-            allowedModules: ['cotizacion', 'seguimiento', 'fotos', 'historial']
-        },
-        'preci3942@gmail.com': {
-            role: 'advisor',
-            label: 'Asesor · Irvin K.',
-            displayName: 'Irvin K.',
-            sheetTab: '',
-            allowedModules: ['cotizacion', 'seguimiento']
-        },
-        'daniela.arroyo@creatamuebles.com': {
-            role: 'advisor',
-            label: 'Asesora · Daniela Arroyo',
-            displayName: 'Daniela Arroyo',
-            sheetTab: '',
-            allowedModules: ['cotizacion', 'seguimiento']
-        },
-        'samantha.silva@creatamuebles.com': {
-            role: 'advisor',
-            label: 'Asesora · Samantha Silva',
-            displayName: 'Samantha Silva',
-            sheetTab: '',
-            allowedModules: ['cotizacion', 'seguimiento']
+    // El acceso por plataforma (Web, App web, App móvil, Programa PC) y módulos
+    // se controla 100% en vivo desde CUENTAS ADMINISTRATIVAS (columnas SI / NO).
+    // El rol dueño (con Alta de Fotos) queda reservado exclusivamente a Kevin.
+    const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
+
+    function buildUserProfile(emailRaw, userObj) {
+        const em = normalizeEmail(emailRaw || (userObj && userObj.correo));
+        if (!em || em.indexOf('@') === -1) return null;
+        if (em === OWNER_EMAIL) {
+            return {
+                role: 'owner',
+                label: 'Dueño · Kevin',
+                displayName: (userObj && cleanStr(userObj.nombre)) || 'Kevin Reyna',
+                sheetTab: 'CUENTAS ADMINISTRATIVAS',
+                allowedModules: ['cotizacion', 'seguimiento', 'fotos', 'historial']
+            };
         }
-    };
+        const u = userObj || {};
+        const perms = (u && u.adminPermissions && typeof u.adminPermissions === 'object') ? u.adminPermissions : null;
+        const allowedModules = [];
+        if (!perms || perms.cotizador !== false) allowedModules.push('cotizacion');
+        if (!perms || perms.seguimiento !== false) allowedModules.push('seguimiento');
+        if (perms && perms.historial === true) allowedModules.push('historial');
+        if (!allowedModules.length) allowedModules.push('cotizacion');
+        const displayName = cleanStr(u.nombre) || em.split('@')[0];
+        const puesto = cleanStr(u.puesto);
+        return {
+            role: 'advisor',
+            label: puesto ? (puesto + ' · ' + displayName) : ('Asesor · ' + displayName),
+            displayName: displayName,
+            sheetTab: cleanStr(u.sheetTab || ''),
+            allowedModules: allowedModules
+        };
+    }
 
     const ALL_MODULES = [
         { id: 'cotizacion',  icon: '📋', label: 'Cotización',  url: './inventario.html?embed=1' },
@@ -101,11 +102,6 @@
         } catch (e) {}
     }
 
-    function getPilotProfile(emailRaw) {
-        const em = normalizeEmail(emailRaw);
-        return PILOT_USERS[em] || null;
-    }
-
     function getDeviceId() {
         try {
             let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -132,7 +128,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-07.1';
+    const CREATA_APP_VERSION = 'shell-2026-12-07.2';
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -263,7 +259,7 @@
 
     function getAllowedModulesForSession() {
         if (!activeSession) return [];
-        const profile = getPilotProfile(activeSession.correo);
+        const profile = buildUserProfile(activeSession.correo, activeSession.invSession || activeSession);
         if (!profile) return [];
         return profile.allowedModules.filter((id) => Boolean(MODULES_BY_ID[id]));
     }
@@ -444,11 +440,17 @@
             const cloudRes = await callWebAppPost('inv_login', {
                 email: candidateEmail,
                 accessKey: savedPw,
-                sheetTab: cleanStr(currentTab || profile.sheetTab || ''),
+                sheetTab: cleanStr(currentTab || (profile && profile.sheetTab) || ''),
                 deviceId: getDeviceId(),
                 deviceLabel: 'CREATA Muebles'
             }, 14000);
-            if (!cloudRes || !cloudRes.ok) return;
+            if (!cloudRes || !cloudRes.ok) {
+                if (cloudRes && cloudRes.platformBlocked) {
+                    if (typeof window.logoutCreataApp === 'function') window.logoutCreataApp();
+                    setAlert(cloudRes.error || 'Tu cuenta no tiene permitido el ingreso desde esta plataforma.');
+                }
+                return;
+            }
             const locations = Array.isArray(cloudRes.locations) && cloudRes.locations.length
                 ? cloudRes.locations.slice()
                 : (Array.isArray(cloudRes.allLocationsForEmail) && cloudRes.allLocationsForEmail.length
@@ -457,19 +459,24 @@
             const primaryUser = cloudRes.user || locations[0] || null;
             const freshTok = cleanStr(cloudRes.authToken || (primaryUser && primaryUser.authToken) || '');
             if (!freshTok || !primaryUser) return;
+            const freshProfile = buildUserProfile(candidateEmail, primaryUser) || profile;
             const invSessionObj = buildInvSessionObject(
                 Object.assign({}, primaryUser, { correo: candidateEmail }),
                 locations,
                 freshTok,
-                profile
+                freshProfile
             );
             if (activeSession && normalizeEmail(activeSession.correo) === candidateEmail) {
+                activeSession.role = freshProfile.role;
+                activeSession.label = freshProfile.label;
+                activeSession.allowedModules = freshProfile.allowedModules.slice();
                 activeSession.authToken = freshTok;
                 activeSession.invSession = invSessionObj;
                 activeSession.verifiedAt = Date.now();
                 localStorage.setItem(APP4_SESSION_KEY, JSON.stringify(activeSession));
+                renderNavigation();
             }
-            syncRoleStorageKeys(profile, invSessionObj, freshTok);
+            syncRoleStorageKeys(freshProfile, invSessionObj, freshTok);
         } catch (e) {}
     }
 
@@ -501,12 +508,6 @@
                 (fallbackSibling && fallbackSibling.correo) ||
                 ''
             );
-            const profile = candidateEmail ? getPilotProfile(candidateEmail) : null;
-            if (!profile) {
-                if (rawApp4) localStorage.removeItem(APP4_SESSION_KEY);
-                return false;
-            }
-
             const bestToken = cleanStr(
                 (rawInv && rawInv.authToken) ||
                 (parsed && parsed.authToken) ||
@@ -515,7 +516,18 @@
             );
             const baseUser = (rawInv && normalizeEmail(rawInv.correo) === candidateEmail)
                 ? rawInv
-                : ((parsed && parsed.invSession) || parsed || fallbackSibling || { correo: candidateEmail, nombre: profile.displayName });
+                : ((parsed && parsed.invSession) || parsed || fallbackSibling || null);
+
+            if (!candidateEmail || !bestToken || !baseUser || baseUser.isGuest) {
+                if (rawApp4) localStorage.removeItem(APP4_SESSION_KEY);
+                return false;
+            }
+
+            const profile = buildUserProfile(candidateEmail, baseUser);
+            if (!profile) {
+                if (rawApp4) localStorage.removeItem(APP4_SESSION_KEY);
+                return false;
+            }
 
             const invSessionObj = buildInvSessionObject(baseUser, baseUser.allLocations, bestToken, profile);
             const mergedApp4 = Object.assign({}, parsed || {}, {
@@ -573,12 +585,6 @@
             return;
         }
 
-        const profile = getPilotProfile(typedEmail);
-        if (!profile) {
-            setAlert('Acceso restringido en esta versión piloto. Solo cuentas autorizadas pueden ingresar.');
-            return;
-        }
-
         if (!typedKey) {
             setAlert('Ingresa tu contraseña.');
             return;
@@ -591,7 +597,7 @@
             const cloudRes = await callWebAppPost('inv_login', {
                 email: typedEmail,
                 accessKey: typedKey,
-                sheetTab: profile.sheetTab || '',
+                sheetTab: typedEmail === OWNER_EMAIL ? 'CUENTAS ADMINISTRATIVAS' : '',
                 deviceId: getDeviceId(),
                 deviceLabel: 'CREATA Muebles'
             }, 14000);
@@ -611,7 +617,16 @@
                     ? cloudRes.allLocationsForEmail.slice()
                     : (cloudRes.user ? [cloudRes.user] : []));
 
-            const primaryUser = cloudRes.user || locations[0] || { correo: typedEmail, nombre: profile.displayName };
+            const primaryUser = cloudRes.user || locations[0] || { correo: typedEmail };
+            if (primaryUser.isGuest) {
+                setAlert('Las cuentas de invitado solo pueden ingresar desde el Cotizador Web.');
+                return;
+            }
+            const profile = buildUserProfile(typedEmail, primaryUser);
+            if (!profile) {
+                setAlert('No se pudo validar tu cuenta.');
+                return;
+            }
             const tok = cleanStr(cloudRes.authToken || primaryUser.authToken || '');
 
             if (primaryUser.mustChangeKey || locations.some((u) => u && u.mustChangeKey)) {

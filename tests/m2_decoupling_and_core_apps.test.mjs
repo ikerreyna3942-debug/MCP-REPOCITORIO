@@ -416,8 +416,8 @@ test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guard
   // Cache-bust alignment in app-creata.html & authorized pilot users
   const appHtml = readRepo('app-creata.html');
   const appJs = readRepo('app-creata.js');
-  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=13"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=13');
-  assert.match(appJs, /'daniela\.arroyo@creatamuebles\.com':\s*\{[\s\S]*?role:\s*'advisor'[\s\S]*?allowedModules:\s*\['cotizacion',\s*'seguimiento'\]/, 'app-creata.js must authorize daniela.arroyo@creatamuebles.com for mobile app and desktop PC app');
-  assert.match(appJs, /'samantha\.silva@creatamuebles\.com':\s*\{[\s\S]*?role:\s*'advisor'[\s\S]*?allowedModules:\s*\['cotizacion',\s*'seguimiento'\]/, 'app-creata.js must authorize samantha.silva@creatamuebles.com for mobile app and desktop PC app');
+  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=14"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=14');
+  assert.match(appJs, /function buildUserProfile\(/, 'app-creata.js must resolve user profiles dynamically from CUENTAS ADMINISTRATIVAS permissions');
+  assert.ok(!appJs.includes('Acceso restringido en esta versión piloto'), 'app-creata.js must not block authorized advisors with a hardcoded pilot list');
 });
 
