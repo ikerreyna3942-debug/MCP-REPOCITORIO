@@ -2546,7 +2546,7 @@ function handleInvUploadProductPhoto_(body) {
       : safeProdRaw;
     const safeProd = safeProdClean.slice(0, 80);
     const providedOrigName = String((body && body.fileName) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const canonicalProductFileName = safeSku + (safeProd && safeProd.toUpperCase() !== safeSku ? (' - ' + safeProd) : '') + '.' + ext;
+    const canonicalProductFileName = safeSku + '.' + ext; // asesores: nombre = SKU
     const fileName = isVisualAsset && providedOrigName
       ? (/\.[a-z0-9]{2,5}$/i.test(providedOrigName) ? providedOrigName : (providedOrigName + '.' + ext))
       : canonicalProductFileName;
@@ -2555,10 +2555,10 @@ function handleInvUploadProductPhoto_(body) {
     const blob = Utilities.newBlob(bytes, mime, fileName);
 
     let uploaded = null;
-    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : SUBIDA_DE_FOTOS_FOLDER_ID_;
+    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : RENDER_FOTOS_ASESORES_FOLDER_ID_;
     const primaryFolderCandidates = isVisualAsset
       ? [FOTOS_NUEVAS_CARGADO_FOLDER_ID_]
-      : [SUBIDA_DE_FOTOS_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
+      : [RENDER_FOTOS_ASESORES_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
     for (let fi = 0; fi < primaryFolderCandidates.length && !uploaded; fi++) {
       try {
         const targetFolder = DriveApp.getFolderById(primaryFolderCandidates[fi]);
@@ -2579,7 +2579,7 @@ function handleInvUploadProductPhoto_(body) {
         uploaded = DriveApp.createFile(blob);
       }
     }
-    const usedFolderLabel = (usedFolderId === SUBIDA_DE_FOTOS_FOLDER_ID_) ? 'SUBIDA DE FOTOS' : 'FOTOS NUEVAS CARGADO';
+    const usedFolderLabel = (usedFolderId === RENDER_FOTOS_ASESORES_FOLDER_ID_) ? 'RENDER' : 'FOTOS NUEVAS CARGADO';
     try {
       uploaded.setDescription(
         'SKU: ' + skuUpper +

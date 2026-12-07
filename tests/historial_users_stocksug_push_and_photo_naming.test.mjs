@@ -90,7 +90,7 @@ function loginAs(ctx, email, accessKey) {
   return parsed.authToken || parsed.user.authToken;
 }
 
-test('Advisor photo upload always saves as "<SKU> - <NOMBRE DEL PRODUCTO>.<ext>" and preserves visual assets', () => {
+test('Advisor photo upload always saves as "<SKU>.<ext>" and preserves visual assets', () => {
   const { ctx, folderSubida } = createBaseControlEnv();
   const julioToken = loginAs(ctx, 'juliocruz@creatamuebles.com', 'JulioPass#1');
   const jpegB64 = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]), Buffer.alloc(64, 0x11)]).toString('base64');
@@ -111,7 +111,7 @@ test('Advisor photo upload always saves as "<SKU> - <NOMBRE DEL PRODUCTO>.<ext>"
     }
   }).getContent());
   assert.equal(r1.ok, true, `Photo upload failed: ${JSON.stringify(r1)}`);
-  assert.equal(r1.fileName, 'ARIA-BI - SALA MODULAR ARIA GRIS.jpg');
+  assert.equal(r1.fileName, 'ARIA-BI.jpg');
 
   // 2) Product name already prefixed with SKU -> deduplicated cleanly
   const r2 = JSON.parse(ctx.doPost({
@@ -128,7 +128,7 @@ test('Advisor photo upload always saves as "<SKU> - <NOMBRE DEL PRODUCTO>.<ext>"
     }
   }).getContent());
   assert.equal(r2.ok, true);
-  assert.equal(r2.fileName, 'MESA-ROMA - MESA DE COMEDOR ROMA.png');
+  assert.equal(r2.fileName, 'MESA-ROMA.png');
 
   // 3) Visual cover asset (VCOV:) keeps original filename convention
   const r3 = JSON.parse(ctx.doPost({

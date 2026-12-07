@@ -27,6 +27,13 @@
             displayName: 'Daniela Arroyo',
             sheetTab: '',
             allowedModules: ['cotizacion', 'seguimiento']
+        },
+        'samantha.silva@creatamuebles.com': {
+            role: 'advisor',
+            label: 'Asesora · Samantha Silva',
+            displayName: 'Samantha Silva',
+            sheetTab: '',
+            allowedModules: ['cotizacion', 'seguimiento']
         }
     };
 
@@ -124,6 +131,33 @@
         el.classList.remove('hidden');
     }
 
+    // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
+    const CREATA_APP_VERSION = 'shell-2026-12-07.1';
+    function creataDetectPlatform() {
+        try {
+            const wins = [window];
+            try { if (window.parent && window.parent !== window) wins.push(window.parent); } catch (e1) {}
+            try { if (window.top && window.top !== window) wins.push(window.top); } catch (e2) {}
+            for (let i = 0; i < wins.length; i++) {
+                try { if (wins[i].creataNative && wins[i].creataNative.isDesktopApp) return 'programa_pc'; } catch (e3) {}
+            }
+            for (let j = 0; j < wins.length; j++) {
+                try {
+                    const cap = wins[j].Capacitor;
+                    if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) return 'app_movil';
+                } catch (e4) {}
+            }
+            const mm = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+            const standalone = mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)') || mm('(display-mode: minimal-ui)') || window.navigator.standalone === true;
+            return standalone ? 'app_web' : 'web';
+        } catch (e) {
+            return 'web';
+        }
+    }
+    function creataClientMeta(action) {
+        return action === 'inv_login' ? { platform: creataDetectPlatform(), appVersion: CREATA_APP_VERSION } : {};
+    }
+
     async function callWebAppPost(action, payloadObj, timeoutMs) {
         if (typeof fetch !== 'function') return { ok: false, unavailable: true };
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -133,7 +167,7 @@
                 method: 'POST',
                 cache: 'no-store',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify(Object.assign({}, payloadObj || {}, { action: action })),
+                body: JSON.stringify(Object.assign({}, payloadObj || {}, creataClientMeta(action), { action: action })),
                 signal: controller ? controller.signal : undefined
             });
             if (!resp || !resp.ok) return { ok: false, unavailable: true };
@@ -917,6 +951,50 @@
         } catch (e) {}
         goFresh();
     };
+
+    // Auto-actualización: compara el código publicado (HTML + JS) contra el último que cargó este equipo.
+    // Si cambió, limpia cachés y recarga solo, sin botón "Actualizar app" ni intervención del usuario.
+    (function autoUpdateCreataApp() {
+        if (!window.location.protocol.startsWith('http') || typeof fetch !== 'function') return;
+        const HASH_KEY = 'creata_app4_code_hash_v1';
+        const LAST_CHECK_KEY = 'creata_app4_code_check_ts';
+        const hashText = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h) + ':' + t.length; };
+        let busy = false;
+        async function check(force) {
+            if (busy) return;
+            const now = Date.now();
+            try {
+                const last = Number(sessionStorage.getItem(LAST_CHECK_KEY) || 0);
+                if (!force && now - last < 60000) return;
+                sessionStorage.setItem(LAST_CHECK_KEY, String(now));
+            } catch (e) {}
+            busy = true;
+            try {
+                const base = window.location.href.split('#')[0].split('?')[0];
+                const jsUrl = base.replace(/[^/]*$/, '') + 'app-creata.js';
+                const [rh, rj] = await Promise.all([
+                    fetch(base + '?v=' + now, { cache: 'no-store' }),
+                    fetch(jsUrl + '?v=' + now, { cache: 'no-store' })
+                ]);
+                if (!rh.ok || !rj.ok) return;
+                const sig = hashText((await rh.text()) + '|' + (await rj.text()));
+                const prev = localStorage.getItem(HASH_KEY);
+                localStorage.setItem(HASH_KEY, sig);
+                if (prev && prev !== sig) {
+                    if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
+                    else window.location.reload();
+                }
+            } catch (e) {
+            } finally {
+                busy = false;
+            }
+        }
+        window.addEventListener('load', () => check(true));
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(false); });
+        window.addEventListener('online', () => check(true));
+        window.addEventListener('focus', () => check(false));
+        setInterval(() => check(false), 5 * 60 * 1000);
+    })();
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {

@@ -1063,6 +1063,17 @@
 
             <div class="inv-modal-body inv-settings-stack" style="background:var(--inv-bg);overflow-y:auto;">
 
+                <!-- ACTUALIZACIÓN: rojo si hay versión nueva publicada, verde si está al día -->
+                <section id="settingsUpdateSection" class="inv-settings-section inv-update-box is-checking" aria-label="Actualización">
+                    <div class="inv-settings-section-head">
+                        <h4 class="inv-settings-section-title">Actualización</h4>
+                        <span id="settingsUpdateBadge" class="inv-settings-badge">Revisando…</span>
+                    </div>
+                    <p id="settingsUpdateMsg" class="inv-settings-section-sub">Buscando nuevas versiones…</p>
+                    <p id="settingsUpdateVer" class="inv-settings-section-sub" style="font-size:11px;opacity:.8;"></p>
+                    <button type="button" id="settingsUpdateBtn" class="inv-btn" onclick="applyInventarioUpdate()" style="display:none;">Actualizar</button>
+                </section>
+
                 <!-- SOLO KEVIN: CAMBIAR DE ADMINISTRADOR A ASESOR -->
                 <section id="settingsRoleSwitchSection" class="inv-settings-section hidden" aria-label="Cambiar rol">
                     <div class="inv-settings-section-head">

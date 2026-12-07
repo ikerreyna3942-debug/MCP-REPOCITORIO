@@ -866,6 +866,36 @@ function handleInvLogin_(body) {
 
   clearLoginFailures_(email);
 
+  // Control de plataforma: columnas VER_WEB / VER_APP_WEB / VER_APP_MOVIL / VER_PROGRAMA_PC de la hoja de usuarios.
+  // Celda vacía = permitido; solo "NO" bloquea. Clientes antiguos que no informan plataforma no se bloquean.
+  const clientPlatform = normalizeClientPlatform_(body.platform);
+  const clientAppVersion = String(body.appVersion || '').trim();
+  if (clientPlatform) {
+    const nonGuestValid = validMatches.filter((u) => !isGuestReadOnlyUser_(u));
+    if (nonGuestValid.length && nonGuestValid.every((u) => !userHasPlatformAccess_(u, clientPlatform))) {
+      const platLabel = CLIENT_PLATFORM_LABELS_[clientPlatform] || clientPlatform;
+      try {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'ALERTA TÉCNICA',
+          modulo: 'AppsScript · handleInvLogin_',
+          evento: 'INGRESO BLOQUEADO POR PLATAFORMA NO PERMITIDA',
+          estado: '⚠️ RECHAZADO',
+          usuario: email,
+          sucursal: selectedTab || '',
+          referencia: platLabel,
+          detalle: 'El usuario intentó entrar desde ' + platLabel + ' y esa plataforma está en NO en la hoja de usuarios.',
+          analisis: 'Para habilitarla, cambia a SI la columna de plataforma del usuario (Historial → Usuarios o AC:AF en la hoja).'
+        });
+      } catch (ePlatLog) {}
+      return {
+        ok: false,
+        platformBlocked: true,
+        platform: clientPlatform,
+        error: 'Tu cuenta no tiene permitido el ingreso desde ' + platLabel + '. Solicita a administración que lo habilite.'
+      };
+    }
+  }
+
   // Si el usuario está dado de alta en varias tiendas/bodegas y su contraseña ya fue validada en al menos una de ellas,
   // incluir todas las tiendas/bodegas donde esté registrado su correo para que pueda elegir y cambiar de tienda libremente.
   const hasValidNonGuestMatch = validMatches.some((u) => !isGuestReadOnlyUser_(u));
@@ -954,6 +984,9 @@ function handleInvLogin_(body) {
   });
 
   try { recordInvPresence_(chosenOut, 'login', true); } catch (ePres) {}
+  if (clientPlatform && !chosenOut.isGuest) {
+    try { recordUserPlatformUsage_(authSs, email, clientPlatform, clientAppVersion); } catch (ePlatRec) {}
+  }
   if (deviceId) {
     try {
       recordUserDeviceSession_(chosenOut, {

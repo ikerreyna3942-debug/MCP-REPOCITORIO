@@ -506,6 +506,33 @@
     return fetchSheetViaJsonp(sheetName, rangeStr, targetSheetId);
   }
 
+  // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
+  const CREATA_APP_VERSION = 'hist-2026-12-07.1';
+  function creataDetectPlatform() {
+      try {
+          const wins = [window];
+          try { if (window.parent && window.parent !== window) wins.push(window.parent); } catch (e1) {}
+          try { if (window.top && window.top !== window) wins.push(window.top); } catch (e2) {}
+          for (let i = 0; i < wins.length; i++) {
+              try { if (wins[i].creataNative && wins[i].creataNative.isDesktopApp) return 'programa_pc'; } catch (e3) {}
+          }
+          for (let j = 0; j < wins.length; j++) {
+              try {
+                  const cap = wins[j].Capacitor;
+                  if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) return 'app_movil';
+              } catch (e4) {}
+          }
+          const mm = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+          const standalone = mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)') || mm('(display-mode: minimal-ui)') || window.navigator.standalone === true;
+          return standalone ? 'app_web' : 'web';
+      } catch (e) {
+          return 'web';
+      }
+  }
+  function creataClientMeta(action) {
+      return action === 'inv_login' ? { platform: creataDetectPlatform(), appVersion: CREATA_APP_VERSION } : {};
+  }
+
   async function callWebAppPost(action, payloadObj, timeoutMs) {
     // P0-02 / P1-20: usar siempre POST contra CANONICAL_WEBAPP_URL (nunca GET con authToken/accessKey en query string)
     const targetUrl = CANONICAL_WEBAPP_URL;
@@ -516,7 +543,7 @@
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({}, payloadObj || {}, { action })),
+        body: JSON.stringify(Object.assign({}, payloadObj || {}, creataClientMeta(action), { action })),
         signal: controller ? controller.signal : undefined
       });
       if (!resp || !resp.ok) return { ok: false, unavailable: true };
@@ -2667,7 +2694,12 @@
     { key: 'subirFoto', label: 'Subir Foto', header: 'VER_SUBIR_FOTO' },
     { key: 'cambiarTienda', label: 'Cambiar Tienda', header: 'VER_CAMBIAR_TIENDA' },
     { key: 'crearCatalogo', label: 'Crear Catálogo', header: 'VER_CREAR_CATALOGO' },
-    { key: 'preguntaInicial', label: 'Pregunta Inicial', header: 'VER_PREGUNTA_INICIAL' }
+    { key: 'preguntaInicial', label: 'Pregunta Inicial', header: 'VER_PREGUNTA_INICIAL' },
+    // Plataformas desde las que puede ingresar (SI/NO): se aplican al iniciar sesión
+    { key: 'plataformaWeb', label: '🌐 Web', header: 'VER_WEB' },
+    { key: 'plataformaAppWeb', label: '📲 App web', header: 'VER_APP_WEB' },
+    { key: 'plataformaAppMovil', label: '📱 App móvil', header: 'VER_APP_MOVIL' },
+    { key: 'plataformaPrograma', label: '🖥️ Programa PC', header: 'VER_PROGRAMA_PC' }
   ];
   const ADMIN_STORE_UI_TABS = ['COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS'];
   const ADMIN_STORE_UI_LABELS = {
@@ -2938,6 +2970,9 @@
           <td class="cm-tabular" style="text-align:center;font-weight:800;white-space:nowrap;">${escapeHtml(u.descuento || '0%')}</td>
           ${permCells}
           ${storeCells}
+          <td style="font-size:11px;white-space:nowrap;">${u.lastPlatform ? escapeHtml(u.lastPlatform) : '<span style="color:var(--cm-muted);">—</span>'}</td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">${u.lastConnection ? escapeHtml(u.lastConnection) : '<span style="color:var(--cm-muted);">—</span>'}</td>
+          <td class="cm-mono" style="font-size:11px;white-space:nowrap;">${u.appVersion ? escapeHtml(u.appVersion) : '<span style="color:var(--cm-muted);">—</span>'}</td>
           <td style="white-space:nowrap;text-align:center;">
             <button type="button" class="cm-btn" data-hist-action="edit-admin-user" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;min-height:22px;" title="Editar permisos, tiendas y datos">✏️</button>
             ${u.correo !== OWNER_EMAIL ? `<button type="button" class="cm-btn" data-hist-action="delete-admin-user" data-user-idx="${realIdx}" style="padding:2px 6px;font-size:11px;min-height:22px;color:#dc2626;" title="Eliminar usuario">🗑️</button>` : ''}
@@ -2959,6 +2994,9 @@
               <th style="text-align:center;">Descuento</th>
               ${permHeaders}
               ${storeHeaders}
+              <th title="Dónde ingresó por última vez (se llena solo)">Última plataforma</th>
+              <th title="Fecha y hora del último ingreso">Última conexión</th>
+              <th title="Versión de la app que usa">Versión app</th>
               <th style="text-align:center;">Acciones</th>
             </tr>
           </thead>
@@ -3041,7 +3079,7 @@
     if (!modal || !body) return;
     const isNew = (userIdx === null || userIdx === undefined || userIdx < 0 || !state.adminUsers[userIdx]);
     const u = isNew
-      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false, crearCatalogo: false, preguntaInicial: false }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
+      ? { rowNum: 0, area: 'PROYECTOS', nombre: '', puesto: 'ASESOR INTERIORISTA', correo: '', claveTemp: '', claveDefinitiva: '', asesorErp: '', descuento: '30%', perms: { cotizador: true, seguimiento: true, historial: false, fotosApp: false, equipoInvitados: false, cambiarRol: false, gestionProductos: false, subirFoto: true, cambiarTienda: false, crearCatalogo: false, preguntaInicial: false, plataformaWeb: true, plataformaAppWeb: true, plataformaAppMovil: true, plataformaPrograma: true }, stores: { COLOCIO: false, PLAYA: false, PTC: false, 'CASA CREATA': false, PROYECTOS: true } }
       : state.adminUsers[userIdx];
     if (title) title.textContent = isNew ? '➕ Nuevo usuario en CUENTAS ADMINISTRATIVAS' : `✏️ Editar: ${u.nombre}`;
 
@@ -4503,9 +4541,14 @@
       ]);
     } else if (state.activeTab === 'users' && isExclusiveKevinSession()) {
       filename = 'CREATA_Cuentas_Administrativas.csv';
-      headers = ['AREA', 'NOMBRE', 'PUESTO', 'CORREO', 'CLAVE_TEMP', 'CONTRASENA', 'ASESOR_ERP', 'DESCUENTO'];
+      headers = ['AREA', 'NOMBRE', 'PUESTO', 'CORREO', 'CLAVE_TEMP', 'CONTRASENA', 'ASESOR_ERP', 'DESCUENTO', 'WEB', 'APP_WEB', 'APP_MOVIL', 'PROGRAMA_PC', 'ULTIMA_PLATAFORMA', 'ULTIMA_CONEXION', 'VERSION_APP'];
       rows = (state.adminUsers || []).map(u => [
-        u.area, u.nombre, u.puesto, u.correo, u.claveTemp, u.claveDefinitiva, u.asesorErp, u.descuento
+        u.area, u.nombre, u.puesto, u.correo, u.claveTemp, u.claveDefinitiva, u.asesorErp, u.descuento,
+        (u.perms && u.perms.plataformaWeb === false) ? 'NO' : 'SI',
+        (u.perms && u.perms.plataformaAppWeb === false) ? 'NO' : 'SI',
+        (u.perms && u.perms.plataformaAppMovil === false) ? 'NO' : 'SI',
+        (u.perms && u.perms.plataformaPrograma === false) ? 'NO' : 'SI',
+        u.lastPlatform || '', u.lastConnection || '', u.appVersion || ''
       ]);
     } else if (state.activeTab === 'photos') {
       filename = 'CREATA_Historial_Fotos.csv';

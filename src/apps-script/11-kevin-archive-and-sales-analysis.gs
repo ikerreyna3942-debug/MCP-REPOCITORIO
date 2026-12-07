@@ -1504,7 +1504,8 @@ function handleHistAdminUsersList_(body) {
     return { ok: true, users: [], sheetName: sh.getName(), permCols: ADMIN_PERM_COLUMNS_, storeCols: UNIFIED_STORE_COLUMNS_ };
   }
   const numRows = sh.getLastRow() - hdrRow;
-  const colsToRead = Math.min(sh.getMaxColumns(), 28);
+  try { ensureUserPlatformColumns_(sh, hdrRow); } catch (ePlatCols) {}
+  const colsToRead = Math.min(sh.getMaxColumns(), USER_SHEET_TOTAL_COLS_);
   const hdrDisp = sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [];
   const rawVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getValues();
   const dispVals = sh.getRange(hdrRow + 1, 1, numRows, colsToRead).getDisplayValues();
@@ -1544,7 +1545,10 @@ function handleHistAdminUsersList_(body) {
       asesorErp: asesorErp,
       descuento: descuento,
       perms: perms,
-      stores: stores
+      stores: stores,
+      lastPlatform: String(disp[USER_PLATFORM_INFO_COLUMNS_[0].colIndex] || '').trim(),
+      lastConnection: String(disp[USER_PLATFORM_INFO_COLUMNS_[1].colIndex] || '').trim(),
+      appVersion: String(disp[USER_PLATFORM_INFO_COLUMNS_[2].colIndex] || '').trim()
     });
   }
 
@@ -1581,6 +1585,7 @@ function handleHistAdminUserSave_(body) {
     if (!sh) return { ok: false, error: 'No se encontró la hoja ' + TAB_CUENTAS_ADMIN_ + '.' };
     const hdrRow = findUserHeaderRow1Based_(sh);
     if (hdrRow < 1) return { ok: false, error: 'Encabezados inválidos en ' + TAB_CUENTAS_ADMIN_ + '.' };
+    try { ensureUserPlatformColumns_(sh, hdrRow); } catch (ePlatCols2) {}
     if (sh.getMaxColumns() < 28 && typeof sh.insertColumnsAfter === 'function') {
       sh.insertColumnsAfter(sh.getMaxColumns(), 28 - sh.getMaxColumns());
       const aaHdr = String(sh.getRange(hdrRow, 27).getDisplayValue() || '').trim();
@@ -1642,14 +1647,15 @@ function handleHistAdminUserSave_(body) {
     // Escribir permisos SI/NO en sus columnas exactas (preservando índices 13..14 y 15..25 sin desplazar nada)
     // Misma resolución por encabezado que usa la lectura, para escribir en la columna que realmente se lee
     const permsIn = (u.perms && typeof u.perms === 'object') ? u.perms : {};
-    const permColByHdr = resolveAdminPermColumnsByHeader_(sh.getRange(hdrRow, 1, 1, Math.min(sh.getMaxColumns(), 28)).getDisplayValues()[0] || []);
+    const permColByHdr = resolveAdminPermColumnsByHeader_(sh.getRange(hdrRow, 1, 1, Math.min(sh.getMaxColumns(), USER_SHEET_TOTAL_COLS_)).getDisplayValues()[0] || []);
     for (let k = 0; k < ADMIN_PERM_COLUMNS_.length; k++) {
       const def = ADMIN_PERM_COLUMNS_[k];
       const zeroCol = (permColByHdr[def.key] !== undefined) ? permColByHdr[def.key] : def.colIndex;
       if (Object.prototype.hasOwnProperty.call(permsIn, def.key)) {
         sh.getRange(targetRow, zeroCol + 1).setValue(permsIn[def.key] ? 'SI' : 'NO');
       } else if (isNew) {
-        sh.getRange(targetRow, zeroCol + 1).setValue(def.key === 'cotizador' ? 'SI' : 'NO');
+        // Usuario nuevo: cotizador y todas las plataformas en SI (ingreso permitido); el resto en NO
+        sh.getRange(targetRow, zeroCol + 1).setValue((def.key === 'cotizador' || /^plataforma/.test(def.key)) ? 'SI' : 'NO');
       }
     }
 

@@ -577,8 +577,103 @@ const ADMIN_PERM_COLUMNS_ = [
   { colIndex: 19, header: 'VER_CAMBIAR_TIENDA',     key: 'cambiarTienda' },
   // Columnas 20..25 son NOTAS + Tiendas (COLOCIO..PROYECTOS); columnas 26..27 (AA..AB) sin desplazar índices previos
   { colIndex: 26, header: 'VER_CREAR_CATALOGO',     key: 'crearCatalogo' },
-  { colIndex: 27, header: 'VER_PREGUNTA_INICIAL',   key: 'preguntaInicial' }
+  { colIndex: 27, header: 'VER_PREGUNTA_INICIAL',   key: 'preguntaInicial' },
+  // Plataformas desde las que el usuario puede ingresar (AC..AF). Celda vacía = permitido; solo "NO" bloquea.
+  { colIndex: 28, header: 'VER_WEB',                key: 'plataformaWeb' },
+  { colIndex: 29, header: 'VER_APP_WEB',            key: 'plataformaAppWeb' },
+  { colIndex: 30, header: 'VER_APP_MOVIL',          key: 'plataformaAppMovil' },
+  { colIndex: 31, header: 'VER_PROGRAMA_PC',        key: 'plataformaPrograma' }
 ];
+
+// Columnas informativas que llena el servidor en cada ingreso (AG..AI): dónde está funcionando cada usuario.
+const USER_PLATFORM_INFO_COLUMNS_ = [
+  { colIndex: 32, header: 'ULTIMA_PLATAFORMA', key: 'lastPlatform' },
+  { colIndex: 33, header: 'ULTIMA_CONEXION',   key: 'lastConnection' },
+  { colIndex: 34, header: 'VERSION_APP',       key: 'appVersion' }
+];
+const USER_SHEET_TOTAL_COLS_ = 35;
+const CLIENT_PLATFORM_LABELS_ = {
+  web: 'Web (navegador)',
+  app_web: 'App web instalada',
+  app_movil: 'App móvil',
+  programa_pc: 'Programa de PC'
+};
+const CLIENT_PLATFORM_PERM_KEYS_ = {
+  web: 'plataformaWeb',
+  app_web: 'plataformaAppWeb',
+  app_movil: 'plataformaAppMovil',
+  programa_pc: 'plataformaPrograma'
+};
+
+function normalizeClientPlatform_(raw) {
+  const k = String(raw || '').trim().toLowerCase();
+  return CLIENT_PLATFORM_PERM_KEYS_[k] ? k : '';
+}
+
+// true = puede ingresar desde esa plataforma. Sin dato / cliente antiguo / invitado / cuenta maestra => permitido.
+function userHasPlatformAccess_(user, platformRaw) {
+  const platform = normalizeClientPlatform_(platformRaw);
+  if (!platform || !user || isGuestReadOnlyUser_(user)) return true;
+  const em = String(user.correo || '').trim().toLowerCase().replace(/,/g, '.');
+  if (ADMIN_MASTER_EMAILS_[em]) return true;
+  const key = CLIENT_PLATFORM_PERM_KEYS_[platform];
+  const perms = user.userPermissions || user.adminPermissions;
+  if (perms && typeof perms[key] === 'boolean') return perms[key];
+  return true;
+}
+
+// Asegura columnas AC..AI con encabezados. Si una columna de plataforma se crea ahora, rellena SI en usuarios existentes.
+function ensureUserPlatformColumns_(sh, hdrRow) {
+  if (!sh || hdrRow < 1) return false;
+  if (sh.getMaxColumns() < USER_SHEET_TOTAL_COLS_ && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), USER_SHEET_TOTAL_COLS_ - sh.getMaxColumns());
+  }
+  let changed = false;
+  const lastRow = sh.getLastRow();
+  const all = ADMIN_PERM_COLUMNS_.filter(function (c) { return c.colIndex >= 28; }).concat(USER_PLATFORM_INFO_COLUMNS_);
+  for (let i = 0; i < all.length; i++) {
+    const def = all[i];
+    const cur = String(sh.getRange(hdrRow, def.colIndex + 1).getDisplayValue() || '').trim();
+    if (cur) continue;
+    sh.getRange(hdrRow, def.colIndex + 1).setValue(def.header)
+      .setBackground(def.colIndex <= 31 ? '#A38251' : '#252C32')
+      .setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    changed = true;
+    if (def.colIndex <= 31 && lastRow > hdrRow) {
+      const n = lastRow - hdrRow;
+      const fill = [];
+      for (let r = 0; r < n; r++) fill.push(['SI']);
+      sh.getRange(hdrRow + 1, def.colIndex + 1, n, 1).setValues(fill);
+    }
+  }
+  return changed;
+}
+
+// Registra la última plataforma, conexión y versión de cada usuario (no bloquea el ingreso si falla).
+function recordUserPlatformUsage_(authSs, emailRaw, platformRaw, versionRaw) {
+  const platform = normalizeClientPlatform_(platformRaw);
+  const email = String(emailRaw || '').trim().toLowerCase().replace(/,/g, '.');
+  if (!platform || !email) return;
+  const version = String(versionRaw || '').trim().slice(0, 40);
+  const cacheKey = 'plat_' + email + '_' + platform + '_' + version;
+  try {
+    if (CacheService.getScriptCache().get(cacheKey)) return;
+  } catch (eC) {}
+  const sh = authSs.getSheetByName(TAB_CUENTAS_ADMIN_);
+  if (!sh) return;
+  const hdrRow = findUserHeaderRow1Based_(sh);
+  if (hdrRow < 1 || sh.getLastRow() <= hdrRow) return;
+  ensureUserPlatformColumns_(sh, hdrRow);
+  const emails = sh.getRange(hdrRow + 1, 5, sh.getLastRow() - hdrRow, 1).getDisplayValues();
+  const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'dd/MM/yyyy HH:mm');
+  for (let i = 0; i < emails.length; i++) {
+    const em = String(emails[i][0] || '').trim().toLowerCase().replace(/,/g, '.');
+    if (em !== email) continue;
+    sh.getRange(hdrRow + 1 + i, USER_PLATFORM_INFO_COLUMNS_[0].colIndex + 1, 1, 3)
+      .setValues([[CLIENT_PLATFORM_LABELS_[platform], stamp, version]]);
+  }
+  try { CacheService.getScriptCache().put(cacheKey, '1', 600); } catch (eC2) {}
+}
 
 function defaultAdminPermissionsForEmail_(emailRaw) {
   const em = String(emailRaw || '').trim().toLowerCase().replace(/,/g, '.');
@@ -587,6 +682,10 @@ function defaultAdminPermissionsForEmail_(emailRaw) {
     cotizador: true,
     seguimiento: true,
     historial: true,
+    plataformaWeb: true,
+    plataformaAppWeb: true,
+    plataformaAppMovil: true,
+    plataformaPrograma: true,
     fotosApp: isOwnerKevin,
     equipoInvitados: true,
     cambiarRol: true,
@@ -776,7 +875,8 @@ function userHasEffectivePerm_(advisor, permKey) {
   if (advisor.userPermissions && typeof advisor.userPermissions[permKey] === 'boolean') {
     return advisor.userPermissions[permKey];
   }
-  return permKey === 'cotizador' || permKey === 'seguimiento' || permKey === 'subirFoto' || permKey === 'cambiarTienda';
+  return permKey === 'cotizador' || permKey === 'seguimiento' || permKey === 'subirFoto' || permKey === 'cambiarTienda' ||
+    permKey === 'plataformaWeb' || permKey === 'plataformaAppWeb' || permKey === 'plataformaAppMovil' || permKey === 'plataformaPrograma';
 }
 
 function ensureCuentasAdministrativasSheet_(ss) {
@@ -786,16 +886,16 @@ function ensureCuentasAdministrativasSheet_(ss) {
   if (!sh) {
     sh = book.insertSheet(TAB_CUENTAS_ADMIN_, book.getSheets().length);
   }
-  if (sh.getMaxColumns() < 28 && typeof sh.insertColumnsAfter === 'function') {
-    sh.insertColumnsAfter(sh.getMaxColumns(), 28 - sh.getMaxColumns());
+  if (sh.getMaxColumns() < USER_SHEET_TOTAL_COLS_ && typeof sh.insertColumnsAfter === 'function') {
+    sh.insertColumnsAfter(sh.getMaxColumns(), USER_SHEET_TOTAL_COLS_ - sh.getMaxColumns());
   }
   if (sh.getMaxRows() < 40 && typeof sh.insertRowsAfter === 'function') {
     sh.insertRowsAfter(sh.getMaxRows(), 40 - sh.getMaxRows());
   }
   const hdrRow = findUserHeaderRow1Based_(sh);
   if (createdNew || hdrRow < 1) {
-    sh.getRange(1, 2, 1, 27).merge()
-      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T, AA:AB) Y TIENDAS ASIGNADAS (V:Z) · CAMBIA SI / NO')
+    sh.getRange(1, 2, 1, 34).merge()
+      .setValue('USUARIOS Y CUENTAS ADMINISTRATIVAS — PERMISOS POR COLUMNA (J:T, AA:AB), TIENDAS ASIGNADAS (V:Z) Y PLATAFORMAS PERMITIDAS (AC:AF) · CAMBIA SI / NO · AG:AI SE LLENAN SOLOS')
       .setBackground('#252C32')
       .setFontColor('#FFFFFF')
       .setFontWeight('bold')
@@ -804,13 +904,15 @@ function ensureCuentasAdministrativasSheet_(ss) {
       '', 'TIPO / ÁREA', 'Nombre', 'Puesto', 'Correo', 'Contraseña Temporal', 'Contraseña', 'Asesor ERP', 'Descuento',
       'VER_COTIZADOR', 'VER_SEGUIMIENTO', 'VER_HISTORIAL', 'VER_FOTOS_APP', 'VER_PROMPTS_IA', 'VER_PANEL_SUITE',
       'VER_EQUIPO_Y_INVITADOS', 'VER_CAMBIAR_ROL', 'VER_GESTION_PRODUCTOS', 'VER_SUBIR_FOTO', 'VER_CAMBIAR_TIENDA', 'NOTAS',
-      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO', 'VER_PREGUNTA_INICIAL'
+      'COLOCIO', 'PLAYA', 'PTC', 'CASA CREATA', 'PROYECTOS', 'VER_CREAR_CATALOGO', 'VER_PREGUNTA_INICIAL',
+      'VER_WEB', 'VER_APP_WEB', 'VER_APP_MOVIL', 'VER_PROGRAMA_PC', 'ULTIMA_PLATAFORMA', 'ULTIMA_CONEXION', 'VERSION_APP'
     ]];
-    sh.getRange(2, 1, 1, 28).setValues(hdrVals);
+    sh.getRange(2, 1, 1, USER_SHEET_TOTAL_COLS_).setValues(hdrVals);
     sh.getRange(2, 2, 1, 8).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 10, 1, 11).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.getRange(2, 21, 1, 6).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
-    sh.getRange(2, 27, 1, 2).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.getRange(2, 27, 1, 6).setBackground('#A38251').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.getRange(2, 33, 1, 3).setBackground('#252C32').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     sh.setFrozenRows(2);
   }
   return sh;
@@ -886,6 +988,8 @@ const TAB_HISTORIAL_ = 'HISTORIAL';
 const TAB_FOTOS_NUEVAS_CARGADO_ = 'FOTOS NUEVAS CARGADO';
 const FOTOS_NUEVAS_CARGADO_FOLDER_ID_ = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
 const SUBIDA_DE_FOTOS_FOLDER_ID_ = '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ';
+// Fotos subidas por asesores (app de cotización): carpeta RENDER, nombradas solo con el SKU.
+const RENDER_FOTOS_ASESORES_FOLDER_ID_ = '1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX';
 const PRESENTACION_DISENO_FOLDER_ID_ = '1cEirbNnx-s2Jdsf0-jOTVUTFsdltvLev';
 const LPPT_COMMITMENT_BUFFER_DAYS_ = 14; // +2 semanas adicionales en fecha compromiso proveedor
 const ADVISOR_PROMO_END_YMD_ = '2026-11-30'; // 30% asesores vigente hasta 30/11/2026

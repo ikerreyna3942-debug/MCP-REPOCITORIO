@@ -100,8 +100,10 @@ test('Static cross-project isolation invariants hold across Project A and active
   );
   // SUBIR PROPT only appears in Project A inside FORBIDDEN_PROJECT_B_FOLDER_IDS_
   const proptLinesA = projA.split(/\r?\n/).filter((l) => l.includes('1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX'));
-  assert.equal(proptLinesA.length, 1);
-  assert.match(proptLinesA[0], /'1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX':\s*'SUBIR PROPT'/);
+  // + const RENDER_FOTOS_ASESORES_FOLDER_ID_ (fotos de asesores se guardan en RENDER por petición del dueño)
+  assert.equal(proptLinesA.length, 2);
+  assert.ok(proptLinesA.some((l) => /'1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX':\s*'SUBIR PROPT'/.test(l)));
+  assert.ok(proptLinesA.some((l) => /const RENDER_FOTOS_ASESORES_FOLDER_ID_\s*=/.test(l)));
 
   // 2. Deprecated prompts.html, suite/, panel.*, and migrated AppsScript_Prompts_Odoo.gs are completely removed
   for (const deprecated of ['prompts.html', 'prompts-app.js', 'prompts-studio-v8.js', 'prompts-sw.js', 'prompts-manifest.json', 'suite/index.html', 'suite/sw.js', 'suite/manifest.json', 'panel.html', 'panel-app.js', 'panel-styles.css', 'panel-manifest.json', 'panel-sw.js', 'AppsScript_Prompts_Odoo.gs']) {

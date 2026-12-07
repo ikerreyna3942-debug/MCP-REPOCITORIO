@@ -690,6 +690,56 @@
         }, 20000);
     }
 
+    // ── Actualización: compara la versión en ejecución contra la publicada ──
+    let invUpdateTimer = null;
+    function paintInvUpdateBox(state, publishedVer) {
+        const box = document.getElementById('settingsUpdateSection');
+        if (box) box.className = 'inv-settings-section inv-update-box is-' + state;
+        const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+        const btn = document.getElementById('settingsUpdateBtn');
+        if (state === 'outdated') {
+            set('settingsUpdateBadge', 'Desactualizada');
+            set('settingsUpdateMsg', 'No está en su versión actualizada. Pulsa Actualizar para instalar la nueva.');
+        } else if (state === 'ok') {
+            set('settingsUpdateBadge', 'Al día');
+            set('settingsUpdateMsg', 'Estás en la versión actualizada.');
+        } else {
+            set('settingsUpdateBadge', 'Sin verificar');
+            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión).');
+        }
+        set('settingsUpdateVer', 'Instalada: ' + CREATA_APP_VERSION + (publishedVer ? ' · Publicada: ' + publishedVer : ''));
+        if (btn) btn.style.display = state === 'outdated' ? '' : 'none';
+        const fab = document.getElementById('fabSettingsBtn');
+        if (fab) fab.classList.toggle('inv-has-update', state === 'outdated');
+    }
+    window.checkInventarioUpdate = async function () {
+        try {
+            const r = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
+            if (!r.ok) throw new Error('http ' + r.status);
+            const m = (await r.text()).match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+            if (!m) throw new Error('sin versión');
+            paintInvUpdateBox(m[1] === CREATA_APP_VERSION ? 'ok' : 'outdated', m[1]);
+        } catch (e) {
+            paintInvUpdateBox('unknown', '');
+        }
+    };
+    window.applyInventarioUpdate = async function () {
+        const btn = document.getElementById('settingsUpdateBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Actualizando…'; }
+        try {
+            if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
+            if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.update().catch(() => null))); }
+        } catch (e) { /* seguimos con la recarga */ }
+        const base = location.href.split('#')[0].split('?')[0];
+        location.replace(base + '?r=' + Date.now());
+    };
+    function startInvUpdateWatcher() {
+        if (invUpdateTimer) return;
+        window.checkInventarioUpdate();
+        invUpdateTimer = setInterval(window.checkInventarioUpdate, 5 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) window.checkInventarioUpdate(); });
+    }
+
     window.openSettingsModal = function (focusSection) {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
         const modal = document.getElementById('settingsModal');
@@ -711,6 +761,8 @@
         renderSettingsRoleAndSections();
         modal.classList.add('open');
         notifyInvBackStatePush('settings_modal');
+        startInvUpdateWatcher();
+        window.checkInventarioUpdate();
         window.refreshSettingsOpenSessions(false);
         const canSeeTeamPresenceNow = !guestMode && isRealAdminAccount() && !isKevinAdvisorPreviewActive() && hasAdminPerm('equipoInvitados');
         const canManageProdsNow = !guestMode && isRealAdminAccount() && !isKevinAdvisorPreviewActive() && hasAdminPerm('gestionProductos');

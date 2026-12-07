@@ -902,7 +902,7 @@
         const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 12000) : null;
         let res;
         try {
-            const body = Object.assign({}, payloadObj || {}, { action: action });
+            const body = Object.assign({}, payloadObj || {}, creataClientMeta(action), { action: action });
             const resp = await fetch(targetUrl, {
                 method: 'POST',
                 cache: 'no-store',

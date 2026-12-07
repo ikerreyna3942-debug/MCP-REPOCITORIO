@@ -26,6 +26,33 @@
     const LPPT_SHEET_ID = META.lpptSheetId || '1t78KDg_DMbGfauNWRrjUc3ULh-SzrxO9XwOHPrtJtWE';
     const LPPT_GID = META.lpptGid || 1025729459;
 
+    // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
+    const CREATA_APP_VERSION = 'inv-2026-12-07.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    function creataDetectPlatform() {
+        try {
+            const wins = [window];
+            try { if (window.parent && window.parent !== window) wins.push(window.parent); } catch (e1) {}
+            try { if (window.top && window.top !== window) wins.push(window.top); } catch (e2) {}
+            for (let i = 0; i < wins.length; i++) {
+                try { if (wins[i].creataNative && wins[i].creataNative.isDesktopApp) return 'programa_pc'; } catch (e3) {}
+            }
+            for (let j = 0; j < wins.length; j++) {
+                try {
+                    const cap = wins[j].Capacitor;
+                    if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) return 'app_movil';
+                } catch (e4) {}
+            }
+            const mm = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+            const standalone = mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)') || mm('(display-mode: minimal-ui)') || window.navigator.standalone === true;
+            return standalone ? 'app_web' : 'web';
+        } catch (e) {
+            return 'web';
+        }
+    }
+    function creataClientMeta(action) {
+        return action === 'inv_login' ? { platform: creataDetectPlatform(), appVersion: CREATA_APP_VERSION } : {};
+    }
+
     const MONTHS_ES = [
         'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
         'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'

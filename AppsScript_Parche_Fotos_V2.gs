@@ -758,25 +758,37 @@ function handleInvUploadProductPhoto_(body) {
 
     const mime = m[1];
     const base64Body = String(m[2] || '').replace(/\s+/g, '');
+    const isVisualAsset = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     const ext = mime.indexOf('webp') !== -1 ? 'webp' : (mime.indexOf('png') !== -1 ? 'png' : 'jpg');
     const safeSku = skuUpper.replace(/[^A-Z0-9_-]/g, '');
-    const safeProd = productName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const safeProdRaw = productName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const safeProdClean = (safeSku && safeProdRaw.toUpperCase().indexOf(safeSku) === 0)
+      ? safeProdRaw.slice(safeSku.length).replace(/^[\s\-–—_]+/, '').trim()
+      : safeProdRaw;
+    const safeProd = safeProdClean.slice(0, 80);
     const providedOrigName = String((body && body.fileName) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const fileName = providedOrigName
+    const canonicalProductFileName = safeSku + '.' + ext; // asesores: nombre = SKU
+    const fileName = isVisualAsset && providedOrigName
       ? (/\.[a-z0-9]{2,5}$/i.test(providedOrigName) ? providedOrigName : (providedOrigName + '.' + ext))
-      : (safeSku + (safeProd && safeProd.toUpperCase() !== safeSku ? (' - ' + safeProd) : '') + '.' + ext);
+      : canonicalProductFileName;
 
     const bytes = Utilities.base64Decode(base64Body);
     const blob = Utilities.newBlob(bytes, mime, fileName);
 
     let uploaded = null;
-    let usedFolderId = FOTOS_NUEVAS_CARGADO_FOLDER_ID_;
-    try {
-      const targetFolder = DriveApp.getFolderById(FOTOS_NUEVAS_CARGADO_FOLDER_ID_);
-      ensurePublicSharingItem_(targetFolder);
-      uploaded = targetFolder.createFile(blob);
-      usedFolderId = targetFolder.getId();
-    } catch (ePrimaryFolder) {
+    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : RENDER_FOTOS_ASESORES_FOLDER_ID_;
+    const primaryFolderCandidates = isVisualAsset
+      ? [FOTOS_NUEVAS_CARGADO_FOLDER_ID_]
+      : [RENDER_FOTOS_ASESORES_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
+    for (let fi = 0; fi < primaryFolderCandidates.length && !uploaded; fi++) {
+      try {
+        const targetFolder = DriveApp.getFolderById(primaryFolderCandidates[fi]);
+        ensurePublicSharingItem_(targetFolder);
+        uploaded = targetFolder.createFile(blob);
+        usedFolderId = targetFolder.getId();
+      } catch (ePrimaryFolder) {}
+    }
+    if (!uploaded) {
       try {
         const projFolder = DriveApp.getFolderById(PRESENTACION_DISENO_FOLDER_ID_);
         const subIt = projFolder.getFoldersByName(TAB_FOTOS_NUEVAS_CARGADO_);
@@ -788,6 +800,7 @@ function handleInvUploadProductPhoto_(body) {
         uploaded = DriveApp.createFile(blob);
       }
     }
+    const usedFolderLabel = (usedFolderId === RENDER_FOTOS_ASESORES_FOLDER_ID_) ? 'RENDER' : 'FOTOS NUEVAS CARGADO';
     try {
       uploaded.setDescription(
         'SKU: ' + skuUpper +
@@ -805,7 +818,7 @@ function handleInvUploadProductPhoto_(body) {
     // Organizar copia automáticamente en la carpeta de categoría correspondiente (excepto Portadas/Telas/Maderas que van en 1 sola carpeta sin duplicarse)
     let categoryFolderId = '';
     let categoryFolderName = '';
-    const skipCategoryCopy = !!(body && body.skipCategoryCopy) || /^V(?:COV|FAB|WOD):/i.test(skuUpper);
+    const skipCategoryCopy = !!(body && body.skipCategoryCopy) || isVisualAsset;
     if (!skipCategoryCopy) {
       try {
         const reqCatId = String((body && body.targetCategoryFolderId) || '').trim();
@@ -839,17 +852,17 @@ function handleInvUploadProductPhoto_(body) {
     }
 
     // NO se inserta ni coloca la fotografía en el documento de Google Sheets ("FOTOS NUEVAS CARGADO");
-    // únicamente queda alojada como archivo descargable en la carpeta de Google Drive "FOTOS NUEVAS CARGADO"
+    // únicamente queda alojada como archivo descargable en la carpeta de Google Drive correspondiente
     // y organizada en su carpeta de categoría correspondiente, registrando el movimiento en HISTORIAL.
     registrarEventoHistorial_(ss, {
       clasificacion: 'MOVIMIENTO',
-      modulo: 'AppsScript · Drive FOTOS NUEVAS CARGADO',
+      modulo: 'AppsScript · Drive ' + usedFolderLabel,
       evento: 'ARCHIVO DE FOTO GUARDADO EN DRIVE PARA DESCARGA',
       estado: '✅ OK',
       usuario: uploaderName + ' (' + verifiedUser.correo + ')',
       sucursal: roleStore,
       referencia: skuUpper + ' · ' + productName,
-      detalle: 'Archivo descargable guardado en carpeta Drive "FOTOS NUEVAS CARGADO"' +
+      detalle: 'Archivo descargable guardado en carpeta Drive "' + usedFolderLabel + '"' +
         (categoryFolderName ? (' y clasificado en "' + categoryFolderName + '"') : '') +
         ' (' + fileName + ') · Descarga: ' + downloadUrl,
       analisis: 'Sin colocar en el documento Google Sheets ni reemplazar Columna F de INVENTARIO_EN_VIVO. Carpeta: ' + folderUrl

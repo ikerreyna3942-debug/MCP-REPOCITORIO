@@ -418,5 +418,6 @@ test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guard
   const appJs = readRepo('app-creata.js');
   assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=13"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=13');
   assert.match(appJs, /'daniela\.arroyo@creatamuebles\.com':\s*\{[\s\S]*?role:\s*'advisor'[\s\S]*?allowedModules:\s*\['cotizacion',\s*'seguimiento'\]/, 'app-creata.js must authorize daniela.arroyo@creatamuebles.com for mobile app and desktop PC app');
+  assert.match(appJs, /'samantha\.silva@creatamuebles\.com':\s*\{[\s\S]*?role:\s*'advisor'[\s\S]*?allowedModules:\s*\['cotizacion',\s*'seguimiento'\]/, 'app-creata.js must authorize samantha.silva@creatamuebles.com for mobile app and desktop PC app');
 });
 
