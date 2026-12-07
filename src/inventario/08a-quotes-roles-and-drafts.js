@@ -825,16 +825,8 @@
         } else if (isManager) {
             maxPct = sheetPct !== null ? sheetPct : MANAGER_MAX_DISCOUNT_PCT;
         } else if (sheetPct !== null) {
-            // Sincronizar automáticamente sesiones cacheadas en localStorage:
-            // - Vigente hasta 30/11/2026: si la sesión guardó 24%, elevar a 30%
-            // - A partir del 01/12/2026: si la sesión guardó 30%, regresar automáticamente a 24%
-            if (promoActive && sheetPct === ADVISOR_BASE_MAX_DISCOUNT_PCT) {
-                maxPct = ADVISOR_PROMO_MAX_DISCOUNT_PCT;
-            } else if (!promoActive && sheetPct === ADVISOR_PROMO_MAX_DISCOUNT_PCT) {
-                maxPct = ADVISOR_BASE_MAX_DISCOUNT_PCT;
-            } else {
-                maxPct = sheetPct;
-            }
+            // Respetar siempre el porcentaje exacto configurado en la columna Descuento de CUENTAS ADMINISTRATIVAS
+            maxPct = sheetPct;
         } else {
             maxPct = advisorDefaultPct;
         }

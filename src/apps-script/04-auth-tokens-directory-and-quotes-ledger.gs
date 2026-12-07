@@ -1323,12 +1323,7 @@ function getMaxDiscountPctForUser_(u) {
   if (/INVITAD|SOLO\s*VER|SOLO\s*LECTURA/.test(p)) return 0;
   const isMgr = /ADMINISTRADOR|GERENTE|\bSUB/.test(p);
   if (u.maxDiscountPct !== null && u.maxDiscountPct !== undefined && isFinite(Number(u.maxDiscountPct))) {
-    const rawPct = Math.max(0, Math.min(100, Number(u.maxDiscountPct)));
-    if (!isMgr) {
-      if (promoActive && rawPct === 24) return 30;
-      if (!promoActive && rawPct === 30) return 24;
-    }
-    return rawPct;
+    return Math.max(0, Math.min(100, Number(u.maxDiscountPct)));
   }
   return isMgr ? 100 : defaultAdvPct;
 }
