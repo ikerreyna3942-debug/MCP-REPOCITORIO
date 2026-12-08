@@ -993,6 +993,66 @@
     return it;
   }
 
+  const SEG_ADVISOR_TOKEN_ALIASES = {
+    johana: 'johanna',
+    guadalupe: 'lupita',
+    mdz: 'mendoza',
+    rodrigez: 'rodriguez',
+    hdz: 'hernandez',
+    rdz: 'rodriguez',
+    gzz: 'gonzalez',
+    mtz: 'martinez'
+  };
+  const SEG_ADVISOR_STOP_TOKENS = new Set(['de', 'la', 'del', 'los', 'las', 'y']);
+
+  function extractAdvisorTokens(rawName) {
+    const norm = normalizeText(rawName);
+    if (!norm) return [];
+    const out = [];
+    for (const rawTok of norm.split(/[^a-z0-9]+/)) {
+      if (!rawTok || rawTok.length < 2 || SEG_ADVISOR_STOP_TOKENS.has(rawTok)) continue;
+      const t = SEG_ADVISOR_TOKEN_ALIASES[rawTok] || rawTok;
+      if (!out.includes(t)) out.push(t);
+    }
+    return out;
+  }
+
+  function advisorTokensEqual(a, b) {
+    if (a === b) return true;
+    if (a.length < 5 || b.length < 5) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    let j = 0;
+    let edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a.charCodeAt(i) === b.charCodeAt(j)) {
+        i++;
+        j++;
+      } else {
+        edits++;
+        if (edits > 1) return false;
+        if (a.length > b.length) i++;
+        else if (b.length > a.length) j++;
+        else { i++; j++; }
+      }
+    }
+    if (i < a.length || j < b.length) edits++;
+    return edits <= 1;
+  }
+
+  function namesMatchTokenAware(aRaw, bRaw) {
+    const a = normalizeText(aRaw);
+    const b = normalizeText(bRaw);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const tokA = extractAdvisorTokens(a);
+    const tokB = extractAdvisorTokens(b);
+    if (tokA.length < 2 || tokB.length < 2) return false;
+    const shorter = tokA.length <= tokB.length ? tokA : tokB;
+    const longer = tokA.length <= tokB.length ? tokB : tokA;
+    return shorter.every(st => longer.some(lt => advisorTokensEqual(st, lt)));
+  }
+
   function matchAdvisorInfo(vendedorOrName, correoRaw, sucursalKey) {
     const em = normalizeEmail(correoRaw);
     const advisors = APP_STATE.advisors || [];
@@ -1002,21 +1062,10 @@
     }
     const vNorm = normalizeText(vendedorOrName);
     if (!vNorm) return null;
-    let best = null;
-    let bestScore = 0;
-    for (const adv of advisors) {
-      const tokens = adv.tokens || [];
-      let score = 0;
-      for (const t of tokens) {
-        if (vNorm.includes(t)) score += 1;
-      }
-      if (adv.sucursal === sucursalKey && score > 0) score += 0.5;
-      if (score > bestScore) {
-        bestScore = score;
-        best = adv;
-      }
-    }
-    return bestScore >= 1 ? best : null;
+    const exactBranch = advisors.find(a => a.sucursal === sucursalKey && namesMatchTokenAware(a.nombre, vNorm));
+    if (exactBranch) return exactBranch;
+    const anyBranch = advisors.find(a => namesMatchTokenAware(a.nombre, vNorm));
+    return anyBranch || null;
   }
 
   function getCancunTodayIso() {
@@ -1153,6 +1202,13 @@
     if (low === 'true' || low === 'false' || low === '1' || low === '0' || low === 'null' || low === 'undefined' || low === 'app_cotizacion' || low === 'cotizado' || low === 'erp') {
       return '';
     }
+    if (/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}/.test(s)) {
+      const d = new Date(s.replace(/\s*\([^)]*$/, '').trim());
+      if (!isNaN(d.getTime())) {
+        const pad2 = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      }
+    }
     return s;
   }
 
@@ -1269,35 +1325,26 @@
 
     const userEmail = normalizeEmail(user.correo);
     const userNameNorm = normalizeText(user.nombre);
-    const userTokens = userNameNorm.split(' ').filter(t => t.length > 2);
     const allowedBranches = new Set(
-      Array.isArray(user.all_branches) && user.all_branches.length > 0
-        ? user.all_branches.map(b => cleanStr(b).toUpperCase())
-        : [cleanStr(user.sucursal).toUpperCase()]
+      (Array.isArray(user.all_branches) && user.all_branches.length > 0
+        ? user.all_branches
+        : [user.sucursal]
+      ).map(b => mapTabToBranchKey(b)).filter(Boolean)
     );
 
     return allGrouped.filter(q => {
-      const qSuc = cleanStr(q.Sucursal).toUpperCase();
+      const qSucKey = mapTabToBranchKey(q.Sucursal || q.Folio_ERP);
       const qEmail = normalizeEmail(q.Correo_Asesor);
       const qAsesorNorm = normalizeText(q.Asesor);
+      const sameUser = (userEmail && qEmail)
+        ? (userEmail === qEmail)
+        : namesMatchTokenAware(userNameNorm, qAsesorNorm);
 
       if (user.es_gerente) {
-        return allowedBranches.has(qSuc);
+        return sameUser || allowedBranches.has(qSucKey);
       }
 
-      if (userEmail && qEmail) {
-        return userEmail === qEmail;
-      }
-      if (!userNameNorm || !qAsesorNorm) return false;
-      if (userNameNorm === qAsesorNorm) return true;
-      const myNameTokens = userNameNorm.split(' ').filter(Boolean);
-      const qNameTokens = qAsesorNorm.split(' ').filter(Boolean);
-      if (myNameTokens.length >= 2 && qNameTokens.length >= 2) {
-        const shorter = myNameTokens.length <= qNameTokens.length ? myNameTokens : qNameTokens;
-        const longerSet = new Set(myNameTokens.length <= qNameTokens.length ? qNameTokens : myNameTokens);
-        if (shorter.length >= 2 && shorter.every(t => longerSet.has(t))) return true;
-      }
-      return false;
+      return sameUser;
     });
   }
 
@@ -1349,6 +1396,9 @@
         invRows: Array.isArray(sh.INVENTARIO_EN_VIVO)
           ? sh.INVENTARIO_EN_VIVO
           : (Array.isArray(res.invRows) ? res.invRows : null),
+        followupsByFolio: (res.followupsByFolio && typeof res.followupsByFolio === 'object')
+          ? res.followupsByFolio
+          : null,
         inventoryPhotosBySku: (res.inventoryPhotosBySku && typeof res.inventoryPhotosBySku === 'object')
           ? res.inventoryPhotosBySku
           : null,
@@ -1979,7 +2029,10 @@
       cfgRows: Array.isArray(sh.CONFIG_CREATA) ? sh.CONFIG_CREATA : [],
       histMovRows: Array.isArray(sh.HISTORIAL_MOVIMIENTOS) ? sh.HISTORIAL_MOVIMIENTOS : [],
       histInvRows: Array.isArray(sh.HISTORIAL_SEG) ? sh.HISTORIAL_SEG : [],
-      apiState: { inventoryPhotosBySku: apiRes.stockDeltaBySku || {} },
+      apiState: {
+        inventoryPhotosBySku: apiRes.stockDeltaBySku || {},
+        followupsByFolio: (apiRes.followupsByFolio && typeof apiRes.followupsByFolio === 'object') ? apiRes.followupsByFolio : null
+      },
       isBackground
     });
   }
@@ -2301,6 +2354,45 @@
             ip: 'Web-App',
             status: payload.status || 'EXITOSO'
           });
+        }
+      }
+
+      // Hidratar seguimientos autorizados por folio (funciona incluso cuando VER_HISTORIAL=NO)
+      if (apiState && apiState.followupsByFolio && typeof apiState.followupsByFolio === 'object') {
+        const existingHistSig = new Set(auditLogs.map(a => `${cleanStr(a.fecha_hora)}|${cleanStr(a.tipo)}|${cleanStr(a.accion)}`));
+        for (const [folKey, fb] of Object.entries(apiState.followupsByFolio)) {
+          const fol = cleanStr(folKey).toUpperCase();
+          if (!fol || !fb || typeof fb !== 'object') continue;
+          if (fb.fechaAviso) {
+            serverContactedByFolio[fol] = pickNewerAvisoDate(serverContactedByFolio[fol], cleanAvisoDate(fb.fechaAviso));
+          }
+          if (cleanPhone(fb.phone) && !serverPhoneByFolio[fol]) {
+            serverPhoneByFolio[fol] = cleanPhone(fb.phone);
+          }
+          if (Array.isArray(fb.events)) {
+            for (let ei = 0; ei < fb.events.length; ei++) {
+              const ev = fb.events[ei];
+              if (!ev) continue;
+              const acc = ev.tipo === 'WHATSAPP'
+                ? `Seguimiento WhatsApp (${fol})`
+                : (ev.tipo === 'EMAIL' ? `Alerta por correo (${fol})` : `${ev.tipo || 'SEGUIMIENTO'} (${fol})`);
+              const sig = `${cleanStr(ev.fecha_hora)}|${cleanStr(ev.tipo)}|${acc}`;
+              if (existingHistSig.has(sig)) continue;
+              existingHistSig.add(sig);
+              auditLogs.push({
+                id: `seg_fb_${fol}_${ei}`,
+                fecha_hora: cleanStr(ev.fecha_hora),
+                tipo: cleanStr(ev.tipo || 'WHATSAPP'),
+                usuario: cleanStr(ev.usuario),
+                email: '',
+                sucursal: cleanStr(ev.sucursal),
+                accion: acc,
+                detalle: cleanStr(ev.detalle),
+                ip: 'Web-App',
+                status: 'EXITOSO'
+              });
+            }
+          }
         }
       }
 
@@ -3096,10 +3188,21 @@
     const isMasterUser = Boolean(user && (user.is_master || user.es_admin));
     const isGerenteUser = Boolean(user && user.es_gerente);
 
+    const filterAsesorNorm = filterAsesor !== 'TODOS' ? normalizeText(filterAsesor) : '';
+    const selectedAdvRec = filterAsesorNorm
+      ? (APP_STATE.advisors || []).find(a => normalizeText(a.nombre) === filterAsesorNorm)
+      : null;
+    const selectedAdvEmail = normalizeEmail(selectedAdvRec && selectedAdvRec.correo);
+
     const matchesBaseScope = (q) => {
       if (filterSucursalKey !== 'TODAS' && mapTabToBranchKey(q.Sucursal) !== filterSucursalKey) return false;
-      if ((isMasterUser || isGerenteUser) && filterAsesor !== 'TODOS') {
-        if (normalizeText(q.Asesor) !== normalizeText(filterAsesor)) return false;
+      if ((isMasterUser || isGerenteUser) && filterAsesorNorm) {
+        const qEm = normalizeEmail(q.Correo_Asesor);
+        if (selectedAdvEmail && qEm) {
+          if (selectedAdvEmail !== qEm) return false;
+        } else if (normalizeText(q.Asesor) !== filterAsesorNorm && !namesMatchTokenAware(q.Asesor, filterAsesor)) {
+          return false;
+        }
       }
       return true;
     };

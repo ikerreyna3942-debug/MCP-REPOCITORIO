@@ -916,7 +916,7 @@ function handleSegAction_(body) {
           data: { whatsapp_cliente: cleanTel }
         });
       }
-    } else if (sub === 'SEG_WHATSAPP' && folio) {
+    } else if ((sub === 'SEG_WHATSAPP' || sub === 'SEG_EMAIL') && folio) {
       const shCot = ssSeg.getSheetByName('COTIZACIONES_CREATA');
       const fAviso = safeSheetCellText_(payload.fecha_aviso || ahoraStr.slice(0, 16), 40);
       if (shCot && shCot.getLastRow() >= 2) {
@@ -932,19 +932,10 @@ function handleSegAction_(body) {
           }
         }
         if (touched) {
-          avisoRange.setValues(avisoVals);
+          avisoRange.setNumberFormat('@').setValues(avisoVals);
         }
       }
-      recordSegDeltaChange_('WHATSAPP', {
-        folio: folio,
-        branch: actorBranch,
-        advisorEmail: actorEmail,
-        advisorName: actorName,
-        data: { fecha_aviso: fAviso }
-      });
-    } else if (sub === 'SEG_EMAIL' && folio) {
-      const fAviso = safeSheetCellText_(payload.fecha_aviso || ahoraStr.slice(0, 16), 40);
-      recordSegDeltaChange_('EMAIL', {
+      recordSegDeltaChange_(sub === 'SEG_WHATSAPP' ? 'WHATSAPP' : 'EMAIL', {
         folio: folio,
         branch: actorBranch,
         advisorEmail: actorEmail,
@@ -1070,21 +1061,99 @@ function buildSegRoleScopeInfo_(verifiedUser) {
   };
 }
 
+const SEG_ADVISOR_TOKEN_ALIASES_ = {
+  JOHANA: 'JOHANNA',
+  GUADALUPE: 'LUPITA',
+  MDZ: 'MENDOZA',
+  RODRIGEZ: 'RODRIGUEZ',
+  HDZ: 'HERNANDEZ',
+  RDZ: 'RODRIGUEZ',
+  GZZ: 'GONZALEZ',
+  MTZ: 'MARTINEZ'
+};
+
+const SEG_ADVISOR_STOP_TOKENS_ = {
+  DE: true, LA: true, DEL: true, LOS: true, LAS: true, Y: true
+};
+
+function formatSegAvisoText_(raw) {
+  if (raw === null || raw === undefined || raw === '') return '';
+  if (Object.prototype.toString.call(raw) === '[object Date]' && !isNaN(raw.getTime())) {
+    try {
+      return Utilities.formatDate(raw, 'America/Cancun', 'yyyy-MM-dd HH:mm');
+    } catch (e) {}
+  }
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}/.test(s)) {
+    const cleaned = s.replace(/\s*\([^)]*$/, '').trim();
+    const d = new Date(cleaned);
+    if (!isNaN(d.getTime())) {
+      try {
+        return Utilities.formatDate(d, 'America/Cancun', 'yyyy-MM-dd HH:mm');
+      } catch (e2) {}
+    }
+  }
+  return s;
+}
+
+function extractAdvisorTokens_(normStr) {
+  const rawToks = String(normStr || '').trim().split(/[^A-Z0-9]+/);
+  const out = [];
+  for (let i = 0; i < rawToks.length; i++) {
+    let t = rawToks[i];
+    if (!t || t.length < 2 || SEG_ADVISOR_STOP_TOKENS_[t]) continue;
+    if (SEG_ADVISOR_TOKEN_ALIASES_[t]) t = SEG_ADVISOR_TOKEN_ALIASES_[t];
+    if (out.indexOf(t) === -1) out.push(t);
+  }
+  return out;
+}
+
+function advisorTokensEqual_(a, b) {
+  if (a === b) return true;
+  if (a.length < 5 || b.length < 5) return false;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  // Distancia de edición <= 1 (cubre JOHANA/JOHANNA, RODRIGEZ/RODRIGUEZ, GONZALES/GONZALEZ)
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a.charCodeAt(i) === b.charCodeAt(j)) {
+      i++;
+      j++;
+    } else {
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else { i++; j++; }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
 function namesMatchTokenAware_(aNormRaw, bNormRaw) {
-  const a = String(aNormRaw || '').trim();
-  const b = String(bNormRaw || '').trim();
+  const a = normPlainUpper_(aNormRaw || '');
+  const b = normPlainUpper_(bNormRaw || '');
   if (!a || !b) return false;
-  if (a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1) return true;
-  const tokA = a.split(/\s+/).filter(function (t) { return t.length >= 3; });
-  const tokB = b.split(/\s+/).filter(function (t) { return t.length >= 3; });
+  if (a === b) return true;
+  const tokA = extractAdvisorTokens_(a);
+  const tokB = extractAdvisorTokens_(b);
   if (tokA.length < 2 || tokB.length < 2) return false;
   const shorter = tokA.length <= tokB.length ? tokA : tokB;
-  const longerStr = tokA.length <= tokB.length ? b : a;
-  let hits = 0;
+  const longer = tokA.length <= tokB.length ? tokB : tokA;
   for (let i = 0; i < shorter.length; i++) {
-    if (longerStr.indexOf(shorter[i]) !== -1) hits++;
+    let found = false;
+    for (let j = 0; j < longer.length; j++) {
+      if (advisorTokensEqual_(shorter[i], longer[j])) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) return false;
   }
-  return hits >= 2 && hits === shorter.length;
+  return true;
 }
 
 function matchesSegScope_(scope, rowEmailRaw, rowNameRaw, rowBranchRaw, rowFolioRaw) {
@@ -1093,8 +1162,10 @@ function matchesSegScope_(scope, rowEmailRaw, rowNameRaw, rowBranchRaw, rowFolio
   const rowName = normPlainUpper_(rowNameRaw || '');
   const rowBranch = normPlainUpper_(mapErpStoreToSeguimientoBranch_(rowBranchRaw || '', rowFolioRaw || ''));
   const rawBranchNorm = normPlainUpper_(rowBranchRaw || '');
-  const sameUser = (scope.userEmail && rowEmail && rowEmail === scope.userEmail) ||
-    namesMatchTokenAware_(scope.userNameNorm, rowName);
+  // Si la fila ya trae correo explícito, comparar estrictamente por correo para evitar cruces entre tocayos
+  const sameUser = (scope.userEmail && rowEmail)
+    ? (rowEmail === scope.userEmail)
+    : namesMatchTokenAware_(scope.userNameNorm, rowName);
   if (scope.isManager) {
     const sameBranch = Boolean((rowBranch && scope.allowedBranches[rowBranch]) || (rawBranchNorm && scope.allowedBranches[rawBranchNorm]));
     return sameUser || sameBranch;
@@ -1205,8 +1276,31 @@ function handleSegGetState_(body) {
   const histMov = canHist ? filterSegMatrixByScope_(histMovRaw, scope, { email: 3, name: 2, branch: 4, folio: -1 }, true) : [];
 
   let histSeg = [];
-  const shHistInv = canHist ? ssInv.getSheetByName(TAB_HISTORIAL_) : null;
-  if (canHist && shHistInv && shHistInv.getLastRow() >= 6) {
+  const followupsByFolio = {};
+  const visibleFolios = {};
+  if (canSeg) {
+    for (let i = 1; i < cotCreata.length; i++) {
+      const r = cotCreata[i];
+      if (!r) continue;
+      const f = String(r[1] || '').trim().toUpperCase();
+      if (f) visibleFolios[f] = true;
+      if (r.length > 25 && r[25]) r[25] = formatSegAvisoText_(r[25]);
+    }
+    for (let i = 1; i < cotArch.length; i++) {
+      const r = cotArch[i];
+      if (!r) continue;
+      const f = String(r[1] || '').trim().toUpperCase();
+      if (f) visibleFolios[f] = true;
+      if (r.length > 25 && r[25]) r[25] = formatSegAvisoText_(r[25]);
+    }
+    for (let i = 1; i < cotVivo.length; i++) {
+      const f = String((cotVivo[i] && cotVivo[i][1]) || '').trim().toUpperCase();
+      if (f) visibleFolios[f] = true;
+    }
+  }
+
+  const shHistInv = (canHist || canSeg) ? ssInv.getSheetByName(TAB_HISTORIAL_) : null;
+  if ((canHist || canSeg) && shHistInv && shHistInv.getLastRow() >= 6) {
     const lastR = shHistInv.getLastRow();
     const lastC = Math.min(shHistInv.getLastColumn(), 10);
     const hdrRow = shHistInv.getRange(6, 1, 1, lastC).getDisplayValues()[0];
@@ -1217,10 +1311,65 @@ function handleSegGetState_(body) {
       const r = dataRows[i] || [];
       if (String(r[1] || '').trim().toUpperCase() !== 'MOVIMIENTO') continue;
       if (String(r[2] || '').trim().toUpperCase() !== 'SEGUIMIENTO_COTIZACIONES') continue;
-      if (!scope.isAdmin && !matchesSegScope_(scope, r[5], r[5], r[6], r[7])) continue;
-      matchedSeg.push(r);
+      const ev = String(r[3] || '').trim().toUpperCase();
+      const refFol = String(r[7] || '').trim().toUpperCase();
+      if (canHist && (scope.isAdmin || matchesSegScope_(scope, r[5], r[5], r[6], refFol))) {
+        matchedSeg.push(r);
+      }
+      // Hidratar seguimientos (avisos, teléfonos y bitácora por folio) SOLO para folios ya autorizados del usuario
+      if (canSeg && refFol && visibleFolios[refFol] && (ev === 'SEG_WHATSAPP' || ev === 'SEG_EMAIL' || ev === 'SEG_TELEFONO' || ev === 'SEG_CIERRE')) {
+        let payload = null;
+        try {
+          const detStr = String(r[8] || '').trim();
+          if (detStr.charAt(0) === '{') payload = JSON.parse(detStr);
+        } catch (eP) {}
+        if (!followupsByFolio[refFol]) {
+          followupsByFolio[refFol] = { fechaAviso: '', phone: '', events: [] };
+        }
+        const fb = followupsByFolio[refFol];
+        const fh = String(r[0] || '').trim();
+        if (ev === 'SEG_WHATSAPP' || ev === 'SEG_EMAIL') {
+          const avTxt = formatSegAvisoText_((payload && payload.fecha_aviso) || fh.slice(0, 16));
+          if (avTxt) fb.fechaAviso = avTxt;
+          const ph = String((payload && (payload.phone || payload.whatsapp_cliente)) || '').replace(/\D+/g, '');
+          if (ph) fb.phone = ph;
+        } else if (ev === 'SEG_TELEFONO') {
+          const ph2 = String((payload && (payload.whatsapp_cliente || payload.phone)) || '').replace(/\D+/g, '');
+          if (ph2) fb.phone = ph2;
+        }
+        fb.events.push({
+          fecha_hora: fh,
+          tipo: ev.replace(/^SEG_/, ''),
+          usuario: String((payload && payload.usuario) || r[5] || '').trim(),
+          sucursal: String((payload && payload.sucursal) || r[6] || '').trim(),
+          detalle: (ev === 'SEG_WHATSAPP' || ev === 'SEG_EMAIL')
+            ? ('Cliente: ' + String((payload && payload.cliente) || '') + ' • Destino: ' + String((payload && (payload.phone || payload.destinatario)) || ''))
+            : (ev === 'SEG_TELEFONO'
+              ? ('Celular actualizado: ' + String((payload && payload.whatsapp_cliente) || ''))
+              : ('Cierre: ' + String((payload && payload.estatus) || '') + (payload && payload.motivo ? (' • ' + payload.motivo) : '')))
+        });
+      }
     }
-    histSeg = [hdrRow].concat(matchedSeg.slice(-500));
+    if (canHist) {
+      histSeg = [hdrRow].concat(matchedSeg.slice(-500));
+    }
+  }
+
+  // Inyectar Fecha_Ultimo_Aviso y WhatsApp_Cliente frescos en las filas ya autorizadas de cotCreata / cotArch
+  if (canSeg && Object.keys(followupsByFolio).length > 0) {
+    const hydrateRows_ = function (mat) {
+      for (let i = 1; i < mat.length; i++) {
+        const r = mat[i];
+        if (!r) continue;
+        const f = String(r[1] || '').trim().toUpperCase();
+        const fb = f ? followupsByFolio[f] : null;
+        if (!fb) continue;
+        if (fb.fechaAviso && r.length > 25) r[25] = fb.fechaAviso;
+        if (fb.phone && r.length > 8 && !String(r[8] || '').replace(/\D+/g, '')) r[8] = fb.phone;
+      }
+    };
+    hydrateRows_(cotCreata);
+    hydrateRows_(cotArch);
   }
 
   // Leer inventario solo para los SKUs presentes en cotizaciones visibles (activas + archivadas + en vivo)
@@ -1265,6 +1414,7 @@ function handleSegGetState_(body) {
     roleScope: scope.roleScope,
     syncBanner: invRes.syncBanner || '',
     sheets: sheetsOut,
+    followupsByFolio: followupsByFolio,
     inventoryPhotosBySku: inventoryPhotosBySku,
     advisorsDirectory: advisorsDirectory
   };
@@ -1364,6 +1514,7 @@ function handleSegGetDelta_(body) {
       updatedAt: fullState.updatedAt,
       syncBanner: liveInvBanner,
       sheets: fullState.sheets,
+      followupsByFolio: fullState.followupsByFolio || {},
       stockDeltaBySku: fullState.inventoryPhotosBySku || {},
       advisorsDirectory: fullState.advisorsDirectory || [],
       summary: { fullBootstrap: true }
@@ -1422,6 +1573,7 @@ function handleSegGetDelta_(body) {
         updatedAt: fullAfterErp.updatedAt,
         syncBanner: liveInvBanner,
         sheets: fullAfterErp.sheets,
+        followupsByFolio: fullAfterErp.followupsByFolio || {},
         stockDeltaBySku: fullAfterErp.inventoryPhotosBySku || {},
         advisorsDirectory: fullAfterErp.advisorsDirectory || [],
         summary: { erpQuotesRefresh: true }
@@ -1898,11 +2050,9 @@ function sincronizarCotizacionesSeguimientoDesdeERP(opts) {
     if (!normN) return { nombre: '', correo: '', telefono: '' };
     if (advisorByNameNorm[normN]) return advisorByNameNorm[normN];
     const keys = Object.keys(advisorByNameNorm);
-    const toks = normN.split(/\s+/).filter(function (t) { return t.length > 2; });
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      if (k.indexOf(normN) >= 0 || normN.indexOf(k) >= 0) return advisorByNameNorm[k];
-      if (toks.length >= 2 && toks.every(function (t) { return k.indexOf(t) >= 0; })) {
+      if (namesMatchTokenAware_(k, normN)) {
         return advisorByNameNorm[k];
       }
     }
@@ -2036,16 +2186,21 @@ function sincronizarCotizacionesSeguimientoDesdeERP(opts) {
         const m = buildSegLiveStockMetricsForBranch_(invItem, sucKey, prevStockIni, it.cantidad, umbralPct);
 
         const telCli = String((prev && prev[8]) || q.telefonoCliente || '').replace(/\D+/g, '');
-        const avisoPrev = prev ? String(prev[25] || '').trim() : '';
+        const avisoPrev = prev ? formatSegAvisoText_(prev[25]) : '';
         const origenPrev = prev ? String(prev[26] || '').trim() : '';
+        const prevCorreoClean = String((prev && prev[5]) || '').trim().toLowerCase();
+        const resolvedEmailCell = prevCorreoClean || advMeta.correo || '';
+        const resolvedNameCell = (!prevCorreoClean && advMeta.correo && advMeta.nombre)
+          ? advMeta.nombre
+          : ((prev && prev[4]) || advMeta.nombre || q.vendedorErp);
 
         const row27 = [
           safeSheetCellText_(idP, 100),
           safeSheetCellText_(folio, 60),
           safeSheetCellText_(q.fechaIso || (prev && prev[2]) || ahoraStr.slice(0, 10), 24),
           safeSheetCellText_(sucKey, 60),
-          safeSheetCellText_((prev && prev[4]) || advMeta.nombre || q.vendedorErp, 140),
-          safeSheetCellText_((prev && prev[5]) || advMeta.correo, 140),
+          safeSheetCellText_(resolvedNameCell, 140),
+          safeSheetCellText_(resolvedEmailCell, 140),
           safeSheetCellText_((prev && prev[6]) || advMeta.telefono, 40),
           safeSheetCellText_(q.cliente || (prev && prev[7]) || 'Prospecto CREATA', 160),
           safeSheetCellText_(telCli, 40),
@@ -2092,6 +2247,16 @@ function sincronizarCotizacionesSeguimientoDesdeERP(opts) {
       const idP = String(prevRow[0] || '').trim().toUpperCase();
       const fol = String(prevRow[1] || '').trim().toUpperCase();
       if (!idP || !fol || activeById[idP] || archById[idP]) continue;
+      // Reparar correos faltantes y fechas Date en filas preservadas
+      if (!String(prevRow[5] || '').trim() && String(prevRow[4] || '').trim()) {
+        const advFix = resolveAdvisorMeta_(prevRow[4]);
+        if (advFix && advFix.correo) {
+          prevRow[5] = advFix.correo;
+          if (advFix.nombre) prevRow[4] = advFix.nombre;
+          if (!String(prevRow[6] || '').trim() && advFix.telefono) prevRow[6] = advFix.telefono;
+        }
+      }
+      if (prevRow[25]) prevRow[25] = formatSegAvisoText_(prevRow[25]);
       for (let tc = 0; tc < prevTextColsToEscape.length; tc++) {
         const idx = prevTextColsToEscape[tc];
         prevRow[idx] = escapeSheetPlainText_(prevRow[idx]);
