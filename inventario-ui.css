@@ -2349,23 +2349,64 @@ main#invMainView.inv-main {
   display: none;
 }
 
+.inv-upload-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.inv-upload-camera-btn,
 .inv-upload-dropzone {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 92px;
-  padding: 14px;
+  padding: 12px 10px;
   border-radius: var(--inv-radius);
-  border: 1.5px dashed var(--inv-accent-border);
-  background-color: var(--inv-surface-subtle);
-  color: var(--inv-ink);
   font-size: var(--inv-ui-font);
   font-weight: 700;
   text-align: center;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.inv-upload-camera-btn {
+  border: 1.5px solid var(--inv-accent);
+  background: linear-gradient(135deg, #252C32 0%, #373E45 100%);
+  color: #FFFFFF;
+}
+
+.inv-upload-camera-btn .inv-upload-ico {
+  color: #E7C891;
+}
+
+.inv-upload-camera-btn .inv-upload-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.inv-upload-camera-btn:hover {
+  filter: brightness(1.08);
+}
+
+.inv-upload-camera-btn:active {
+  transform: scale(0.985);
+}
+
+.inv-upload-dropzone {
+  border: 1.5px dashed var(--inv-accent-border);
+  background-color: var(--inv-surface-subtle);
+  color: var(--inv-ink);
+}
+
+.inv-upload-dropzone .inv-upload-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--inv-muted, #6B7280);
 }
 
 .inv-upload-dropzone:hover {
@@ -2377,6 +2418,107 @@ main#invMainView.inv-main {
   width: 24px;
   height: 24px;
   color: var(--inv-accent);
+}
+
+.inv-upload-camera-wrap {
+  margin-top: 8px;
+  border-radius: var(--inv-radius);
+  border: 1.5px solid #252C32;
+  background-color: #11161B;
+  overflow: hidden;
+}
+
+.inv-upload-camera-wrap.hidden {
+  display: none;
+}
+
+.inv-upload-camera-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 280px;
+  background: #000000;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inv-upload-camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.inv-upload-camera-flash {
+  position: absolute;
+  inset: 0;
+  background: #FFFFFF;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.inv-upload-camera-flash.is-flashing {
+  opacity: 0.85;
+  transition: none;
+}
+
+.inv-upload-camera-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #1B2127;
+}
+
+.inv-upload-cam-shutter {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 2px solid #F3E4C6;
+  background: #9A7643;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.inv-upload-cam-shutter:active {
+  transform: scale(0.97);
+}
+
+.inv-upload-cam-ctrl {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.inv-upload-camera-foot {
+  padding: 5px 10px 7px;
+  background: #151A1F;
+  text-align: center;
+}
+
+.inv-upload-cam-native-link {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #E7C891;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .inv-upload-preview-grid {

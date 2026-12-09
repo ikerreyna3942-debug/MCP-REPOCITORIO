@@ -1026,13 +1026,40 @@
                         <div id="uploadPhotoDriveInboxGrid" class="inv-subir-pren-grid"></div>
                     </div>
 
-                    <label id="uploadPhotoDropzone" for="uploadPhotoFilesInput" class="inv-upload-dropzone">
-                        <svg class="inv-upload-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-                        </svg>
-                        <span>Tomar o elegir 1 o varias fotos</span>
-                        <input type="file" id="uploadPhotoFilesInput" accept="image/*" multiple class="hidden" onchange="onUploadPhotoFilesSelected(this.files)">
-                    </label>
+                    <div class="inv-upload-actions-grid">
+                        <button type="button" id="uploadPhotoCameraBtn" class="inv-upload-camera-btn" onclick="openUploadPhotoCamera()">
+                            <svg class="inv-upload-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 9a2 2 0 012-2h2.2a2 2 0 001.664-.89l.636-.955A2 2 0 0111.164 4.25h1.672a2 2 0 011.664.905l.636.955A2 2 0 0016.8 7H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                                <circle cx="12" cy="13" r="3.5" stroke-width="1.9"></circle>
+                            </svg>
+                            <span>Tomar foto ahora</span>
+                            <small class="inv-upload-sub">Cámara al instante</small>
+                        </button>
+                        <label id="uploadPhotoDropzone" for="uploadPhotoFilesInput" class="inv-upload-dropzone">
+                            <svg class="inv-upload-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                            </svg>
+                            <span>Elegir de galería</span>
+                            <small class="inv-upload-sub">1 o varias fotos</small>
+                            <input type="file" id="uploadPhotoFilesInput" accept="image/*" multiple class="hidden" onchange="onUploadPhotoFilesSelected(this.files)">
+                        </label>
+                    </div>
+                    <input type="file" id="uploadPhotoCameraInput" accept="image/*" capture="environment" class="hidden" onchange="onUploadPhotoFilesSelected(this.files)">
+
+                    <div id="uploadPhotoCameraWrap" class="inv-upload-camera-wrap hidden">
+                        <div class="inv-upload-camera-stage">
+                            <video id="uploadPhotoCameraVideo" class="inv-upload-camera-video" autoplay playsinline muted></video>
+                            <div id="uploadPhotoCameraFlash" class="inv-upload-camera-flash" aria-hidden="true"></div>
+                        </div>
+                        <div class="inv-upload-camera-bar">
+                            <button type="button" id="uploadPhotoSwitchCamBtn" class="inv-upload-cam-ctrl" onclick="switchUploadPhotoCamera()" title="Cambiar entre cámara trasera y frontal">🔄 Voltear</button>
+                            <button type="button" id="uploadPhotoCaptureBtn" class="inv-upload-cam-shutter" onclick="captureUploadPhotoFromCamera()">📸 Capturar foto</button>
+                            <button type="button" id="uploadPhotoCloseCamBtn" class="inv-upload-cam-ctrl" onclick="closeUploadPhotoCamera()" title="Cerrar cámara">✕ Cerrar</button>
+                        </div>
+                        <div class="inv-upload-camera-foot">
+                            <label id="uploadPhotoNativeCamBtn" for="uploadPhotoCameraInput" onclick="closeUploadPhotoCamera()" class="inv-upload-cam-native-link">📱 Usar cámara nativa del dispositivo</label>
+                        </div>
+                    </div>
                     <div id="uploadPhotoPreviewGrid" class="inv-upload-preview-grid hidden"></div>
                 </div>
 

@@ -462,8 +462,253 @@
         }
     };
 
+    let uploadPhotoCameraStream = null;
+    let uploadPhotoCameraFacing = 'environment';
+    let uploadPhotoCameraOpening = false;
+    let uploadPhotoCameraSessionId = 0;
+
+    function isUploadPhotoModalOpen() {
+        const modal = document.getElementById('uploadPhotoModal');
+        return Boolean(modal && modal.classList.contains('open'));
+    }
+
+    function stopUploadPhotoCamera() {
+        uploadPhotoCameraSessionId += 1;
+        uploadPhotoCameraOpening = false;
+        const stream = uploadPhotoCameraStream;
+        uploadPhotoCameraStream = null;
+        if (stream && typeof stream.getTracks === 'function') {
+            try {
+                stream.getTracks().forEach(function (t) {
+                    try { t.stop(); } catch (eStop) {}
+                });
+            } catch (eTracks) {}
+        }
+        const vid = document.getElementById('uploadPhotoCameraVideo');
+        if (vid) {
+            try { if (typeof vid.pause === 'function') vid.pause(); } catch (ePause) {}
+            try { vid.srcObject = null; } catch (eSrc) {}
+        }
+        const wrap = document.getElementById('uploadPhotoCameraWrap');
+        if (wrap) wrap.classList.add('hidden');
+    }
+    window.stopUploadPhotoCamera = stopUploadPhotoCamera;
+
+    window.closeUploadPhotoCamera = function () {
+        stopUploadPhotoCamera();
+    };
+
+    window.triggerNativeUploadPhotoCamera = function () {
+        const camInp = document.getElementById('uploadPhotoCameraInput');
+        if (!camInp) return false;
+        try { camInp.value = ''; } catch (eClr) {}
+        if (typeof camInp.click === 'function') {
+            camInp.click();
+            return true;
+        }
+        return false;
+    };
+
+    window.openUploadPhotoCamera = async function (preferredFacing) {
+        if (managerPhotoUploadInFlight) return;
+        const targetFacing = (preferredFacing === 'user' || preferredFacing === 'environment')
+            ? preferredFacing
+            : uploadPhotoCameraFacing;
+        uploadPhotoCameraFacing = targetFacing;
+
+        const wrap = document.getElementById('uploadPhotoCameraWrap');
+        const vid = document.getElementById('uploadPhotoCameraVideo');
+
+        // Si la cámara ya está activa con la misma orientación, solo enfocarla para disparar al instante
+        if (uploadPhotoCameraStream && !preferredFacing && wrap && !wrap.classList.contains('hidden')) {
+            if (typeof wrap.scrollIntoView === 'function') {
+                try { wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (eScr) {}
+            }
+            return;
+        }
+
+        const hasLiveApi = Boolean(
+            typeof navigator !== 'undefined' &&
+            navigator.mediaDevices &&
+            typeof navigator.mediaDevices.getUserMedia === 'function' &&
+            (typeof window === 'undefined' || window.isSecureContext !== false)
+        );
+
+        if (!hasLiveApi || !wrap || !vid) {
+            if (!window.triggerNativeUploadPhotoCamera()) {
+                setUploadPhotoModalStatus('No se pudo abrir la cámara en este dispositivo. Usa "Elegir de galería".', 'warn');
+            }
+            return;
+        }
+
+        if (uploadPhotoCameraOpening) return;
+        stopUploadPhotoCamera();
+        const mySessionId = uploadPhotoCameraSessionId;
+        uploadPhotoCameraOpening = true;
+        wrap.classList.remove('hidden');
+        setUploadPhotoModalStatus('Abriendo cámara...', 'warn');
+
+        const attempts = [
+            { video: { facingMode: { ideal: targetFacing }, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false },
+            { video: { facingMode: targetFacing }, audio: false },
+            { video: true, audio: false }
+        ];
+
+        let stream = null;
+        let lastErr = null;
+        for (let i = 0; i < attempts.length; i++) {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+                if (stream) break;
+            } catch (errCam) {
+                lastErr = errCam;
+                const errName = String((errCam && errCam.name) || '');
+                if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                    break;
+                }
+            }
+        }
+
+        if (mySessionId !== uploadPhotoCameraSessionId || !isUploadPhotoModalOpen()) {
+            if (stream && typeof stream.getTracks === 'function') {
+                try {
+                    stream.getTracks().forEach(function (t) { try { t.stop(); } catch (eS) {} });
+                } catch (eSt) {}
+            }
+            if (mySessionId === uploadPhotoCameraSessionId) {
+                stopUploadPhotoCamera();
+            }
+            return;
+        }
+
+        uploadPhotoCameraOpening = false;
+
+        if (!stream) {
+            stopUploadPhotoCamera();
+            const errName = String((lastErr && lastErr.name) || '');
+            const isMobileTouch = Boolean(
+                typeof window !== 'undefined' &&
+                window.matchMedia &&
+                (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(hover: none)').matches)
+            );
+            if (isMobileTouch && window.triggerNativeUploadPhotoCamera()) {
+                setUploadPhotoModalStatus('', '');
+                return;
+            }
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                setUploadPhotoModalStatus('Permiso de cámara bloqueado. Permite acceso a la cámara o usa la cámara nativa/galería.', 'warn');
+            } else {
+                if (!window.triggerNativeUploadPhotoCamera()) {
+                    setUploadPhotoModalStatus('No se detectó cámara disponible. Elige una foto desde galería.', 'warn');
+                }
+            }
+            return;
+        }
+
+        uploadPhotoCameraStream = stream;
+        try {
+            vid.setAttribute('playsinline', '');
+            vid.playsInline = true;
+            vid.muted = true;
+            vid.srcObject = stream;
+            if (typeof vid.play === 'function') {
+                await vid.play();
+            }
+        } catch (ePlay) {}
+
+        setUploadPhotoModalStatus('', '');
+        if (typeof wrap.scrollIntoView === 'function') {
+            try { wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (eScr2) {}
+        }
+    };
+
+    window.switchUploadPhotoCamera = function () {
+        if (managerPhotoUploadInFlight) return;
+        const nextFacing = uploadPhotoCameraFacing === 'environment' ? 'user' : 'environment';
+        stopUploadPhotoCamera();
+        window.openUploadPhotoCamera(nextFacing);
+    };
+
+    window.captureUploadPhotoFromCamera = function () {
+        if (managerPhotoUploadInFlight) return;
+        const vid = document.getElementById('uploadPhotoCameraVideo');
+        if (!vid || !uploadPhotoCameraStream) {
+            window.openUploadPhotoCamera();
+            return;
+        }
+        const vw = Number(vid.videoWidth || 0) || 1280;
+        const vh = Number(vid.videoHeight || 0) || 960;
+        const canvas = document.createElement('canvas');
+        canvas.width = vw;
+        canvas.height = vh;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            setUploadPhotoModalStatus('No se pudo capturar la imagen de la cámara.', 'err');
+            return;
+        }
+        ctx.drawImage(vid, 0, 0, vw, vh);
+
+        const flash = document.getElementById('uploadPhotoCameraFlash');
+        if (flash) {
+            flash.classList.add('is-flashing');
+            setTimeout(function () { flash.classList.remove('is-flashing'); }, 150);
+        }
+
+        const hiddenSku = document.getElementById('uploadPhotoSelectedSku');
+        const skuSlug = cleanStr(hiddenSku ? hiddenSku.value : '').replace(/[^A-Za-z0-9_-]/g, '') || 'FOTO';
+        const fileName = 'CAM_' + skuSlug + '_' + Date.now() + '.jpg';
+
+        function finalizeBlob(blob) {
+            if (!blob) {
+                setUploadPhotoModalStatus('No se pudo generar la fotografía.', 'err');
+                return;
+            }
+            let capturedFile = blob;
+            try {
+                if (typeof File === 'function') {
+                    capturedFile = new File([blob], fileName, { type: 'image/jpeg', lastModified: Date.now() });
+                } else {
+                    capturedFile.name = fileName;
+                }
+            } catch (eFile) {
+                try { capturedFile.name = fileName; } catch (eNm) {}
+            }
+            window.onUploadPhotoFilesSelected([capturedFile]);
+            setUploadPhotoModalStatus('📸 Foto tomada al instante. Puedes tomar otra o pulsar "Subir a categoría".', 'ok');
+        }
+
+        if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob(function (blob) {
+                finalizeBlob(blob);
+            }, 'image/jpeg', 0.92);
+        } else if (typeof canvas.toDataURL === 'function') {
+            try {
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+                const b64 = String(dataUrl.split(',')[1] || '');
+                const bin = atob(b64);
+                const arr = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                finalizeBlob(new Blob([arr], { type: 'image/jpeg' }));
+            } catch (eUrl) {
+                setUploadPhotoModalStatus('No se pudo generar la fotografía.', 'err');
+            }
+        }
+    };
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden && uploadPhotoCameraStream) stopUploadPhotoCamera();
+        });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', function () {
+            if (uploadPhotoCameraStream) stopUploadPhotoCamera();
+        });
+    }
+
     window.onUploadPhotoFilesSelected = function (fileList) {
         const inp = document.getElementById('uploadPhotoFilesInput');
+        const camInp = document.getElementById('uploadPhotoCameraInput');
         if (!fileList || !fileList.length) return;
         let added = 0;
         for (let i = 0; i < fileList.length; i++) {
@@ -474,6 +719,7 @@
             }
         }
         if (inp) inp.value = '';
+        if (camInp) camInp.value = '';
         renderUploadPhotoPreviewGrid();
         if (added > 0) {
             setUploadPhotoModalStatus('', '');
@@ -1086,6 +1332,7 @@
 
     window.openUploadPhotoModal = function (prefillItem) {
         if (!canManageProductPhotos()) return;
+        stopUploadPhotoCamera();
         const resolvedItem = typeof prefillItem === 'string'
             ? (bySkuMap.get(cleanStr(prefillItem).toUpperCase()) || (cleanStr(prefillItem) ? { s: cleanStr(prefillItem).toUpperCase(), n: cleanStr(prefillItem).toUpperCase() } : null))
             : prefillItem;
@@ -1155,6 +1402,7 @@
 
     window.closeUploadPhotoModal = function () {
         if (managerPhotoUploadInFlight) return;
+        stopUploadPhotoCamera();
         const modal = document.getElementById('uploadPhotoModal');
         const dd = document.getElementById('uploadPhotoModelDropdown');
         const driveTrayEl = document.getElementById('uploadPhotoDriveInboxWrap');
@@ -1196,6 +1444,7 @@
 
         // Flujo directo desde Google Drive SUBIR PREN (11_rR-qhgM02Sfx9zw7uHU5AwXvTpKD4p) -> Categoría + Hoja '1'!D
         if (isFotosAppOwner() && uploadPhotoSelectedDriveFileId && !uploadPhotoPendingFiles.length) {
+            stopUploadPhotoCamera();
             const progWrap = document.getElementById('uploadPhotoProgressWrap');
             const progBar = document.getElementById('uploadPhotoProgressBar');
             const subBtn = document.getElementById('uploadPhotoSubmitBtn');
@@ -1252,6 +1501,7 @@
             return;
         }
 
+        stopUploadPhotoCamera();
         const total = uploadPhotoPendingFiles.length;
         const progWrap = document.getElementById('uploadPhotoProgressWrap');
         const progBar = document.getElementById('uploadPhotoProgressBar');
