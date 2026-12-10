@@ -607,4 +607,87 @@ test('Runtime execution: checkInventarioUpdate detects stale Motor Atrás / App 
   assert.match(rApk.getAndroidReloadUrl(), /app-creata\.html\?r=\d+/);
 });
 
+test('Android in-app 1-button APK updater & persistent release signing: workflow, descargar.html, and Settings runtime', async () => {
+  assert.match(WORKFLOW_YML, /REQUEST_INSTALL_PACKAGES/);
+  assert.match(WORKFLOW_YML, /CREATA_ANDROID_KEYSTORE_B64/);
+  assert.match(WORKFLOW_YML, /signingConfigs/);
+  assert.match(WORKFLOW_YML, /assembleRelease/);
+  assert.match(WORKFLOW_YML, /canInstallApkInApp/);
+  assert.match(WORKFLOW_YML, /getAppVersionCode/);
+  assert.match(WORKFLOW_YML, /downloadAndInstallApk/);
+  assert.match(WORKFLOW_YML, /ACTION_MANAGE_UNKNOWN_APP_SOURCES/);
+  assert.match(WORKFLOW_YML, /__creataOnApkUpdateProgress/);
+
+  assert.match(DESCARGAR_HTML, /shareCreataDownloadLink/);
+  assert.match(DESCARGAR_HTML, /Abrir App Web/);
+  assert.match(APP_CREATA_JS, /__creataOnApkUpdateProgress/);
+
+  const INV_UPD = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '11-settings-visual-picker-demand-and-suggestions.js'), 'utf8');
+  const startIdx = INV_UPD.indexOf('// ── Actualización:');
+  const endIdx = INV_UPD.indexOf('window.openSettingsModal = function');
+  const updateBlock = INV_UPD.slice(startIdx, endIdx);
+
+  const els = {};
+  ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsApkUpdateLink', 'fabSettingsBtn'].forEach((id) => {
+    els[id] = { id, className: '', textContent: '', disabled: false, style: {}, classList: { toggle() {}, contains() { return false; } } };
+  });
+  let downloadedUrl = '';
+  const br = {
+    hasNativeBackNav: () => true,
+    canInstallApkInApp: () => true,
+    getAppVersionCode: () => 134,
+    getAppVersionName: () => '1.0.34',
+    downloadAndInstallApk: (u) => { downloadedUrl = u; }
+  };
+  const win = {
+    location: { origin: 'https://ikerreyna3942-debug.github.io', pathname: '/MCP-REPOCITORIO/inventario.html', search: '?embed=1', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1' },
+    top: null,
+    parent: null,
+    AndroidPdfBridge: br,
+    CreataBackNav: { build: '2026-12-10.5' },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }
+  };
+  win.top = win;
+  win.parent = win;
+  const sandbox = {
+    window: win,
+    document: { hidden: false, getElementById: (id) => els[id] || null, addEventListener() {}, querySelectorAll: () => [] },
+    location: win.location,
+    navigator: win.navigator,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { clear() {} },
+    cleanStr: (v) => (v == null ? '' : String(v).trim()),
+    CREATA_APP_VERSION: 'inv-2026-12-10.7',
+    CREATA_MIN_APK_VERSION_CODE: 134,
+    creataDetectPlatform: () => 'app_movil',
+    showToast: () => {},
+    fetch: async (u) => {
+      const s = String(u);
+      if (s.includes('inventario-app.js')) return { ok: true, status: 200, text: async () => "const CREATA_APP_VERSION = 'inv-2026-12-10.7'; const CREATA_MIN_APK_VERSION_CODE = 140;" };
+      if (s.includes('creata-back-nav.js')) return { ok: true, status: 200, text: async () => "const ENGINE_BUILD = '2026-12-10.5';" };
+      return { ok: false, status: 404, text: async () => '' };
+    },
+    URL, Set, Promise, Array, Object, String, Number, Boolean, Date, JSON, setTimeout, clearTimeout, setInterval, clearInterval, console
+  };
+  vm.runInNewContext(updateBlock, sandbox, { filename: 'inapp_apk_updater_test.js' });
+
+  // Running v134 when published min APK is 140 -> triggers in-app 1-button APK update mode
+  await win.checkInventarioUpdate(true);
+  assert.equal(els.settingsUpdateBadge.textContent, 'Nueva app Android');
+  assert.match(els.settingsApkUpdateLink.textContent, /Actualizar APK ahora/);
+  assert.match(els.settingsUpdateVer.textContent, /App Android v1\.0\.34/);
+
+  // Tapping the button calls AndroidPdfBridge.downloadAndInstallApk directly without navigating away
+  let prevented = false;
+  const ret = win.openCreataApkDownload({ preventDefault() { prevented = true; } });
+  assert.equal(ret, false);
+  assert.equal(prevented, true);
+  assert.match(downloadedUrl, /CREATA-App-Android\.apk$/);
+
+  // Progress callback updates live button text
+  win.__creataOnApkUpdateProgress(65, 'downloading', 'Descargando APK 65%');
+  assert.match(els.settingsApkUpdateLink.textContent, /65%/);
+});
+
+
 

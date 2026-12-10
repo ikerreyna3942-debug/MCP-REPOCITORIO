@@ -128,7 +128,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-10.5';
+    const CREATA_APP_VERSION = 'shell-2026-12-10.7';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1026,6 +1026,15 @@
         if (activeSession) requestAppNotificationPermission();
     }, { once: true });
 
+    window.__creataOnApkUpdateProgress = function (pct, status, msg) {
+        try {
+            const activeFr = framesByModule[activeModuleId];
+            if (activeFr && activeFr.contentWindow && typeof activeFr.contentWindow.__creataOnApkUpdateProgress === 'function') {
+                activeFr.contentWindow.__creataOnApkUpdateProgress(pct, status, msg);
+            }
+        } catch (eProg) {}
+    };
+
     window.forceRefreshCreataApp = async function () {
         const stamp = Date.now();
         const base = window.location.href.split('#')[0].split('?')[0];
@@ -1047,7 +1056,7 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=16',
+                './app-creata.js?v=17',
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=8',
                 './creata-back-nav.js?v=2',
@@ -1158,7 +1167,7 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            const APP4_RELEASE_TAG = '2026-12-10-v20';
+            const APP4_RELEASE_TAG = '2026-12-10-v21';
             const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
             try {
                 const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';

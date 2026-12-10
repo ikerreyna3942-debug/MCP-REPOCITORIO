@@ -172,20 +172,26 @@
             <h1>CREATA Muebles</h1>
             <p>Cotización, Seguimiento, Subida de Fotos e Historial en vivo.</p>
             <span id="detectedBadge" class="detected-pill">Detectando tu dispositivo...</span>
+            <div style="margin-top:12px;">
+                <button type="button" id="btnShareDownloadLink" onclick="shareCreataDownloadLink()" style="background:rgba(255,255,255,0.1);border:1px solid rgba(225,219,197,0.45);color:#F8FAFC;border-radius:999px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;">📤 Compartir enlace de descarga</button>
+            </div>
         </header>
 
         <div id="cardsContainer" style="display:flex;flex-direction:column;gap:12px;">
             <section class="card" data-os="android">
                 <div class="card-top">
                     <div class="card-title">🤖 Android (Celular / Tablet)</div>
-                    <span class="badge">APK Directo</span>
+                    <span class="badge primary">APK · 1 Botón</span>
                 </div>
                 <a class="btn btn-gold" href="https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk">
-                    ⬇️ Descargar para Android
+                    ⬇️ Descargar App Android (APK Oficial)
+                </a>
+                <a class="btn btn-outline" href="./app-creata.html">
+                    ⚡ Abrir App Web (sin instalar APK · siempre al día)
                 </a>
                 <ol class="steps">
-                    <li>Toca <strong>Descargar para Android</strong> y espera a que baje el archivo.</li>
-                    <li>Abre <strong>CREATA-App-Android.apk</strong> y toca <strong>Instalar</strong> (si pide permiso, activa <em>Instalar apps desconocidas</em>).</li>
+                    <li>Toca <strong>Descargar App Android</strong> y abre <strong>CREATA-App-Android.apk</strong> para instalarla (si pide permiso, activa <em>Instalar apps desconocidas</em>).</li>
+                    <li><strong>Si ya tenías una versión vieja de antes de hoy:</strong> desinstálala una sola vez antes de instalar este APK. A partir de esta versión, las futuras actualizaciones se instalan <strong>con 1 botón dentro de Configuración sin volver a desinstalar</strong>.</li>
                     <li>Inicia sesión una sola vez con tu correo y contraseña autorizados.</li>
                 </ol>
             </section>
@@ -281,6 +287,33 @@
                 });
             }
         })();
+        window.shareCreataDownloadLink = async function () {
+            const shareUrl = 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/descargar.html';
+            const shareText = 'Descarga o actualiza la app oficial de CREATA Muebles (Android, iPhone, Windows y Mac): ' + shareUrl;
+            const btn = document.getElementById('btnShareDownloadLink');
+            try {
+                if (navigator.share) {
+                    await navigator.share({ title: 'CREATA Muebles — Descargar App', text: 'Descarga la app oficial de CREATA Muebles:', url: shareUrl });
+                    return;
+                }
+            } catch (eShare) {
+                if (eShare && eShare.name === 'AbortError') return;
+            }
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(shareUrl);
+                    if (btn) {
+                        const prev = btn.textContent;
+                        btn.textContent = '✓ Enlace copiado';
+                        setTimeout(() => { btn.textContent = prev; }, 2200);
+                    }
+                    return;
+                }
+            } catch (eClip) {}
+            try {
+                window.open('https://wa.me/?text=' + encodeURIComponent(shareText), '_blank', 'noopener,noreferrer');
+            } catch (eWa) {}
+        };
     </script>
 </body>
 </html>

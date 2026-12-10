@@ -42,10 +42,18 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Configure Android permissions and app icon
+      - name: Configure Android permissions, release signing, in-app updater and icon
+        env:
+          CREATA_ANDROID_KEYSTORE_B64: ${{ secrets.CREATA_ANDROID_KEYSTORE_B64 }}
+          CREATA_ANDROID_KEYSTORE_PASS: ${{ secrets.CREATA_ANDROID_KEYSTORE_PASS }}
+          CREATA_ANDROID_KEY_ALIAS: ${{ secrets.CREATA_ANDROID_KEY_ALIAS }}
+          CREATA_ANDROID_KEY_PASS: ${{ secrets.CREATA_ANDROID_KEY_PASS }}
         run: |
           python3 -c '
+          import base64
+          import os
           from pathlib import Path
+
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           txt = manifest.read_text(encoding="utf-8")
           perms = [
@@ -53,12 +61,17 @@ jobs:
               "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />",
               "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />",
               "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />",
+              "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />",
           ]
           anchor = "<uses-permission android:name=\"android.permission.INTERNET\" />"
           for p in perms:
               if p not in txt and anchor in txt:
                   txt = txt.replace(anchor, anchor + "\n    " + p, 1)
           manifest.write_text(txt, encoding="utf-8")
+
+          ks_b64 = os.environ.get("CREATA_ANDROID_KEYSTORE_B64", "").strip()
+          if ks_b64:
+              Path("android/app/creata-release.jks").write_bytes(base64.b64decode(ks_b64))
 
           gradle = Path("android/app/build.gradle")
           if gradle.exists():
@@ -67,6 +80,20 @@ jobs:
               ver_code = 100 + run_num
               gtxt = gtxt.replace("versionCode 1", f"versionCode {ver_code}", 1)
               gtxt = gtxt.replace("versionName \"1.0\"", f"versionName \"1.0.{run_num}\"", 1)
+              if ks_b64 and "signingConfigs" not in gtxt and "buildTypes {" in gtxt:
+                  signing_block = (
+                      "    signingConfigs {\n"
+                      "        release {\n"
+                      "            storeFile file(\"creata-release.jks\")\n"
+                      "            storePassword System.getenv(\"CREATA_ANDROID_KEYSTORE_PASS\")\n"
+                      "            keyAlias System.getenv(\"CREATA_ANDROID_KEY_ALIAS\")\n"
+                      "            keyPassword System.getenv(\"CREATA_ANDROID_KEY_PASS\")\n"
+                      "        }\n"
+                      "    }\n"
+                      "    buildTypes {"
+                  )
+                  gtxt = gtxt.replace("    buildTypes {", signing_block, 1)
+                  gtxt = gtxt.replace("        release {\n", "        release {\n            signingConfig signingConfigs.release\n", 1)
               gradle.write_text(gtxt, encoding="utf-8")
 
           fp = Path("android/app/src/main/res/xml/file_paths.xml")
@@ -82,6 +109,7 @@ jobs:
                   imports_block = (
                       "import android.content.ContentValues;\n"
                       "import android.content.Intent;\n"
+                      "import android.content.pm.PackageInfo;\n"
                       "import android.content.res.Configuration;\n"
                       "import android.graphics.Color;\n"
                       "import android.net.Uri;\n"
@@ -89,6 +117,7 @@ jobs:
                       "import android.os.Bundle;\n"
                       "import android.os.Environment;\n"
                       "import android.provider.MediaStore;\n"
+                      "import android.provider.Settings;\n"
                       "import android.util.Base64;\n"
                       "import android.view.View;\n"
                       "import android.view.Window;\n"
@@ -106,13 +135,19 @@ jobs:
                       "import androidx.core.view.WindowInsetsControllerCompat;\n"
                       "import com.getcapacitor.BridgeActivity;\n"
                       "import java.io.File;\n"
+                      "import java.io.FileInputStream;\n"
                       "import java.io.FileOutputStream;\n"
-                      "import java.io.OutputStream;"
+                      "import java.io.InputStream;\n"
+                      "import java.io.OutputStream;\n"
+                      "import java.net.HttpURLConnection;\n"
+                      "import java.net.URL;"
                   )
                   mtxt = mtxt.replace("import com.getcapacitor.BridgeActivity;", imports_block, 1)
                   body_block = (
                       "public class MainActivity extends BridgeActivity {\n"
                       "    private OnBackPressedCallback creataBackCallback;\n"
+                      "    private volatile String pendingApkInstallPath = null;\n"
+                      "    private volatile boolean apkDownloadInFlight = false;\n"
                       "\n"
                       "    @Override\n"
                       "    public void onCreate(Bundle savedInstanceState) {\n"
@@ -134,6 +169,64 @@ jobs:
                       "        if (creataBackCallback != null) {\n"
                       "            creataBackCallback.setEnabled(true);\n"
                       "        }\n"
+                      "        if (pendingApkInstallPath != null) {\n"
+                      "            try {\n"
+                      "                boolean canInstall = (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)\n"
+                      "                    || getPackageManager().canRequestPackageInstalls();\n"
+                      "                if (canInstall) {\n"
+                      "                    String p = pendingApkInstallPath;\n"
+                      "                    pendingApkInstallPath = null;\n"
+                      "                    File f = new File(p);\n"
+                      "                    if (f.exists() && f.length() > 300000) {\n"
+                      "                        launchApkInstaller(f);\n"
+                      "                    }\n"
+                      "                }\n"
+                      "            } catch (Exception ignored) {}\n"
+                      "        }\n"
+                      "    }\n"
+                      "\n"
+                      "    private void notifyApkProgress(final int pct, final String status, final String message) {\n"
+                      "        runOnUiThread(new Runnable() {\n"
+                      "            @Override\n"
+                      "            public void run() {\n"
+                      "                try {\n"
+                      "                    WebView wv = (bridge != null) ? bridge.getWebView() : null;\n"
+                      "                    if (wv == null) return;\n"
+                      "                    String st = (status == null ? \"\" : status).replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\");\n"
+                      "                    String msg = (message == null ? \"\" : message).replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\");\n"
+                      "                    String js = \"(function(){try{if(typeof window.__creataOnApkUpdateProgress===\\\"function\\\")window.__creataOnApkUpdateProgress(\" + pct + \",\\\"\" + st + \"\\\",\\\"\" + msg + \"\\\");}catch(e){}})()\";\n"
+                      "                    wv.evaluateJavascript(js, null);\n"
+                      "                } catch (Exception ignored) {}\n"
+                      "            }\n"
+                      "        });\n"
+                      "    }\n"
+                      "\n"
+                      "    private void launchApkInstaller(final File apkFile) {\n"
+                      "        runOnUiThread(new Runnable() {\n"
+                      "            @Override\n"
+                      "            public void run() {\n"
+                      "                try {\n"
+                      "                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {\n"
+                      "                        pendingApkInstallPath = apkFile.getAbsolutePath();\n"
+                      "                        notifyApkProgress(100, \"permission\", \"Activa Permitir desde esta fuente y regresa\");\n"
+                      "                        Toast.makeText(MainActivity.this, \"Activa Permitir desde esta fuente y regresa para actualizar\", Toast.LENGTH_LONG).show();\n"
+                      "                        Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse(\"package:\" + getPackageName()));\n"
+                      "                        permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);\n"
+                      "                        startActivity(permIntent);\n"
+                      "                        return;\n"
+                      "                    }\n"
+                      "                    Uri apkUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + \".fileprovider\", apkFile);\n"
+                      "                    Intent installIntent = new Intent(Intent.ACTION_VIEW);\n"
+                      "                    installIntent.setDataAndType(apkUri, \"application/vnd.android.package-archive\");\n"
+                      "                    installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);\n"
+                      "                    notifyApkProgress(100, \"installing\", \"Abriendo instalador de Android\");\n"
+                      "                    startActivity(installIntent);\n"
+                      "                } catch (Exception ex) {\n"
+                      "                    notifyApkProgress(-1, \"error\", \"No se pudo abrir el instalador\");\n"
+                      "                    Toast.makeText(MainActivity.this, \"No se pudo abrir el instalador de Android\", Toast.LENGTH_LONG).show();\n"
+                      "                }\n"
+                      "            }\n"
+                      "        });\n"
                       "    }\n"
                       "\n"
                       "    private void configureSystemBarsAndInsets() {\n"
@@ -217,6 +310,122 @@ jobs:
                       "        @JavascriptInterface\n"
                       "        public boolean hasNativeBackNav() {\n"
                       "            return true;\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public boolean canInstallApkInApp() {\n"
+                      "            return true;\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public int getAppVersionCode() {\n"
+                      "            try {\n"
+                      "                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);\n"
+                      "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {\n"
+                      "                    return (int) pi.getLongVersionCode();\n"
+                      "                }\n"
+                      "                return pi.versionCode;\n"
+                      "            } catch (Exception e) {\n"
+                      "                return 0;\n"
+                      "            }\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public String getAppVersionName() {\n"
+                      "            try {\n"
+                      "                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);\n"
+                      "                return pi.versionName != null ? pi.versionName : \"\";\n"
+                      "            } catch (Exception e) {\n"
+                      "                return \"\";\n"
+                      "            }\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public void downloadAndInstallApk(final String rawUrl) {\n"
+                      "            if (apkDownloadInFlight) return;\n"
+                      "            apkDownloadInFlight = true;\n"
+                      "            final String defaultApkUrl = \"https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk\";\n"
+                      "            final String startUrl = (rawUrl != null && rawUrl.startsWith(\"https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/\"))\n"
+                      "                ? rawUrl\n"
+                      "                : defaultApkUrl;\n"
+                      "            notifyApkProgress(5, \"downloading\", \"Conectando para descargar APK\");\n"
+                      "            new Thread(new Runnable() {\n"
+                      "                @Override\n"
+                      "                public void run() {\n"
+                      "                    HttpURLConnection conn = null;\n"
+                      "                    try {\n"
+                      "                        String currentUrl = startUrl;\n"
+                      "                        for (int hop = 0; hop < 6; hop++) {\n"
+                      "                            conn = (HttpURLConnection) new URL(currentUrl).openConnection();\n"
+                      "                            conn.setInstanceFollowRedirects(false);\n"
+                      "                            conn.setConnectTimeout(15000);\n"
+                      "                            conn.setReadTimeout(30000);\n"
+                      "                            conn.setRequestProperty(\"User-Agent\", \"CREATA-Android-Updater\");\n"
+                      "                            int code = conn.getResponseCode();\n"
+                      "                            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {\n"
+                      "                                String loc = conn.getHeaderField(\"Location\");\n"
+                      "                                conn.disconnect();\n"
+                      "                                conn = null;\n"
+                      "                                if (loc == null || !loc.startsWith(\"https://\")) {\n"
+                      "                                    throw new Exception(\"Redireccion invalida\");\n"
+                      "                                }\n"
+                      "                                currentUrl = loc;\n"
+                      "                                continue;\n"
+                      "                            }\n"
+                      "                            if (code != 200) {\n"
+                      "                                throw new Exception(\"HTTP \" + code);\n"
+                      "                            }\n"
+                      "                            break;\n"
+                      "                        }\n"
+                      "                        if (conn == null) throw new Exception(\"Sin conexion\");\n"
+                      "                        long total = conn.getContentLengthLong();\n"
+                      "                        File outFile = new File(getCacheDir(), \"CREATA-App-Android-update.apk\");\n"
+                      "                        if (outFile.exists()) outFile.delete();\n"
+                      "                        InputStream is = conn.getInputStream();\n"
+                      "                        FileOutputStream fos = new FileOutputStream(outFile);\n"
+                      "                        byte[] buf = new byte[16384];\n"
+                      "                        long downloaded = 0;\n"
+                      "                        int lastPct = 5;\n"
+                      "                        int n;\n"
+                      "                        while ((n = is.read(buf)) != -1) {\n"
+                      "                            fos.write(buf, 0, n);\n"
+                      "                            downloaded += n;\n"
+                      "                            if (total > 0) {\n"
+                      "                                int pct = (int) Math.min(98, Math.max(8, (downloaded * 100L) / total));\n"
+                      "                                if (pct >= lastPct + 5) {\n"
+                      "                                    lastPct = pct;\n"
+                      "                                    notifyApkProgress(pct, \"downloading\", \"Descargando APK \" + pct + \"%\");\n"
+                      "                                }\n"
+                      "                            }\n"
+                      "                        }\n"
+                      "                        fos.flush();\n"
+                      "                        fos.close();\n"
+                      "                        is.close();\n"
+                      "                        if (outFile.length() < 300000) {\n"
+                      "                            throw new Exception(\"Archivo incompleto\");\n"
+                      "                        }\n"
+                      "                        byte[] magic = new byte[2];\n"
+                      "                        FileInputStream fis = new FileInputStream(outFile);\n"
+                      "                        int rMagic = fis.read(magic);\n"
+                      "                        fis.close();\n"
+                      "                        if (rMagic != 2 || magic[0] != 0x50 || magic[1] != 0x4B) {\n"
+                      "                            throw new Exception(\"APK invalido\");\n"
+                      "                        }\n"
+                      "                        launchApkInstaller(outFile);\n"
+                      "                    } catch (Exception e) {\n"
+                      "                        notifyApkProgress(-1, \"error\", \"Error al descargar APK\");\n"
+                      "                        runOnUiThread(new Runnable() {\n"
+                      "                            @Override\n"
+                      "                            public void run() {\n"
+                      "                                Toast.makeText(MainActivity.this, \"No se pudo descargar el APK. Revisa tu conexion.\", Toast.LENGTH_LONG).show();\n"
+                      "                            }\n"
+                      "                        });\n"
+                      "                    } finally {\n"
+                      "                        if (conn != null) conn.disconnect();\n"
+                      "                        apkDownloadInFlight = false;\n"
+                      "                    }\n"
+                      "                }\n"
+                      "            }).start();\n"
                       "        }\n"
                       "\n"
                       "        @JavascriptInterface\n"
@@ -360,10 +569,20 @@ jobs:
 
       - name: Build Android APK
         working-directory: native-app/android
+        env:
+          CREATA_ANDROID_KEYSTORE_B64: ${{ secrets.CREATA_ANDROID_KEYSTORE_B64 }}
+          CREATA_ANDROID_KEYSTORE_PASS: ${{ secrets.CREATA_ANDROID_KEYSTORE_PASS }}
+          CREATA_ANDROID_KEY_ALIAS: ${{ secrets.CREATA_ANDROID_KEY_ALIAS }}
+          CREATA_ANDROID_KEY_PASS: ${{ secrets.CREATA_ANDROID_KEY_PASS }}
         run: |
           chmod +x gradlew
+          TASK="assembleDebug"
+          if [ -n "${CREATA_ANDROID_KEYSTORE_B64:-}" ] && [ -f "app/creata-release.jks" ]; then
+            TASK="assembleRelease"
+          fi
+          echo "Running Gradle task: $TASK"
           for attempt in 1 2 3; do
-            if ./gradlew assembleDebug --no-daemon; then
+            if ./gradlew "$TASK" --no-daemon; then
               exit 0
             fi
             echo "Gradle attempt $attempt failed; retrying in 15s..."
@@ -374,7 +593,12 @@ jobs:
       - name: Copy APK artifact
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/CREATA-App-Android.apk
+          if [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk dist/CREATA-App-Android.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk dist/CREATA-App-Android.apk
+          fi
+          rm -f android/app/creata-release.jks
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4

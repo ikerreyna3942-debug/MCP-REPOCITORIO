@@ -31,7 +31,8 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-10.6'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-10.7'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -22314,19 +22315,94 @@
         if (p === 'app_web') return 'App Web';
         return 'Web';
     }
+    const CREATA_APK_DOWNLOAD_URL = 'https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk';
+    function getAndroidApkVersionCode() {
+        try {
+            const br = getAndroidNativeBridge();
+            if (br && typeof br.getAppVersionCode === 'function') {
+                const n = Number(br.getAppVersionCode());
+                return Number.isFinite(n) && n > 0 ? n : 0;
+            }
+        } catch (eVc) {}
+        return 0;
+    }
+    function getAndroidApkVersionName() {
+        try {
+            const br = getAndroidNativeBridge();
+            if (br && typeof br.getAppVersionName === 'function') {
+                return cleanStr(br.getAppVersionName());
+            }
+        } catch (eVn) {}
+        return '';
+    }
+    function canInstallApkInApp() {
+        try {
+            const br = getAndroidNativeBridge();
+            return Boolean(br && typeof br.canInstallApkInApp === 'function' && br.canInstallApkInApp() === true && typeof br.downloadAndInstallApk === 'function');
+        } catch (eCan) {
+            return false;
+        }
+    }
     function isOldAndroidApkWithoutNativeBack() {
         try {
             const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));
             if (!isApk) return false;
             const br = getAndroidNativeBridge();
-            return !(br && typeof br.hasNativeBackNav === 'function' && br.hasNativeBackNav() === true);
+            return !(br && typeof br.hasNativeBackNav === 'function' && br.hasNativeBackNav() === true && canInstallApkInApp());
         } catch (eApk) {
             return false;
         }
     }
-    window.openCreataApkDownload = function (ev) {
-        const url = 'https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk';
+    function getAndroidApkUpdateMode(pubMinApkCode) {
         try {
+            const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));
+            if (!isApk) return 'none';
+            if (isOldAndroidApkWithoutNativeBack()) return 'legacy_apk';
+            const minCode = Number(pubMinApkCode || (typeof CREATA_MIN_APK_VERSION_CODE !== 'undefined' ? CREATA_MIN_APK_VERSION_CODE : 0));
+            const curCode = getAndroidApkVersionCode();
+            if (minCode > 0 && curCode > 0 && curCode < minCode) return 'inapp_apk_update';
+            return 'ok';
+        } catch (eMode) {
+            return 'none';
+        }
+    }
+    window.__creataOnApkUpdateProgress = function (pct, status, msg) {
+        const apkLink = document.getElementById('settingsApkUpdateLink');
+        const msgEl = document.getElementById('settingsUpdateMsg');
+        const st = cleanStr(status);
+        const text = cleanStr(msg);
+        if (msgEl && text) msgEl.textContent = text;
+        if (apkLink) {
+            if (st === 'downloading') {
+                const p = Number(pct);
+                apkLink.textContent = (Number.isFinite(p) && p > 0) ? ('⏳ Descargando APK ' + p + '%…') : '⏳ Descargando APK…';
+                apkLink.style.pointerEvents = 'none';
+                apkLink.style.opacity = '0.85';
+            } else if (st === 'permission') {
+                apkLink.textContent = '⚙️ Activa permiso y regresa';
+                apkLink.style.pointerEvents = '';
+                apkLink.style.opacity = '';
+            } else if (st === 'installing') {
+                apkLink.textContent = '📲 Instalando actualización…';
+                apkLink.style.pointerEvents = '';
+                apkLink.style.opacity = '';
+            } else if (st === 'error') {
+                apkLink.textContent = '📲 Reintentar descarga APK';
+                apkLink.style.pointerEvents = '';
+                apkLink.style.opacity = '';
+            }
+        }
+    };
+    window.openCreataApkDownload = function (ev) {
+        const url = CREATA_APK_DOWNLOAD_URL;
+        try {
+            if (canInstallApkInApp()) {
+                if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                const br = getAndroidNativeBridge();
+                window.__creataOnApkUpdateProgress(5, 'downloading', 'Descargando actualización de CREATA Muebles…');
+                br.downloadAndInstallApk(url);
+                return false;
+            }
             const topWin = getSameOriginTopWindow();
             if (creataDetectPlatform() === 'app_movil' && topWin) {
                 if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
@@ -22338,8 +22414,9 @@
     };
     function paintInvUpdateBox(state, publishedVer, detailMeta) {
         const meta = detailMeta || {};
-        const oldApk = isOldAndroidApkWithoutNativeBack();
-        const effectiveState = oldApk ? 'outdated' : state;
+        const apkMode = getAndroidApkUpdateMode(meta.pubMinApkCode);
+        const needsApkUpdate = (apkMode === 'legacy_apk' || apkMode === 'inapp_apk_update');
+        const effectiveState = needsApkUpdate ? 'outdated' : state;
         const box = document.getElementById('settingsUpdateSection');
         if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
@@ -22349,9 +22426,12 @@
         if (state === 'checking') {
             set('settingsUpdateBadge', 'Revisando…');
             set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
-        } else if (oldApk) {
+        } else if (apkMode === 'inapp_apk_update') {
+            set('settingsUpdateBadge', 'Nueva app Android');
+            set('settingsUpdateMsg', 'Hay una nueva versión de la app Android lista. Pulsa el botón rojo para descargarla e instalarla directo encima de la actual (sin desinstalar ni cerrar tu sesión).');
+        } else if (apkMode === 'legacy_apk') {
             set('settingsUpdateBadge', 'APK anterior');
-            set('settingsUpdateMsg', 'La app web ya está al día, pero el instalador APK de tu celular es anterior (por eso el botón Actualizar vuelve aquí y Atrás cierra la app). Pasos: 1) Toca "📲 Descargar nuevo APK Android". 2) Desinstala esta app vieja de tu celular. 3) Instala el nuevo APK descargado.');
+            set('settingsUpdateMsg', 'La app web ya está al día, pero el instalador APK de tu celular es anterior (por eso Atrás cierra la app). Única vez: 1) Toca "📲 Descargar nuevo APK Android". 2) Desinstala esta app vieja. 3) Instala el nuevo APK (las siguientes actualizaciones ya se instalan con 1 botón sin desinstalar).');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
             const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
@@ -22364,19 +22444,20 @@
             set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o forzar Reiniciar y actualizar.');
         }
         const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
+        const apkVerName = getAndroidApkVersionName();
         const verParts = ['Instalada: ' + CREATA_APP_VERSION];
         if (publishedVer) verParts.push('Publicada: ' + publishedVer);
         if (localBackBuild) verParts.push('Atrás: ' + localBackBuild);
-        verParts.push(getFriendlyPlatformLabel());
+        verParts.push(getFriendlyPlatformLabel() + (apkVerName ? (' v' + apkVerName) : ''));
         set('settingsUpdateVer', verParts.join(' · '));
         if (btn) {
             btn.style.display = '';
             btn.disabled = (state === 'checking');
-            const demoteForOldApk = oldApk && state === 'ok';
+            const demoteForApk = needsApkUpdate && state === 'ok';
             if (btn.classList && typeof btn.classList.toggle === 'function') {
-                btn.classList.toggle('is-secondary', demoteForOldApk);
+                btn.classList.toggle('is-secondary', demoteForApk);
             }
-            btn.textContent = demoteForOldApk
+            btn.textContent = demoteForApk
                 ? '↻ Solo recargar web'
                 : ((effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar');
         }
@@ -22385,7 +22466,12 @@
             chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
         }
         if (apkLink) {
-            apkLink.style.display = oldApk ? 'inline-flex' : 'none';
+            apkLink.style.display = needsApkUpdate ? 'inline-flex' : 'none';
+            apkLink.style.pointerEvents = '';
+            apkLink.style.opacity = '';
+            apkLink.textContent = (apkMode === 'inapp_apk_update')
+                ? '📲 Actualizar APK ahora (1 botón)'
+                : '📲 Descargar nuevo APK Android';
         }
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
@@ -22409,6 +22495,8 @@
             const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
             if (!mInv) throw new Error('sin versión');
             const pubInv = mInv[1];
+            const mMinApk = invTxt.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+            const pubMinApkCode = mMinApk ? Number(mMinApk[1]) : 0;
 
             let pubBackBuild = '';
             if (rBack && rBack.ok) {
@@ -22439,7 +22527,10 @@
                 }
             }
 
-            paintInvUpdateBox(staleParts.length === 0 ? 'ok' : 'outdated', pubInv, { staleParts: staleParts });
+            paintInvUpdateBox(staleParts.length === 0 ? 'ok' : 'outdated', pubInv, {
+                staleParts: staleParts,
+                pubMinApkCode: pubMinApkCode
+            });
         } catch (e) {
             paintInvUpdateBox('unknown', '');
         }
@@ -22475,7 +22566,7 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=16',
+                './app-creata.js?v=17',
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=8',
                 './creata-back-nav.js?v=2',
