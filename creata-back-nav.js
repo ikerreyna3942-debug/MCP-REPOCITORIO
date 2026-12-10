@@ -9,6 +9,7 @@
     'use strict';
 
     const ENGINE_VERSION = '1.1.0';
+    const ENGINE_BUILD = '2026-12-10.5';
     const DEFAULT_STYLE_ID = 'creata-back-nav-style';
     const ZOOM_LOCK_STYLE_ID = 'creata-zoom-lock-style';
     const DEFAULT_TOAST_ID = 'creataBackNavToast';
@@ -391,21 +392,22 @@
             return String(step.toast || '');
         }
 
-        function syncDepthOnUserAction(_reason) {
+        function syncDepthOnUserAction(_reason, childHasActivation) {
             if (destroyed || isHandlingPopstate) return false;
             if (isEmbedded()) {
                 clearEmbeddedExitTimer();
+                const childActive = hasValidUserActivation();
                 let notifiedParent = false;
                 try {
                     if (win && win.parent && win.parent !== win && typeof win.parent.__creataSyncEmbeddedBackDepth === 'function') {
-                        win.parent.__creataSyncEmbeddedBackDepth(_reason);
+                        win.parent.__creataSyncEmbeddedBackDepth(_reason, childActive);
                         notifiedParent = true;
                     }
                 } catch (e) {}
                 if (!notifiedParent) {
                     try {
                         if (win && win.top && win.top !== win && typeof win.top.__creataSyncEmbeddedBackDepth === 'function') {
-                            win.top.__creataSyncEmbeddedBackDepth(_reason);
+                            win.top.__creataSyncEmbeddedBackDepth(_reason, childActive);
                         }
                     } catch (eTop) {}
                 }
@@ -420,7 +422,7 @@
             let pushed = false;
             if (!(sameGestureWindowMs > 0 && (currentTs - lastPushAt) < sameGestureWindowMs)) {
                 const targetDepth = computeTargetDepth();
-                if (currentDepth < targetDepth && hasValidUserActivation()) {
+                if (currentDepth < targetDepth && (hasValidUserActivation() || childHasActivation === true)) {
                     pushed = pushOneDepthEntry(true);
                 }
             }
@@ -1261,6 +1263,7 @@
 
     const api = Object.freeze({
         version: ENGINE_VERSION,
+        build: ENGINE_BUILD,
         createController: createCreataBackNavController,
         showToast: showToast,
         hideToast: hideToast,

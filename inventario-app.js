@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-10.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-10.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -20409,7 +20409,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-05-cat-v12';
+            const CURRENT_RELEASE_TAG = '2026-12-10-cat-v15';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -22281,7 +22281,7 @@
         }, 20000);
     }
 
-    // ── Actualización: compara la versión en ejecución contra la publicada ──
+    // ── Actualización: compara versión de app, motor Atrás y shell contra lo publicado ──
     let invUpdateTimer = null;
     function getAndroidNativeBridge() {
         try {
@@ -22290,6 +22290,29 @@
             if (window.top && window.top !== window && window.top.AndroidPdfBridge) return window.top.AndroidPdfBridge;
         } catch (eBr) {}
         return null;
+    }
+    function getElectronNativeBridge() {
+        try {
+            if (window.creataNative) return window.creataNative;
+            if (window.parent && window.parent !== window && window.parent.creataNative) return window.parent.creataNative;
+            if (window.top && window.top !== window && window.top.creataNative) return window.top.creataNative;
+        } catch (eEl) {}
+        return null;
+    }
+    function getSameOriginTopWindow() {
+        try {
+            if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
+                return window.top;
+            }
+        } catch (eTop) {}
+        return null;
+    }
+    function getFriendlyPlatformLabel() {
+        const p = creataDetectPlatform();
+        if (p === 'app_movil') return 'App Android';
+        if (p === 'programa_pc') return 'Programa PC';
+        if (p === 'app_web') return 'App Web';
+        return 'Web';
     }
     function isOldAndroidApkWithoutNativeBack() {
         try {
@@ -22301,32 +22324,47 @@
             return false;
         }
     }
-    function paintInvUpdateBox(state, publishedVer) {
+    function paintInvUpdateBox(state, publishedVer, detailMeta) {
+        const meta = detailMeta || {};
         const oldApk = isOldAndroidApkWithoutNativeBack();
         const effectiveState = oldApk ? 'outdated' : state;
         const box = document.getElementById('settingsUpdateSection');
         if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
         const btn = document.getElementById('settingsUpdateBtn');
+        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
         const apkLink = document.getElementById('settingsApkUpdateLink');
-        if (oldApk) {
+        if (state === 'checking') {
+            set('settingsUpdateBadge', 'Revisando…');
+            set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
+        } else if (oldApk) {
             set('settingsUpdateBadge', 'APK anterior');
             set('settingsUpdateMsg', 'Tu APK Android es anterior (el botón Atrás cierra la app). Instala el nuevo APK Android y luego pulsa Reiniciar y actualizar.');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
-            set('settingsUpdateMsg', 'Hay una versión nueva publicada. Pulsa Actualizar y reiniciar todo para descargarla limpia.');
+            const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
+            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar y reiniciar todo para descargarla limpia.');
         } else if (state === 'ok') {
             set('settingsUpdateBadge', 'Al día');
-            set('settingsUpdateMsg', 'Estás en la versión actualizada. Si notas caché anterior, pulsa Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas caché anterior, pulsa Reiniciar y actualizar.');
         } else {
             set('settingsUpdateBadge', 'Sin verificar');
-            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión).');
+            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o forzar Reiniciar y actualizar.');
         }
-        set('settingsUpdateVer', 'Instalada: ' + CREATA_APP_VERSION + (publishedVer ? ' · Publicada: ' + publishedVer : ''));
+        const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
+        const verParts = ['Instalada: ' + CREATA_APP_VERSION];
+        if (publishedVer) verParts.push('Publicada: ' + publishedVer);
+        if (localBackBuild) verParts.push('Atrás: ' + localBackBuild);
+        verParts.push(getFriendlyPlatformLabel());
+        set('settingsUpdateVer', verParts.join(' · '));
         if (btn) {
             btn.style.display = '';
-            btn.disabled = false;
+            btn.disabled = (state === 'checking');
             btn.textContent = (effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar';
+        }
+        if (chkBtn) {
+            chkBtn.disabled = (state === 'checking');
+            chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
         }
         if (apkLink) {
             apkLink.style.display = oldApk ? '' : 'none';
@@ -22334,30 +22372,129 @@
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
     }
-    window.checkInventarioUpdate = async function () {
+    window.checkInventarioUpdate = async function (forceManual) {
+        if (forceManual) {
+            paintInvUpdateBox('checking', '');
+        }
         try {
-            const r = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
-            if (!r.ok) throw new Error('http ' + r.status);
-            const m = (await r.text()).match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
-            if (!m) throw new Error('sin versión');
-            paintInvUpdateBox(m[1] === CREATA_APP_VERSION ? 'ok' : 'outdated', m[1]);
+            const ts = Date.now();
+            const topWin = getSameOriginTopWindow();
+            const isInsideShell = Boolean(topWin && /app-creata\.html/i.test(String(topWin.location.pathname || '')));
+            const reqs = [
+                fetch('inventario-app.js?chk=' + ts, { cache: 'no-store' }),
+                fetch('creata-back-nav.js?chk=' + ts, { cache: 'no-store' }).catch(() => null),
+                isInsideShell ? fetch('app-creata.js?chk=' + ts, { cache: 'no-store' }).catch(() => null) : Promise.resolve(null)
+            ];
+            const [rInv, rBack, rShell] = await Promise.all(reqs);
+            if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
+            const invTxt = await rInv.text();
+            const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+            if (!mInv) throw new Error('sin versión');
+            const pubInv = mInv[1];
+
+            let pubBackBuild = '';
+            if (rBack && rBack.ok) {
+                const backTxt = await rBack.text();
+                const mBack = backTxt.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
+                if (mBack) pubBackBuild = mBack[1];
+            }
+            let pubShellVer = '';
+            if (rShell && rShell.ok) {
+                const shellTxt = await rShell.text();
+                const mShell = shellTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+                if (mShell) pubShellVer = mShell[1];
+            }
+
+            const staleParts = [];
+            if (pubInv !== CREATA_APP_VERSION) {
+                staleParts.push('Cotizador');
+            }
+            const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) || '';
+            const topBackBuild = (topWin && topWin.CreataBackNav && topWin.CreataBackNav.build) || localBackBuild;
+            if (pubBackBuild && (localBackBuild !== pubBackBuild || topBackBuild !== pubBackBuild)) {
+                staleParts.push('Motor Atrás');
+            }
+            if (isInsideShell && pubShellVer) {
+                const runningShellVer = (topWin && topWin.__CREATA_SHELL_VERSION__) || '';
+                if (runningShellVer !== pubShellVer) {
+                    staleParts.push('App Web');
+                }
+            }
+
+            paintInvUpdateBox(staleParts.length === 0 ? 'ok' : 'outdated', pubInv, { staleParts: staleParts });
         } catch (e) {
             paintInvUpdateBox('unknown', '');
         }
     };
     window.applyInventarioUpdate = async function () {
         const btn = document.getElementById('settingsUpdateBtn');
-        if (btn) { btn.disabled = true; btn.textContent = 'Reiniciando y actualizando…'; }
-        // 1. Limpiar CacheStorage y desregistrar todos los Service Workers para forzar descarga limpia
-        try {
-            if (window.caches) {
-                const ks = await caches.keys();
-                await Promise.all(ks.map(k => caches.delete(k).catch(() => false)));
+        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
+        const msgEl = document.getElementById('settingsUpdateMsg');
+        const setStep = (btnTxt, msgTxt) => {
+            if (btn) { btn.disabled = true; btn.textContent = btnTxt; }
+            if (chkBtn) chkBtn.disabled = true;
+            if (msgEl && msgTxt) msgEl.textContent = msgTxt;
+        };
+        const topWin = getSameOriginTopWindow();
+        const wipeAllCaches = async () => {
+            const targets = [];
+            try { if (window.caches) targets.push(window.caches); } catch (e1) {}
+            try { if (topWin && topWin.caches && topWin.caches !== window.caches) targets.push(topWin.caches); } catch (e2) {}
+            for (let i = 0; i < targets.length; i++) {
+                try {
+                    const ks = await targets[i].keys();
+                    await Promise.all(ks.map(k => targets[i].delete(k).catch(() => false)));
+                } catch (eW) {}
             }
-            const swTargets = [navigator.serviceWorker];
+        };
+
+        // 1. Primera limpieza de CacheStorage para evitar que un SW activo responda desde caché
+        setStep('1/4 Limpiando caché…', 'Paso 1/4: Borrando cachés anteriores…');
+        await wipeAllCaches();
+
+        // 2. Recolectar dinámicamente TODOS los scripts/estilos cargados (iframe + shell) y reescribir caché HTTP
+        setStep('2/4 Descargando nueva versión…', 'Paso 2/4: Descargando archivos nuevos del servidor…');
+        try {
+            const urlSet = new Set([
+                './app-creata.html',
+                './app-creata.js?v=16',
+                './app-creata-styles.css?v=5',
+                './creata-back-nav.js?v=8',
+                './creata-back-nav.js?v=2',
+                './inventario.html?embed=1',
+                './inventario.html',
+                './inventario-app.js?v=130',
+                './fotos-productos.html?embed=1',
+                './fotos-productos.html'
+            ]);
+            const collectFromDoc = (d) => {
+                if (!d || typeof d.querySelectorAll !== 'function') return;
+                d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                    const raw = el.getAttribute('src') || el.getAttribute('href') || '';
+                    if (!raw) return;
+                    try {
+                        const u = new URL(raw, location.href);
+                        if (u.origin === location.origin) urlSet.add(u.href);
+                    } catch (eU) {}
+                });
+            };
+            collectFromDoc(document);
+            try { if (topWin && topWin.document) collectFromDoc(topWin.document); } catch (eTd) {}
+            await Promise.race([
+                Promise.all(Array.from(urlSet).map(u => fetch(u, { cache: 'reload' }).catch(() => null))),
+                new Promise(resolve => setTimeout(resolve, 6000))
+            ]);
+        } catch (eFetch) {}
+
+        // 3. Segunda limpieza de CacheStorage + desregistro total de Service Workers (iframe y shell)
+        setStep('3/4 Reiniciando Service Workers…', 'Paso 3/4: Desregistrando Service Workers anteriores…');
+        await wipeAllCaches();
+        try {
+            const swTargets = [];
+            if (navigator.serviceWorker) swTargets.push(navigator.serviceWorker);
             try {
-                if (window.top && window.top !== window && window.top.navigator && window.top.navigator.serviceWorker) {
-                    swTargets.push(window.top.navigator.serviceWorker);
+                if (topWin && topWin.navigator && topWin.navigator.serviceWorker && topWin.navigator.serviceWorker !== navigator.serviceWorker) {
+                    swTargets.push(topWin.navigator.serviceWorker);
                 }
             } catch (eTopSw) {}
             for (let i = 0; i < swTargets.length; i++) {
@@ -22366,36 +22503,20 @@
                 const rs = await swc.getRegistrations().catch(() => []);
                 await Promise.all(rs.map(r => r.unregister().catch(() => false)));
             }
-        } catch (eSw) { /* seguimos con el reinicio */ }
-        // 2. Reescribir la caché HTTP del navegador/WebView con cache:'reload' en los archivos clave
-        try {
-            const refreshUrls = [
-                './app-creata.html',
-                './app-creata.js?v=15',
-                './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=7',
-                './creata-back-nav.js?v=2',
-                './inventario.html',
-                './inventario-app.js?v=130',
-                './inventario-ui.css',
-                './creata-modules.css',
-                './seguimiento-app.js',
-                './historial-app.js',
-                './crear-catalogo-app.js',
-                './fotos-productos.html'
-            ];
-            await Promise.all(refreshUrls.map(u => fetch(u, { cache: 'reload' }).catch(() => null)));
-        } catch (eFetch) {}
-        // 3. Limpiar solo cachés transitorias de sesión (preservando la sesión de usuario en localStorage)
-        try {
-            if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
-        } catch (eSs) {}
-        // 4. Recarga completa (usando limpieza nativa de WebView si el APK Android lo soporta)
+        } catch (eSw) {}
+
+        // Limpiar solo estado transitorio de sesión (preservando la sesión de usuario en localStorage)
         const stamp = Date.now();
+        try { if (typeof sessionStorage !== 'undefined') sessionStorage.clear(); } catch (eSs) {}
+        try { if (topWin && topWin.sessionStorage) topWin.sessionStorage.clear(); } catch (eTs) {}
+        try { localStorage.setItem('creata_just_updated_ts', JSON.stringify({ ts: stamp, from: CREATA_APP_VERSION })); } catch (eFlag) {}
+
+        // 4. Recarga completa (nativa en APK Android / Programa PC Electron, o recarga limpia del shell)
+        setStep('4/4 Reiniciando app…', 'Paso 4/4: Reiniciando con la versión nueva…');
         let targetUrl = '';
         try {
-            if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
-                targetUrl = window.top.location.href.split('#')[0].split('?')[0] + '?r=' + stamp;
+            if (topWin) {
+                targetUrl = topWin.location.href.split('#')[0].split('?')[0] + '?r=' + stamp;
             }
         } catch (eTopUrl) {}
         if (!targetUrl) {
@@ -22411,8 +22532,15 @@
             }
         } catch (eNativeReload) {}
         try {
-            if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
-                window.top.location.replace(targetUrl);
+            const elBr = getElectronNativeBridge();
+            if (elBr && typeof elBr.clearCacheAndReload === 'function') {
+                await elBr.clearCacheAndReload(targetUrl);
+                return;
+            }
+        } catch (eElecReload) {}
+        try {
+            if (topWin) {
+                topWin.location.replace(targetUrl);
                 return;
             }
         } catch (eTop) {}
@@ -22420,6 +22548,20 @@
     };
     function startInvUpdateWatcher() {
         if (invUpdateTimer) return;
+        try {
+            const rawFlag = localStorage.getItem('creata_just_updated_ts');
+            if (rawFlag) {
+                localStorage.removeItem('creata_just_updated_ts');
+                const parsed = JSON.parse(rawFlag);
+                if (parsed && parsed.ts && (Date.now() - Number(parsed.ts)) < 60000) {
+                    setTimeout(() => {
+                        if (typeof showToast === 'function') {
+                            showToast('✓ Actualizada a ' + CREATA_APP_VERSION);
+                        }
+                    }, 700);
+                }
+            }
+        } catch (eFlag) {}
         window.checkInventarioUpdate();
         invUpdateTimer = setInterval(window.checkInventarioUpdate, 5 * 60 * 1000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) window.checkInventarioUpdate(); });

@@ -128,7 +128,21 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-07.2';
+    const CREATA_APP_VERSION = 'shell-2026-12-10.5';
+    try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
+    const SHELL_UPDATE_STAMP = (function () {
+        try {
+            const sp = new URLSearchParams(window.location.search || '');
+            return cleanStr(sp.get('r') || sp.get('_r') || '');
+        } catch (eSp) {
+            return '';
+        }
+    })();
+    function withShellBust(url) {
+        const u = cleanStr(url);
+        if (!u || !SHELL_UPDATE_STAMP || /(?:^|[?&])_r=/.test(u)) return u;
+        return u + (u.indexOf('?') !== -1 ? '&' : '?') + '_r=' + encodeURIComponent(SHELL_UPDATE_STAMP);
+    }
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -325,7 +339,7 @@
         iframe.setAttribute('allowfullscreen', 'true');
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.addEventListener('load', () => hideEmbeddedInstallButtons(iframe));
-        iframe.src = mod.url;
+        iframe.src = withShellBust(mod.url);
         workspace.appendChild(iframe);
         framesByModule[modId] = iframe;
         return iframe;
@@ -915,9 +929,9 @@
         });
     }
 
-    window.__creataSyncEmbeddedBackDepth = function (reason) {
+    window.__creataSyncEmbeddedBackDepth = function (reason, hasActivation) {
         if (_shellBackNav && typeof _shellBackNav.syncDepthOnUserAction === 'function') {
-            _shellBackNav.syncDepthOnUserAction(reason || 'embedded');
+            _shellBackNav.syncDepthOnUserAction(reason || 'embedded', hasActivation);
         }
     };
 
@@ -1012,32 +1026,95 @@
         if (activeSession) requestAppNotificationPermission();
     }, { once: true });
 
-    window.forceRefreshCreataApp = function () {
-        const goFresh = () => {
+    window.forceRefreshCreataApp = async function () {
+        const stamp = Date.now();
+        const base = window.location.href.split('#')[0].split('?')[0];
+        const targetUrl = base + '?r=' + stamp;
+
+        const wipeCaches = async () => {
             try {
-                const base = window.location.href.split('#')[0].split('?')[0];
-                window.location.replace(base + '?r=' + Date.now());
-            } catch (e) {
-                try { window.location.reload(); } catch (e2) {}
-            }
+                if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+                }
+            } catch (e) {}
         };
+
+        // 1. Limpieza previa de CacheStorage para que ningún SW antiguo devuelva caché vieja durante la recarga
+        await wipeCaches();
+
+        // 2. Recolectar dinámicamente scripts/estilos activos + archivos base y forzar recarga de caché HTTP
         try {
-            if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
-                caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(goFresh);
+            const urlSet = new Set([
+                './app-creata.html',
+                './app-creata.js?v=16',
+                './app-creata-styles.css?v=5',
+                './creata-back-nav.js?v=8',
+                './creata-back-nav.js?v=2',
+                './inventario.html?embed=1',
+                './inventario.html',
+                './inventario-app.js?v=130'
+            ]);
+            const collectFromDoc = (d) => {
+                if (!d || typeof d.querySelectorAll !== 'function') return;
+                d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                    const raw = el.getAttribute('src') || el.getAttribute('href') || '';
+                    if (!raw) return;
+                    try {
+                        const u = new URL(raw, window.location.href);
+                        if (u.origin === window.location.origin) urlSet.add(u.href);
+                    } catch (eU) {}
+                });
+            };
+            collectFromDoc(document);
+            const activeFr = framesByModule[activeModuleId];
+            try { if (activeFr && activeFr.contentDocument) collectFromDoc(activeFr.contentDocument); } catch (eFr) {}
+            await Promise.race([
+                Promise.all(Array.from(urlSet).map((u) => fetch(u, { cache: 'reload' }).catch(() => null))),
+                new Promise((resolve) => setTimeout(resolve, 5000))
+            ]);
+        } catch (eRef) {}
+
+        // 3. Segunda limpieza de CacheStorage + desregistro total de Service Workers
+        await wipeCaches();
+        try {
+            if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+                await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+            }
+        } catch (eSw) {}
+        try { if (typeof sessionStorage !== 'undefined') sessionStorage.clear(); } catch (eSs) {}
+        try { localStorage.setItem('creata_just_updated_ts', JSON.stringify({ ts: stamp, from: CREATA_APP_VERSION })); } catch (eFlag) {}
+
+        // 4. Recarga nativa (APK Android / Programa PC Electron) o recarga limpia del shell
+        try {
+            if (window.AndroidPdfBridge && typeof window.AndroidPdfBridge.clearCacheAndReload === 'function') {
+                window.AndroidPdfBridge.clearCacheAndReload(targetUrl);
                 return;
             }
-        } catch (e) {}
-        goFresh();
+        } catch (eApk) {}
+        try {
+            if (window.creataNative && typeof window.creataNative.clearCacheAndReload === 'function') {
+                await window.creataNative.clearCacheAndReload(targetUrl);
+                return;
+            }
+        } catch (eElec) {}
+        try {
+            window.location.replace(targetUrl);
+        } catch (e) {
+            try { window.location.reload(); } catch (e2) {}
+        }
     };
 
-    // Auto-actualización: compara el código publicado (HTML + JS) contra el último que cargó este equipo.
-    // Si cambió, limpia cachés y recarga solo, sin botón "Actualizar app" ni intervención del usuario.
+    // Auto-actualización: compara el código publicado (HTML + JS + motor Atrás) contra el último que cargó este equipo.
+    // Si cambió, limpia cachés y recarga solo, sin intervención del usuario.
     (function autoUpdateCreataApp() {
         if (!window.location.protocol.startsWith('http') || typeof fetch !== 'function') return;
         const HASH_KEY = 'creata_app4_code_hash_v1';
         const LAST_CHECK_KEY = 'creata_app4_code_check_ts';
         const hashText = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h) + ':' + t.length; };
         let busy = false;
+        let firstLoadAfterUpdate = Boolean(SHELL_UPDATE_STAMP);
         async function check(force) {
             if (busy) return;
             const now = Date.now();
@@ -1049,15 +1126,20 @@
             busy = true;
             try {
                 const base = window.location.href.split('#')[0].split('?')[0];
-                const jsUrl = base.replace(/[^/]*$/, '') + 'app-creata.js';
-                const [rh, rj] = await Promise.all([
-                    fetch(base + '?v=' + now, { cache: 'no-store' }),
-                    fetch(jsUrl + '?v=' + now, { cache: 'no-store' })
+                const dir = base.replace(/[^/]*$/, '');
+                const [rh, rj, rb] = await Promise.all([
+                    fetch(base + '?chk=' + now, { cache: 'no-store' }),
+                    fetch(dir + 'app-creata.js?chk=' + now, { cache: 'no-store' }),
+                    fetch(dir + 'creata-back-nav.js?chk=' + now, { cache: 'no-store' })
                 ]);
-                if (!rh.ok || !rj.ok) return;
-                const sig = hashText((await rh.text()) + '|' + (await rj.text()));
+                if (!rh.ok || !rj.ok || !rb.ok) return;
+                const sig = hashText((await rh.text()) + '|' + (await rj.text()) + '|' + (await rb.text()));
                 const prev = localStorage.getItem(HASH_KEY);
                 localStorage.setItem(HASH_KEY, sig);
+                if (firstLoadAfterUpdate) {
+                    firstLoadAfterUpdate = false;
+                    return;
+                }
                 if (prev && prev !== sig) {
                     if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
                     else window.location.reload();
@@ -1076,7 +1158,7 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            const APP4_RELEASE_TAG = '2026-12-05-v13';
+            const APP4_RELEASE_TAG = '2026-12-10-v20';
             const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
             try {
                 const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';

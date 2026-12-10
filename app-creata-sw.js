@@ -1,4 +1,4 @@
-const CACHE_NAME = 'creata-app4-shell-v19';
+const CACHE_NAME = 'creata-app4-shell-v20';
 const SHELL_ASSETS = [
   './app-creata.html',
   './app-creata-styles.css',
@@ -44,6 +44,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.includes('app-creata') && !url.pathname.includes('creata-logo') && !url.pathname.includes('creata-back-nav')) return;
+
+  // Las peticiones de comprobación o recarga forzada (?r=, ?_r=, ?chk=) van directo a red sin caché
+  if (url.searchParams.has('r') || url.searchParams.has('_r') || url.searchParams.has('chk')) {
+    event.respondWith(
+      fetch(new Request(req, { cache: 'no-store' })).catch(() => fetch(req))
+    );
+    return;
+  }
 
   // Network-First: siempre entrega la versión más reciente en Apple/PC/Android y cae a caché solo si falla la red
   event.respondWith((async () => {

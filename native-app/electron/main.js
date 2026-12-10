@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, ipcMain } = require('electron');
 const path = require('path');
 
 const APP_URL = 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html';
@@ -16,6 +16,34 @@ const ALLOWED_HOSTS = new Set([
 let mainWindow = null;
 let appTray = null;
 let isQuitting = false;
+
+async function clearSessionCacheAndReload(targetUrl) {
+  const appSession = session.fromPartition('persist:creata_app');
+  try { await appSession.clearCache(); } catch (_) {}
+  try {
+    await appSession.clearStorageData({
+      storages: ['serviceworkers', 'cachestorage']
+    });
+  } catch (_) {}
+  let safeUrl = APP_URL + '?r=' + Date.now();
+  try {
+    if (typeof targetUrl === 'string' && targetUrl.startsWith('https://ikerreyna3942-debug.github.io/')) {
+      safeUrl = targetUrl;
+    }
+  } catch (_) {}
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    await mainWindow.loadURL(safeUrl).catch(() => {
+      try { mainWindow.webContents.reloadIgnoringCache(); } catch (_) {}
+    });
+    mainWindow.show();
+    mainWindow.focus();
+  }
+  return true;
+}
+
+ipcMain.handle('creata:clear-cache-and-reload', async (_ev, targetUrl) => {
+  return clearSessionCacheAndReload(targetUrl);
+});
 
 const gotLock = app.requestSingleInstanceLock ? app.requestSingleInstanceLock() : true;
 if (!gotLock) {
@@ -51,13 +79,7 @@ function setupTray(iconPath) {
       {
         label: '↻ Actualizar última versión',
         click: () => {
-          if (mainWindow && mainWindow.webContents) {
-            session.fromPartition('persist:creata_app').clearCache().finally(() => {
-              mainWindow.webContents.reloadIgnoringCache();
-              mainWindow.show();
-              mainWindow.focus();
-            });
-          }
+          clearSessionCacheAndReload('').catch(() => {});
         }
       },
       { type: 'separator' },

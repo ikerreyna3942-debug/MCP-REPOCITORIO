@@ -416,7 +416,7 @@ test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guard
   // Cache-bust alignment in app-creata.html & authorized pilot users
   const appHtml = readRepo('app-creata.html');
   const appJs = readRepo('app-creata.js');
-  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=15"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=15');
+  assert.match(appHtml, /<script\s+src="\.\/app-creata\.js\?v=16"><\/script>/, 'app-creata.html must cache-bust app-creata.js?v=16');
   assert.match(appJs, /function buildUserProfile\(/, 'app-creata.js must resolve user profiles dynamically from CUENTAS ADMINISTRATIVAS permissions');
   assert.ok(!appJs.includes('Acceso restringido en esta versión piloto'), 'app-creata.js must not block authorized advisors with a hardcoded pilot list');
 });

@@ -413,3 +413,198 @@ test('Cross-platform wiring check: App Web shell, Catalogo Cliente, Descargar, E
   assert.match(WORKFLOW_YML, /setNavigationBarContrastEnforced\(true\)/);
   assert.match(WORKFLOW_YML, /__creataHandleNativeBack/);
 });
+
+test('Full Update Engine: version alignment across inventario-app.js, creata-back-nav.js, app-creata.js, app-creata-sw.js, and Electron/Android bridges', () => {
+  const INV_HTML = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
+  const INV_APP = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '01-core-config-and-utils.js'), 'utf8');
+  const INV_UPD = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '11-settings-visual-picker-demand-and-suggestions.js'), 'utf8');
+  const APP_SW = fs.readFileSync(path.join(REPO_ROOT, 'app-creata-sw.js'), 'utf8');
+  const ELECTRON_PRELOAD = fs.readFileSync(path.join(REPO_ROOT, 'native-app', 'electron', 'preload.js'), 'utf8');
+
+  // Every component exposes a matching build/version tag so checkInventarioUpdate never lies "Al día"
+  assert.match(BACK_NAV_SRC, /const ENGINE_BUILD = '\d{4}-\d{2}-\d{2}\.\d+'/);
+  assert.match(BACK_NAV_SRC, /build:\s*ENGINE_BUILD/);
+  assert.match(APP_CREATA_JS, /window\.__CREATA_SHELL_VERSION__\s*=\s*CREATA_APP_VERSION/);
+  assert.match(APP_CREATA_JS, /function withShellBust\(/);
+  assert.match(APP_CREATA_JS, /iframe\.src\s*=\s*withShellBust\(mod\.url\)/);
+  assert.match(APP_CREATA_JS, /creata-back-nav\.js\?chk=/);
+  assert.match(INV_APP, /CREATA_APP_VERSION\s*=\s*'inv-\d{4}-\d{2}-\d{2}\.\d+'/);
+
+  // Settings UI includes both Reiniciar y actualizar and manual Buscar buttons
+  assert.match(INV_HTML, /id="settingsUpdateBtn"[^>]*onclick="applyInventarioUpdate\(\)"/);
+  assert.match(INV_HTML, /id="settingsCheckUpdateBtn"[^>]*onclick="checkInventarioUpdate\(true\)"/);
+
+  // checkInventarioUpdate checks all 3 published artifacts and applyInventarioUpdate runs 2-pass cache wipe + dynamic asset refresh + native bridges
+  assert.match(INV_UPD, /fetch\('creata-back-nav\.js\?chk='\s*\+\s*ts/);
+  assert.match(INV_UPD, /fetch\('app-creata\.js\?chk='\s*\+\s*ts/);
+  assert.match(INV_UPD, /staleParts\.push\('Motor Atrás'\)/);
+  assert.match(INV_UPD, /staleParts\.push\('App Web'\)/);
+  assert.match(INV_UPD, /collectFromDoc\(document\)/);
+  assert.match(INV_UPD, /creata_just_updated_ts/);
+  assert.match(INV_UPD, /getElectronNativeBridge\(\)/);
+
+  // SW bypasses cache on update-check / cache-bust URLs and Electron exposes clearCacheAndReload IPC
+  assert.match(APP_SW, /url\.searchParams\.has\('r'\).*url\.searchParams\.has\('_r'\).*url\.searchParams\.has\('chk'\)/);
+  assert.match(ELECTRON_PRELOAD, /clearCacheAndReload/);
+  assert.match(ELECTRON_MAIN, /creata:clear-cache-and-reload/);
+  assert.match(ELECTRON_MAIN, /clearStorageData\(\{\s*storages:\s*\['serviceworkers',\s*'cachestorage'\]/);
+});
+
+test('Runtime execution: checkInventarioUpdate detects stale Motor Atrás / App Web and applyInventarioUpdate executes 2-pass cache wipe + SW unregister + native/shell reload preserving login', async () => {
+  const INV_UPD = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '11-settings-visual-picker-demand-and-suggestions.js'), 'utf8');
+  const startIdx = INV_UPD.indexOf('// ── Actualización:');
+  const endIdx = INV_UPD.indexOf('window.openSettingsModal = function');
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'Must locate update engine block in module 11');
+  const updateBlock = INV_UPD.slice(startIdx, endIdx);
+
+  function buildUpdateRuntime(opts = {}) {
+    const els = {};
+    const makeDomEl = (id) => {
+      const classes = new Set();
+      const el = {
+        id,
+        className: '',
+        textContent: '',
+        disabled: false,
+        style: {},
+        classList: {
+          toggle(c, force) { if (force) classes.add(c); else classes.delete(c); },
+          contains(c) { return classes.has(c); }
+        }
+      };
+      els[id] = el;
+      return el;
+    };
+    ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsApkUpdateLink', 'fabSettingsBtn'].forEach(makeDomEl);
+
+    const events = [];
+    const localMap = new Map([['creata_inv_advisor_session_v1', '{"correo":"test@casacreata.com"}']]);
+    const sessionMap = new Map([['tmp_key', '1']]);
+    let topReplacedUrl = '';
+    let selfReplacedUrl = '';
+    let androidReloadUrl = '';
+    let electronReloadUrl = '';
+
+    const mockCaches = {
+      async keys() { events.push('caches.keys'); return ['creata-app4-shell-v19', 'creata-inventario-offline-v36']; },
+      async delete(k) { events.push('caches.delete:' + k); return true; }
+    };
+    const mockSw = {
+      async getRegistrations() {
+        events.push('sw.getRegistrations');
+        return [{ async unregister() { events.push('sw.unregister'); return true; } }];
+      }
+    };
+    const makeDoc = (assets) => ({
+      hidden: false,
+      getElementById: (id) => els[id] || null,
+      addEventListener() {},
+      querySelectorAll() {
+        return assets.map((a) => ({ getAttribute: (attr) => (attr === 'src' || attr === 'href') ? a : '' }));
+      }
+    });
+
+    const topWin = {
+      location: { origin: 'https://ikerreyna3942-debug.github.io', pathname: '/MCP-REPOCITORIO/app-creata.html', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html', replace(u) { topReplacedUrl = u; } },
+      CreataBackNav: { build: opts.topBackBuild || '2026-12-10.5' },
+      __CREATA_SHELL_VERSION__: opts.topShellVer || 'shell-2026-12-10.5',
+      document: makeDoc(['./app-creata.js?v=16', './creata-back-nav.js?v=8']),
+      caches: mockCaches,
+      navigator: { serviceWorker: mockSw },
+      sessionStorage: { clear() { events.push('top.sessionStorage.clear'); } },
+      AndroidPdfBridge: opts.withAndroidBridge ? { hasNativeBackNav: () => true, clearCacheAndReload(u) { androidReloadUrl = u; } } : undefined,
+      creataNative: opts.withElectronBridge ? { isDesktopApp: true, async clearCacheAndReload(u) { electronReloadUrl = u; } } : undefined
+    };
+
+    const win = {
+      location: { origin: 'https://ikerreyna3942-debug.github.io', pathname: '/MCP-REPOCITORIO/inventario.html', search: '?embed=1', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1', replace(u) { selfReplacedUrl = u; } },
+      top: topWin,
+      parent: topWin,
+      caches: mockCaches,
+      CreataBackNav: { build: opts.localBackBuild || '2026-12-10.5' },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 15)', serviceWorker: mockSw }
+    };
+
+    const fetchedReloads = [];
+    const sandbox = {
+      window: win,
+      document: makeDoc(['./inventario-ui.css?v=40', './creata-back-nav.js?v=2', './inventario-app.js?v=130']),
+      location: win.location,
+      navigator: win.navigator,
+      caches: mockCaches,
+      localStorage: {
+        getItem: (k) => localMap.has(k) ? localMap.get(k) : null,
+        setItem: (k, v) => localMap.set(k, String(v)),
+        removeItem: (k) => localMap.delete(k)
+      },
+      sessionStorage: {
+        clear() { sessionMap.clear(); events.push('sessionStorage.clear'); }
+      },
+      CREATA_APP_VERSION: opts.runningInvVer || 'inv-2026-12-10.5',
+      creataDetectPlatform: () => opts.platform || 'app_web',
+      showToast: () => {},
+      fetch: async (url, init) => {
+        const u = String(url);
+        if (init && init.cache === 'reload') {
+          events.push('fetch.reload');
+          fetchedReloads.push(u);
+          return { ok: true, status: 200, text: async () => '' };
+        }
+        if (u.includes('inventario-app.js')) return { ok: true, status: 200, text: async () => "const CREATA_APP_VERSION = 'inv-2026-12-10.5';" };
+        if (u.includes('creata-back-nav.js')) return { ok: true, status: 200, text: async () => "const ENGINE_BUILD = '2026-12-10.5';" };
+        if (u.includes('app-creata.js')) return { ok: true, status: 200, text: async () => "const CREATA_APP_VERSION = 'shell-2026-12-10.5';" };
+        return { ok: false, status: 404, text: async () => '' };
+      },
+      URL, Set, Promise, Array, Object, String, Number, Boolean, Date, JSON, setTimeout, clearTimeout, setInterval, clearInterval, console
+    };
+    vm.runInNewContext(updateBlock, sandbox, { filename: 'update_engine_runtime.js' });
+    return {
+      win, els, events, localMap, sessionMap, fetchedReloads,
+      getTopReplacedUrl: () => topReplacedUrl,
+      getSelfReplacedUrl: () => selfReplacedUrl,
+      getAndroidReloadUrl: () => androidReloadUrl,
+      getElectronReloadUrl: () => electronReloadUrl
+    };
+  }
+
+  // Case 1: Cotizador matches, BUT Motor Atrás in iframe is stale -> MUST report Desactualizada (Motor Atrás), NEVER Al día
+  const rStale = buildUpdateRuntime({ localBackBuild: '2026-12-10.4' });
+  await rStale.win.checkInventarioUpdate(true);
+  assert.equal(rStale.els.settingsUpdateBadge.textContent, 'Desactualizada');
+  assert.match(rStale.els.settingsUpdateMsg.textContent, /Motor Atrás/);
+  assert.equal(rStale.els.fabSettingsBtn.classList.contains('inv-has-update'), true);
+
+  // Case 2: All 3 components match -> reports Al día + platform label
+  const rOk = buildUpdateRuntime();
+  await rOk.win.checkInventarioUpdate(true);
+  assert.equal(rOk.els.settingsUpdateBadge.textContent, 'Al día');
+  assert.match(rOk.els.settingsUpdateVer.textContent, /inv-2026-12-10\.5/);
+  assert.match(rOk.els.settingsUpdateVer.textContent, /App Web/);
+
+  // Case 3: applyInventarioUpdate runs 2-pass cache wipe (before AND after fetch.reload), unregisters SW, preserves login, reloads top shell with ?r=
+  await rOk.win.applyInventarioUpdate();
+  const firstDel = rOk.events.indexOf('caches.delete:creata-app4-shell-v19');
+  const firstFetch = rOk.events.indexOf('fetch.reload');
+  const lastDel = rOk.events.lastIndexOf('caches.delete:creata-app4-shell-v19');
+  const firstUnreg = rOk.events.indexOf('sw.unregister');
+  assert.ok(firstDel >= 0 && firstDel < firstFetch, 'Pass 1 cache wipe must happen BEFORE fetch cache:reload');
+  assert.ok(lastDel > firstFetch && lastDel < firstUnreg, 'Pass 2 cache wipe must happen AFTER fetch cache:reload and BEFORE SW unregister');
+  assert.ok(rOk.fetchedReloads.some((u) => u.includes('inventario.html?embed=1')), 'Must refresh exact ?embed=1 cache key');
+  assert.ok(rOk.fetchedReloads.some((u) => u.includes('inventario-ui.css?v=40')), 'Must dynamically refresh loaded CSS query URL');
+  assert.equal(rOk.localMap.get('creata_inv_advisor_session_v1'), '{"correo":"test@casacreata.com"}', 'Must preserve user login in localStorage');
+  assert.ok(rOk.localMap.has('creata_just_updated_ts'), 'Must record post-update confirmation toast flag');
+  assert.equal(rOk.sessionMap.size, 0, 'Must clear transient sessionStorage');
+  assert.match(rOk.getTopReplacedUrl(), /app-creata\.html\?r=\d+/);
+
+  // Case 4: Electron PC calls creataNative.clearCacheAndReload
+  const rElec = buildUpdateRuntime({ platform: 'programa_pc', withElectronBridge: true });
+  await rElec.win.applyInventarioUpdate();
+  assert.match(rElec.getElectronReloadUrl(), /app-creata\.html\?r=\d+/);
+
+  // Case 5: Android APK calls AndroidPdfBridge.clearCacheAndReload
+  const rApk = buildUpdateRuntime({ platform: 'app_movil', withAndroidBridge: true });
+  await rApk.win.applyInventarioUpdate();
+  assert.match(rApk.getAndroidReloadUrl(), /app-creata\.html\?r=\d+/);
+});
+
+
