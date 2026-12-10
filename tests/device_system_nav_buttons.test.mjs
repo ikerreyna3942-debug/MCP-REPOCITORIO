@@ -212,7 +212,7 @@ test('Desktop back (Windows Alt+Left / Mouse Back & macOS Cmd+[): unwinds layers
   assert.equal(macLayer, false);
 });
 
-test('Embedded iframe (?embed=1) forwards taps & hardware back shortcuts to parent shell with ZERO history mutations', () => {
+test('Embedded iframe (?embed=1) forwards clicks & hardware back shortcuts to parent shell with ZERO history mutations', () => {
   const h = createHarness({ embedded: true, search: '?embed=1' });
   const ctrl = h.win.CreataBackNav.createController({
     appId: 'emb_module',
@@ -222,8 +222,7 @@ test('Embedded iframe (?embed=1) forwards taps & hardware back shortcuts to pare
   ctrl.init();
 
   h.doc.dispatch('click');
-  h.doc.dispatch('pointerdown');
-  assert.ok(h.parentSyncCalls.length >= 2, 'Embedded clicks/taps must arm parent shell back depth');
+  assert.ok(h.parentSyncCalls.length >= 1, 'Embedded clicks must arm parent shell back depth');
   assert.equal(h.historyCalls.push, 0);
   assert.equal(h.historyCalls.replace, 0);
 
@@ -234,6 +233,56 @@ test('Embedded iframe (?embed=1) forwards taps & hardware back shortcuts to pare
   assert.equal(h.win.__creataSetSafeAreaInsets(28, 0, 48, 0), true);
   assert.equal(h.cssProps.get('--creata-safe-top'), '28px');
   assert.equal(h.cssProps.get('--creata-safe-bottom'), '48px');
+});
+
+test('Android Chrome/PWA CloseWatcher catches Back without closing app, unwinds modal, arms 2.5s guard, and skips pushState when userActivation is inactive', () => {
+  const h = createHarness({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/136.0.0.0 Mobile Safari/537.36' });
+  const watchers = [];
+  h.win.CloseWatcher = class FakeCloseWatcher {
+    constructor() {
+      this.destroyed = false;
+      watchers.push(this);
+    }
+    destroy() { this.destroyed = true; }
+  };
+  h.win.navigator.userActivation = { isActive: false };
+
+  let modal = true;
+  const ctrl = h.win.CreataBackNav.createController({
+    appId: 'android_pwa_cw',
+    now: h.now,
+    setTimer: h.win.setTimeout,
+    clearTimer: h.win.clearTimeout,
+    steps: [{ id: 'settings', isActive: () => modal, undo: () => { modal = false; }, toast: 'Cerrando configuración' }]
+  });
+  ctrl.init();
+
+  // Inactive userActivation must NOT push skippable history entries
+  h.doc.dispatch('click');
+  assert.equal(h.historyCalls.push, 0, 'Must never pushState without active Chrome UserActivation');
+
+  // Active userActivation DOES push non-skippable entry
+  h.win.navigator.userActivation.isActive = true;
+  h.doc.dispatch('click');
+  assert.equal(h.historyCalls.push, 1);
+
+  // Free CloseWatcher was armed on init()
+  assert.equal(watchers.length, 1);
+
+  // 1st Android Back fires CloseWatcher.onclose -> closes modal and re-arms fresh CloseWatcher
+  watchers[0].onclose();
+  assert.equal(modal, false);
+  h.advance(10);
+  assert.equal(watchers.length, 2, 'Fresh CloseWatcher must be armed after closing modal');
+
+  // 2nd Android Back at clean root -> arms 2.5s exit toast and leaves CloseWatcher unarmed so next Back exits natively
+  watchers[1].onclose();
+  assert.match(h.elsById.get('creataBackNavToast').textContent, /Presiona Atrás otra vez para salir/);
+  assert.equal(watchers.length, 2, 'No CloseWatcher while exit guard is armed so 2nd Back exits');
+
+  // If user does NOT press Back again within 2.5s, timer re-arms CloseWatcher
+  h.advance(2600);
+  assert.equal(watchers.length, 3, 'CloseWatcher must re-arm after 2.5s exit guard expires');
 });
 
 test('Cross-platform wiring check: App Web shell, Catalogo Cliente, Descargar, Electron PC, and Android APK workflow', () => {

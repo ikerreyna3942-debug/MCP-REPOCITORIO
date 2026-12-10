@@ -405,12 +405,13 @@
             if (exitArmedUntil > 0) {
                 clearExitGuard(true);
             }
+            ensureAndroidCloseWatcher();
             const currentTs = now();
             if (sameGestureWindowMs > 0 && (currentTs - lastPushAt) < sameGestureWindowMs) {
                 return false;
             }
             const targetDepth = computeTargetDepth();
-            if (currentDepth < targetDepth) {
+            if (currentDepth < targetDepth && hasValidUserActivation()) {
                 return pushOneDepthEntry(true);
             }
             return false;
@@ -702,8 +703,100 @@
                 exitTimerId = null;
                 exitArmedUntil = 0;
                 emitHideToast();
+                ensureAndroidCloseWatcher();
             }, exitGuardMs);
             return { action: 'armed', handled: true, blocked: false, stepId: null, toast: exitMessage, source: source };
+        }
+
+        let androidCloseWatcher = null;
+
+        function isAndroidWebWithCloseWatcher() {
+            if (isEmbedded()) return false;
+            if (!win || typeof win.CloseWatcher !== 'function') return false;
+            try {
+                if (win.Capacitor && typeof win.Capacitor.isNativePlatform === 'function' && win.Capacitor.isNativePlatform()) {
+                    return false;
+                }
+            } catch (eCap) {}
+            const nav = (win && win.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+            const ua = String((nav && nav.userAgent) || '');
+            return /android/i.test(ua);
+        }
+
+        function destroyAndroidCloseWatcher() {
+            if (!androidCloseWatcher) return;
+            const w = androidCloseWatcher;
+            androidCloseWatcher = null;
+            try {
+                w.onclose = null;
+                w.oncancel = null;
+                if (typeof w.destroy === 'function') w.destroy();
+            } catch (eCwD) {}
+        }
+
+        function ensureAndroidCloseWatcher() {
+            if (destroyed || !isAndroidWebWithCloseWatcher()) return false;
+            if (androidCloseWatcher) return true;
+            if (exitArmedUntil > 0 && now() <= exitArmedUntil) return false;
+            try {
+                const w = new win.CloseWatcher();
+                w.onclose = function () {
+                    if (androidCloseWatcher === w) {
+                        androidCloseWatcher = null;
+                    }
+                    if (destroyed) return;
+                    const res = handleNativeBack({ source: 'android_back', allowExit: true });
+                    if (res && (res.action === 'handled' || res.action === 'blocked')) {
+                        setTimer(function () {
+                            if (!destroyed) ensureAndroidCloseWatcher();
+                        }, 0);
+                    } else if (res && res.action === 'armed') {
+                        // Leave watcher unarmed and collapse history to base so 2nd Back within 2.5s exits natively
+                        if (currentDepth > 0 && hist && typeof hist.go === 'function') {
+                            const delta = -currentDepth;
+                            suppressTargetDepth = 0;
+                            try {
+                                hist.go(delta);
+                            } catch (eCol) {
+                                suppressTargetDepth = null;
+                                currentDepth = 0;
+                            }
+                        }
+                    }
+                };
+                androidCloseWatcher = w;
+                return true;
+            } catch (eCw) {
+                return false;
+            }
+        }
+
+        function hasValidUserActivation() {
+            try {
+                const nav = (win && win.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+                if (nav && nav.userActivation && typeof nav.userActivation.isActive === 'boolean') {
+                    return nav.userActivation.isActive;
+                }
+            } catch (eUa) {}
+            return true;
+        }
+
+        function onTopLevelClickCapture(ev) {
+            if (destroyed || isHandlingPopstate) return;
+            ensureAndroidCloseWatcher();
+            if (hasValidUserActivation()) {
+                armOnUserGesture(ev);
+            }
+            // Also re-check after synchronous button onclick mutates modals (even if button calls stopPropagation)
+            if (typeof Promise === 'function') {
+                Promise.resolve().then(function () {
+                    if (destroyed || isHandlingPopstate) return;
+                    ensureAndroidCloseWatcher();
+                    if (hasValidUserActivation()) {
+                        armOnUserGesture(ev);
+                    }
+                });
+            }
         }
 
         function onKeyDownTopLevel(ev) {
@@ -713,7 +806,10 @@
                 handleNativeBack({ source: 'shortcut', allowExit: false });
                 return;
             }
-            armOnUserGesture(ev);
+            ensureAndroidCloseWatcher();
+            if (hasValidUserActivation()) {
+                armOnUserGesture(ev);
+            }
         }
 
         function onEmbeddedGesture(ev) {
@@ -733,6 +829,11 @@
                 if (ev.key === 'Escape') return;
             }
             syncDepthOnUserAction('embedded_gesture');
+            if (ev && ev.type === 'click' && typeof Promise === 'function') {
+                Promise.resolve().then(function () {
+                    if (!destroyed) syncDepthOnUserAction('embedded_post_click');
+                });
+            }
         }
 
         function init() {
@@ -743,7 +844,6 @@
                 if (doc && typeof doc.addEventListener === 'function') {
                     try {
                         doc.addEventListener('click', onEmbeddedGesture, true);
-                        doc.addEventListener('pointerdown', onEmbeddedGesture, { capture: true, passive: true });
                         doc.addEventListener('keydown', onEmbeddedGesture, true);
                     } catch (eEmbListen) {}
                 }
@@ -761,12 +861,11 @@
                 win.addEventListener('popstate', onPopState);
             }
             if (doc && typeof doc.addEventListener === 'function') {
-                doc.addEventListener('click', armOnUserGesture, true);
-                try {
-                    doc.addEventListener('pointerdown', armOnUserGesture, { capture: true, passive: true });
-                } catch (ePtr) {}
+                doc.addEventListener('click', onTopLevelClickCapture, true);
                 doc.addEventListener('keydown', onKeyDownTopLevel, true);
             }
+
+            ensureAndroidCloseWatcher();
 
             try {
                 if (win) {
@@ -784,11 +883,11 @@
             if (destroyed) return;
             destroyed = true;
             clearExitGuard(true);
+            destroyAndroidCloseWatcher();
             if (isEmbedded()) {
                 if (doc && typeof doc.removeEventListener === 'function') {
                     try {
                         doc.removeEventListener('click', onEmbeddedGesture, true);
-                        doc.removeEventListener('pointerdown', onEmbeddedGesture, true);
                         doc.removeEventListener('keydown', onEmbeddedGesture, true);
                     } catch (eEmbRm) {}
                 }
@@ -797,10 +896,7 @@
                     win.removeEventListener('popstate', onPopState);
                 }
                 if (doc && typeof doc.removeEventListener === 'function') {
-                    doc.removeEventListener('click', armOnUserGesture, true);
-                    try {
-                        doc.removeEventListener('pointerdown', armOnUserGesture, true);
-                    } catch (ePtrRm) {}
+                    doc.removeEventListener('click', onTopLevelClickCapture, true);
                     doc.removeEventListener('keydown', onKeyDownTopLevel, true);
                 }
             }
