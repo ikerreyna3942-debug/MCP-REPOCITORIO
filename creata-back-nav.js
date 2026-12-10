@@ -41,10 +41,10 @@
             '.creata-back-toast {',
             '  position: fixed;',
             '  left: 50%;',
-            '  bottom: var(--creata-back-toast-bottom, calc(18px + env(safe-area-inset-bottom, 0px)));',
+            '  bottom: var(--creata-back-toast-bottom, calc(18px + max(env(safe-area-inset-bottom, 0px), var(--creata-safe-bottom, 0px)) + var(--creata-kb-inset, 0px)));',
             '  transform: translateX(-50%) translateY(10px);',
             '  z-index: 2147483000;',
-            '  max-width: min(calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), 380px);',
+            '  max-width: min(calc(100vw - 32px - max(env(safe-area-inset-left, 0px), var(--creata-safe-left, 0px)) - max(env(safe-area-inset-right, 0px), var(--creata-safe-right, 0px))), 380px);',
             '  padding: 10px 16px;',
             '  border-radius: 999px;',
             '  background: rgba(15, 23, 42, 0.95);',
@@ -618,11 +618,135 @@
             }
         }
 
+        function isEditableTarget(el) {
+            if (!el || el.nodeType !== 1) return false;
+            const tag = String(el.tagName || '').toUpperCase();
+            if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+            if (tag === 'INPUT') {
+                const t = String(el.type || 'text').toLowerCase();
+                return t !== 'checkbox' && t !== 'radio' && t !== 'range' && t !== 'button' && t !== 'submit' && t !== 'reset' && t !== 'file';
+            }
+            return Boolean(el.isContentEditable);
+        }
+
+        function isHardwareOrDesktopBackKey(ev) {
+            if (!ev) return false;
+            const key = String(ev.key || '');
+            if (key === 'BrowserBack' || key === 'GoBack') return true;
+            const nav = (win && win.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+            const platform = String((nav && (nav.platform || nav.userAgent)) || '').toLowerCase();
+            const isMac = platform.indexOf('mac') !== -1 && platform.indexOf('iphone') === -1 && platform.indexOf('ipad') === -1;
+            if (!isMac && ev.altKey && !ev.ctrlKey && !ev.metaKey && key === 'ArrowLeft') {
+                return true;
+            }
+            if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && (key === '[' || key === 'ArrowLeft')) {
+                const target = ev.target || (doc && doc.activeElement);
+                if (key === 'ArrowLeft' && isEditableTarget(target)) return false;
+                return true;
+            }
+            return false;
+        }
+
+        function handleNativeBack(opts) {
+            const options = (typeof opts === 'string') ? { source: opts } : (opts || {});
+            const source = String(options.source || 'android_back');
+            const allowExit = options.allowExit !== undefined
+                ? Boolean(options.allowExit)
+                : (source === 'android_back' || source === 'native_back');
+
+            if (destroyed) {
+                return { action: 'noop', handled: false, blocked: false, stepId: null, toast: '', source: source };
+            }
+
+            if (isEmbedded()) {
+                try {
+                    if (win && win.parent && win.parent !== win && typeof win.parent.__creataHandleNativeBack === 'function') {
+                        const parentAction = String(win.parent.__creataHandleNativeBack(source) || '');
+                        return { action: parentAction || 'noop', handled: parentAction === 'handled' || parentAction === 'armed' || parentAction === 'blocked', blocked: parentAction === 'blocked', stepId: null, toast: '', source: source };
+                    }
+                } catch (eParentBack) {}
+            }
+
+            if (isEnabled()) {
+                const res = stepBackOnce({ source: source, silent: true });
+                if (res.handled) {
+                    clearExitGuard(false);
+                    if (res.toast) {
+                        emitShowToast(res.toast, 1800);
+                    }
+                    return {
+                        action: res.blocked ? 'blocked' : 'handled',
+                        handled: true,
+                        blocked: Boolean(res.blocked),
+                        stepId: res.stepId,
+                        toast: res.toast,
+                        source: source
+                    };
+                }
+            }
+
+            if (!allowExit) {
+                return { action: 'root', handled: false, blocked: false, stepId: null, toast: '', source: source };
+            }
+
+            const currentTs = now();
+            if (exitArmedUntil > 0 && currentTs <= exitArmedUntil) {
+                clearExitGuard(true);
+                return { action: 'exit', handled: false, blocked: false, stepId: null, toast: '', source: source };
+            }
+
+            clearExitGuard(false);
+            exitArmedUntil = currentTs + exitGuardMs;
+            emitShowToast(exitMessage, exitGuardMs);
+            exitTimerId = setTimer(() => {
+                exitTimerId = null;
+                exitArmedUntil = 0;
+                emitHideToast();
+            }, exitGuardMs);
+            return { action: 'armed', handled: true, blocked: false, stepId: null, toast: exitMessage, source: source };
+        }
+
+        function onKeyDownTopLevel(ev) {
+            if (destroyed || isHandlingPopstate) return;
+            if (isHardwareOrDesktopBackKey(ev)) {
+                if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                handleNativeBack({ source: 'shortcut', allowExit: false });
+                return;
+            }
+            armOnUserGesture(ev);
+        }
+
+        function onEmbeddedGesture(ev) {
+            if (destroyed) return;
+            if (ev && ev.type === 'keydown') {
+                if (isHardwareOrDesktopBackKey(ev)) {
+                    if (typeof ev.preventDefault === 'function') ev.preventDefault();
+                    try {
+                        if (win && win.parent && win.parent !== win && typeof win.parent.__creataHandleNativeBack === 'function') {
+                            win.parent.__creataHandleNativeBack('shortcut');
+                            return;
+                        }
+                    } catch (eBackFwd) {}
+                    stepBackOnce({ source: 'shortcut', silent: false });
+                    return;
+                }
+                if (ev.key === 'Escape') return;
+            }
+            syncDepthOnUserAction('embedded_gesture');
+        }
+
         function init() {
             if (initialized || destroyed) return controller;
             initialized = true;
 
             if (isEmbedded()) {
+                if (doc && typeof doc.addEventListener === 'function') {
+                    try {
+                        doc.addEventListener('click', onEmbeddedGesture, true);
+                        doc.addEventListener('pointerdown', onEmbeddedGesture, { capture: true, passive: true });
+                        doc.addEventListener('keydown', onEmbeddedGesture, true);
+                    } catch (eEmbListen) {}
+                }
                 return controller;
             }
 
@@ -637,9 +761,21 @@
                 win.addEventListener('popstate', onPopState);
             }
             if (doc && typeof doc.addEventListener === 'function') {
-                doc.addEventListener('click', armOnUserGesture, false);
-                doc.addEventListener('keydown', armOnUserGesture, false);
+                doc.addEventListener('click', armOnUserGesture, true);
+                try {
+                    doc.addEventListener('pointerdown', armOnUserGesture, { capture: true, passive: true });
+                } catch (ePtr) {}
+                doc.addEventListener('keydown', onKeyDownTopLevel, true);
             }
+
+            try {
+                if (win) {
+                    win.__creataHandleNativeBack = function (source) {
+                        const out = handleNativeBack({ source: source || 'android_back' });
+                        return out && out.action ? out.action : 'noop';
+                    };
+                }
+            } catch (eHook) {}
 
             return controller;
         }
@@ -648,13 +784,24 @@
             if (destroyed) return;
             destroyed = true;
             clearExitGuard(true);
-            if (!isEmbedded()) {
+            if (isEmbedded()) {
+                if (doc && typeof doc.removeEventListener === 'function') {
+                    try {
+                        doc.removeEventListener('click', onEmbeddedGesture, true);
+                        doc.removeEventListener('pointerdown', onEmbeddedGesture, true);
+                        doc.removeEventListener('keydown', onEmbeddedGesture, true);
+                    } catch (eEmbRm) {}
+                }
+            } else {
                 if (win && typeof win.removeEventListener === 'function') {
                     win.removeEventListener('popstate', onPopState);
                 }
                 if (doc && typeof doc.removeEventListener === 'function') {
-                    doc.removeEventListener('click', armOnUserGesture, false);
-                    doc.removeEventListener('keydown', armOnUserGesture, false);
+                    doc.removeEventListener('click', armOnUserGesture, true);
+                    try {
+                        doc.removeEventListener('pointerdown', armOnUserGesture, true);
+                    } catch (ePtrRm) {}
+                    doc.removeEventListener('keydown', onKeyDownTopLevel, true);
                 }
             }
         }
@@ -691,6 +838,7 @@
             armOnUserGesture: armOnUserGesture,
             stepBackOnce: stepBackOnce,
             handleEscape: handleEscape,
+            handleNativeBack: handleNativeBack,
             resetToBase: resetToBase,
             getDebugState: getDebugState,
             destroy: destroy
@@ -868,6 +1016,28 @@
         return true;
     }
 
+    function setSafeAreaInsets(top, right, bottom, left, opts) {
+        const cfg = opts || {};
+        const win = getGlobalWindow(cfg.win);
+        const doc = getGlobalDocument(cfg.doc, win);
+        if (!doc || !doc.documentElement || !doc.documentElement.style || typeof doc.documentElement.style.setProperty !== 'function') {
+            return false;
+        }
+        const toPx = (v) => {
+            const n = Number(v);
+            return (Number.isFinite(n) && n > 0 ? Math.round(n) : 0) + 'px';
+        };
+        try {
+            doc.documentElement.style.setProperty('--creata-safe-top', toPx(top));
+            doc.documentElement.style.setProperty('--creata-safe-right', toPx(right));
+            doc.documentElement.style.setProperty('--creata-safe-bottom', toPx(bottom));
+            doc.documentElement.style.setProperty('--creata-safe-left', toPx(left));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     const api = Object.freeze({
         version: ENGINE_VERSION,
         createController: createCreataBackNavController,
@@ -875,12 +1045,16 @@
         hideToast: hideToast,
         replaceIframeUrl: replaceIframeUrl,
         installZoomLock: installZoomLock,
-        installIosKeyboardViewportGuard: installIosKeyboardViewportGuard
+        installIosKeyboardViewportGuard: installIosKeyboardViewportGuard,
+        setSafeAreaInsets: setSafeAreaInsets
     });
 
     if (typeof window !== 'undefined') {
         window.createCreataBackNavController = createCreataBackNavController;
         window.CreataBackNav = api;
+        window.__creataSetSafeAreaInsets = function (top, right, bottom, left) {
+            return setSafeAreaInsets(top, right, bottom, left, { win: window, doc: document });
+        };
         if (typeof document !== 'undefined') {
             installZoomLock({ win: window, doc: document });
             installIosKeyboardViewportGuard({ win: window, doc: document });

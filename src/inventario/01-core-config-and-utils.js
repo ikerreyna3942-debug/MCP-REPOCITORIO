@@ -27,7 +27,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-08.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-10.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     function creataDetectPlatform() {
         try {
             const wins = [window];

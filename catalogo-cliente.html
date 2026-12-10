@@ -241,7 +241,8 @@
     }
     .cc-overlay {
       position: fixed; inset: 0; z-index: 90; background: rgba(17,22,29,0.74);
-      display: flex; align-items: center; justify-content: center; padding: 12px;
+      display: flex; align-items: center; justify-content: center;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px) + var(--creata-kb-inset, 0px)) calc(12px + env(safe-area-inset-left, 0px));
     }
     .cc-modal {
       background: #FFF; border-radius: 14px; border: 1px solid var(--cc-border);
@@ -759,15 +760,63 @@
         } catch (e) {}
       }
 
+      var _ccBackNav = null;
+      function syncCatalogBackDepth(reason) {
+        if (_ccBackNav && typeof _ccBackNav.syncDepthOnUserAction === 'function') {
+          _ccBackNav.syncDepthOnUserAction(reason || 'cc_modal');
+        }
+      }
+      function initCatalogBackNav() {
+        var factory = (window.CreataBackNav && typeof window.CreataBackNav.createController === 'function')
+          ? window.CreataBackNav.createController
+          : (typeof window.createCreataBackNavController === 'function' ? window.createCreataBackNavController : null);
+        if (!factory) return;
+        _ccBackNav = factory({
+          appId: 'catalogo_cliente',
+          toastId: 'ccBackNavToast',
+          maxDepth: 8,
+          exitGuardMs: 2500,
+          exitMessage: 'Presiona Atrás otra vez para salir',
+          steps: [
+            {
+              id: 'zoom_modal',
+              isActive: function () { return Boolean(st.zoom); },
+              undo: function () { st.zoom = null; renderModals(); },
+              escapeAllowed: true
+            },
+            {
+              id: 'similar_modal',
+              isActive: function () { return Boolean(st.similarSku); },
+              undo: function () { st.similarSku = ''; renderModals(); },
+              escapeAllowed: true
+            },
+            {
+              id: 'order_modal',
+              isActive: function () { return Boolean(st.orderOpen); },
+              undo: function () { st.orderOpen = false; renderModals(); },
+              escapeAllowed: true
+            }
+          ]
+        });
+        _ccBackNav.init();
+        window.addEventListener('keydown', function (ev) {
+          if (!ev || ev.key !== 'Escape') return;
+          if (_ccBackNav && typeof _ccBackNav.handleEscape === 'function') {
+            var res = _ccBackNav.handleEscape();
+            if (res && res.handled) ev.preventDefault();
+          }
+        });
+      }
+
       window.CCApp = {
         zoom: function (sku) {
           var it = st.items.find(function (x) { return x.sku === sku; });
-          if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); }
+          if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); syncCatalogBackDepth('zoom'); }
         },
         zStep: function (d) {
           if (st.zoom) { st.zoom.scale = Math.max(1, Math.min(2.6, Number((st.zoom.scale + d).toFixed(2)))); renderModals(); }
         },
-        openSim: function (sku) { st.zoom = null; st.similarSku = sku; renderModals(); },
+        openSim: function (sku) { st.zoom = null; st.similarSku = sku; renderModals(); syncCatalogBackDepth('similar'); },
         toggleSim: function (sku) {
           if (st.similar[sku]) delete st.similar[sku]; else st.similar[sku] = true;
           toast('✨ Actualizado en tu solicitud');
@@ -786,7 +835,7 @@
           render();
         },
         rm: function (sku) { if (st.sent) return; delete st.cart[sku]; render(); },
-        openOrder: function () { st.orderOpen = true; renderModals(); },
+        openOrder: function () { st.orderOpen = true; renderModals(); syncCatalogBackDepth('order'); },
         closeModals: function () { st.zoom = null; st.similarSku = ''; st.orderOpen = false; renderModals(); },
         setClient: function (v) { st.clientName = v; },
         setMessage: function (v) { st.clientMessage = v; },
@@ -811,6 +860,7 @@
       };
 
       async function boot() {
+        initCatalogBackNav();
         var p = parsePayloadFromUrl();
         if (!p) {
           var shortId = extractShortCatalogIdFromUrl();

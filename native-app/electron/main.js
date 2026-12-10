@@ -140,6 +140,54 @@ function createWindow() {
     return { action: 'allow' };
   });
 
+  function triggerDesktopBack() {
+    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) return;
+    const js = '(function(){try{return typeof window.__creataHandleNativeBack==="function"?String(window.__creataHandleNativeBack("desktop_back")||""):"";}catch(e){return "";}})()';
+    mainWindow.webContents.executeJavaScript(js, true).then((res) => {
+      if (res === 'handled' || res === 'armed' || res === 'blocked' || res === 'root') return;
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && mainWindow.webContents.canGoBack()) {
+        mainWindow.webContents.goBack();
+      }
+    }).catch(() => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && mainWindow.webContents.canGoBack()) {
+        mainWindow.webContents.goBack();
+      }
+    });
+  }
+
+  // Botones laterales del ratón / teclas multimedia en Windows y Linux
+  mainWindow.on('app-command', (_ev, cmd) => {
+    if (cmd === 'browser-backward') {
+      triggerDesktopBack();
+    } else if (cmd === 'browser-forward' && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoForward()) {
+      mainWindow.webContents.goForward();
+    }
+  });
+
+  // Gestos de trackpad de 2 dedos en macOS
+  mainWindow.on('swipe', (_ev, direction) => {
+    if (direction === 'left') {
+      triggerDesktopBack();
+    } else if (direction === 'right' && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoForward()) {
+      mainWindow.webContents.goForward();
+    }
+  });
+
+  // Atajos nativos de retroceso en escritorio (Alt+Izquierda en Windows/Linux, Cmd+[ en macOS, BrowserBack)
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (!input || input.type !== 'keyDown') return;
+    const isMac = process.platform === 'darwin';
+    const isBackShortcut =
+      input.key === 'BrowserBack' ||
+      input.key === 'GoBack' ||
+      (!isMac && input.alt && !input.control && !input.meta && input.key === 'ArrowLeft') ||
+      (isMac && input.meta && !input.control && !input.alt && input.key === '[');
+    if (isBackShortcut) {
+      event.preventDefault();
+      triggerDesktopBack();
+    }
+  });
+
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
     if (errorCode === -3) return; // ERR_ABORTED
     if (validatedURL && validatedURL.startsWith('http')) {

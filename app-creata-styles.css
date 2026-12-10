@@ -283,7 +283,8 @@ html, body {
     width: 100%;
     height: 100%;
     height: 100dvh;
-    background: #FFFFFF;
+    background: var(--creata-dark);
+    padding: max(env(safe-area-inset-top, 0px), var(--creata-safe-top, 0px)) max(env(safe-area-inset-right, 0px), var(--creata-safe-right, 0px)) max(env(safe-area-inset-bottom, 0px), var(--creata-safe-bottom, 0px)) max(env(safe-area-inset-left, 0px), var(--creata-safe-left, 0px));
 }
 
 .app-workspace {

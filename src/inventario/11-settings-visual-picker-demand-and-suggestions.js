@@ -730,8 +730,16 @@
             if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
             if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.update().catch(() => null))); }
         } catch (e) { /* seguimos con la recarga */ }
+        try {
+            if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
+                const topBase = window.top.location.href.split('#')[0].split('?')[0];
+                window.top.location.replace(topBase + '?r=' + Date.now());
+                return;
+            }
+        } catch (eTop) {}
         const base = location.href.split('#')[0].split('?')[0];
-        location.replace(base + '?r=' + Date.now());
+        const isEmb = /(?:^|[?&])embed=1(?:&|$)/.test(location.search || '');
+        location.replace(base + (isEmb ? '?embed=1&r=' : '?r=') + Date.now());
     };
     function startInvUpdateWatcher() {
         if (invUpdateTimer) return;

@@ -798,6 +798,18 @@
         }
     }
 
+    function isGateBranchStepOpen() {
+        const gate = document.getElementById('appGateBackdrop');
+        const branchStep = document.getElementById('appBranchStep');
+        return Boolean(gate && !gate.classList.contains('hidden') && branchStep && !branchStep.classList.contains('hidden'));
+    }
+
+    function isGateNewKeyStepOpen() {
+        const gate = document.getElementById('appGateBackdrop');
+        const newKeyForm = document.getElementById('appNewKeyForm');
+        return Boolean(gate && !gate.classList.contains('hidden') && newKeyForm && !newKeyForm.classList.contains('hidden'));
+    }
+
     function initShellBackNav() {
         const factory = (window.CreataBackNav && typeof window.CreataBackNav.createController === 'function')
             ? window.CreataBackNav.createController
@@ -810,11 +822,37 @@
             maxDepth: 16,
             exitGuardMs: 2500,
             exitMessage: 'Presiona Atrás otra vez para salir',
-            isEnabled: () => Boolean(activeSession),
+            isEnabled: () => Boolean(activeSession) || isGateBranchStepOpen() || isGateNewKeyStepOpen(),
             steps: [
+                {
+                    id: 'gate_branch_step',
+                    isActive: () => !activeSession && isGateBranchStepOpen(),
+                    undo: () => {
+                        if (typeof window.cancelCreataBranchStep === 'function') {
+                            window.cancelCreataBranchStep();
+                        }
+                    },
+                    escapeAllowed: true,
+                    toast: 'Volviendo al inicio de sesión'
+                },
+                {
+                    id: 'gate_new_key_step',
+                    isActive: () => !activeSession && isGateNewKeyStepOpen(),
+                    undo: () => {
+                        pendingKeyUpgrade = null;
+                        const newKeyForm = document.getElementById('appNewKeyForm');
+                        const loginForm = document.getElementById('appLoginForm');
+                        if (newKeyForm) newKeyForm.classList.add('hidden');
+                        if (loginForm) loginForm.classList.remove('hidden');
+                        setAlert('');
+                    },
+                    escapeAllowed: true,
+                    toast: 'Volviendo al inicio de sesión'
+                },
                 {
                     id: 'embedded_back_step',
                     isActive: () => {
+                        if (!activeSession) return false;
                         const win = getActiveFrameWindow();
                         const deep = getDeepestEmbeddedBackController(win);
                         if (!deep || !deep.ctrl || typeof deep.ctrl.getDebugState !== 'function') return false;
@@ -822,34 +860,59 @@
                         return Boolean(dbg && dbg.totalActiveWeight > 0);
                     },
                     depthWeight: () => {
+                        if (!activeSession) return 0;
                         const win = getActiveFrameWindow();
                         const deep = getDeepestEmbeddedBackController(win);
                         if (!deep || !deep.ctrl || typeof deep.ctrl.getDebugState !== 'function') return 0;
                         const dbg = deep.ctrl.getDebugState();
                         return Math.max(0, Number((dbg && dbg.totalActiveWeight) || 0));
                     },
-                    undo: () => {
+                    undo: (ctx) => {
                         const win = getActiveFrameWindow();
                         const deep = getDeepestEmbeddedBackController(win);
                         if (deep && deep.ctrl && typeof deep.ctrl.stepBackOnce === 'function') {
-                            deep.ctrl.stepBackOnce({ source: 'popstate', silent: false });
+                            const isEsc = Boolean(ctx && ctx.source === 'escape');
+                            const res = isEsc && typeof deep.ctrl.handleEscape === 'function'
+                                ? deep.ctrl.handleEscape()
+                                : deep.ctrl.stepBackOnce({ source: (ctx && ctx.source) || 'popstate', silent: false });
+                            if (res && typeof res === 'object') {
+                                return { handled: Boolean(res.handled), blocked: Boolean(res.blocked), toast: '' };
+                            }
+                            return { handled: true, toast: '' };
                         }
-                    }
+                        return false;
+                    },
+                    escapeAllowed: true
                 },
                 {
                     id: 'embedded_subpage_return',
-                    isActive: () => isEmbeddedFrameOnSubPage(getActiveFrameWindow()),
+                    isActive: () => Boolean(activeSession) && isEmbeddedFrameOnSubPage(getActiveFrameWindow()),
                     undo: () => {
                         const fr = framesByModule[activeModuleId];
                         if (fr) {
-                            fr.src = './inventario.html?embed=1';
+                            if (window.CreataBackNav && typeof window.CreataBackNav.replaceIframeUrl === 'function') {
+                                window.CreataBackNav.replaceIframeUrl(fr, './inventario.html?embed=1');
+                            } else {
+                                fr.src = './inventario.html?embed=1';
+                            }
                         }
                     },
+                    escapeAllowed: false,
                     toast: 'Regresando al Cotizador'
                 }
             ]
         });
         _shellBackNav.init();
+
+        window.addEventListener('keydown', (ev) => {
+            if (!ev || ev.key !== 'Escape') return;
+            if (_shellBackNav && typeof _shellBackNav.handleEscape === 'function') {
+                const res = _shellBackNav.handleEscape();
+                if (res && res.handled) {
+                    ev.preventDefault();
+                }
+            }
+        });
     }
 
     window.__creataSyncEmbeddedBackDepth = function (reason) {
