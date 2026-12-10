@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-10.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-10.6'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -22324,6 +22324,18 @@
             return false;
         }
     }
+    window.openCreataApkDownload = function (ev) {
+        const url = 'https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk';
+        try {
+            const topWin = getSameOriginTopWindow();
+            if (creataDetectPlatform() === 'app_movil' && topWin) {
+                if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                topWin.location.href = url;
+                return false;
+            }
+        } catch (e) {}
+        return true;
+    };
     function paintInvUpdateBox(state, publishedVer, detailMeta) {
         const meta = detailMeta || {};
         const oldApk = isOldAndroidApkWithoutNativeBack();
@@ -22339,7 +22351,7 @@
             set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
         } else if (oldApk) {
             set('settingsUpdateBadge', 'APK anterior');
-            set('settingsUpdateMsg', 'Tu APK Android es anterior (el botón Atrás cierra la app). Instala el nuevo APK Android y luego pulsa Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'La app web ya está al día, pero el instalador APK de tu celular es anterior (por eso el botón Actualizar vuelve aquí y Atrás cierra la app). Pasos: 1) Toca "📲 Descargar nuevo APK Android". 2) Desinstala esta app vieja de tu celular. 3) Instala el nuevo APK descargado.');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
             const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
@@ -22360,14 +22372,20 @@
         if (btn) {
             btn.style.display = '';
             btn.disabled = (state === 'checking');
-            btn.textContent = (effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar';
+            const demoteForOldApk = oldApk && state === 'ok';
+            if (btn.classList && typeof btn.classList.toggle === 'function') {
+                btn.classList.toggle('is-secondary', demoteForOldApk);
+            }
+            btn.textContent = demoteForOldApk
+                ? '↻ Solo recargar web'
+                : ((effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar');
         }
         if (chkBtn) {
             chkBtn.disabled = (state === 'checking');
             chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
         }
         if (apkLink) {
-            apkLink.style.display = oldApk ? '' : 'none';
+            apkLink.style.display = oldApk ? 'inline-flex' : 'none';
         }
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
