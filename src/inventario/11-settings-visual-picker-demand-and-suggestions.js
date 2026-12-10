@@ -782,7 +782,7 @@
                 './app-creata.html',
                 './app-creata.js?v=15',
                 './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=6',
+                './creata-back-nav.js?v=7',
                 './creata-back-nav.js?v=2',
                 './inventario.html',
                 './inventario-app.js?v=130',

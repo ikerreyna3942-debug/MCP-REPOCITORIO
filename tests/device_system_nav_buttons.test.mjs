@@ -285,6 +285,111 @@ test('Android Chrome/PWA CloseWatcher catches Back without closing app, unwinds 
   assert.equal(watchers.length, 3, 'CloseWatcher must re-arm after 2.5s exit guard expires');
 });
 
+test('Embedded iframe (?embed=1) on Android PWA arms its own CloseWatcher with ZERO history mutations and coordinates 2-step exit with host shell', () => {
+  const h = createHarness({
+    embedded: true,
+    search: '?embed=1',
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/136.0.0.0 Mobile Safari/537.36'
+  });
+  let prepareExitCalls = 0;
+  let nextParentAction = 'handled';
+  h.win.parent.__creataHandleNativeBack = (src) => {
+    h.parentBackCalls.push(src);
+    return nextParentAction;
+  };
+  h.win.parent.__creataPrepareNativeExit = () => {
+    prepareExitCalls++;
+    if (typeof h.win.__creataDisarmEmbeddedCloseWatcher === 'function') {
+      h.win.__creataDisarmEmbeddedCloseWatcher();
+    }
+  };
+
+  const watchers = [];
+  h.win.CloseWatcher = class FakeEmbeddedCloseWatcher {
+    constructor() {
+      this.destroyed = false;
+      watchers.push(this);
+    }
+    destroy() { this.destroyed = true; }
+  };
+
+  const ctrl = h.win.CreataBackNav.createController({
+    appId: 'inventario_embedded_cw',
+    now: h.now,
+    setTimer: h.win.setTimeout,
+    clearTimer: h.win.clearTimeout,
+    steps: [{ id: 'modal', isActive: () => true, undo: () => {} }]
+  });
+  ctrl.init();
+
+  assert.equal(h.historyCalls.replace, 0, 'Embedded iframe must never mutate history.replaceState');
+  assert.equal(h.historyCalls.push, 0, 'Embedded iframe must never mutate history.pushState');
+  assert.equal(watchers.length, 1, 'Embedded iframe must arm its own Android CloseWatcher on init');
+
+  // 1st Back inside focused iframe unwinds modal via parent and re-arms iframe CloseWatcher
+  watchers[0].onclose();
+  assert.deepEqual(h.parentBackCalls, ['android_back']);
+  h.advance(10);
+  assert.equal(watchers.length, 2, 'Embedded CloseWatcher must re-arm after handled back');
+
+  // Back at clean root returns armed -> disarms host shell and leaves iframe unarmed for 2.5s
+  nextParentAction = 'armed';
+  watchers[1].onclose();
+  assert.equal(prepareExitCalls, 1, 'Embedded armed state must tell host shell to prepare native exit');
+  assert.equal(watchers.length, 2, 'Iframe CloseWatcher must remain unarmed during 2.5s exit window');
+
+  // Waiting past 2.5s re-arms iframe CloseWatcher automatically
+  h.advance(2600);
+  assert.equal(watchers.length, 3, 'Iframe CloseWatcher must re-arm after 2.5s exit guard expires');
+});
+
+test('UserActivation is NOT consumed by CloseWatcher before history.pushState, Android Desktop-site mode enables CloseWatcher, and native APK bridge disables it', () => {
+  const h = createHarness({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36'
+  });
+  h.win.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+  h.win.navigator.userActivation = { isActive: true };
+  let cwCount = 0;
+  h.win.CloseWatcher = class ConsumingCloseWatcher {
+    constructor() {
+      cwCount++;
+      // Simulate real Chromium WHATWG HTML 6.10.2 behavior: new CloseWatcher() consumes transient userActivation
+      h.win.navigator.userActivation.isActive = false;
+    }
+    destroy() {}
+  };
+
+  let modal = true;
+  const ctrl = h.win.CreataBackNav.createController({
+    appId: 'ua_order_test',
+    now: h.now,
+    setTimer: h.win.setTimeout,
+    clearTimer: h.win.clearTimeout,
+    steps: [{ id: 'modal', isActive: () => modal, undo: () => { modal = false; } }]
+  });
+  ctrl.init();
+  assert.equal(cwCount, 1, 'Android Desktop-site mode (Linux + coarse pointer) must arm CloseWatcher');
+
+  // Simulate watcher cleared (e.g. after exit guard) followed by fresh user tap with active UserActivation
+  h.win.__creataPrepareNativeExit();
+  h.win.navigator.userActivation.isActive = true;
+  h.doc.dispatch('click');
+  assert.equal(h.historyCalls.push, 1, 'history.pushState must run BEFORE new CloseWatcher consumes UserActivation');
+  assert.equal(cwCount, 2, 'CloseWatcher must still re-arm right after history.pushState');
+
+  // Native Android APK with AndroidPdfBridge.hasNativeBackNav() === true must NOT create CloseWatcher
+  const hApk = createHarness({
+    embedded: true,
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/136.0.0.0 Mobile Safari/537.36'
+  });
+  hApk.win.parent.AndroidPdfBridge = { hasNativeBackNav: () => true };
+  let apkCw = 0;
+  hApk.win.CloseWatcher = class ApkCloseWatcher { constructor() { apkCw++; } destroy() {} };
+  const ctrlApk = hApk.win.CreataBackNav.createController({ appId: 'apk_skip_cw', now: hApk.now, steps: [] });
+  ctrlApk.init();
+  assert.equal(apkCw, 0, 'Native Android APK with OnBackPressedCallback bridge must not register CloseWatcher');
+});
+
 test('Cross-platform wiring check: App Web shell, Catalogo Cliente, Descargar, Electron PC, and Android APK workflow', () => {
   assert.match(APP_CREATA_JS, /gate_branch_step/);
   assert.match(APP_CREATA_JS, /replaceIframeUrl/);
