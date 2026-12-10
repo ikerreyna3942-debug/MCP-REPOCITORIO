@@ -692,25 +692,56 @@
 
     // ── Actualización: compara la versión en ejecución contra la publicada ──
     let invUpdateTimer = null;
+    function getAndroidNativeBridge() {
+        try {
+            if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
+            if (window.parent && window.parent !== window && window.parent.AndroidPdfBridge) return window.parent.AndroidPdfBridge;
+            if (window.top && window.top !== window && window.top.AndroidPdfBridge) return window.top.AndroidPdfBridge;
+        } catch (eBr) {}
+        return null;
+    }
+    function isOldAndroidApkWithoutNativeBack() {
+        try {
+            const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));
+            if (!isApk) return false;
+            const br = getAndroidNativeBridge();
+            return !(br && typeof br.hasNativeBackNav === 'function' && br.hasNativeBackNav() === true);
+        } catch (eApk) {
+            return false;
+        }
+    }
     function paintInvUpdateBox(state, publishedVer) {
+        const oldApk = isOldAndroidApkWithoutNativeBack();
+        const effectiveState = oldApk ? 'outdated' : state;
         const box = document.getElementById('settingsUpdateSection');
-        if (box) box.className = 'inv-settings-section inv-update-box is-' + state;
+        if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
         const btn = document.getElementById('settingsUpdateBtn');
-        if (state === 'outdated') {
+        const apkLink = document.getElementById('settingsApkUpdateLink');
+        if (oldApk) {
+            set('settingsUpdateBadge', 'APK anterior');
+            set('settingsUpdateMsg', 'Tu APK Android es anterior (el botón Atrás cierra la app). Instala el nuevo APK Android y luego pulsa Reiniciar y actualizar.');
+        } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
-            set('settingsUpdateMsg', 'No está en su versión actualizada. Pulsa Actualizar para instalar la nueva.');
+            set('settingsUpdateMsg', 'Hay una versión nueva publicada. Pulsa Actualizar y reiniciar todo para descargarla limpia.');
         } else if (state === 'ok') {
             set('settingsUpdateBadge', 'Al día');
-            set('settingsUpdateMsg', 'Estás en la versión actualizada.');
+            set('settingsUpdateMsg', 'Estás en la versión actualizada. Si notas caché anterior, pulsa Reiniciar y actualizar.');
         } else {
             set('settingsUpdateBadge', 'Sin verificar');
             set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión).');
         }
         set('settingsUpdateVer', 'Instalada: ' + CREATA_APP_VERSION + (publishedVer ? ' · Publicada: ' + publishedVer : ''));
-        if (btn) btn.style.display = state === 'outdated' ? '' : 'none';
+        if (btn) {
+            btn.style.display = '';
+            btn.disabled = false;
+            btn.textContent = (effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar';
+        }
+        if (apkLink) {
+            apkLink.style.display = oldApk ? '' : 'none';
+        }
         const fab = document.getElementById('fabSettingsBtn');
-        if (fab) fab.classList.toggle('inv-has-update', state === 'outdated');
+        if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
     }
     window.checkInventarioUpdate = async function () {
         try {
@@ -725,21 +756,76 @@
     };
     window.applyInventarioUpdate = async function () {
         const btn = document.getElementById('settingsUpdateBtn');
-        if (btn) { btn.disabled = true; btn.textContent = 'Actualizando…'; }
+        if (btn) { btn.disabled = true; btn.textContent = 'Reiniciando y actualizando…'; }
+        // 1. Limpiar CacheStorage y desregistrar todos los Service Workers para forzar descarga limpia
         try {
-            if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
-            if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.update().catch(() => null))); }
-        } catch (e) { /* seguimos con la recarga */ }
+            if (window.caches) {
+                const ks = await caches.keys();
+                await Promise.all(ks.map(k => caches.delete(k).catch(() => false)));
+            }
+            const swTargets = [navigator.serviceWorker];
+            try {
+                if (window.top && window.top !== window && window.top.navigator && window.top.navigator.serviceWorker) {
+                    swTargets.push(window.top.navigator.serviceWorker);
+                }
+            } catch (eTopSw) {}
+            for (let i = 0; i < swTargets.length; i++) {
+                const swc = swTargets[i];
+                if (!swc || typeof swc.getRegistrations !== 'function') continue;
+                const rs = await swc.getRegistrations().catch(() => []);
+                await Promise.all(rs.map(r => r.unregister().catch(() => false)));
+            }
+        } catch (eSw) { /* seguimos con el reinicio */ }
+        // 2. Reescribir la caché HTTP del navegador/WebView con cache:'reload' en los archivos clave
+        try {
+            const refreshUrls = [
+                './app-creata.html',
+                './app-creata.js?v=15',
+                './app-creata-styles.css?v=5',
+                './creata-back-nav.js?v=6',
+                './creata-back-nav.js?v=2',
+                './inventario.html',
+                './inventario-app.js?v=130',
+                './inventario-ui.css',
+                './creata-modules.css',
+                './seguimiento-app.js',
+                './historial-app.js',
+                './crear-catalogo-app.js',
+                './fotos-productos.html'
+            ];
+            await Promise.all(refreshUrls.map(u => fetch(u, { cache: 'reload' }).catch(() => null)));
+        } catch (eFetch) {}
+        // 3. Limpiar solo cachés transitorias de sesión (preservando la sesión de usuario en localStorage)
+        try {
+            if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
+        } catch (eSs) {}
+        // 4. Recarga completa (usando limpieza nativa de WebView si el APK Android lo soporta)
+        const stamp = Date.now();
+        let targetUrl = '';
         try {
             if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
-                const topBase = window.top.location.href.split('#')[0].split('?')[0];
-                window.top.location.replace(topBase + '?r=' + Date.now());
+                targetUrl = window.top.location.href.split('#')[0].split('?')[0] + '?r=' + stamp;
+            }
+        } catch (eTopUrl) {}
+        if (!targetUrl) {
+            const base = location.href.split('#')[0].split('?')[0];
+            const isEmb = /(?:^|[?&])embed=1(?:&|$)/.test(location.search || '');
+            targetUrl = base + (isEmb ? '?embed=1&r=' : '?r=') + stamp;
+        }
+        try {
+            const br = getAndroidNativeBridge();
+            if (br && typeof br.clearCacheAndReload === 'function') {
+                br.clearCacheAndReload(targetUrl);
+                return;
+            }
+        } catch (eNativeReload) {}
+        try {
+            if (window.top && window.top !== window && window.top.location && window.top.location.origin === location.origin) {
+                window.top.location.replace(targetUrl);
                 return;
             }
         } catch (eTop) {}
-        const base = location.href.split('#')[0].split('?')[0];
-        const isEmb = /(?:^|[?&])embed=1(?:&|$)/.test(location.search || '');
-        location.replace(base + (isEmb ? '?embed=1&r=' : '?r=') + Date.now());
+        location.replace(targetUrl);
     };
     function startInvUpdateWatcher() {
         if (invUpdateTimer) return;

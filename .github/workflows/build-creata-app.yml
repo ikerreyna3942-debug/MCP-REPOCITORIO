@@ -215,6 +215,30 @@ jobs:
                       "\n"
                       "    private class AndroidPdfBridge {\n"
                       "        @JavascriptInterface\n"
+                      "        public boolean hasNativeBackNav() {\n"
+                      "            return true;\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
+                      "        public void clearCacheAndReload(final String targetUrl) {\n"
+                      "            runOnUiThread(new Runnable() {\n"
+                      "                @Override\n"
+                      "                public void run() {\n"
+                      "                    try {\n"
+                      "                        WebView wv = (bridge != null) ? bridge.getWebView() : null;\n"
+                      "                        if (wv != null) {\n"
+                      "                            wv.clearCache(true);\n"
+                      "                            String url = (targetUrl != null && targetUrl.startsWith(\"https://ikerreyna3942-debug.github.io/\"))\n"
+                      "                                ? targetUrl\n"
+                      "                                : \"https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=\" + System.currentTimeMillis();\n"
+                      "                            wv.loadUrl(url);\n"
+                      "                        }\n"
+                      "                    } catch (Exception ignored) {}\n"
+                      "                }\n"
+                      "            });\n"
+                      "        }\n"
+                      "\n"
+                      "        @JavascriptInterface\n"
                       "        public void savePdf(final String base64Data, final String fileName, final boolean shareAfter) {\n"
                       "            handlePdf(base64Data, fileName, shareAfter ? \"share\" : \"download\");\n"
                       "        }\n"
@@ -417,24 +441,77 @@ jobs:
           path: native-app/dist/*.dmg
           retention-days: 30
 
-  publish-release:
-    name: Publish Downloadable Release
-    needs: [build-android, build-windows, build-macos]
+  publish-android:
+    name: Publish Android APK Release
+    needs: [build-android]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download Android APK artifact
         uses: actions/download-artifact@v4
         with:
+          name: CREATA-App-Android
           path: release-files
-          merge-multiple: true
 
-      - name: Publish GitHub Release
+      - name: Publish Android APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="creata-app-latest"
-          gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" release-files/* \
-            -R "${{ github.repository }}" \
-            --title "CREATA App — Instaladores (Android, Windows, macOS)" \
-            --notes "Instaladores compilados automáticamente a costo \$0 para CREATA App (Cotización, Seguimiento, Subida de Fotos e Historial en vivo). Para iPhone/iPad abre https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html en Safari y selecciona 'Agregar a pantalla de inicio'."
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* -R "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              -R "${{ github.repository }}" \
+              --title "CREATA App — Instaladores (Android, Windows, macOS)" \
+              --notes "Instaladores compilados automáticamente a costo \$0 para CREATA App (Cotización, Seguimiento, Subida de Fotos e Historial en vivo). Para iPhone/iPad abre https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html en Safari y selecciona 'Agregar a pantalla de inicio'."
+          fi
+
+  publish-windows:
+    name: Publish Windows EXE Release
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows EXE artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: CREATA-App-Windows
+          path: release-files
+
+      - name: Publish Windows EXE to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="creata-app-latest"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* -R "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              -R "${{ github.repository }}" \
+              --title "CREATA App — Instaladores (Android, Windows, macOS)" \
+              --notes "Instaladores compilados automáticamente a costo \$0 para CREATA App (Cotización, Seguimiento, Subida de Fotos e Historial en vivo). Para iPhone/iPad abre https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html en Safari y selecciona 'Agregar a pantalla de inicio'."
+          fi
+
+  publish-macos:
+    name: Publish macOS DMG Release
+    needs: [build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS DMG artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: CREATA-App-macOS
+          path: release-files
+
+      - name: Publish macOS DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="creata-app-latest"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* -R "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              -R "${{ github.repository }}" \
+              --title "CREATA App — Instaladores (Android, Windows, macOS)" \
+              --notes "Instaladores compilados automáticamente a costo \$0 para CREATA App (Cotización, Seguimiento, Subida de Fotos e Historial en vivo). Para iPhone/iPad abre https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html en Safari y selecciona 'Agregar a pantalla de inicio'."
+          fi
