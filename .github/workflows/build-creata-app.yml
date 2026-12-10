@@ -81,7 +81,8 @@ jobs:
               ver_code = 100 + run_num
               gtxt = gtxt.replace("versionCode 1", f"versionCode {ver_code}", 1)
               gtxt = gtxt.replace("versionName \"1.0\"", f"versionName \"1.0.{run_num}\"", 1)
-              if ks_b64 and "signingConfigs" not in gtxt and "buildTypes {" in gtxt:
+              build_types_anchor = "    buildTypes {\n        release {\n"
+              if ks_b64 and "signingConfigs" not in gtxt and build_types_anchor in gtxt:
                   signing_block = (
                       "    signingConfigs {\n"
                       "        release {\n"
@@ -91,10 +92,11 @@ jobs:
                       "            keyPassword System.getenv(\"CREATA_ANDROID_KEY_PASS\")\n"
                       "        }\n"
                       "    }\n"
-                      "    buildTypes {"
+                      "    buildTypes {\n"
+                      "        release {\n"
+                      "            signingConfig signingConfigs.release\n"
                   )
-                  gtxt = gtxt.replace("    buildTypes {", signing_block, 1)
-                  gtxt = gtxt.replace("        release {\n", "        release {\n            signingConfig signingConfigs.release\n", 1)
+                  gtxt = gtxt.replace(build_types_anchor, signing_block, 1)
               gradle.write_text(gtxt, encoding="utf-8")
 
           fp = Path("android/app/src/main/res/xml/file_paths.xml")
