@@ -554,14 +554,35 @@ jobs:
                   mtxt = mtxt.replace("public class MainActivity extends BridgeActivity {}", body_block, 1)
                   ma.write_text(mtxt, encoding="utf-8")
 
-          root_gradle = Path("android/build.gradle")
-          if root_gradle.exists():
-              rgtxt = root_gradle.read_text(encoding="utf-8")
-              mirror = "maven { url \"https://maven-central.storage-download.googleapis.com/maven2\" }\n        mavenCentral()"
-              if "maven-central.storage-download.googleapis.com" not in rgtxt and "mavenCentral()" in rgtxt:
-                  rgtxt = rgtxt.replace("mavenCentral()", mirror)
-                  root_gradle.write_text(rgtxt, encoding="utf-8")
+          for gfile in [Path("android/build.gradle"), Path("node_modules/@capacitor/android/capacitor/build.gradle")]:
+              if gfile.exists():
+                  rgtxt = gfile.read_text(encoding="utf-8")
+                  mirror = "maven { url \"https://maven-central.storage-download.googleapis.com/maven2\" }\n        mavenCentral()"
+                  if "maven-central.storage-download.googleapis.com" not in rgtxt and "mavenCentral()" in rgtxt:
+                      rgtxt = rgtxt.replace("mavenCentral()", mirror)
+                      gfile.write_text(rgtxt, encoding="utf-8")
           '
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/mirror.gradle" << 'EOF'
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { ArtifactRepository repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { ArtifactRepository repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                      }
+                  }
+              }
+          }
+          EOF
           for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
             if [ -d "$dir" ]; then
               cp build-assets/icon.png "$dir/ic_launcher.png" || true
