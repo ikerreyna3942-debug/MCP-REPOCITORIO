@@ -776,6 +776,90 @@ test('Legacy existing team APK: shows green Al día without uninstall nag, clear
   assert.match(WORKFLOW_YML, /clearAllDownloadsCacheAndRestart/);
 });
 
+test('Kevin-only old-version test simulation: hidden from advisors, switches Kevin to red Desactualizada, and clears cleanly via applyInventarioUpdate', async () => {
+  const INV_UPD = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '11-settings-visual-picker-demand-and-suggestions.js'), 'utf8');
+  const startIdx = INV_UPD.indexOf('// ── Actualización:');
+  const endIdx = INV_UPD.indexOf('window.openSettingsModal = function');
+  const updateBlock = INV_UPD.slice(startIdx, endIdx);
+
+  function runSimCase(isKevin) {
+    const els = {};
+    ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsSimOldVerBtn', 'settingsApkUpdateLink', 'fabSettingsBtn'].forEach((id) => {
+      const classes = new Set(id === 'settingsSimOldVerBtn' ? ['hidden'] : []);
+      els[id] = {
+        id, className: '', textContent: '', disabled: false, style: {},
+        classList: {
+          toggle(c, force) { if (force) classes.add(c); else classes.delete(c); },
+          contains(c) { return classes.has(c); }
+        }
+      };
+    });
+    const localMap = new Map();
+    const win = {
+      location: { origin: 'https://ikerreyna3942-debug.github.io', pathname: '/MCP-REPOCITORIO/inventario.html', search: '?embed=1', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1', replace() {} },
+      top: null, parent: null,
+      CreataBackNav: { build: '2026-12-10.8' },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 15)', serviceWorker: { getRegistrations: async () => [] } },
+      caches: { keys: async () => [], delete: async () => true }
+    };
+    win.top = win;
+    win.parent = win;
+    const sandbox = {
+      window: win,
+      document: { hidden: false, getElementById: (id) => els[id] || null, addEventListener() {}, querySelectorAll: () => [] },
+      location: win.location,
+      navigator: win.navigator,
+      caches: win.caches,
+      localStorage: {
+        getItem: (k) => localMap.has(k) ? localMap.get(k) : null,
+        setItem: (k, v) => localMap.set(k, String(v)),
+        removeItem: (k) => localMap.delete(k)
+      },
+      sessionStorage: { clear() {} },
+      cleanStr: (v) => (v == null ? '' : String(v).trim()),
+      isRealKevinOwner: () => isKevin,
+      isKevinAdvisorPreviewActive: () => false,
+      CREATA_APP_VERSION: 'inv-2026-12-10.9',
+      CREATA_MIN_APK_VERSION_CODE: 134,
+      creataDetectPlatform: () => 'app_movil',
+      showToast: () => {},
+      fetch: async (u) => {
+        const s = String(u);
+        if (s.includes('inventario-app.js')) return { ok: true, status: 200, text: async () => "const CREATA_APP_VERSION = 'inv-2026-12-10.9';" };
+        if (s.includes('creata-back-nav.js')) return { ok: true, status: 200, text: async () => "const ENGINE_BUILD = '2026-12-10.8';" };
+        return { ok: true, status: 200, text: async () => '' };
+      },
+      URL, Set, Promise, Array, Object, String, Number, Boolean, Date, JSON, setTimeout, clearTimeout, setInterval, clearInterval, console
+    };
+    vm.runInNewContext(updateBlock, sandbox, { filename: 'kevin_sim_test.js' });
+    return { win, els, localMap };
+  }
+
+  // Non-Kevin advisor: button stays hidden and simulate is blocked
+  const adv = runSimCase(false);
+  await adv.win.checkInventarioUpdate(true);
+  assert.equal(adv.els.settingsSimOldVerBtn.classList.contains('hidden'), true);
+  assert.equal(adv.win.simulateOldVersionForKevinTest(), false);
+  assert.equal(adv.localMap.has('creata_kevin_sim_old_ver_v1'), false);
+
+  // Kevin owner: button visible, simulates inv-2026-12-01.0 -> red Desactualizada -> applyInventarioUpdate clears it -> green Al día
+  const kev = runSimCase(true);
+  await kev.win.checkInventarioUpdate(true);
+  assert.equal(kev.els.settingsSimOldVerBtn.classList.contains('hidden'), false);
+  assert.equal(kev.els.settingsUpdateBadge.textContent, 'Al día');
+
+  assert.equal(kev.win.simulateOldVersionForKevinTest(), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(kev.els.settingsUpdateBadge.textContent, 'Desactualizada');
+  assert.match(kev.els.settingsUpdateVer.textContent, /inv-2026-12-01\.0 \(prueba\)/);
+
+  await kev.win.applyInventarioUpdate();
+  assert.equal(kev.localMap.has('creata_kevin_sim_old_ver_v1'), false);
+  await kev.win.checkInventarioUpdate(true);
+  assert.equal(kev.els.settingsUpdateBadge.textContent, 'Al día');
+});
+
+
 
 
 

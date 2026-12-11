@@ -822,6 +822,39 @@
         } catch (e) {}
         return true;
     };
+    const KEVIN_SIM_OLD_VER_KEY = 'creata_kevin_sim_old_ver_v1';
+    function isKevinUpdateTester() {
+        try {
+            return typeof isRealKevinOwner === 'function'
+                && isRealKevinOwner()
+                && !(typeof isKevinAdvisorPreviewActive === 'function' && isKevinAdvisorPreviewActive());
+        } catch (eKt) {
+            return false;
+        }
+    }
+    function getSimulatedOldVersion() {
+        if (!isKevinUpdateTester()) return '';
+        try {
+            return cleanStr(localStorage.getItem(KEVIN_SIM_OLD_VER_KEY) || '');
+        } catch (eSim) {
+            return '';
+        }
+    }
+    function getEffectiveRunningVersion() {
+        return getSimulatedOldVersion() || CREATA_APP_VERSION;
+    }
+    window.simulateOldVersionForKevinTest = function () {
+        if (!isKevinUpdateTester()) return false;
+        try {
+            localStorage.setItem(KEVIN_SIM_OLD_VER_KEY, 'inv-2026-12-01.0');
+            const topWin = getSameOriginTopWindow();
+            if (topWin && topWin.localStorage) topWin.localStorage.setItem(KEVIN_SIM_OLD_VER_KEY, 'inv-2026-12-01.0');
+        } catch (eSetSim) {}
+        if (typeof window.checkInventarioUpdate === 'function') {
+            window.checkInventarioUpdate(true);
+        }
+        return true;
+    };
     function paintInvUpdateBox(state, publishedVer, detailMeta) {
         const meta = detailMeta || {};
         const apkMode = getAndroidApkUpdateMode(meta.pubMinApkCode);
@@ -832,7 +865,9 @@
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
         const btn = document.getElementById('settingsUpdateBtn');
         const chkBtn = document.getElementById('settingsCheckUpdateBtn');
+        const simBtn = document.getElementById('settingsSimOldVerBtn');
         const apkLink = document.getElementById('settingsApkUpdateLink');
+        const simVer = getSimulatedOldVersion();
         if (state === 'checking') {
             set('settingsUpdateBadge', 'Revisando…');
             set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
@@ -852,7 +887,7 @@
         }
         const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
         const apkVerName = getAndroidApkVersionName();
-        const verParts = ['Instalada: ' + CREATA_APP_VERSION];
+        const verParts = ['Instalada: ' + getEffectiveRunningVersion() + (simVer ? ' (prueba)' : '')];
         if (publishedVer) verParts.push('Publicada: ' + publishedVer);
         if (localBackBuild) verParts.push('Atrás: ' + localBackBuild);
         verParts.push(getFriendlyPlatformLabel() + (apkVerName ? (' v' + apkVerName) : ''));
@@ -871,6 +906,13 @@
         if (chkBtn) {
             chkBtn.disabled = (state === 'checking');
             chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
+        }
+        if (simBtn) {
+            const showSim = isKevinUpdateTester();
+            if (simBtn.classList && typeof simBtn.classList.toggle === 'function') {
+                simBtn.classList.toggle('hidden', !showSim);
+            }
+            simBtn.disabled = (state === 'checking');
         }
         if (apkLink) {
             apkLink.style.display = needsApkUpdate ? 'inline-flex' : 'none';
@@ -917,7 +959,7 @@
             }
 
             const staleParts = [];
-            if (pubInv !== CREATA_APP_VERSION) {
+            if (pubInv !== getEffectiveRunningVersion()) {
                 staleParts.push('Cotizador');
             }
             const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) || '';
@@ -966,6 +1008,7 @@
         setStep('1/4 Limpiando caché y descargas…', 'Paso 1/4: Eliminando intentos previos de descarga y cachés…');
         try {
             const staleUpdateKeys = [
+                KEVIN_SIM_OLD_VER_KEY,
                 'creata_just_updated_ts',
                 'creata_app4_code_hash_v1',
                 'creata_app4_release_tag_v1',
