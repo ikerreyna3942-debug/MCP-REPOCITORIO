@@ -9,7 +9,7 @@
     'use strict';
 
     const ENGINE_VERSION = '1.1.0';
-    const ENGINE_BUILD = '2026-12-10.5';
+    const ENGINE_BUILD = '2026-12-10.8';
     const DEFAULT_STYLE_ID = 'creata-back-nav-style';
     const ZOOM_LOCK_STYLE_ID = 'creata-zoom-lock-style';
     const DEFAULT_TOAST_ID = 'creataBackNavToast';
@@ -946,6 +946,29 @@
             }
         }
 
+        function isLegacyAndroidApkWebView() {
+            if (!win || hasNativeAndroidBackBridge()) return false;
+            const nav = (win && win.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+            const ua = String((nav && nav.userAgent) || '');
+            if (!/android/i.test(ua)) return false;
+            try {
+                if (win.Capacitor && typeof win.Capacitor.isNativePlatform === 'function' && win.Capacitor.isNativePlatform()) {
+                    return true;
+                }
+            } catch (eCap) {}
+            try {
+                if (win.AndroidPdfBridge) return true;
+            } catch (eBr) {}
+            return false;
+        }
+
+        function armLegacyWebViewGuard() {
+            if (destroyed || isEmbedded() || isHandlingPopstate) return false;
+            if (!isLegacyAndroidApkWebView() || !isEnabled()) return false;
+            if (currentDepth > 0) return true;
+            return pushOneDepthEntry(false);
+        }
+
         function init() {
             if (initialized || destroyed) return controller;
             initialized = true;
@@ -988,6 +1011,7 @@
                 doc.addEventListener('keydown', onKeyDownTopLevel, true);
             }
 
+            armLegacyWebViewGuard();
             ensureAndroidCloseWatcher();
 
             try {
@@ -1040,6 +1064,7 @@
             }
             return {
                 version: ENGINE_VERSION,
+                build: ENGINE_BUILD,
                 appId: appId,
                 sid: sid,
                 initialized: initialized,
@@ -1059,6 +1084,7 @@
             syncDepthOnUserAction: syncDepthOnUserAction,
             pushStateStep: syncDepthOnUserAction,
             armOnUserGesture: armOnUserGesture,
+            armLegacyWebViewGuard: armLegacyWebViewGuard,
             stepBackOnce: stepBackOnce,
             handleEscape: handleEscape,
             handleNativeBack: handleNativeBack,

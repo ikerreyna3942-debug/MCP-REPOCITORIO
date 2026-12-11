@@ -765,7 +765,9 @@
         try {
             const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));
             if (!isApk) return 'none';
-            if (isOldAndroidApkWithoutNativeBack()) return 'legacy_apk';
+            // Solo ofrecer actualización in-app del APK en dispositivos que ya soportan actualización sin desinstalar;
+            // en APKs anteriores no obligar al equipo a desinstalar ni trabar la tarjeta en rojo.
+            if (!canInstallApkInApp()) return 'ok';
             const minCode = Number(pubMinApkCode || (typeof CREATA_MIN_APK_VERSION_CODE !== 'undefined' ? CREATA_MIN_APK_VERSION_CODE : 0));
             const curCode = getAndroidApkVersionCode();
             if (minCode > 0 && curCode > 0 && curCode < minCode) return 'inapp_apk_update';
@@ -823,7 +825,7 @@
     function paintInvUpdateBox(state, publishedVer, detailMeta) {
         const meta = detailMeta || {};
         const apkMode = getAndroidApkUpdateMode(meta.pubMinApkCode);
-        const needsApkUpdate = (apkMode === 'legacy_apk' || apkMode === 'inapp_apk_update');
+        const needsApkUpdate = (apkMode === 'inapp_apk_update');
         const effectiveState = needsApkUpdate ? 'outdated' : state;
         const box = document.getElementById('settingsUpdateSection');
         if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
@@ -837,19 +839,16 @@
         } else if (apkMode === 'inapp_apk_update') {
             set('settingsUpdateBadge', 'Nueva app Android');
             set('settingsUpdateMsg', 'Hay una nueva versión de la app Android lista. Pulsa el botón rojo para descargarla e instalarla directo encima de la actual (sin desinstalar ni cerrar tu sesión).');
-        } else if (apkMode === 'legacy_apk') {
-            set('settingsUpdateBadge', 'APK anterior');
-            set('settingsUpdateMsg', 'La app web ya está al día, pero el instalador APK de tu celular es anterior (por eso Atrás cierra la app). Única vez: 1) Toca "📲 Descargar nuevo APK Android". 2) Desinstala esta app vieja. 3) Instala el nuevo APK (las siguientes actualizaciones ya se instalan con 1 botón sin desinstalar).');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
             const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
-            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar y reiniciar todo para descargarla limpia.');
+            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar y reiniciar todo para limpiar caché, intentos previos y cargar la versión nueva.');
         } else if (state === 'ok') {
             set('settingsUpdateBadge', 'Al día');
-            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas caché anterior, pulsa Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas caché o descargas trabadas, pulsa Reiniciar y actualizar para limpiar todo y reiniciar.');
         } else {
             set('settingsUpdateBadge', 'Sin verificar');
-            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o forzar Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o limpiar caché con Reiniciar y actualizar.');
         }
         const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
         const apkVerName = getAndroidApkVersionName();
@@ -866,7 +865,7 @@
                 btn.classList.toggle('is-secondary', demoteForApk);
             }
             btn.textContent = demoteForApk
-                ? '↻ Solo recargar web'
+                ? '↻ Limpiar caché y reiniciar'
                 : ((effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar');
         }
         if (chkBtn) {
@@ -877,9 +876,7 @@
             apkLink.style.display = needsApkUpdate ? 'inline-flex' : 'none';
             apkLink.style.pointerEvents = '';
             apkLink.style.opacity = '';
-            apkLink.textContent = (apkMode === 'inapp_apk_update')
-                ? '📲 Actualizar APK ahora (1 botón)'
-                : '📲 Descargar nuevo APK Android';
+            apkLink.textContent = '📲 Actualizar APK ahora (1 botón)';
         }
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
@@ -965,8 +962,21 @@
             }
         };
 
-        // 1. Primera limpieza de CacheStorage para evitar que un SW activo responda desde caché
-        setStep('1/4 Limpiando caché…', 'Paso 1/4: Borrando cachés anteriores…');
+        // 1. Limpiar intentos previos de descarga/actualización y borrar CacheStorage (pasada 1)
+        setStep('1/4 Limpiando caché y descargas…', 'Paso 1/4: Eliminando intentos previos de descarga y cachés…');
+        try {
+            const staleUpdateKeys = [
+                'creata_just_updated_ts',
+                'creata_app4_code_hash_v1',
+                'creata_app4_release_tag_v1',
+                'creata_inv_app_release_v1',
+                'creata_app4_code_check_ts'
+            ];
+            staleUpdateKeys.forEach(k => {
+                try { localStorage.removeItem(k); } catch (eLk) {}
+                try { if (topWin && topWin.localStorage) topWin.localStorage.removeItem(k); } catch (eTk) {}
+            });
+        } catch (eKeys) {}
         await wipeAllCaches();
 
         // 2. Recolectar dinámicamente TODOS los scripts/estilos cargados (iframe + shell) y reescribir caché HTTP
@@ -974,9 +984,9 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=17',
+                './app-creata.js?v=18',
                 './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=8',
+                './creata-back-nav.js?v=9',
                 './creata-back-nav.js?v=2',
                 './inventario.html?embed=1',
                 './inventario.html',
@@ -1028,8 +1038,8 @@
         try { if (topWin && topWin.sessionStorage) topWin.sessionStorage.clear(); } catch (eTs) {}
         try { localStorage.setItem('creata_just_updated_ts', JSON.stringify({ ts: stamp, from: CREATA_APP_VERSION })); } catch (eFlag) {}
 
-        // 4. Recarga completa (nativa en APK Android / Programa PC Electron, o recarga limpia del shell)
-        setStep('4/4 Reiniciando app…', 'Paso 4/4: Reiniciando con la versión nueva…');
+        // 4. Recarga completa (limpiando descargas/caché nativas en APK Android / Programa PC Electron, o recarga limpia del shell)
+        setStep('4/4 Reiniciando app…', 'Paso 4/4: Reiniciando aplicación limpia…');
         let targetUrl = '';
         try {
             if (topWin) {
@@ -1043,6 +1053,10 @@
         }
         try {
             const br = getAndroidNativeBridge();
+            if (br && typeof br.clearAllDownloadsCacheAndRestart === 'function') {
+                br.clearAllDownloadsCacheAndRestart(targetUrl);
+                return;
+            }
             if (br && typeof br.clearCacheAndReload === 'function') {
                 br.clearCacheAndReload(targetUrl);
                 return;

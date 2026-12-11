@@ -689,5 +689,93 @@ test('Android in-app 1-button APK updater & persistent release signing: workflow
   assert.match(els.settingsApkUpdateLink.textContent, /65%/);
 });
 
+test('Legacy existing team APK: shows green Al día without uninstall nag, clears stale download/update keys on Reiniciar y actualizar, and arms legacy WebView back guard', async () => {
+  // 1) Legacy Android APK WebView arms depth=1 on init/armLegacyWebViewGuard so webView.canGoBack() works without uninstalling
+  const hLeg = createHarness({
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36'
+  });
+  hLeg.win.Capacitor = { isNativePlatform: () => true };
+  let enabled = false;
+  const ctrlLeg = hLeg.win.CreataBackNav.createController({
+    appId: 'legacy_apk_shell',
+    now: hLeg.now,
+    isEnabled: () => enabled,
+    steps: [{ id: 'm', isActive: () => false, undo: () => {} }]
+  });
+  ctrlLeg.init();
+  assert.equal(hLeg.historyCalls.push, 0, 'Do not push while session not active yet');
+  enabled = true;
+  assert.equal(ctrlLeg.armLegacyWebViewGuard(), true, 'Must arm depth=1 as soon as app shell opens on legacy APK');
+  assert.equal(hLeg.historyCalls.push, 1);
+
+  // 2) Settings update card on existing old APK (no canInstallApkInApp) MUST show green Al día when web is current, and clear stale download keys on click
+  const INV_UPD = fs.readFileSync(path.join(REPO_ROOT, 'src', 'inventario', '11-settings-visual-picker-demand-and-suggestions.js'), 'utf8');
+  const startIdx = INV_UPD.indexOf('// ── Actualización:');
+  const endIdx = INV_UPD.indexOf('window.openSettingsModal = function');
+  const updateBlock = INV_UPD.slice(startIdx, endIdx);
+
+  const els = {};
+  ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsApkUpdateLink', 'fabSettingsBtn'].forEach((id) => {
+    els[id] = { id, className: '', textContent: '', disabled: false, style: {}, classList: { toggle() {}, contains() { return false; } } };
+  });
+  const localMap = new Map([
+    ['creata_inv_advisor_session_v1', '{"correo":"asesor@casacreata.com"}'],
+    ['creata_app4_code_hash_v1', 'stale_hash'],
+    ['creata_app4_release_tag_v1', 'old_tag']
+  ]);
+  let nativeClearAllUrl = '';
+  const win = {
+    location: { origin: 'https://ikerreyna3942-debug.github.io', pathname: '/MCP-REPOCITORIO/inventario.html', search: '?embed=1', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1', replace() {} },
+    top: null,
+    parent: null,
+    AndroidPdfBridge: { savePdf() {}, viewPdf() {} }, // Old APK without hasNativeBackNav/canInstallApkInApp
+    CreataBackNav: { build: '2026-12-10.8' },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)', serviceWorker: { getRegistrations: async () => [] } },
+    caches: { keys: async () => [], delete: async () => true }
+  };
+  win.top = win;
+  win.parent = win;
+  const sandbox = {
+    window: win,
+    document: { hidden: false, getElementById: (id) => els[id] || null, addEventListener() {}, querySelectorAll: () => [] },
+    location: win.location,
+    navigator: win.navigator,
+    caches: win.caches,
+    localStorage: {
+      getItem: (k) => localMap.has(k) ? localMap.get(k) : null,
+      setItem: (k, v) => localMap.set(k, String(v)),
+      removeItem: (k) => localMap.delete(k)
+    },
+    sessionStorage: { clear() {} },
+    cleanStr: (v) => (v == null ? '' : String(v).trim()),
+    CREATA_APP_VERSION: 'inv-2026-12-10.8',
+    CREATA_MIN_APK_VERSION_CODE: 134,
+    creataDetectPlatform: () => 'app_movil',
+    showToast: () => {},
+    fetch: async (u) => {
+      const s = String(u);
+      if (s.includes('inventario-app.js')) return { ok: true, status: 200, text: async () => "const CREATA_APP_VERSION = 'inv-2026-12-10.8'; const CREATA_MIN_APK_VERSION_CODE = 134;" };
+      if (s.includes('creata-back-nav.js')) return { ok: true, status: 200, text: async () => "const ENGINE_BUILD = '2026-12-10.8';" };
+      return { ok: true, status: 200, text: async () => '' };
+    },
+    URL, Set, Promise, Array, Object, String, Number, Boolean, Date, JSON, setTimeout, clearTimeout, setInterval, clearInterval, console
+  };
+  vm.runInNewContext(updateBlock, sandbox, { filename: 'legacy_apk_ok_test.js' });
+
+  await win.checkInventarioUpdate(true);
+  assert.equal(els.settingsUpdateBadge.textContent, 'Al día', 'Existing old APK must show green Al día when web code is current');
+  assert.equal(els.settingsApkUpdateLink.style.display, 'none', 'Must NOT nag existing team APKs to uninstall');
+
+  // Clicking Reiniciar y actualizar wipes stale download/hash keys while keeping user login
+  win.AndroidPdfBridge.clearAllDownloadsCacheAndRestart = (u) => { nativeClearAllUrl = u; };
+  await win.applyInventarioUpdate();
+  assert.equal(localMap.has('creata_app4_code_hash_v1'), false, 'Must wipe stale update hash');
+  assert.equal(localMap.has('creata_app4_release_tag_v1'), false, 'Must wipe stale release tag');
+  assert.equal(localMap.get('creata_inv_advisor_session_v1'), '{"correo":"asesor@casacreata.com"}', 'Must preserve advisor login');
+  assert.match(nativeClearAllUrl, /inventario\.html\?embed=1&r=\d+/);
+  assert.match(WORKFLOW_YML, /clearAllDownloadsCacheAndRestart/);
+});
+
+
 
 

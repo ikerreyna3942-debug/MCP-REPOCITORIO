@@ -128,7 +128,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-10.7';
+    const CREATA_APP_VERSION = 'shell-2026-12-10.8';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -397,6 +397,9 @@
         activeModuleId = allowed.indexOf(activeModuleId) !== -1 ? activeModuleId : (allowed[0] || 'cotizacion');
         renderNavigation();
         switchModule(activeModuleId);
+        if (_shellBackNav && typeof _shellBackNav.armLegacyWebViewGuard === 'function') {
+            _shellBackNav.armLegacyWebViewGuard();
+        }
     }
 
     function showBranchPicker(profile, locations, authToken) {
@@ -1049,16 +1052,21 @@
             } catch (e) {}
         };
 
-        // 1. Limpieza previa de CacheStorage para que ningún SW antiguo devuelva caché vieja durante la recarga
+        // 1. Limpiar intentos previos de descarga/actualización y CacheStorage para evitar caché vieja
+        try {
+            ['creata_just_updated_ts', 'creata_app4_code_hash_v1', 'creata_app4_release_tag_v1', 'creata_inv_app_release_v1', 'creata_app4_code_check_ts'].forEach((k) => {
+                try { localStorage.removeItem(k); } catch (eK) {}
+            });
+        } catch (eKeys) {}
         await wipeCaches();
 
         // 2. Recolectar dinámicamente scripts/estilos activos + archivos base y forzar recarga de caché HTTP
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=17',
+                './app-creata.js?v=18',
                 './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=8',
+                './creata-back-nav.js?v=9',
                 './creata-back-nav.js?v=2',
                 './inventario.html?embed=1',
                 './inventario.html',
@@ -1097,6 +1105,10 @@
 
         // 4. Recarga nativa (APK Android / Programa PC Electron) o recarga limpia del shell
         try {
+            if (window.AndroidPdfBridge && typeof window.AndroidPdfBridge.clearAllDownloadsCacheAndRestart === 'function') {
+                window.AndroidPdfBridge.clearAllDownloadsCacheAndRestart(targetUrl);
+                return;
+            }
             if (window.AndroidPdfBridge && typeof window.AndroidPdfBridge.clearCacheAndReload === 'function') {
                 window.AndroidPdfBridge.clearCacheAndReload(targetUrl);
                 return;
@@ -1167,7 +1179,7 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            const APP4_RELEASE_TAG = '2026-12-10-v21';
+            const APP4_RELEASE_TAG = '2026-12-10-v22';
             const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
             try {
                 const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';
