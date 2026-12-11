@@ -3,6 +3,12 @@
     // =========================================================================
     window.openFotosAppFromCotizador = function () {
         if (!isFotosAppOwner()) return;
+        try {
+            if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_private_fotos_manual_lock');
+        } catch (eLock) {}
+        try { if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal(); } catch (eM1) {}
+        try { if (typeof closeProductDetail === 'function') closeProductDetail(); } catch (eM2) {}
+        try { if (typeof closeCartModal === 'function') closeCartModal(); } catch (eM3) {}
         let isEmbed = false;
         try {
             const sp = new URLSearchParams((window.location && window.location.search) || '');
@@ -15,18 +21,6 @@
         } catch (eShell) {}
         window.location.href = isEmbed ? './fotos-productos.html?embed=1' : './fotos-productos.html';
     };
-
-    document.addEventListener('click', function (ev) {
-        const a = ev.target && ev.target.closest ? ev.target.closest('#uploadPhotoAppFotosLink') : null;
-        if (!a) return;
-        try {
-            if (window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
-                ev.preventDefault();
-                if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
-                window.parent.creataShellSwitch('fotos', a.getAttribute('href'));
-            }
-        } catch (eLnk) {}
-    }, true);
 
     // =========================================================================
     // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API)

@@ -268,17 +268,21 @@ test('M2-7: CSS brace balance holds for inventario-ui.css & fotos-productos-styl
   assert.match(parche, /isFileInForbiddenProjectBFolder_/, 'AppsScript_Parche_Fotos_V2.gs must enforce isFileInForbiddenProjectBFolder_');
 });
 
-test('M2-8: #uploadPhotoAppFotosLink preserves ?embed=1 across openUploadPhotoModal and selectUploadPhotoModelOption in standalone, ?embed=1, and iframe contexts', () => {
+test('M2-8: #uploadPhotoAppFotosLink is removed from Subir foto modal and menu #fabFotosAppBtn + app-creata.js shell switching survive repeated Cotizador <-> Fotos round-trips', () => {
+  const invHtml = readRepo('inventario.html');
   const invJs = readRepo('inventario-app.js');
+  const fotosJs = readRepo('fotos-productos-app.js');
+  const appJs = readRepo('app-creata.js');
 
-  const helperMatch = invJs.match(/function buildFotosAppHref\(sku\)\s*\{[\s\S]*?\n    \}/);
+  // 1) "App Fotos" link inside Subir foto modal is removed cleanly
+  assert.ok(!invHtml.includes('id="uploadPhotoAppFotosLink"'), '#uploadPhotoAppFotosLink must be removed from inventario.html');
+  assert.ok(!invJs.includes('uploadPhotoAppFotosLink'), 'inventario-app.js must not reference removed uploadPhotoAppFotosLink');
+
+  // 2) openUploadPhotoModal and selectUploadPhotoModelOption still work cleanly without #uploadPhotoAppFotosLink
   const selectMatch = invJs.match(/window\.selectUploadPhotoModelOption\s*=\s*function\s*\(skuVal\)\s*\{[\s\S]*?\n    \};/);
   const openMatch = invJs.match(/window\.openUploadPhotoModal\s*=\s*function\s*\(prefillItem\)\s*\{[\s\S]*?\n    \};/);
-
-  assert.ok(helperMatch, 'buildFotosAppHref(sku) must be present in inventario-app.js');
   assert.ok(selectMatch, 'window.selectUploadPhotoModelOption must be present in inventario-app.js');
   assert.ok(openMatch, 'window.openUploadPhotoModal must be present in inventario-app.js');
-  assert.match(invJs, /uploadPhotoAppFotosLink\.setAttribute\('href',\s*buildFotosAppHref\(/, 'renderAdvisorHeaderBar must reuse buildFotosAppHref');
 
   const makeMockEl = () => {
     const attrs = new Map();
@@ -299,83 +303,55 @@ test('M2-8: #uploadPhotoAppFotosLink preserves ?embed=1 across openUploadPhotoMo
     };
   };
 
-  const runScenario = ({ search, inIframe }) => {
-    const els = {
-      uploadPhotoModal: makeMockEl(),
-      uploadPhotoModelInput: makeMockEl(),
-      uploadPhotoSelectedSku: makeMockEl(),
-      uploadPhotoMatchedBadge: makeMockEl(),
-      uploadPhotoModelDropdown: makeMockEl(),
-      uploadPhotoCategorySelect: makeMockEl(),
-      uploadPhotoProgressWrap: makeMockEl(),
-      uploadPhotoProgressBar: makeMockEl(),
-      uploadPhotoSubmitBtn: makeMockEl(),
-      uploadPhotoSubirPrenSources: makeMockEl(),
-      uploadPhotoDriveInboxWrap: makeMockEl(),
-      uploadPhotoAppFotosLink: makeMockEl()
-    };
-    const bySkuMap = new Map([
-      ['SKU-TEST-01', { s: 'SKU-TEST-01', n: 'SALA TEST 3P', mo: 'TEST', c: 'SALAS' }],
-      ['SKU-TEST-02', { s: 'SKU-TEST-02', n: 'COMEDOR TEST 6P', mo: 'TEST2', c: 'COMEDORES' }]
-    ]);
-    const sb = {
-      URLSearchParams,
-      encodeURIComponent,
-      bySkuMap,
-      uploadPhotoPendingFiles: [],
-      uploadPhotoSelectedDriveFileId: '',
-      location: { search },
-      document: { getElementById: (id) => els[id] || null },
-      canManageProductPhotos: () => true,
-      isFotosAppOwner: () => true,
-      cleanStr: (v) => String(v || '').trim(),
-      stripDimensionsFromProductText: (v) => String(v || '').trim(),
-      resolvePhotoDestCategoryFolder: () => ({ id: 'CAT1', name: 'SALAS' }),
-      renderUploadPhotoPreviewGrid: () => {},
-      setUploadPhotoModalStatus: () => {},
-      renderUploadPhotoProductInfoCard: () => {},
-      notifyInvBackStatePush: () => {}
-    };
-    sb.window = sb;
-    sb.parent = inIframe ? {} : sb;
-
-    vm.runInNewContext([helperMatch[0], selectMatch[0], openMatch[0]].join('\n'), sb);
-
-    sb.openUploadPhotoModal();
-    const afterOpenNoSku = els.uploadPhotoAppFotosLink.getAttribute('href');
-
-    sb.openUploadPhotoModal('SKU-TEST-01');
-    const afterOpenWithSku = els.uploadPhotoAppFotosLink.getAttribute('href');
-
-    sb.selectUploadPhotoModelOption('SKU-TEST-02');
-    const afterSelectSku = els.uploadPhotoAppFotosLink.getAttribute('href');
-
-    sb.selectUploadPhotoModelOption('');
-    const afterSelectEmpty = els.uploadPhotoAppFotosLink.getAttribute('href');
-
-    return { afterOpenNoSku, afterOpenWithSku, afterSelectSku, afterSelectEmpty };
+  const els = {
+    uploadPhotoModal: makeMockEl(),
+    uploadPhotoModelInput: makeMockEl(),
+    uploadPhotoSelectedSku: makeMockEl(),
+    uploadPhotoMatchedBadge: makeMockEl(),
+    uploadPhotoModelDropdown: makeMockEl(),
+    uploadPhotoCategorySelect: makeMockEl(),
+    uploadPhotoProgressWrap: makeMockEl(),
+    uploadPhotoProgressBar: makeMockEl(),
+    uploadPhotoSubmitBtn: makeMockEl(),
+    uploadPhotoSubirPrenSources: makeMockEl(),
+    uploadPhotoDriveInboxWrap: makeMockEl()
   };
+  const bySkuMap = new Map([
+    ['SKU-TEST-01', { s: 'SKU-TEST-01', n: 'SALA TEST 3P', mo: 'TEST', c: 'SALAS' }],
+    ['SKU-TEST-02', { s: 'SKU-TEST-02', n: 'COMEDOR TEST 6P', mo: 'TEST2', c: 'COMEDORES' }]
+  ]);
+  const sb = {
+    URLSearchParams,
+    encodeURIComponent,
+    bySkuMap,
+    uploadPhotoPendingFiles: [],
+    uploadPhotoSelectedDriveFileId: '',
+    location: { search: '?embed=1' },
+    document: { getElementById: (id) => els[id] || null },
+    canManageProductPhotos: () => true,
+    isFotosAppOwner: () => true,
+    cleanStr: (v) => String(v || '').trim(),
+    stripDimensionsFromProductText: (v) => String(v || '').trim(),
+    resolvePhotoDestCategoryFolder: () => ({ id: 'CAT1', name: 'SALAS' }),
+    renderUploadPhotoPreviewGrid: () => {},
+    setUploadPhotoModalStatus: () => {},
+    renderUploadPhotoProductInfoCard: () => {},
+    notifyInvBackStatePush: () => {}
+  };
+  sb.window = sb;
+  sb.parent = {};
+  vm.runInNewContext([selectMatch[0], openMatch[0]].join('\n'), sb);
+  sb.openUploadPhotoModal('SKU-TEST-01');
+  assert.equal(els.uploadPhotoSelectedSku.value, 'SKU-TEST-01');
+  assert.equal(els.uploadPhotoModal.classList.contains('open'), true);
+  sb.selectUploadPhotoModelOption('SKU-TEST-02');
+  assert.equal(els.uploadPhotoSelectedSku.value, 'SKU-TEST-02');
 
-  assert.deepEqual(runScenario({ search: '', inIframe: false }), {
-    afterOpenNoSku: './fotos-productos.html',
-    afterOpenWithSku: './fotos-productos.html?sku=SKU-TEST-01',
-    afterSelectSku: './fotos-productos.html?sku=SKU-TEST-02',
-    afterSelectEmpty: './fotos-productos.html'
-  });
-
-  assert.deepEqual(runScenario({ search: '?embed=1', inIframe: false }), {
-    afterOpenNoSku: './fotos-productos.html?embed=1',
-    afterOpenWithSku: './fotos-productos.html?embed=1&sku=SKU-TEST-01',
-    afterSelectSku: './fotos-productos.html?embed=1&sku=SKU-TEST-02',
-    afterSelectEmpty: './fotos-productos.html?embed=1'
-  });
-
-  assert.deepEqual(runScenario({ search: '', inIframe: true }), {
-    afterOpenNoSku: './fotos-productos.html?embed=1',
-    afterOpenWithSku: './fotos-productos.html?embed=1&sku=SKU-TEST-01',
-    afterSelectSku: './fotos-productos.html?embed=1&sku=SKU-TEST-02',
-    afterSelectEmpty: './fotos-productos.html?embed=1'
-  });
+  // 3) Menu button Alta de Fotos calls creataShellSwitch('fotos', ...) and Fotos returns via creataShellSwitch('cotizacion')
+  assert.match(invJs, /creataShellSwitch\('fotos',\s*'\.\/fotos-productos\.html\?embed=1'\)/);
+  assert.match(fotosJs, /creataShellSwitch\('cotizacion'\)/);
+  assert.match(appJs, /if \(allowed\.indexOf\(modId\) === -1\) return false;/, 'creataShellSwitch must return false if module is unauthorized');
+  assert.match(appJs, /if \(activeModuleId !== 'cotizacion' && getAllowedModulesForSession\(\)\.indexOf\('cotizacion'\) !== -1\)/, 'embedded_subpage_return must switch back to cotizacion module instead of clobbering fotos iframe');
 });
 
 test('M2-9: fotos-productos.html #photoLightboxImg avoids bogus src="" and guards inline onerror; app-creata.html busts cache at ?v=10', () => {

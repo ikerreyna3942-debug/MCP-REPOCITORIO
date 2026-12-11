@@ -239,6 +239,83 @@ test('Backend fotos_photo_action: enforces Project A/B isolation and executes al
     }, KEVIN_AUTH));
     assert.equal(delRes.ok, true, 'delete op must succeed');
     assert.equal(env.filesById.get('file_inbox_001').isTrashed(), true, 'delete op must trash file in Drive');
+
+    // 6) VISUAL ITEMS (VCOV:/VFAB:/VWOD:) + COVER PIECES (VCOVP:):
+    //    Create cover, assign pieces, unlink photo, archive & return_to_inbox without self-blocking
+    const kevinLogin = postJson(env, {
+      action: 'inv_login',
+      email: 'kevin.reyna@grupoanipa.com',
+      accessKey: 'KEVIN2026',
+      deviceId: 'dev_test_fotos_lifecycle'
+    });
+    const KEVIN_TOKEN_AUTH = Object.assign({}, KEVIN_AUTH, {
+      authToken: String((kevinLogin && (kevinLogin.authToken || (kevinLogin.user && kevinLogin.user.authToken))) || '')
+    });
+    assert.ok(KEVIN_TOKEN_AUTH.authToken, 'Kevin login must issue HMAC authToken: ' + JSON.stringify(kevinLogin));
+
+    const covKey = 'VCOV:CUSTOM_SALA_TEST';
+    const piecesKey = 'VCOVP:CUSTOM_SALA_TEST';
+    const saveCov = postJson(env, Object.assign({
+      action: 'inv_product_override_save',
+      sku: covKey,
+      op: 'SAVE',
+      name: 'SALA MODULAR TEST',
+      category: 'VISUAL_COVER',
+      note: 'https://drive.google.com/file/d/file_sala_unlinked_002/view?usp=sharing'
+    }, KEVIN_TOKEN_AUTH));
+    assert.equal(saveCov.ok, true, 'saving custom VCOV cover must succeed: ' + JSON.stringify(saveCov));
+
+    const savePieces = postJson(env, Object.assign({
+      action: 'inv_product_override_save',
+      sku: piecesKey,
+      op: 'SAVE',
+      name: 'SALA MODULAR TEST',
+      category: 'VISUAL_COVER_PIECES',
+      note: JSON.stringify({ a: ['SKU-SALA-01', 'SKU-COM-01'] })
+    }, KEVIN_TOKEN_AUTH));
+    assert.equal(savePieces.ok, true, 'saving VCOVP cover pieces must succeed: ' + JSON.stringify(savePieces));
+    assert.match(String(savePieces.override && savePieces.override.note || ''), /SKU-SALA-01/);
+
+    const unlinkVis = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'unlink_sku',
+      sku: covKey,
+      driveFileId: 'file_sala_unlinked_002',
+      source: 'LOADED'
+    }, KEVIN_TOKEN_AUTH));
+    assert.equal(unlinkVis.ok, true, 'unlink_sku on VCOV visual item must succeed: ' + JSON.stringify(unlinkVis));
+    assert.equal(env.filesById.get('file_sala_unlinked_002').isTrashed(), false, 'unlink_sku on VCOV must keep Drive file');
+
+    // Re-attach and test archive on VCOV (must move file, NOT treat self as another user)
+    postJson(env, Object.assign({
+      action: 'inv_product_override_save',
+      sku: covKey,
+      op: 'SAVE',
+      name: 'SALA MODULAR TEST',
+      category: 'VISUAL_COVER',
+      note: 'https://drive.google.com/file/d/file_sala_unlinked_002/view?usp=sharing'
+    }, KEVIN_TOKEN_AUTH));
+    const archVis = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'archive',
+      sku: covKey,
+      driveFileId: 'file_sala_unlinked_002',
+      source: 'LOADED'
+    }, KEVIN_TOKEN_AUTH));
+    assert.equal(archVis.ok, true, 'archive on VCOV visual item must succeed: ' + JSON.stringify(archVis));
+    assert.equal(archVis.keptCopyForOtherSku, false, 'VCOV item must not count itself as another visual override');
+
+    // Delete cover with op: DELETE -> status must be ELIMINADO
+    const delCov = postJson(env, Object.assign({
+      action: 'inv_product_override_save',
+      sku: covKey,
+      op: 'DELETE',
+      name: 'SALA MODULAR TEST',
+      category: 'VISUAL_COVER',
+      note: ''
+    }, KEVIN_TOKEN_AUTH));
+    assert.equal(delCov.ok, true, 'deleting VCOV cover with op: DELETE must succeed: ' + JSON.stringify(delCov));
+    assert.equal(delCov.override && delCov.override.status, 'ELIMINADO', 'deleted cover must have ELIMINADO status');
   }
 });
 
@@ -256,11 +333,18 @@ test('Frontend Fotos UI: exposes Archivadas tab, removes hard 140/160 cap (progr
   assert.ok(!/visibleInbox\.slice\(0,\s*160\)/.test(js), 'Must remove hard visibleInbox.slice(0, 160) truncation');
   assert.match(js, /loadMoreGalleryItems/, 'Must support progressive rendering to show 100% of items');
 
-  // 3) Live Drive removal reconciliation + all 5 photo lifecycle actions exposed
+  // 3) Live Drive removal reconciliation + photo lifecycle actions exposed (Copiar removed from UI)
   assert.match(js, /reconcileLiveDriveInventory/, 'Must reconcile local state against live Drive inventory so removed Drive files disappear from app');
   assert.match(js, /fotos_photo_action/, 'Frontend must invoke fotos_photo_action endpoint');
   assert.match(js, /return_to_inbox/, 'Frontend must wire Regresar al archivo origen (return_to_inbox)');
   assert.match(js, /unlink_sku/, 'Frontend must wire Quitar del producto (unlink_sku)');
   assert.match(js, /archivePhotoByContext|op:\s*'archive'/, 'Frontend must wire Archivar (archive)');
-  assert.match(js, /copyPhotoInDrive|op:\s*'copy'/, 'Frontend must wire Copiar (copy)');
+  assert.ok(!html.includes('id="curPhotoCopyBtn"'), 'Copy button must be removed from product stage HTML');
+  assert.ok(!js.includes('data-op="copy"'), 'Copy button must be removed from gallery cards');
+
+  // 4) Cover creation, delete (op: DELETE), rename, and piece assignment wired
+  assert.match(html, /id="visualCoverPiecesSection"/, 'fotos-productos.html must render #visualCoverPiecesSection');
+  assert.match(js, /assignSkuToSelectedVisualCover/, 'Frontend must wire cover piece assignment');
+  assert.match(js, /removeSkuFromSelectedVisualCover/, 'Frontend must wire cover piece removal');
+  assert.match(js, /op:\s*'DELETE'/, 'Cover delete must send op: DELETE so backend marks ELIMINADO');
 });

@@ -1051,11 +1051,14 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
 
     const prevStatus = existingRow ? String(existingRow[1] || 'VISIBLE').trim().toUpperCase() : 'VISIBLE';
+    const reqStatus = String(b.status || '').trim().toUpperCase();
+    const isCoverPiecesKey = /^VCOVP:/i.test(sku);
     let nextStatus = prevStatus;
     if (op === 'ARCHIVE') nextStatus = 'ARCHIVADO';
     else if (op === 'DELETE') nextStatus = 'ELIMINADO';
     else if (op === 'RESTORE') nextStatus = 'VISIBLE';
-    else if (op === 'SAVE' && (isVisualOverrideKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
+    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
+    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
 
     const nextName = (b.name !== undefined)
       ? sanitizeOverrideTextCell_(b.name, 140)
@@ -1071,7 +1074,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       nextPrice = existingRow[4];
     }
     const nextNote = (b.note !== undefined)
-      ? sanitizeOverrideTextCell_(b.note, 900)
+      ? (isCoverPiecesKey ? sanitizeOverrideTextCell_(b.note, 2500) : sanitizeOverrideTextCell_(b.note, 900))
       : (existingRow ? String(existingRow[5] || '').trim() : '');
     const nowStr = formatCancunNow_();
 

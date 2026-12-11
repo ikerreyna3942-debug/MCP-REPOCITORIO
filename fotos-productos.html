@@ -254,7 +254,6 @@
                                                 <button type="button" id="curPhotoReturnBtn" class="hdr-btn is-neutral stage-action-btn hidden" onclick="returnCurrentProductPhotoToInbox()" title="Regresar al archivo origen (SUBIR PREN) conservando su nombre">↩ Origen</button>
                                                 <button type="button" id="curPhotoUnlinkBtn" class="hdr-btn is-neutral stage-action-btn hidden" onclick="unlinkCurrentProductPhoto()" title="Quitar del producto sin borrar de Drive">🔗✕ Quitar</button>
                                                 <button type="button" id="curPhotoArchiveBtn" class="hdr-btn is-neutral stage-action-btn hidden" onclick="archiveCurrentProductPhoto()" title="Mover a FOTOS ARCHIVADAS y quitar del producto">📦 Archivar</button>
-                                                <button type="button" id="curPhotoCopyBtn" class="hdr-btn is-neutral stage-action-btn hidden" onclick="copyCurrentProductPhoto()" title="Crear una copia en SUBIR PREN sin quitar del producto">📋 Copiar</button>
                                                 <button type="button" id="curPhotoDeleteBtn" class="hdr-btn is-danger stage-action-btn hidden" onclick="deleteCurrentProductPhoto()" title="Eliminar foto de Drive y del producto">🗑</button>
                                             </div>
                                         </div>
@@ -392,6 +391,18 @@
                                     </button>
                                 </div>
 
+                                <div id="visualCoverPiecesSection" class="visual-cover-pieces-box hidden">
+                                    <div class="visual-cover-pieces-head">
+                                        <span class="visual-cover-pieces-title">Piezas asignadas</span>
+                                        <span id="visualCoverPiecesCountBadge" class="panel-badge">0 pzas</span>
+                                    </div>
+                                    <div class="visual-cover-piece-search-row">
+                                        <input type="search" id="visualCoverPieceSearchInput" class="search-input" placeholder="Buscar SKU o nombre para asignar pieza..." autocomplete="off" oninput="onVisualCoverPieceSearchInput(this.value)">
+                                    </div>
+                                    <div id="visualCoverPieceSearchResults" class="visual-cover-piece-results hidden"></div>
+                                    <div id="visualCoverPiecesList" class="visual-cover-pieces-list"></div>
+                                </div>
+
                                 <details id="visualUrlDetails" class="fotos-collapsible-box is-details-below">
                                     <summary class="fotos-collapsible-summary">
                                         <span>Link Drive</span>
@@ -445,6 +456,7 @@
                             </section>
 
                             <div id="galleryQuickHint" class="gallery-quick-hint hidden"></div>
+                            <div id="galleryActionFeedbackBox" class="assign-feedback-banner gallery-action-feedback hidden"></div>
 
                             <div class="inbox-toolbar">
                                 <div class="search-box-wrap inbox-search-wrap">

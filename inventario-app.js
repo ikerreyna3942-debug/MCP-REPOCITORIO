@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-10.9'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-11.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -5116,14 +5116,76 @@
             }
         });
 
+        // Cargar asignaciones explícitas de piezas a portadas (VCOVP:...) y portadas personalizadas/renombradas (VCOV:...)
+        const explicitSkuToCover = new Map();
+        const excludedSkusByCoverOvKey = new Map();
+        const autoSkusByGroupKey = new Map();
+        try {
+            const ovMapCov = (typeof invProductOverridesMap === 'object' && invProductOverridesMap) ? invProductOverridesMap : {};
+            Object.keys(ovMapCov).forEach((rk) => {
+                const kUp = String(rk || '').trim().toUpperCase();
+                if (kUp.indexOf('VCOVP:') !== 0) return;
+                const pOv = ovMapCov[rk];
+                if (!pOv || pOv.status === 'ELIMINADO' || pOv.status === 'ARCHIVADO') return;
+                const stem = kUp.slice(6);
+                const covKey = 'VCOV:' + stem;
+                const covOv = ovMapCov[covKey];
+                if (covOv && covOv.status === 'ELIMINADO') return;
+                const rawNote = cleanStr(pOv.note);
+                if (!rawNote) return;
+                let addList = [];
+                let remList = [];
+                try {
+                    if (rawNote.charAt(0) === '{') {
+                        const parsed = JSON.parse(rawNote);
+                        if (parsed && typeof parsed === 'object') {
+                            addList = Array.isArray(parsed.a) ? parsed.a : (Array.isArray(parsed.add) ? parsed.add : []);
+                            remList = Array.isArray(parsed.r) ? parsed.r : (Array.isArray(parsed.remove) ? parsed.remove : []);
+                        }
+                    } else {
+                        addList = rawNote.split(/[\s,;|]+/);
+                    }
+                } catch (eCovP) {}
+                const gKeyForCover = stem.toLowerCase();
+                const covTitle = cleanStr((covOv && covOv.name) || pOv.name || stem).toUpperCase();
+                for (let ai = 0; ai < addList.length; ai++) {
+                    const sk = cleanStr(addList[ai]).toUpperCase();
+                    if (sk) {
+                        explicitSkuToCover.set(sk, { groupKey: gKeyForCover, overrideKey: covKey, title: covTitle });
+                    }
+                }
+                if (remList.length) {
+                    const rSet = excludedSkusByCoverOvKey.get(covKey) || new Set();
+                    for (let ri = 0; ri < remList.length; ri++) {
+                        const sk = cleanStr(remList[ri]).toUpperCase();
+                        if (sk) rSet.add(sk);
+                    }
+                    excludedSkusByCoverOvKey.set(covKey, rSet);
+                }
+            });
+        } catch (eCovMap) {}
+
         for (let i = 0; i < allItems.length; i++) {
             const it = allItems[i];
             const skuKey = String(it.s || '').trim().toUpperCase();
             if (!skuKey) continue;
 
             const grpId = computeCategoryGroupIdentity(it);
-            const title = grpId.title;
-            const gKey = grpId.key;
+            const autoGKey = grpId.key;
+            let title = grpId.title;
+            let gKey = autoGKey;
+            const autoCovOvKey = buildVisualCoverOverrideKey(autoGKey);
+            const assignedCov = explicitSkuToCover.get(skuKey);
+            if (assignedCov && assignedCov.groupKey) {
+                gKey = assignedCov.groupKey;
+                if (assignedCov.title) title = assignedCov.title;
+            } else {
+                const exclSet = excludedSkusByCoverOvKey.get(autoCovOvKey);
+                if (exclSet && exclSet.has(skuKey)) {
+                    gKey = 'sku_' + skuKey.toLowerCase();
+                    title = grpId.singleTitle || title;
+                }
+            }
             it._groupKey = gKey;
             it._groupTitle = title;
             it._singleTitle = grpId.singleTitle || title;
@@ -5157,6 +5219,12 @@
             // o piezas de LPPT con registro y precio en S Mueblería (excluyendo ARCHIVADO/ELIMINADO).
             // El resto queda oculto (sigue en bySkuMap para conservar partidas previas).
             if (!it._avail || !isQuotableItem(it)) continue;
+
+            if (autoGKey) {
+                let aSkus = autoSkusByGroupKey.get(autoGKey);
+                if (!aSkus) { aSkus = []; autoSkusByGroupKey.set(autoGKey, aSkus); }
+                if (aSkus.indexOf(skuKey) === -1) aSkus.push(skuKey);
+            }
 
             // Vista separada pieza por pieza para CATEGORÍAS
             const singleEntry = buildSinglePieceCoverGroup(it, skuKey, title);
@@ -5239,10 +5307,24 @@
                 // NUNCA mezclar ni propagar Madera, Color de madera, Materiales, Medidas ni Modelo entre SKUs distintos:
                 // cada SKU conserva estrictamente los datos propios de su fila en CONTROL DE PRODUCTOS PRESENTACIÓN (INVENTARIO_EN_VIVO).
             }
-            grp.displayTitle = (grp.items.length > 1
-                ? grp.title
-                : (grp.items[0]._singleTitle || stripDimensionsFromProductText(grp.items[0].n) || grp.title || grp.items[0].s)
-            ).toUpperCase();
+            const grpCovOvKey = buildVisualCoverOverrideKey(grp.key);
+            const grpCovOv = (typeof invProductOverridesMap === 'object' && invProductOverridesMap)
+                ? invProductOverridesMap[grpCovOvKey]
+                : null;
+            const customCovName = (grpCovOv && grpCovOv.status !== 'ELIMINADO' && grpCovOv.status !== 'ARCHIVADO' && cleanStr(grpCovOv.name))
+                ? cleanStr(grpCovOv.name).toUpperCase()
+                : '';
+            if (customCovName) {
+                grp.title = customCovName;
+                grp.displayTitle = customCovName;
+                grp._plainParts.push(normalizePlain(customCovName));
+                grp._searchParts.push(normSearch(customCovName));
+            } else {
+                grp.displayTitle = (grp.items.length > 1
+                    ? grp.title
+                    : (grp.items[0]._singleTitle || stripDimensionsFromProductText(grp.items[0].n) || grp.title || grp.items[0].s)
+                ).toUpperCase();
+            }
             grp.moduleCount = countDistinctModulesForGroup(grp.typeKey, grp.items);
             grp.variationCount = countDistinctFabricsForGroup(grp.typeKey, grp.items);
             grp.bedSizeCount = countDistinctBedSizesForGroup(grp.typeKey, grp.items);
@@ -5262,7 +5344,7 @@
             grp._words = wordList;
             grp._stems = new Set(wordList.map(stemEs));
             grp._roots = new Set(wordList.map(rootEs));
-            grp._titleTokens = normSearch(grp.title).split(/\s+/).filter(Boolean);
+            grp._titleTokens = normSearch(grp.displayTitle || grp.title).split(/\s+/).filter(Boolean);
             grp._modelTokens = grp.mo ? normSearch(grp.mo).split(/\s+/).filter(Boolean) : [];
             delete grp._plainParts;
             delete grp._searchParts;
@@ -5279,20 +5361,25 @@
                 for (let gIdx = 0; gIdx < allGroups.length; gIdx++) {
                     const g = allGroups[gIdx];
                     if (!g || !Array.isArray(g.items) || g.items.length < 2) continue;
+                    const gCovKey = buildVisualCoverOverrideKey(g.key);
+                    const gCovOv = (typeof invProductOverridesMap === 'object' && invProductOverridesMap) ? invProductOverridesMap[gCovKey] : null;
+                    if (gCovOv && gCovOv.status === 'ELIMINADO') continue;
                     const isModType = !!(g.typeKey && MODULE_GROUPABLE_TYPE_KEYS.has(g.typeKey));
                     const subCat = g.cats && g.cats.size ? Array.from(g.cats)[0] : '';
                     const mainCat = g.mains && g.mains.size ? Array.from(g.mains)[0] : '';
                     const samplePhotoIt = firstPhotoItem(g.items);
+                    const gAutoSkus = autoSkusByGroupKey.get(g.key) || g.items.map((x) => cleanStr(x && x.s).toUpperCase()).filter(Boolean);
                     coversIdx.push({
                         groupKey: g.key,
-                        overrideKey: buildVisualCoverOverrideKey(g.key),
+                        overrideKey: gCovKey,
                         title: g.displayTitle || g.title,
                         subCat: subCat,
                         mainCat: mainCat,
                         isModular: isModType ? 1 : 0,
                         itemCount: g.items.length,
                         fabricCount: g.variationCount || g.bedColorCount || 0,
-                        samplePhoto: samplePhotoIt ? sanitizeVisualOverrideUrl(samplePhotoIt.f) : ''
+                        samplePhoto: samplePhotoIt ? sanitizeVisualOverrideUrl(samplePhotoIt.f) : '',
+                        autoSkus: gAutoSkus
                     });
                     if (isModType) {
                         const seenFabInModel = new Set();
@@ -9631,10 +9718,6 @@
         const badge = document.getElementById('uploadPhotoMatchedBadge');
         const dd = document.getElementById('uploadPhotoModelDropdown');
         const catSel = document.getElementById('uploadPhotoCategorySelect');
-        const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
-        if (appFotosLinkEl) {
-            appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
-        }
         if (it) {
             const cleanName = stripDimensionsFromProductText(it.n) || it.mo || it.s;
             const catFolder = resolvePhotoDestCategoryFolder(it);
@@ -10078,7 +10161,7 @@
 
     window.openUploadPhotoModal = function (prefillItem) {
         if (!canManageProductPhotos()) return;
-        stopUploadPhotoCamera();
+        if (typeof stopUploadPhotoCamera === 'function') stopUploadPhotoCamera();
         const resolvedItem = typeof prefillItem === 'string'
             ? (bySkuMap.get(cleanStr(prefillItem).toUpperCase()) || (cleanStr(prefillItem) ? { s: cleanStr(prefillItem).toUpperCase(), n: cleanStr(prefillItem).toUpperCase() } : null))
             : prefillItem;
@@ -10112,7 +10195,6 @@
             driveTrayEl.classList.add('hidden');
         }
 
-        const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
         if (resolvedItem && resolvedItem.s) {
             const sku = String(resolvedItem.s).trim().toUpperCase();
             const nm = stripDimensionsFromProductText(resolvedItem.n) || resolvedItem.mo || sku;
@@ -10120,7 +10202,6 @@
             if (inp) inp.value = nm;
             if (hiddenSku) hiddenSku.value = sku;
             if (catSel && catFolder) catSel.value = catFolder.id;
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
             if (badge) {
                 badge.textContent = sku + ' · ' + nm + ' · ' + catFolder.name;
                 badge.classList.remove('hidden');
@@ -10130,7 +10211,6 @@
             if (inp) inp.value = '';
             if (hiddenSku) hiddenSku.value = '';
             if (catSel) catSel.value = 'AUTO';
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(''));
             if (badge) badge.classList.add('hidden');
             renderUploadPhotoProductInfoCard(null);
         }
@@ -11202,6 +11282,9 @@
                     for (let i = 0; i < adminSiblingKeys.length; i++) {
                         try { localStorage.setItem(adminSiblingKeys[i], adminSyncPayload); } catch (eAdm) {}
                     }
+                    try {
+                        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_private_fotos_manual_lock');
+                    } catch (eLock) {}
                 }
             } else {
                 localStorage.removeItem(AUTH_SESSION_KEY);
@@ -13271,7 +13354,6 @@
         const fabGuestPasswordBtn = document.getElementById('fabGuestPasswordBtn');
         const fabLogoutBtn = document.getElementById('fabLogoutBtn');
         const headerRoleModePill = document.getElementById('headerRoleModePill');
-        const uploadPhotoAppFotosLink = document.getElementById('uploadPhotoAppFotosLink');
 
         const isAuthed = !!(activeAdvisorSession && !activeAdvisorSession.mustChangeKey);
         const guestMode = isGuestSession();
@@ -13326,12 +13408,6 @@
         if (fabGuestSessionsBtn) fabGuestSessionsBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabGuestPasswordBtn) fabGuestPasswordBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabLogoutBtn) fabLogoutBtn.classList.toggle('hidden', !isAuthed);
-        if (uploadPhotoAppFotosLink) {
-            uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
-            const curUploadSkuEl = document.getElementById('uploadPhotoSelectedSku');
-            const curUploadSku = curUploadSkuEl ? String(curUploadSkuEl.value || '').trim().toUpperCase() : '';
-            uploadPhotoAppFotosLink.setAttribute('href', buildFotosAppHref(curUploadSku));
-        }
 
         let showRolePill = false;
         if (headerRoleModePill) {
@@ -20931,6 +21007,12 @@
     // =========================================================================
     window.openFotosAppFromCotizador = function () {
         if (!isFotosAppOwner()) return;
+        try {
+            if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_private_fotos_manual_lock');
+        } catch (eLock) {}
+        try { if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal(); } catch (eM1) {}
+        try { if (typeof closeProductDetail === 'function') closeProductDetail(); } catch (eM2) {}
+        try { if (typeof closeCartModal === 'function') closeCartModal(); } catch (eM3) {}
         let isEmbed = false;
         try {
             const sp = new URLSearchParams((window.location && window.location.search) || '');
@@ -20943,18 +21025,6 @@
         } catch (eShell) {}
         window.location.href = isEmbed ? './fotos-productos.html?embed=1' : './fotos-productos.html';
     };
-
-    document.addEventListener('click', function (ev) {
-        const a = ev.target && ev.target.closest ? ev.target.closest('#uploadPhotoAppFotosLink') : null;
-        if (!a) return;
-        try {
-            if (window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
-                ev.preventDefault();
-                if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
-                window.parent.creataShellSwitch('fotos', a.getAttribute('href'));
-            }
-        } catch (eLnk) {}
-    }, true);
 
     // =========================================================================
     // NAVEGACIÓN BOTÓN ATRÁS DEL TELÉFONO (popstate / History API)

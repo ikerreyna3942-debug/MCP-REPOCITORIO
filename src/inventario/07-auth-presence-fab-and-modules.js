@@ -565,6 +565,9 @@
                     for (let i = 0; i < adminSiblingKeys.length; i++) {
                         try { localStorage.setItem(adminSiblingKeys[i], adminSyncPayload); } catch (eAdm) {}
                     }
+                    try {
+                        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_private_fotos_manual_lock');
+                    } catch (eLock) {}
                 }
             } else {
                 localStorage.removeItem(AUTH_SESSION_KEY);
@@ -2634,7 +2637,6 @@
         const fabGuestPasswordBtn = document.getElementById('fabGuestPasswordBtn');
         const fabLogoutBtn = document.getElementById('fabLogoutBtn');
         const headerRoleModePill = document.getElementById('headerRoleModePill');
-        const uploadPhotoAppFotosLink = document.getElementById('uploadPhotoAppFotosLink');
 
         const isAuthed = !!(activeAdvisorSession && !activeAdvisorSession.mustChangeKey);
         const guestMode = isGuestSession();
@@ -2689,12 +2691,6 @@
         if (fabGuestSessionsBtn) fabGuestSessionsBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabGuestPasswordBtn) fabGuestPasswordBtn.classList.toggle('hidden', !isAuthed || !guestMode);
         if (fabLogoutBtn) fabLogoutBtn.classList.toggle('hidden', !isAuthed);
-        if (uploadPhotoAppFotosLink) {
-            uploadPhotoAppFotosLink.classList.toggle('hidden', !isOwnerFotos);
-            const curUploadSkuEl = document.getElementById('uploadPhotoSelectedSku');
-            const curUploadSku = curUploadSkuEl ? String(curUploadSkuEl.value || '').trim().toUpperCase() : '';
-            uploadPhotoAppFotosLink.setAttribute('href', buildFotosAppHref(curUploadSku));
-        }
 
         let showRolePill = false;
         if (headerRoleModePill) {

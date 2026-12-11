@@ -1055,12 +1055,12 @@ test('LINK-4: Deep link ?sku=, upload modal App Fotos link, cross-tab storage sy
   assert.equal(typeof cotizadorVm.win.toggleInvSplitFotosDock, 'undefined', 'Split-screen toggleInvSplitFotosDock must be removed');
   assert.equal(typeof cotizadorVm.win.openFotosAppFromCotizador, 'function', 'Direct openFotosAppFromCotizador must be exposed');
 
-  // 2) Upload modal link in Cotizador includes ?sku=SKU-SALA-01 standalone, and preserves ?embed=1 when embedded or inside an iframe
+  // 2) "App Fotos" link inside Subir foto modal is removed; menu openFotosAppFromCotizador handles standalone, ?embed=1, and shell iframe cleanly
+  assert.equal(cotizadorVm.doc.getElementById('uploadPhotoAppFotosLink'), null, '#uploadPhotoAppFotosLink must be removed from Subir foto modal');
   cotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
-  const appFotosLink = cotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
-  assert.equal(appFotosLink.getAttribute('href'), './fotos-productos.html?sku=SKU-SALA-01');
+  assert.equal(cotizadorVm.doc.getElementById('uploadPhotoSelectedSku').value, 'SKU-SALA-01');
   cotizadorVm.win.openUploadPhotoModal();
-  assert.equal(appFotosLink.getAttribute('href'), './fotos-productos.html');
+  assert.equal(cotizadorVm.doc.getElementById('uploadPhotoSelectedSku').value, '');
 
   const embedCotizadorVm = await createCotizadorVm({
     clock,
@@ -1068,15 +1068,11 @@ test('LINK-4: Deep link ?sku=, upload modal App Fotos link, cross-tab storage sy
     BroadcastChannel,
     url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html?embed=1'
   });
-  const embedFotosLink = embedCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
-  embedCotizadorVm.win.openUploadPhotoModal();
-  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
+  assert.equal(embedCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink'), null);
   embedCotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
-  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-SALA-01');
+  assert.equal(embedCotizadorVm.doc.getElementById('uploadPhotoSelectedSku').value, 'SKU-SALA-01');
   embedCotizadorVm.win.selectUploadPhotoModelOption('SKU-COM-02');
-  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-COM-02');
-  embedCotizadorVm.win.selectUploadPhotoModelOption('');
-  assert.equal(embedFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
+  assert.equal(embedCotizadorVm.doc.getElementById('uploadPhotoSelectedSku').value, 'SKU-COM-02');
 
   const iframeCotizadorVm = await createCotizadorVm({
     clock,
@@ -1085,11 +1081,9 @@ test('LINK-4: Deep link ?sku=, upload modal App Fotos link, cross-tab storage sy
     embeddedInParent: true,
     url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html'
   });
-  const iframeFotosLink = iframeCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink');
-  iframeCotizadorVm.win.openUploadPhotoModal('SKU-SALA-01');
-  assert.equal(iframeFotosLink.getAttribute('href'), './fotos-productos.html?embed=1&sku=SKU-SALA-01');
-  iframeCotizadorVm.win.openUploadPhotoModal();
-  assert.equal(iframeFotosLink.getAttribute('href'), './fotos-productos.html?embed=1');
+  assert.equal(iframeCotizadorVm.doc.getElementById('uploadPhotoAppFotosLink'), null);
+  iframeCotizadorVm.win.openFotosAppFromCotizador();
+  assert.equal(iframeCotizadorVm.win.location.href, './fotos-productos.html?embed=1', 'Menu Alta de Fotos must preserve ?embed=1 inside parent iframe');
 
   // 3) Cross-tab storage event updates standalone Cotizador immediately when creata_fotos_saved_overrides_v1 changes
   const standaloneStorage = createSharedStorage();

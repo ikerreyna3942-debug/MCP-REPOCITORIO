@@ -523,22 +523,26 @@
                         localStorage.setItem(candidateKeys[i], JSON.stringify(cleaned));
                     } catch (eStrip) {}
                 }
-                const email = normalizeEmailInput(parsed.correo);
-                const perms = (parsed.adminPermissions && typeof parsed.adminPermissions === 'object') ? parsed.adminPermissions : null;
+                const inner = (parsed.invSession && typeof parsed.invSession === 'object') ? parsed.invSession : parsed;
+                const email = normalizeEmailInput(inner.correo || parsed.correo);
+                const perms = (inner.adminPermissions && typeof inner.adminPermissions === 'object')
+                    ? inner.adminPermissions
+                    : ((parsed.adminPermissions && typeof parsed.adminPermissions === 'object') ? parsed.adminPermissions : null);
+                const isAdminFlag = Boolean(inner.isAdmin === true || parsed.isAdmin === true || parsed.role === 'owner');
                 const isKevinAllowed = (email === OWNER_EMAIL && !(perms && perms.fotosApp === false));
-                const isPermittedAdmin = Boolean(parsed.isAdmin === true && perms && perms.fotosApp === true);
+                const isPermittedAdmin = Boolean(isAdminFlag && perms && perms.fotosApp === true);
                 if (!isKevinAllowed && !isPermittedAdmin) {
                     if (email && candidateKeys[i] === INV_SESSION_KEY) {
                         otherInvEmail = email;
                     }
                     continue;
                 }
-                if (!parsed.mustChangeKey) {
+                if (!parsed.mustChangeKey && !inner.mustChangeKey) {
                     matchedOwner = true;
                     if (email) matchedEmail = email;
-                    if (cleanStr(parsed.nombre)) matchedName = cleanStr(parsed.nombre);
-                    if (cleanStr(parsed.sheetTab)) matchedSheetTab = cleanStr(parsed.sheetTab);
-                    const tok = cleanStr(parsed.authToken);
+                    if (cleanStr(inner.nombre || parsed.nombre)) matchedName = cleanStr(inner.nombre || parsed.nombre);
+                    if (cleanStr(inner.sheetTab || parsed.sheetTab)) matchedSheetTab = cleanStr(inner.sheetTab || parsed.sheetTab);
+                    const tok = cleanStr(inner.authToken || parsed.authToken);
                     if (tok && !bestToken) bestToken = tok;
                 }
             } catch (e) {}

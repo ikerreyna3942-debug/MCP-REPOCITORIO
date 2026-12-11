@@ -5478,6 +5478,140 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
     font-size: 11px;
 }
 
+.visual-cover-pieces-box {
+    margin-top: 10px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(163, 130, 81, 0.3);
+    background: rgba(163, 130, 81, 0.05);
+}
+
+.visual-cover-pieces-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.visual-cover-pieces-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ink-primary);
+    letter-spacing: 0.02em;
+}
+
+.visual-cover-piece-search-row {
+    position: relative;
+    margin-bottom: 6px;
+}
+
+.visual-cover-piece-search-row .search-input {
+    width: 100%;
+    padding-left: 10px;
+    height: 30px;
+    font-size: 11px;
+}
+
+.visual-cover-piece-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+    margin-bottom: 7px;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-surface);
+}
+
+.visual-cover-piece-result-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    background: var(--bg-elevated);
+}
+
+.visual-cover-piece-result-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.visual-cover-piece-result-sku {
+    font-weight: 800;
+    color: var(--ink-primary);
+    font-size: 10px;
+}
+
+.visual-cover-piece-result-name {
+    color: var(--ink-muted);
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.visual-cover-pieces-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.visual-cover-piece-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(163, 130, 81, 0.35);
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.visual-cover-piece-chip-txt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+}
+
+.visual-cover-piece-rm {
+    border: 0;
+    background: rgba(220, 38, 38, 0.12);
+    color: #B91C1C;
+    border-radius: 999px;
+    width: 17px;
+    height: 17px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 900;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.visual-cover-piece-rm:hover {
+    background: #DC2626;
+    color: #FFFFFF;
+}
+
+.gallery-action-feedback {
+    margin-bottom: 8px;
+}
+
 /* =========================================================
    APPLE iOS / iPadOS ERGONOMICS (0% AUTO-ZOOM & KEYBOARD)
    ========================================================= */

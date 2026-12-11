@@ -11557,8 +11557,10 @@ function isFileInProjectAAllowedFolders_(file, precomputedInboxMap, ancestorMemo
     const selfId = String((file.getId && file.getId()) || '').trim();
     if (isForbiddenProjectBFolderId_(selfId)) return false;
     const inboxMap = precomputedInboxMap || ((resolveSubirInboxFolders_(ancestorMemo) || {}).folderIdsMap) || {};
+    const allowMemo = (ancestorMemo && typeof ancestorMemo === 'object') ? ancestorMemo : null;
     const pIt = file.getParents();
     let hasAllowedParent = false;
+    const nestedToCheck = [];
     while (pIt && pIt.hasNext()) {
       const pf = pIt.next();
       const pid = String((pf && pf.getId && pf.getId()) || '').trim();
@@ -11572,9 +11574,56 @@ function isFileInProjectAAllowedFolders_(file, precomputedInboxMap, ancestorMemo
         pid === FOTOS_NUEVAS_CARGADO_FOLDER_ID_
       ) {
         hasAllowedParent = true;
+      } else {
+        nestedToCheck.push({ folder: pf, pid: pid });
       }
     }
-    return hasAllowedParent;
+    if (hasAllowedParent || nestedToCheck.length === 0) {
+      return hasAllowedParent;
+    }
+    for (let i = 0; i < nestedToCheck.length; i++) {
+      const rootItem = nestedToCheck[i];
+      const memoKey = '__allow__' + rootItem.pid;
+      if (allowMemo && Object.prototype.hasOwnProperty.call(allowMemo, memoKey)) {
+        if (allowMemo[memoKey]) return true;
+        continue;
+      }
+      const visited = {};
+      const queue = [{ folder: rootItem.folder, depth: 0 }];
+      let foundAllowed = false;
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const cf = cur.folder;
+        const cid = String((cf && cf.getId && cf.getId()) || '').trim();
+        if (!cid || visited[cid]) continue;
+        visited[cid] = true;
+        if (isForbiddenProjectBFolderId_(cid)) {
+          if (allowMemo) allowMemo[memoKey] = false;
+          return false;
+        }
+        if (
+          cid === SUBIR_INBOX_FOLDER_ID_ ||
+          inboxMap[cid] ||
+          isDestCategoryFolderId_(cid) ||
+          cid === FOTOS_NUEVAS_CARGADO_FOLDER_ID_
+        ) {
+          foundAllowed = true;
+          break;
+        }
+        if (cur.depth < 5) {
+          try {
+            const gpIt = cf.getParents && cf.getParents();
+            while (gpIt && gpIt.hasNext()) {
+              const gpf = gpIt.next();
+              if (gpf) queue.push({ folder: gpf, depth: cur.depth + 1 });
+            }
+          } catch (eGpWalk) {}
+        }
+      }
+      if (allowMemo) allowMemo[memoKey] = foundAllowed;
+      if (foundAllowed) return true;
+    }
+    return false;
   } catch (eAllow) {
     return false; // Fail closed if getParents() throws
   }
@@ -13859,11 +13908,14 @@ function handleFotosDelete_(body) {
     }
 
     // Proteger archivos que también están referenciados por Portadas (VCOV:) o Telas (VFAB:) activas en _INV_PRODUCT_OVERRIDES
+    const isVisualKeyDelete = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     if (driveFileId) {
       try {
         const ovMap = readProductOverridesMap_(ss);
         const ovKeys = Object.keys(ovMap);
         for (let oi = 0; oi < ovKeys.length; oi++) {
+          const ovKey = String(ovKeys[oi] || '').trim().toUpperCase();
+          if (skuUpper && ovKey === skuUpper) continue;
           const ov = ovMap[ovKeys[oi]];
           if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') continue;
           const ovNote = String(ov.note || '');
@@ -13901,8 +13953,25 @@ function handleFotosDelete_(body) {
       }
     }
 
-    // Adquirir ScriptLock corto ÚNICAMENTE para limpiar Columna D en Hoja "1"
-    if (sh1 && skuUpper && rowsToClear.length > 0) {
+    // Adquirir ScriptLock corto ÚNICAMENTE para limpiar Columna D en Hoja "1" o NOTA en _INV_PRODUCT_OVERRIDES
+    if (isVisualKeyDelete && skuUpper) {
+      const lockStateVis = acquireScriptLockSafe_(15000);
+      if (!lockStateVis.ok) {
+        return {
+          ok: false,
+          retryable: true,
+          error: 'Otro guardado está en curso, reintentando...'
+        };
+      }
+      const lockVis = lockStateVis.lock;
+      try {
+        if (clearVisualOverridePhotoIfNeeded_(ss, skuUpper)) {
+          clearedRows.push('OVERRIDE:' + skuUpper);
+        }
+      } finally {
+        try { lockVis.releaseLock(); } catch (eRelV) {}
+      }
+    } else if (sh1 && skuUpper && rowsToClear.length > 0) {
       const lockState = acquireScriptLockSafe_(15000);
       if (!lockState.ok) {
         return {
@@ -14016,12 +14085,98 @@ function handleFotosPhotoAction_(body) {
     }
 
     const skuUpper = String(b.sku || '').trim().toUpperCase();
+    const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
     let driveFileId = String(b.driveFileId || '').trim();
     const shortcutId = String(b.shortcutId || '').trim();
 
+    const clearVisualOverridePhotoIfNeeded_ = function () {
+      if (!isVisualKey || !skuUpper) return { ok: true, clearedVisual: false };
+      const lockState = acquireScriptLockSafe_(15000);
+      if (!lockState.ok) {
+        return { ok: false, retryable: true, error: 'Otro guardado está en curso, reintentando...' };
+      }
+      const lock = lockState.lock;
+      try {
+        const shOv = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
+        let clearedVisual = false;
+        if (shOv && shOv.getLastRow() >= 2) {
+          const valsOv = shOv.getRange(2, 1, shOv.getLastRow() - 1, 8).getValues();
+          for (let vi = 0; vi < valsOv.length; vi++) {
+            const rowKey = String(valsOv[vi][0] || '').trim().toUpperCase();
+            if (rowKey === skuUpper) {
+              shOv.getRange(vi + 2, 6).setValue('');
+              shOv.getRange(vi + 2, 7).setValue(actorEmail);
+              shOv.getRange(vi + 2, 8).setValue(formatCancunNow_());
+              clearedVisual = true;
+              break;
+            }
+          }
+          if (clearedVisual) {
+            SpreadsheetApp.flush();
+            try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eCInv) {}
+          }
+        }
+        return { ok: true, clearedVisual: clearedVisual };
+      } finally {
+        try { lock.releaseLock(); } catch (eRelVis) {}
+      }
+    };
+
+    const moveProjectAFileSafe_ = function (fileObj, destFolder, fileNameStr) {
+      try {
+        fileObj.moveTo(destFolder);
+        ensurePublicSharingItem_(fileObj);
+        return { file: fileObj, copiedFallback: false };
+      } catch (eMoveShared) {
+        const copied = fileObj.makeCopy(fileNameStr, destFolder);
+        ensurePublicSharingItem_(copied);
+        try {
+          const pIt = fileObj.getParents();
+          while (pIt && pIt.hasNext()) {
+            const pf = pIt.next();
+            if (pf && !isForbiddenProjectBFolderId_(pf.getId()) && !isFolderOrAncestorForbiddenProjectB_(pf, 8)) {
+              try { pf.removeFile(fileObj); } catch (eRemOld) {}
+            }
+          }
+        } catch (eRemPar) {}
+        return { file: copied, copiedFallback: true };
+      }
+    };
+
     if (op === 'unlink_sku') {
       if (!skuUpper) {
-        return { ok: false, error: 'Falta indicar el SKU del cual quitar la fotografía.' };
+        return { ok: false, error: 'Falta indicar el SKU o portada/tela del cual quitar la fotografía.' };
+      }
+      if (isVisualKey) {
+        if (driveFileId && isForbiddenProjectBFolderId_(driveFileId)) {
+          return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: carpeta no permitida.' };
+        }
+        const clrVis = clearVisualOverridePhotoIfNeeded_();
+        if (!clrVis.ok) return clrVis;
+        invalidateLoadedFileNamesCache_();
+        const nextRevVis = bumpFotosInboxRev_();
+        try {
+          registrarEventoHistorial_(ss, {
+            clasificacion: 'MOVIMIENTO',
+            modulo: 'AppsScript · Gestor Fotos Hoja "1"',
+            evento: 'FOTO QUITADA DE PORTADA/TELA/MADERA',
+            estado: '✅ OK',
+            usuario: actorName + ' (' + actorEmail + ')',
+            sucursal: 'ADMINISTRACIÓN GENERAL',
+            referencia: skuUpper,
+            detalle: 'Se quitó la foto asignada en _INV_PRODUCT_OVERRIDES para ' + skuUpper + ' sin borrar el archivo de Drive.',
+            analisis: 'Archivo de Drive intacto.'
+          });
+        } catch (eHistVisUnl) {}
+        return {
+          ok: true,
+          op: 'unlink_sku',
+          rev: nextRevVis,
+          clearedSku: skuUpper,
+          keptInDrive: true,
+          driveTrashed: false,
+          timestamp: formatCancunNow_()
+        };
       }
       if (driveFileId) {
         if (isForbiddenProjectBFolderId_(driveFileId)) {
@@ -14053,7 +14208,7 @@ function handleFotosPhotoAction_(body) {
     if (sh1 && sh1.getLastRow() >= 3) {
       const maxScanRows = Math.max(sh1.getLastRow(), 3);
       const vals1 = sh1.getRange(1, 1, maxScanRows, 4).getDisplayValues();
-      if (skuUpper) {
+      if (skuUpper && !isVisualKey) {
         for (let i = 2; i < vals1.length; i++) {
           const rowNum = i + 1;
           const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
@@ -14080,6 +14235,18 @@ function handleFotosPhotoAction_(body) {
       }
     }
 
+    if (isVisualKey && !driveFileId) {
+      try {
+        const ovMapLookup = readProductOverridesMap_(ss);
+        const curVisRec = ovMapLookup[skuUpper];
+        const curVisNote = curVisRec ? String(curVisRec.note || '').trim() : '';
+        if (curVisNote) {
+          const mVis = curVisNote.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || curVisNote.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+          if (mVis && mVis[1]) driveFileId = mVis[1];
+        }
+      } catch (eVisFid) {}
+    }
+
     if (!driveFileId) {
       return { ok: false, error: 'Falta ID de archivo en Google Drive para la acción ' + op + '.' };
     }
@@ -14096,6 +14263,8 @@ function handleFotosPhotoAction_(body) {
         const ovMap = readProductOverridesMap_(ss);
         const ovKeys = Object.keys(ovMap);
         for (let oi = 0; oi < ovKeys.length; oi++) {
+          const ovKeyCur = String(ovKeys[oi] || '').trim().toUpperCase();
+          if (isVisualKey && ovKeyCur === skuUpper) continue;
           const ov = ovMap[ovKeys[oi]];
           if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') continue;
           const ovNote = String(ov.note || '');
@@ -14175,6 +14344,9 @@ function handleFotosPhotoAction_(body) {
     }
 
     const clearSkuLinkIfNeeded = function () {
+      if (isVisualKey) {
+        return clearVisualOverridePhotoIfNeeded_();
+      }
       if (!sh1 || !skuUpper || !rowsToClear.length) return { ok: true };
       const lockState = acquireScriptLockSafe_(15000);
       if (!lockState.ok) {
@@ -14214,10 +14386,9 @@ function handleFotosPhotoAction_(body) {
         archivedFile = srcFile.makeCopy(origName, archMeta.folder);
         ensurePublicSharingItem_(archivedFile);
       } else {
-        srcFile.moveTo(archMeta.folder);
-        ensurePublicSharingItem_(srcFile);
+        const mvArch = moveProjectAFileSafe_(srcFile, archMeta.folder, origName);
         cleanDuplicatesInSubirInbox_(srcFile, origName, shortcutId, null);
-        archivedFile = srcFile;
+        archivedFile = mvArch.file;
       }
 
       invalidateLoadedFileNamesCache_();
@@ -14234,7 +14405,7 @@ function handleFotosPhotoAction_(body) {
           usuario: actorName + ' (' + actorEmail + ')',
           sucursal: 'ADMINISTRACIÓN GENERAL',
           referencia: skuUpper || origName,
-          detalle: 'Archivada en "' + archMeta.name + '" conservando nombre "' + origName + '"' + (skuUpper ? (' y limpiada de SKU ' + skuUpper) : '') + '.',
+          detalle: 'Archivada en "' + archMeta.name + '" conservando nombre "' + origName + '"' + (skuUpper ? (' y limpiada de ' + skuUpper) : '') + '.',
           analisis: isShared ? 'Copiada a archivo porque otro SKU/Portada aún usa el archivo.' : 'Movida a FOTOS ARCHIVADAS dentro de CATEGORIAS MUEBLES Y ACCESORIOS.'
         });
       } catch (eHistArch) {}
@@ -14268,9 +14439,8 @@ function handleFotosPhotoAction_(body) {
         returnedFile = srcFile.makeCopy(origName, inboxFld);
         ensurePublicSharingItem_(returnedFile);
       } else {
-        srcFile.moveTo(inboxFld);
-        ensurePublicSharingItem_(srcFile);
-        returnedFile = srcFile;
+        const mvRet = moveProjectAFileSafe_(srcFile, inboxFld, origName);
+        returnedFile = mvRet.file;
       }
 
       invalidateLoadedFileNamesCache_();
@@ -14287,8 +14457,8 @@ function handleFotosPhotoAction_(body) {
           usuario: actorName + ' (' + actorEmail + ')',
           sucursal: 'ADMINISTRACIÓN GENERAL',
           referencia: skuUpper || origName,
-          detalle: 'Regresada a SUBIR PREN conservando nombre original "' + origName + '"' + (skuUpper ? (' y desvinculada de SKU ' + skuUpper) : '') + '.',
-          analisis: isShared ? 'Otro SKU seguía usando la foto: se conservó en categoría y se colocó ejemplar original en SUBIR PREN.' : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.'
+          detalle: 'Regresada a SUBIR PREN conservando nombre original "' + origName + '"' + (skuUpper ? (' y desvinculada de ' + skuUpper) : '') + '.',
+          analisis: isShared ? 'Otro SKU/Portada seguía usando la foto: se conservó y se colocó ejemplar original en SUBIR PREN.' : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.'
         });
       } catch (eHistRet) {}
 
@@ -17943,11 +18113,14 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
 
     const prevStatus = existingRow ? String(existingRow[1] || 'VISIBLE').trim().toUpperCase() : 'VISIBLE';
+    const reqStatus = String(b.status || '').trim().toUpperCase();
+    const isCoverPiecesKey = /^VCOVP:/i.test(sku);
     let nextStatus = prevStatus;
     if (op === 'ARCHIVE') nextStatus = 'ARCHIVADO';
     else if (op === 'DELETE') nextStatus = 'ELIMINADO';
     else if (op === 'RESTORE') nextStatus = 'VISIBLE';
-    else if (op === 'SAVE' && (isVisualOverrideKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
+    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
+    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
 
     const nextName = (b.name !== undefined)
       ? sanitizeOverrideTextCell_(b.name, 140)
@@ -17963,7 +18136,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       nextPrice = existingRow[4];
     }
     const nextNote = (b.note !== undefined)
-      ? sanitizeOverrideTextCell_(b.note, 900)
+      ? (isCoverPiecesKey ? sanitizeOverrideTextCell_(b.note, 2500) : sanitizeOverrideTextCell_(b.note, 900))
       : (existingRow ? String(existingRow[5] || '').trim() : '');
     const nowStr = formatCancunNow_();
 

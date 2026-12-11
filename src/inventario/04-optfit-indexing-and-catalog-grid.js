@@ -934,14 +934,76 @@
             }
         });
 
+        // Cargar asignaciones explícitas de piezas a portadas (VCOVP:...) y portadas personalizadas/renombradas (VCOV:...)
+        const explicitSkuToCover = new Map();
+        const excludedSkusByCoverOvKey = new Map();
+        const autoSkusByGroupKey = new Map();
+        try {
+            const ovMapCov = (typeof invProductOverridesMap === 'object' && invProductOverridesMap) ? invProductOverridesMap : {};
+            Object.keys(ovMapCov).forEach((rk) => {
+                const kUp = String(rk || '').trim().toUpperCase();
+                if (kUp.indexOf('VCOVP:') !== 0) return;
+                const pOv = ovMapCov[rk];
+                if (!pOv || pOv.status === 'ELIMINADO' || pOv.status === 'ARCHIVADO') return;
+                const stem = kUp.slice(6);
+                const covKey = 'VCOV:' + stem;
+                const covOv = ovMapCov[covKey];
+                if (covOv && covOv.status === 'ELIMINADO') return;
+                const rawNote = cleanStr(pOv.note);
+                if (!rawNote) return;
+                let addList = [];
+                let remList = [];
+                try {
+                    if (rawNote.charAt(0) === '{') {
+                        const parsed = JSON.parse(rawNote);
+                        if (parsed && typeof parsed === 'object') {
+                            addList = Array.isArray(parsed.a) ? parsed.a : (Array.isArray(parsed.add) ? parsed.add : []);
+                            remList = Array.isArray(parsed.r) ? parsed.r : (Array.isArray(parsed.remove) ? parsed.remove : []);
+                        }
+                    } else {
+                        addList = rawNote.split(/[\s,;|]+/);
+                    }
+                } catch (eCovP) {}
+                const gKeyForCover = stem.toLowerCase();
+                const covTitle = cleanStr((covOv && covOv.name) || pOv.name || stem).toUpperCase();
+                for (let ai = 0; ai < addList.length; ai++) {
+                    const sk = cleanStr(addList[ai]).toUpperCase();
+                    if (sk) {
+                        explicitSkuToCover.set(sk, { groupKey: gKeyForCover, overrideKey: covKey, title: covTitle });
+                    }
+                }
+                if (remList.length) {
+                    const rSet = excludedSkusByCoverOvKey.get(covKey) || new Set();
+                    for (let ri = 0; ri < remList.length; ri++) {
+                        const sk = cleanStr(remList[ri]).toUpperCase();
+                        if (sk) rSet.add(sk);
+                    }
+                    excludedSkusByCoverOvKey.set(covKey, rSet);
+                }
+            });
+        } catch (eCovMap) {}
+
         for (let i = 0; i < allItems.length; i++) {
             const it = allItems[i];
             const skuKey = String(it.s || '').trim().toUpperCase();
             if (!skuKey) continue;
 
             const grpId = computeCategoryGroupIdentity(it);
-            const title = grpId.title;
-            const gKey = grpId.key;
+            const autoGKey = grpId.key;
+            let title = grpId.title;
+            let gKey = autoGKey;
+            const autoCovOvKey = buildVisualCoverOverrideKey(autoGKey);
+            const assignedCov = explicitSkuToCover.get(skuKey);
+            if (assignedCov && assignedCov.groupKey) {
+                gKey = assignedCov.groupKey;
+                if (assignedCov.title) title = assignedCov.title;
+            } else {
+                const exclSet = excludedSkusByCoverOvKey.get(autoCovOvKey);
+                if (exclSet && exclSet.has(skuKey)) {
+                    gKey = 'sku_' + skuKey.toLowerCase();
+                    title = grpId.singleTitle || title;
+                }
+            }
             it._groupKey = gKey;
             it._groupTitle = title;
             it._singleTitle = grpId.singleTitle || title;
@@ -975,6 +1037,12 @@
             // o piezas de LPPT con registro y precio en S Mueblería (excluyendo ARCHIVADO/ELIMINADO).
             // El resto queda oculto (sigue en bySkuMap para conservar partidas previas).
             if (!it._avail || !isQuotableItem(it)) continue;
+
+            if (autoGKey) {
+                let aSkus = autoSkusByGroupKey.get(autoGKey);
+                if (!aSkus) { aSkus = []; autoSkusByGroupKey.set(autoGKey, aSkus); }
+                if (aSkus.indexOf(skuKey) === -1) aSkus.push(skuKey);
+            }
 
             // Vista separada pieza por pieza para CATEGORÍAS
             const singleEntry = buildSinglePieceCoverGroup(it, skuKey, title);
@@ -1057,10 +1125,24 @@
                 // NUNCA mezclar ni propagar Madera, Color de madera, Materiales, Medidas ni Modelo entre SKUs distintos:
                 // cada SKU conserva estrictamente los datos propios de su fila en CONTROL DE PRODUCTOS PRESENTACIÓN (INVENTARIO_EN_VIVO).
             }
-            grp.displayTitle = (grp.items.length > 1
-                ? grp.title
-                : (grp.items[0]._singleTitle || stripDimensionsFromProductText(grp.items[0].n) || grp.title || grp.items[0].s)
-            ).toUpperCase();
+            const grpCovOvKey = buildVisualCoverOverrideKey(grp.key);
+            const grpCovOv = (typeof invProductOverridesMap === 'object' && invProductOverridesMap)
+                ? invProductOverridesMap[grpCovOvKey]
+                : null;
+            const customCovName = (grpCovOv && grpCovOv.status !== 'ELIMINADO' && grpCovOv.status !== 'ARCHIVADO' && cleanStr(grpCovOv.name))
+                ? cleanStr(grpCovOv.name).toUpperCase()
+                : '';
+            if (customCovName) {
+                grp.title = customCovName;
+                grp.displayTitle = customCovName;
+                grp._plainParts.push(normalizePlain(customCovName));
+                grp._searchParts.push(normSearch(customCovName));
+            } else {
+                grp.displayTitle = (grp.items.length > 1
+                    ? grp.title
+                    : (grp.items[0]._singleTitle || stripDimensionsFromProductText(grp.items[0].n) || grp.title || grp.items[0].s)
+                ).toUpperCase();
+            }
             grp.moduleCount = countDistinctModulesForGroup(grp.typeKey, grp.items);
             grp.variationCount = countDistinctFabricsForGroup(grp.typeKey, grp.items);
             grp.bedSizeCount = countDistinctBedSizesForGroup(grp.typeKey, grp.items);
@@ -1080,7 +1162,7 @@
             grp._words = wordList;
             grp._stems = new Set(wordList.map(stemEs));
             grp._roots = new Set(wordList.map(rootEs));
-            grp._titleTokens = normSearch(grp.title).split(/\s+/).filter(Boolean);
+            grp._titleTokens = normSearch(grp.displayTitle || grp.title).split(/\s+/).filter(Boolean);
             grp._modelTokens = grp.mo ? normSearch(grp.mo).split(/\s+/).filter(Boolean) : [];
             delete grp._plainParts;
             delete grp._searchParts;
@@ -1097,20 +1179,25 @@
                 for (let gIdx = 0; gIdx < allGroups.length; gIdx++) {
                     const g = allGroups[gIdx];
                     if (!g || !Array.isArray(g.items) || g.items.length < 2) continue;
+                    const gCovKey = buildVisualCoverOverrideKey(g.key);
+                    const gCovOv = (typeof invProductOverridesMap === 'object' && invProductOverridesMap) ? invProductOverridesMap[gCovKey] : null;
+                    if (gCovOv && gCovOv.status === 'ELIMINADO') continue;
                     const isModType = !!(g.typeKey && MODULE_GROUPABLE_TYPE_KEYS.has(g.typeKey));
                     const subCat = g.cats && g.cats.size ? Array.from(g.cats)[0] : '';
                     const mainCat = g.mains && g.mains.size ? Array.from(g.mains)[0] : '';
                     const samplePhotoIt = firstPhotoItem(g.items);
+                    const gAutoSkus = autoSkusByGroupKey.get(g.key) || g.items.map((x) => cleanStr(x && x.s).toUpperCase()).filter(Boolean);
                     coversIdx.push({
                         groupKey: g.key,
-                        overrideKey: buildVisualCoverOverrideKey(g.key),
+                        overrideKey: gCovKey,
                         title: g.displayTitle || g.title,
                         subCat: subCat,
                         mainCat: mainCat,
                         isModular: isModType ? 1 : 0,
                         itemCount: g.items.length,
                         fabricCount: g.variationCount || g.bedColorCount || 0,
-                        samplePhoto: samplePhotoIt ? sanitizeVisualOverrideUrl(samplePhotoIt.f) : ''
+                        samplePhoto: samplePhotoIt ? sanitizeVisualOverrideUrl(samplePhotoIt.f) : '',
+                        autoSkus: gAutoSkus
                     });
                     if (isModType) {
                         const seenFabInModel = new Set();

@@ -1592,22 +1592,26 @@
                         localStorage.setItem(candidateKeys[i], JSON.stringify(cleaned));
                     } catch (eStrip) {}
                 }
-                const email = normalizeEmailInput(parsed.correo);
-                const perms = (parsed.adminPermissions && typeof parsed.adminPermissions === 'object') ? parsed.adminPermissions : null;
+                const inner = (parsed.invSession && typeof parsed.invSession === 'object') ? parsed.invSession : parsed;
+                const email = normalizeEmailInput(inner.correo || parsed.correo);
+                const perms = (inner.adminPermissions && typeof inner.adminPermissions === 'object')
+                    ? inner.adminPermissions
+                    : ((parsed.adminPermissions && typeof parsed.adminPermissions === 'object') ? parsed.adminPermissions : null);
+                const isAdminFlag = Boolean(inner.isAdmin === true || parsed.isAdmin === true || parsed.role === 'owner');
                 const isKevinAllowed = (email === OWNER_EMAIL && !(perms && perms.fotosApp === false));
-                const isPermittedAdmin = Boolean(parsed.isAdmin === true && perms && perms.fotosApp === true);
+                const isPermittedAdmin = Boolean(isAdminFlag && perms && perms.fotosApp === true);
                 if (!isKevinAllowed && !isPermittedAdmin) {
                     if (email && candidateKeys[i] === INV_SESSION_KEY) {
                         otherInvEmail = email;
                     }
                     continue;
                 }
-                if (!parsed.mustChangeKey) {
+                if (!parsed.mustChangeKey && !inner.mustChangeKey) {
                     matchedOwner = true;
                     if (email) matchedEmail = email;
-                    if (cleanStr(parsed.nombre)) matchedName = cleanStr(parsed.nombre);
-                    if (cleanStr(parsed.sheetTab)) matchedSheetTab = cleanStr(parsed.sheetTab);
-                    const tok = cleanStr(parsed.authToken);
+                    if (cleanStr(inner.nombre || parsed.nombre)) matchedName = cleanStr(inner.nombre || parsed.nombre);
+                    if (cleanStr(inner.sheetTab || parsed.sheetTab)) matchedSheetTab = cleanStr(inner.sheetTab || parsed.sheetTab);
+                    const tok = cleanStr(inner.authToken || parsed.authToken);
                     if (tok && !bestToken) bestToken = tok;
                 }
             } catch (e) {}
@@ -3713,7 +3717,6 @@
         const curReturnBtn = document.getElementById('curPhotoReturnBtn');
         const curUnlinkBtn = document.getElementById('curPhotoUnlinkBtn');
         const curArchiveBtn = document.getElementById('curPhotoArchiveBtn');
-        const curCopyBtn = document.getElementById('curPhotoCopyBtn');
         const curDeleteBtn = document.getElementById('curPhotoDeleteBtn');
         const curCanvas = document.getElementById('curPhotoCanvas');
         const quickNameEl = document.getElementById('skuQuickName');
@@ -3750,7 +3753,6 @@
             if (curReturnBtn) curReturnBtn.classList.add('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.add('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
-            if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
             renderNewPhotoStage();
@@ -3973,7 +3975,6 @@
             if (curReturnBtn) curReturnBtn.classList.remove('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.remove('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.remove('hidden');
-            if (curCopyBtn) curCopyBtn.classList.remove('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.remove('hidden');
             if (curCanvas) {
                 curCanvas.innerHTML =
@@ -3988,7 +3989,6 @@
             if (curReturnBtn) curReturnBtn.classList.add('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.add('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
-            if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) {
                 curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
@@ -4456,7 +4456,6 @@
                             '</div>' +
                             '<div class="card-quick-ops">' +
                                 '<button type="button" class="card-op-btn" title="Regresar a SUBIR PREN conservando nombre original" data-fotos-act="photo-op" data-op="return_to_inbox" data-source="ARCHIVED" data-fid="' + escapeHtml(af.id || '') + '">↩ Origen</button>' +
-                                '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="ARCHIVED" data-fid="' + escapeHtml(af.id || '') + '">📋 Copiar</button>' +
                             '</div>' +
                         '</div>' +
                     '</div>';
@@ -4488,7 +4487,7 @@
                 const cardKey = 'L::' + (item.sku || '') + '::' + item.id;
                 const primaryTitle = item.fileName || item.name || item.sku;
                 const isVisualItem = /^V(?:COV|FAB|WOD):/i.test(item.sku || '');
-                const hasSkuLink = Boolean(item.sku && !isVisualItem && !item.unlinkedInDrive);
+                const hasTargetLink = Boolean(item.sku && !item.unlinkedInDrive);
                 const displaySkuTag = isVisualItem ? (item.name || item.sku.replace(/^V(?:COV|FAB|WOD):/i, '')) : (item.sku || 'Libre en Drive');
                 const subText = [displaySkuTag, item.shortFolder].filter(Boolean).join(' · ');
                 const titleTooltip = item.fileName
@@ -4510,14 +4509,13 @@
                                 '<span>' + escapeHtml(subText) + '</span>' +
                                 '<span data-take-lbl="1" style="font-weight:800;color:' + (isSel ? '#CCA66B' : '#D0D9E4') + ';">' + (isSel ? '✓' : 'Tomar') + '</span>' +
                             '</div>' +
-                            (!isVisualItem && canDriveOps
+                            (canDriveOps
                                 ? ('<div class="card-quick-ops">' +
                                     '<button type="button" class="card-op-btn" title="Regresar al archivo origen (SUBIR PREN) conservando su nombre" data-fotos-act="photo-op" data-op="return_to_inbox" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">↩ Origen</button>' +
-                                    (hasSkuLink
-                                        ? ('<button type="button" class="card-op-btn" title="Quitar del producto sin borrar de Drive" data-fotos-act="photo-op" data-op="unlink_sku" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">🔗✕ Quitar</button>')
+                                    (hasTargetLink
+                                        ? ('<button type="button" class="card-op-btn" title="Quitar sin borrar de Drive" data-fotos-act="photo-op" data-op="unlink_sku" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">🔗✕ Quitar</button>')
                                         : '') +
                                     '<button type="button" class="card-op-btn" title="Mover a FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">📦 Archivar</button>' +
-                                    '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">📋 Copiar</button>' +
                                 '</div>')
                                 : '') +
                         '</div>' +
@@ -4578,7 +4576,6 @@
                             (canDriveOps
                                 ? ('<div class="card-quick-ops">' +
                                     '<button type="button" class="card-op-btn" title="Archivar en FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '" data-shortcut="' + escapeHtml(f.shortcutId || '') + '">📦 Archivar</button>' +
-                                    '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '">📋 Copiar</button>' +
                                 '</div>')
                                 : '') +
                         '</div>' +
@@ -4608,7 +4605,6 @@
                         (canDriveOps
                             ? ('<div class="card-quick-ops">' +
                                 '<button type="button" class="card-op-btn" title="Archivar en FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '" data-shortcut="' + escapeHtml(f.shortcutId || '') + '">📦 Archivar</button>' +
-                                '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '">📋 Copiar</button>' +
                             '</div>')
                             : '') +
                     '</div>' +
@@ -4864,11 +4860,16 @@
     window.deleteLoadedPhotoBySku = async function (skuRaw, fileIdRaw, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         const sku = cleanStr(skuRaw).toUpperCase();
-        const prod = sku ? state.productBySku.get(sku) : null;
-        const saved = sku ? state.sessionSavedBySku.get(sku) : null;
+        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
+        const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
+        const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)
+            ? visualState.overridesMap[sku]
+            : null;
         const fid = cleanStr(fileIdRaw) ||
             (prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '') ||
-            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '');
+            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '') ||
+            (visOvCur ? extractDriveFileId(visOvCur.note || '') : '');
         const wasLocalOnly = isLocalTempPhotoId(fid) && !(prod && prod.inSheet1 && extractDriveFileId(saved && saved.previousUrl));
 
         if (!sku && !fid) return;
@@ -4891,11 +4892,32 @@
             writeFotosOfflineOutbox(cleanedQ);
         }
 
-        if (prod) {
+        if (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap) {
+            const prevOv = visualState.overridesMap[sku] || {};
+            const catTag = sku.indexOf('VFAB:') === 0
+                ? 'FABRIC_SWATCH'
+                : (sku.indexOf('VWOD:') === 0 ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+            const nextOv = Object.assign({}, prevOv, {
+                sku: sku,
+                status: prevOv.status === 'ELIMINADO' ? 'ELIMINADO' : 'VISIBLE',
+                name: cleanStr(prevOv.name || sku.slice(5)),
+                category: cleanStr(prevOv.category || catTag),
+                note: ''
+            });
+            visualState.overridesMap[sku] = nextOv;
+            if (typeof saveVisualOverridesToLocalStorage === 'function') saveVisualOverridesToLocalStorage();
+            if (typeof broadcastVisualOverrideUpdateToCotizador === 'function') {
+                broadcastVisualOverrideUpdateToCotizador(sku, nextOv, false);
+            }
+            if (visualState.workMode !== 'SKU') {
+                if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+                if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+            }
+        } else if (prod) {
             prod.photoUrl = '';
             prod.photoFileId = '';
         }
-        if (sku) {
+        if (sku && !isVisualKey) {
             state.sessionSavedBySku.delete(sku);
             state.sessionSavedLogs = state.sessionSavedLogs.filter((it) => it.sku !== sku);
             saveSavedOverridesNow();
@@ -4925,11 +4947,12 @@
         renderSessionHistoryLog();
         updateAssignButtonState();
         saveFotosUiCheckpointNow();
-        if (sku) {
+        if (sku && !isVisualKey) {
             notifySplitPeerOfPhotoUpdate(sku, '', '', '');
         }
         notifyFotosInboxChanged('delete_loaded');
-        showAssignFeedback('🗑 Foto borrada' + (sku ? (' de ' + escapeHtml(sku)) : '') + '.', true);
+        const label = isVisualKey ? cleanStr((visOvCur && visOvCur.name) || sku.slice(5)) : sku;
+        showGalleryActionFeedback('🗑 Foto borrada' + (label ? (' de ' + escapeHtml(label)) : '') + '.', true);
 
         if (wasLocalOnly) {
             unmarkSkuDeletedInQueue(sku, fid);
@@ -4947,6 +4970,8 @@
             if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
             if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
             unmarkSkuDeletedInQueue(sku, fid);
+        } else if (res && !res.ok) {
+            showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(res.error) || 'No se pudo eliminar la foto en Drive.'), false);
         }
     };
 
@@ -4986,16 +5011,41 @@
         }
     };
 
+    function showGalleryActionFeedback(msgHtml, isOk) {
+        const gBox = document.getElementById('galleryActionFeedbackBox');
+        if (gBox) {
+            if (!msgHtml) {
+                gBox.innerHTML = '';
+                gBox.className = 'assign-feedback-banner gallery-action-feedback hidden';
+            } else {
+                gBox.innerHTML = msgHtml;
+                gBox.className = 'assign-feedback-banner gallery-action-feedback ' + (isOk ? 'is-ok' : 'is-err');
+            }
+        }
+        if (typeof showAssignFeedback === 'function') {
+            showAssignFeedback(msgHtml, isOk);
+        }
+        if (typeof visualState !== 'undefined' && visualState && visualState.workMode !== 'SKU' && typeof showVisualStageFeedback === 'function') {
+            const plain = String(msgHtml || '').replace(/<[^>]+>/g, '');
+            showVisualStageFeedback(plain, isOk);
+        }
+    }
+
     window.runFotosLifecycleAction = async function (opts, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         const o = opts || {};
         const op = cleanStr(o.op).toLowerCase();
         const sku = cleanStr(o.sku).toUpperCase();
-        const prod = sku ? state.productBySku.get(sku) : null;
-        const saved = sku ? state.sessionSavedBySku.get(sku) : null;
+        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
+        const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
+        const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)
+            ? visualState.overridesMap[sku]
+            : null;
         const fid = cleanStr(o.fileId) ||
             (prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '') ||
-            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '');
+            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '') ||
+            (visOvCur ? extractDriveFileId(visOvCur.note || '') : '');
         const source = cleanStr(o.source || (sku ? 'LOADED' : 'INBOX')).toUpperCase();
         const shortcutId = cleanStr(o.shortcutId);
 
@@ -5015,7 +5065,7 @@
                 renderInboxGallery();
                 renderSelectedProductStage();
                 updateAssignButtonState();
-                showAssignFeedback('🗑 Foto eliminada de FOTOS ARCHIVADAS.', true);
+                showGalleryActionFeedback('🗑 Foto eliminada de FOTOS ARCHIVADAS.', true);
                 const delArchRes = await callWebAppPost('fotos_photo_action', Object.assign({
                     op: 'delete',
                     driveFileId: fid,
@@ -5025,6 +5075,8 @@
                 if (delArchRes && delArchRes.ok) {
                     if (cleanStr(delArchRes.rev)) state.inboxRev = cleanStr(delArchRes.rev);
                     unmarkSkuDeletedInQueue('', fid);
+                } else if (delArchRes && !delArchRes.ok) {
+                    showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(delArchRes.error) || 'No se pudo eliminar de FOTOS ARCHIVADAS.'), false);
                 }
                 return;
             }
@@ -5033,12 +5085,37 @@
 
         if (!fid && !sku) return;
         if (fid && isLocalTempPhotoId(fid)) {
-            showAssignFeedback('⏳ Espera un segundo a que termine de sincronizarse la foto con Google Drive.', false);
+            showGalleryActionFeedback('⏳ Espera un segundo a que termine de sincronizarse la foto con Google Drive.', false);
             return;
         }
 
         const clearLocalSkuLinkOnly = () => {
             if (!sku) return;
+            if (isVisualKey) {
+                if (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) {
+                    const prevOv = visualState.overridesMap[sku] || {};
+                    const catTag = sku.indexOf('VFAB:') === 0
+                        ? 'FABRIC_SWATCH'
+                        : (sku.indexOf('VWOD:') === 0 ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+                    const nextOv = Object.assign({}, prevOv, {
+                        sku: sku,
+                        status: prevOv.status === 'ELIMINADO' ? 'ELIMINADO' : 'VISIBLE',
+                        name: cleanStr(prevOv.name || sku.slice(5)),
+                        category: cleanStr(prevOv.category || catTag),
+                        note: ''
+                    });
+                    visualState.overridesMap[sku] = nextOv;
+                    if (typeof saveVisualOverridesToLocalStorage === 'function') saveVisualOverridesToLocalStorage();
+                    if (typeof broadcastVisualOverrideUpdateToCotizador === 'function') {
+                        broadcastVisualOverrideUpdateToCotizador(sku, nextOv, false);
+                    }
+                    if (visualState.workMode !== 'SKU') {
+                        if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+                        if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+                    }
+                }
+                return;
+            }
             if (prod) {
                 prod.photoUrl = '';
                 prod.photoFileId = '';
@@ -5049,10 +5126,14 @@
             notifySplitPeerOfPhotoUpdate(sku, '', '', '');
         };
 
+        const displayTargetLabel = isVisualKey
+            ? cleanStr((visOvCur && visOvCur.name) || sku.slice(5))
+            : sku;
+
         // Optimistic UI feedback before server confirmation
         if (op === 'unlink_sku') {
             if (!sku) return;
-            const knownName = cleanStr((saved && saved.fileName) || (state.loadedFileNamesById && state.loadedFileNamesById[fid]) || sku);
+            const knownName = cleanStr((saved && saved.fileName) || (state.loadedFileNamesById && state.loadedFileNamesById[fid]) || displayTargetLabel);
             if (fid && !(state.loadedDriveFiles || []).some((x) => x && x.id === fid)) {
                 state.loadedDriveFiles = [{
                     id: fid,
@@ -5070,12 +5151,13 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('🔗✕ Foto quitada de <strong>' + escapeHtml(sku) + '</strong> (conservada en su carpeta de Drive).', true);
+            showGalleryActionFeedback('🔗✕ Foto quitada de <strong>' + escapeHtml(displayTargetLabel) + '</strong> (conservada en su carpeta de Drive).', true);
         } else if (op === 'archive') {
             const knownName = cleanStr(
                 (saved && saved.fileName) ||
                 (state.loadedFileNamesById && state.loadedFileNamesById[fid]) ||
                 ((state.inboxFiles.find((f) => f.id === fid) || {}).name) ||
+                displayTargetLabel ||
                 fid
             );
             clearLocalSkuLinkOnly();
@@ -5103,12 +5185,13 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('📦 Archivada en <strong>FOTOS ARCHIVADAS</strong> (' + escapeHtml(knownName) + ').', true);
+            showGalleryActionFeedback('📦 Archivada en <strong>FOTOS ARCHIVADAS</strong> (' + escapeHtml(knownName) + ').', true);
         } else if (op === 'return_to_inbox') {
             const knownName = cleanStr(
                 (saved && saved.fileName) ||
                 (state.loadedFileNamesById && state.loadedFileNamesById[fid]) ||
                 ((state.archivedFiles.find((f) => f.id === fid) || {}).name) ||
+                displayTargetLabel ||
                 fid
             );
             clearLocalSkuLinkOnly();
@@ -5125,9 +5208,9 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('↩ Regresando <strong>' + escapeHtml(knownName) + '</strong> a <strong>SUBIR PREN</strong>...', true);
+            showGalleryActionFeedback('↩ Regresando <strong>' + escapeHtml(knownName) + '</strong> a <strong>SUBIR PREN</strong>...', true);
         } else if (op === 'copy') {
-            showAssignFeedback('📋 Creando copia en <strong>SUBIR PREN</strong>...', true);
+            showGalleryActionFeedback('📋 Creando copia en <strong>SUBIR PREN</strong>...', true);
         }
 
         const res = await callWebAppPost('fotos_photo_action', Object.assign({
@@ -5144,9 +5227,12 @@
                 window.lockFotosPortal();
                 return;
             }
-            showAssignFeedback('❌ ' + escapeHtml(cleanStr(res && res.error) || 'No se pudo completar la acción en Google Drive.'), false);
+            showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(res && res.error) || 'No se pudo completar la acción en Google Drive.'), false);
             window.refreshInboxOnly(false, { forceRefresh: true, includeDriveInventory: true });
             loadSheetsCatalog({ silent: true });
+            if (typeof loadVisualOverridesFromServer === 'function') {
+                loadVisualOverridesFromServer(true);
+            }
             return;
         }
 
@@ -5170,18 +5256,25 @@
                     fromLoaded: false,
                     skuOrigin: ''
                 };
-                showAssignFeedback('📋 Copia lista en <strong>SUBIR PREN</strong>: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
+                showGalleryActionFeedback('📋 Copia lista en <strong>SUBIR PREN</strong>: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
             } else {
-                showAssignFeedback('✅ Regresada a <strong>SUBIR PREN</strong> con su nombre original: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
+                showGalleryActionFeedback('✅ Regresada a <strong>SUBIR PREN</strong> con su nombre original: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
             }
         } else if (op === 'archive' && res.file && res.file.id) {
             state.archivedFiles = [res.file].concat((state.archivedFiles || []).filter((x) => x && x.id !== res.file.id && x.id !== fid));
+            showGalleryActionFeedback('✅ Archivada en <strong>FOTOS ARCHIVADAS</strong>: <strong>' + escapeHtml(res.file.name || '') + '</strong>.', true);
+        } else if (op === 'unlink_sku') {
+            showGalleryActionFeedback('✅ Foto quitada de <strong>' + escapeHtml(displayTargetLabel) + '</strong>.', true);
         }
 
         invalidateLoadedPhotosCache();
         scheduleSaveFastCache();
         renderInboxGallery();
         renderSelectedProductStage();
+        if (typeof visualState !== 'undefined' && visualState && visualState.workMode !== 'SKU') {
+            if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+            if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+        }
         updateAssignButtonState();
         notifyFotosInboxChanged('photo_op_' + op);
     };
@@ -5194,9 +5287,6 @@
     };
     window.returnPhotoToInboxOrigin = function (sku, fileId, source, shortcutId, ev) {
         return window.runFotosLifecycleAction({ op: 'return_to_inbox', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
-    };
-    window.copyPhotoInDrive = function (sku, fileId, source, shortcutId, ev) {
-        return window.runFotosLifecycleAction({ op: 'copy', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
     };
 
     window.returnCurrentProductPhotoToInbox = function () {
@@ -5216,12 +5306,6 @@
         const prod = state.productBySku.get(state.selectedSku);
         const fid = prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '';
         window.runFotosLifecycleAction({ op: 'archive', sku: state.selectedSku, fileId: fid, source: 'LOADED' });
-    };
-    window.copyCurrentProductPhoto = function () {
-        if (!state.selectedSku) return;
-        const prod = state.productBySku.get(state.selectedSku);
-        const fid = prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '';
-        window.runFotosLifecycleAction({ op: 'copy', sku: state.selectedSku, fileId: fid, source: 'LOADED' });
     };
 
     window.deleteCurrentProductPhoto = function () {
@@ -8714,6 +8798,12 @@
         } else if (act === 'del-visual') {
             ev.stopPropagation();
             if (typeof window.deleteVisualTargetByKey === 'function') window.deleteVisualTargetByKey(el.getAttribute('data-visual-key') || '');
+        } else if (act === 'cover-add-sku') {
+            ev.stopPropagation();
+            if (typeof window.assignSkuToSelectedVisualCover === 'function') window.assignSkuToSelectedVisualCover(el.getAttribute('data-sku') || '');
+        } else if (act === 'cover-rem-sku') {
+            ev.stopPropagation();
+            if (typeof window.removeSkuFromSelectedVisualCover === 'function') window.removeSkuFromSelectedVisualCover(el.getAttribute('data-sku') || '');
         }
     }
 
@@ -9976,10 +10066,17 @@
                     itemCount: 0,
                     fabricCount: 0,
                     samplePhoto: it.f || '',
+                    autoSkus: [],
+                    _skuSet: new Set(),
                     _fabrics: new Set()
                 });
             }
             const cov = coversMap.get(ovKey);
+            const skuItUp = cleanStr(it.s).toUpperCase();
+            if (skuItUp && !cov._skuSet.has(skuItUp)) {
+                cov._skuSet.add(skuItUp);
+                cov.autoSkus.push(skuItUp);
+            }
             cov.itemCount++;
             if (!cov.samplePhoto && it.f) cov.samplePhoto = it.f;
 
@@ -10014,7 +10111,8 @@
                 isModular: c.isModular,
                 itemCount: c.itemCount,
                 fabricCount: c._fabrics.size,
-                samplePhoto: c.samplePhoto
+                samplePhoto: c.samplePhoto,
+                autoSkus: Array.isArray(c.autoSkus) ? c.autoSkus.slice() : []
             }))
             .sort((a, b) => (b.itemCount - a.itemCount) || a.title.localeCompare(b.title, 'es'));
 
@@ -10049,6 +10147,82 @@
         return { covers: covers, fabrics: fabrics, woods: woods };
     }
 
+    function coverPiecesKeyFromCoverKeyFotos(vCovKey) {
+        const uk = cleanStr(vCovKey).toUpperCase();
+        if (!uk || uk.indexOf('VCOV:') !== 0) return '';
+        return 'VCOVP:' + uk.slice(5);
+    }
+
+    function parseCoverPiecesSpecFotos(rawNote) {
+        const s = cleanStr(rawNote);
+        const add = [];
+        const remove = [];
+        const seenAdd = new Set();
+        const seenRem = new Set();
+        const pushSku = (arr, seen, raw) => {
+            const k = cleanStr(raw).toUpperCase();
+            if (!k || seen.has(k)) return;
+            seen.add(k);
+            arr.push(k);
+        };
+        if (!s) return { add: add, remove: remove };
+        try {
+            if (s.charAt(0) === '{') {
+                const parsed = JSON.parse(s);
+                if (parsed && typeof parsed === 'object') {
+                    const aList = Array.isArray(parsed.a) ? parsed.a : (Array.isArray(parsed.add) ? parsed.add : []);
+                    const rList = Array.isArray(parsed.r) ? parsed.r : (Array.isArray(parsed.remove) ? parsed.remove : []);
+                    aList.forEach((x) => pushSku(add, seenAdd, x));
+                    rList.forEach((x) => pushSku(remove, seenRem, x));
+                    return { add: add, remove: remove };
+                }
+            }
+        } catch (eParseCovP) {}
+        s.split(/[\s,;|]+/).forEach((tok) => pushSku(add, seenAdd, tok));
+        return { add: add, remove: remove };
+    }
+
+    function serializeCoverPiecesSpecFotos(spec) {
+        const a = Array.isArray(spec && spec.add) ? Array.from(new Set(spec.add.map((x) => cleanStr(x).toUpperCase()).filter(Boolean))) : [];
+        const r = Array.isArray(spec && spec.remove) ? Array.from(new Set(spec.remove.map((x) => cleanStr(x).toUpperCase()).filter(Boolean))) : [];
+        if (!a.length && !r.length) return '';
+        const obj = {};
+        if (a.length) obj.a = a;
+        if (r.length) obj.r = r;
+        return JSON.stringify(obj);
+    }
+
+    function getCoverPiecesSpecInFotos(vCovKey) {
+        const pKey = coverPiecesKeyFromCoverKeyFotos(vCovKey);
+        if (!pKey) return { add: [], remove: [] };
+        const ov = (visualState && visualState.overridesMap) ? visualState.overridesMap[pKey] : null;
+        if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return { add: [], remove: [] };
+        return parseCoverPiecesSpecFotos(ov.note || '');
+    }
+
+    function getEffectiveCoverSkusInFotos(coverItem) {
+        if (!coverItem || !coverItem.overrideKey) return [];
+        const ovKey = cleanStr(coverItem.overrideKey).toUpperCase();
+        const spec = getCoverPiecesSpecInFotos(ovKey);
+        const remSet = new Set(spec.remove);
+        const out = [];
+        const seen = new Set();
+        const autoList = Array.isArray(coverItem.autoSkus) ? coverItem.autoSkus : [];
+        for (let i = 0; i < autoList.length; i++) {
+            const sk = cleanStr(autoList[i]).toUpperCase();
+            if (!sk || remSet.has(sk) || seen.has(sk)) continue;
+            seen.add(sk);
+            out.push(sk);
+        }
+        for (let j = 0; j < spec.add.length; j++) {
+            const sk = cleanStr(spec.add[j]).toUpperCase();
+            if (!sk || seen.has(sk)) continue;
+            seen.add(sk);
+            out.push(sk);
+        }
+        return out;
+    }
+
     function rebuildVisualTargetsCatalog() {
         let covers = [];
         let fabrics = [];
@@ -10069,15 +10243,73 @@
             }
         } catch (e) {}
 
-        if (!covers.length || !fabrics.length || !woods.length) {
-            const fb = buildFallbackVisualTargetsFromProducts();
-            if (!covers.length) covers = fb.covers;
-            if (!fabrics.length) fabrics = fb.fabrics;
-            if (!woods.length) woods = fb.woods;
+        const fb = buildFallbackVisualTargetsFromProducts();
+        if (!covers.length) {
+            covers = fb.covers;
+        } else if (fb.covers && fb.covers.length) {
+            const fbByKey = new Map(fb.covers.map((c) => [String(c.overrideKey || '').toUpperCase(), c]));
+            covers.forEach((c) => {
+                if (c && (!Array.isArray(c.autoSkus) || !c.autoSkus.length)) {
+                    const matchFb = fbByKey.get(String(c.overrideKey || '').toUpperCase());
+                    if (matchFb && Array.isArray(matchFb.autoSkus)) {
+                        c.autoSkus = matchFb.autoSkus.slice();
+                    }
+                }
+            });
         }
+        if (!fabrics.length) fabrics = fb.fabrics;
+        if (!woods.length) woods = fb.woods;
 
-        // Priorizar Salas Modulares, Salas en L, Sofá Camas y Exterior primero en Portadas
+        // Fusionar siempre portadas personalizadas (VCOV:) guardadas en _INV_PRODUCT_OVERRIDES
+        const ovMapAll = (visualState && visualState.overridesMap) || {};
+        const covByKey = new Map();
+        covers.forEach((c) => {
+            if (!c || !c.overrideKey) return;
+            const k = String(c.overrideKey).trim().toUpperCase();
+            covByKey.set(k, c);
+        });
+        Object.keys(ovMapAll).forEach((rk) => {
+            const k = String(rk || '').trim().toUpperCase();
+            if (k.indexOf('VCOV:') !== 0) return;
+            const ov = ovMapAll[rk];
+            if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+            if (!covByKey.has(k)) {
+                const titleClean = cleanStr(ov.name || k.slice(5)).toUpperCase();
+                const gKey = k.slice(5).toLowerCase();
+                const customCov = {
+                    groupKey: gKey,
+                    overrideKey: k,
+                    title: titleClean || k.slice(5),
+                    subCat: 'PERSONALIZADA',
+                    mainCat: 'SALAS',
+                    isModular: 1,
+                    itemCount: 0,
+                    fabricCount: 0,
+                    samplePhoto: cleanStr(ov.note || ''),
+                    autoSkus: [],
+                    isCustom: true
+                };
+                covers.push(customCov);
+                covByKey.set(k, customCov);
+            }
+        });
+
+        // Excluir portadas eliminadas y recalcular conteo efectivo de piezas
+        covers = covers.filter((c) => {
+            if (!c || !c.overrideKey) return false;
+            const k = String(c.overrideKey).trim().toUpperCase();
+            const ov = ovMapAll[k];
+            if (ov && ov.status === 'ELIMINADO') return false;
+            const effSkus = getEffectiveCoverSkusInFotos(c);
+            if (effSkus.length > 0 || c.isCustom || (Array.isArray(c.autoSkus) && c.autoSkus.length > 0)) {
+                c.itemCount = effSkus.length;
+            }
+            return true;
+        });
+
+        // Priorizar Portadas personalizadas nuevas y Salas Modulares, Salas en L, Sofá Camas y Exterior
         covers.sort((a, b) =>
+            ((b.isCustom ? 1 : 0) - (a.isCustom ? 1 : 0)) ||
             ((b.isModular || 0) - (a.isModular || 0)) ||
             ((b.itemCount || 0) - (a.itemCount || 0)) ||
             String(a.title || '').localeCompare(String(b.title || ''), 'es')
@@ -10181,12 +10413,14 @@
         const addSwatchBox = document.getElementById('visualAddCustomSwatchBox');
         const addSwatchInp = document.getElementById('visualNewSwatchNameInput');
         if (addSwatchBox) {
-            const showAdd = (nextMode === 'FABRIC' || nextMode === 'WOOD');
+            const showAdd = (nextMode === 'COVER' || nextMode === 'FABRIC' || nextMode === 'WOOD');
             addSwatchBox.classList.toggle('hidden', !showAdd);
             if (addSwatchInp && showAdd) {
-                addSwatchInp.placeholder = nextMode === 'WOOD'
-                    ? 'Nueva madera (ej. Parota Natural)...'
-                    : 'Nueva tela (ej. Lino Arena)...';
+                addSwatchInp.placeholder = nextMode === 'COVER'
+                    ? 'Nueva portada (ej. SALA MODULAR NOVA)...'
+                    : (nextMode === 'WOOD'
+                        ? 'Nueva madera (ej. Parota Natural)...'
+                        : 'Nueva tela (ej. Lino Arena)...');
             }
         }
         if (visSearchInp) {
@@ -10418,6 +10652,7 @@
         const delBtn = document.getElementById('visualCurDeleteBtn');
         const clearBtn = document.getElementById('btnClearSelectedVisual');
         const urlInp = document.getElementById('visualTargetUrlInput');
+        const piecesSec = document.getElementById('visualCoverPiecesSection');
         const isFabric = visualState.workMode === 'FABRIC';
         const isWood = visualState.workMode === 'WOOD';
         const isCover = visualState.workMode === 'COVER';
@@ -10432,6 +10667,7 @@
             if (renameInp) renameInp.value = '';
             if (provRow) provRow.classList.add('hidden');
             if (provInp) provInp.value = '';
+            if (piecesSec) piecesSec.classList.add('hidden');
             if (badgeEl) badgeEl.textContent = 'Foto';
             if (curCanvas) {
                 curCanvas.onclick = null;
@@ -10450,6 +10686,10 @@
         const curUrl = getVisualOverridePhotoUrlInFotos(target.overrideKey);
         const curThumb = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 700) : '';
         const curFid = extractDriveFileId(curUrl);
+        const effCoverSkus = isCover ? getEffectiveCoverSkusInFotos(target) : [];
+        if (isCover && (effCoverSkus.length > 0 || target.isCustom || (Array.isArray(target.autoSkus) && target.autoSkus.length > 0))) {
+            target.itemCount = effCoverSkus.length;
+        }
 
         if (eyebrow) {
             eyebrow.textContent = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
@@ -10479,7 +10719,7 @@
                     ? (target.moduleCount + ' pzas · ' + target.modelCount + (target.modelCount === 1 ? ' modelo' : ' modelos'))
                     : '0 pzas';
             } else {
-                subEl.textContent = (target.subCat ? (target.subCat + ' · ') : '') + target.itemCount + ' pzas';
+                subEl.textContent = (target.subCat ? (target.subCat + ' · ') : '') + (Number(target.itemCount) || 0) + ' pzas';
             }
         }
         if (curCanvas) {
@@ -10502,12 +10742,178 @@
         }
         if (delBtn) delBtn.classList.remove('hidden');
         if (urlInp) urlInp.value = curUrl || '';
+        renderVisualCoverPiecesSection(isCover ? target : null, effCoverSkus);
         if (!skipGallerySync) syncVisualStageSelectedGalleryPreview();
     }
+
+    function renderVisualCoverPiecesSection(coverTarget, effSkusOpt) {
+        const sec = document.getElementById('visualCoverPiecesSection');
+        const badge = document.getElementById('visualCoverPiecesCountBadge');
+        const listEl = document.getElementById('visualCoverPiecesList');
+        const resEl = document.getElementById('visualCoverPieceSearchResults');
+        const inp = document.getElementById('visualCoverPieceSearchInput');
+        if (!sec) return;
+        if (!coverTarget || visualState.workMode !== 'COVER') {
+            sec.classList.add('hidden');
+            if (resEl) { resEl.classList.add('hidden'); resEl.innerHTML = ''; }
+            if (listEl) listEl.innerHTML = '';
+            return;
+        }
+        sec.classList.remove('hidden');
+        const skus = Array.isArray(effSkusOpt) ? effSkusOpt : getEffectiveCoverSkusInFotos(coverTarget);
+        if (badge) badge.textContent = skus.length + (skus.length === 1 ? ' pza' : ' pzas');
+        if (listEl) {
+            if (!skus.length) {
+                listEl.innerHTML = '<div class="empty-list-msg" style="padding:4px 0;font-size:10.5px;">Sin piezas asignadas. Busca un SKU arriba para agregar.</div>';
+            } else {
+                listEl.innerHTML = skus.map((sk) => {
+                    const p = state.productBySku && state.productBySku.get(sk);
+                    const pName = p ? (p.displayName || p.colBName || '') : '';
+                    const lbl = pName ? (sk + ' · ' + pName) : sk;
+                    return '<span class="visual-cover-piece-chip" title="' + escapeHtml(lbl) + '">' +
+                        '<span class="visual-cover-piece-chip-txt">' + escapeHtml(lbl) + '</span>' +
+                        '<button type="button" class="visual-cover-piece-rm" title="Quitar pieza de esta portada" aria-label="Quitar ' + escapeHtml(sk) + '" data-fotos-act="cover-rem-sku" data-sku="' + escapeHtml(sk) + '">✕</button>' +
+                    '</span>';
+                }).join('');
+            }
+        }
+        if (inp && cleanStr(inp.value)) {
+            window.onVisualCoverPieceSearchInput(inp.value);
+        } else if (resEl) {
+            resEl.classList.add('hidden');
+            resEl.innerHTML = '';
+        }
+    }
+
+    window.onVisualCoverPieceSearchInput = function (rawQuery) {
+        const resEl = document.getElementById('visualCoverPieceSearchResults');
+        if (!resEl) return;
+        const target = getSelectedVisualTargetObj();
+        const q = normalizeSearchText(rawQuery || '');
+        if (!target || visualState.workMode !== 'COVER' || q.length < 2) {
+            resEl.classList.add('hidden');
+            resEl.innerHTML = '';
+            return;
+        }
+        const assignedSet = new Set(getEffectiveCoverSkusInFotos(target));
+        const toks = q.split(/\s+/).filter(Boolean);
+        const matches = [];
+        const prods = Array.isArray(state.products) ? state.products : [];
+        for (let i = 0; i < prods.length && matches.length < 25; i++) {
+            const p = prods[i];
+            if (!p || !p.sku) continue;
+            const sk = cleanStr(p.sku).toUpperCase();
+            if (assignedSet.has(sk)) continue;
+            const hay = (p.searchSkuNorm || '') + ' ' + (p.searchNameNorm || '') + ' ' + normalizeSearchText((p.modelo || '') + ' ' + (p.categoria || ''));
+            let ok = true;
+            for (let t = 0; t < toks.length; t++) {
+                if (hay.indexOf(toks[t]) === -1) { ok = false; break; }
+            }
+            if (ok) matches.push(p);
+        }
+        if (!matches.length) {
+            resEl.innerHTML = '<div class="empty-list-msg" style="padding:6px;font-size:10.5px;">Sin coincidencias disponibles</div>';
+            resEl.classList.remove('hidden');
+            return;
+        }
+        resEl.innerHTML = matches.map((p) => (
+            '<div class="visual-cover-piece-result-row">' +
+                '<div class="visual-cover-piece-result-info">' +
+                    '<span class="visual-cover-piece-result-sku mono">' + escapeHtml(p.sku) + '</span>' +
+                    '<span class="visual-cover-piece-result-name">' + escapeHtml(p.displayName || p.colBName || p.sku) + '</span>' +
+                '</div>' +
+                '<button type="button" class="hdr-btn is-accent is-compact-btn" data-fotos-act="cover-add-sku" data-sku="' + escapeHtml(p.sku) + '">+ Asignar</button>' +
+            '</div>'
+        )).join('');
+        resEl.classList.remove('hidden');
+    };
+
+    async function persistCoverPiecesSpecInFotos(coverTarget, nextSpec) {
+        if (!coverTarget || !coverTarget.overrideKey) return;
+        const ovKey = cleanStr(coverTarget.overrideKey).toUpperCase();
+        const piecesKey = coverPiecesKeyFromCoverKeyFotos(ovKey);
+        if (!piecesKey) return;
+        const serialized = serializeCoverPiecesSpecFotos(nextSpec);
+        const coverTitle = getVisualTargetDisplayNameInFotos(coverTarget, false) || coverTarget.title || ovKey.slice(5);
+        const nextOverride = {
+            sku: piecesKey,
+            status: serialized ? 'VISIBLE' : 'ELIMINADO',
+            name: cleanStr(coverTitle).slice(0, 140),
+            category: 'VISUAL_COVER_PIECES',
+            price: null,
+            note: serialized,
+            updatedBy: (state.ownerSession && state.ownerSession.correo) || OWNER_EMAIL,
+            updatedAt: new Date().toLocaleString('es-MX')
+        };
+        if (!visualState.overridesMap) visualState.overridesMap = {};
+        if (serialized) {
+            visualState.overridesMap[piecesKey] = nextOverride;
+        } else {
+            delete visualState.overridesMap[piecesKey];
+        }
+        coverTarget.itemCount = getEffectiveCoverSkusInFotos(coverTarget).length;
+        saveVisualOverridesToLocalStorage();
+        broadcastVisualOverrideUpdateToCotizador(piecesKey, nextOverride, !serialized);
+        renderVisualTargetsList();
+        renderVisualTargetStage();
+
+        try {
+            const auth = buildOwnerAuthPayload();
+            const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
+                sku: piecesKey,
+                op: serialized ? 'SAVE' : 'DELETE',
+                name: nextOverride.name,
+                category: 'VISUAL_COVER_PIECES',
+                note: serialized
+            }), 18000);
+            if (res && res.ok) {
+                if (serialized && res.override) {
+                    visualState.overridesMap[piecesKey] = res.override;
+                    saveVisualOverridesToLocalStorage();
+                    broadcastVisualOverrideUpdateToCotizador(piecesKey, res.override, false);
+                }
+                showVisualStageFeedback('✅ Piezas de portada actualizadas.', true);
+            } else {
+                showVisualStageFeedback('⚠️ Guardado local (' + ((res && res.error) || 'sin conexión') + ').', true);
+            }
+        } catch (err) {
+            showVisualStageFeedback('⚠️ Guardado local.', true);
+        }
+    }
+
+    window.assignSkuToSelectedVisualCover = async function (skuRaw) {
+        if (visualState.busy || visualState.workMode !== 'COVER') return;
+        const target = getSelectedVisualTargetObj();
+        const sku = cleanStr(skuRaw).toUpperCase();
+        if (!target || !target.overrideKey || !sku) return;
+        const spec = getCoverPiecesSpecInFotos(target.overrideKey);
+        const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
+        spec.remove = spec.remove.filter((x) => x !== sku);
+        if (!autoSet.has(sku) && spec.add.indexOf(sku) === -1) {
+            spec.add.push(sku);
+        }
+        await persistCoverPiecesSpecInFotos(target, spec);
+    };
+
+    window.removeSkuFromSelectedVisualCover = async function (skuRaw) {
+        if (visualState.busy || visualState.workMode !== 'COVER') return;
+        const target = getSelectedVisualTargetObj();
+        const sku = cleanStr(skuRaw).toUpperCase();
+        if (!target || !target.overrideKey || !sku) return;
+        const spec = getCoverPiecesSpecInFotos(target.overrideKey);
+        const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
+        spec.add = spec.add.filter((x) => x !== sku);
+        if (autoSet.has(sku) && spec.remove.indexOf(sku) === -1) {
+            spec.remove.push(sku);
+        }
+        await persistCoverPiecesSpecInFotos(target, spec);
+    };
 
     window.selectVisualTarget = function (overrideKey) {
         visualState.selectedOverrideKey = String(overrideKey || '').trim().toUpperCase();
         showVisualStageFeedback('', true);
+        const pInp = document.getElementById('visualCoverPieceSearchInput');
+        if (pInp) pInp.value = '';
         renderVisualTargetsList();
         renderVisualTargetStage();
     };
@@ -11166,9 +11572,9 @@
         }
     };
 
-    window.createCustomVisualSwatchTarget = function () {
+    window.createCustomVisualSwatchTarget = async function () {
         const mode = visualState.workMode;
-        if (mode !== 'FABRIC' && mode !== 'WOOD') return;
+        if (mode !== 'COVER' && mode !== 'FABRIC' && mode !== 'WOOD') return;
         const inp = document.getElementById('visualNewSwatchNameInput');
         const rawName = cleanStr(inp ? inp.value : '');
         if (!rawName || rawName.length < 2) {
@@ -11176,34 +11582,72 @@
             if (inp) inp.focus();
             return;
         }
-        const prefix = mode === 'WOOD' ? 'VWOD:' : 'VFAB:';
-        const overrideKey = compactVisualOverrideKeyFotos(prefix, rawName);
+        const isCover = mode === 'COVER';
+        const cleanUpper = rawName.toUpperCase();
+        const groupKey = isCover ? ('custom_' + normalizePlainLowerVis(rawName)) : '';
+        const prefix = isCover ? 'VCOV:' : (mode === 'WOOD' ? 'VWOD:' : 'VFAB:');
+        const overrideKey = compactVisualOverrideKeyFotos(prefix, isCover ? groupKey : rawName);
         if (!overrideKey) {
-            showVisualStageFeedback('Nombre inválido para muestra.', false);
+            showVisualStageFeedback('Nombre inválido.', false);
             return;
         }
+        if (!Array.isArray(visualState.covers)) visualState.covers = [];
         if (!Array.isArray(visualState.fabrics)) visualState.fabrics = [];
         if (!Array.isArray(visualState.woods)) visualState.woods = [];
-        const list = mode === 'WOOD' ? visualState.woods : visualState.fabrics;
-        let existing = list.find((t) => t && t.overrideKey === overrideKey);
+        const list = isCover ? visualState.covers : (mode === 'WOOD' ? visualState.woods : visualState.fabrics);
+        let existing = list.find((t) => t && String(t.overrideKey || '').toUpperCase() === overrideKey);
         if (!existing) {
-            const cleanUpper = rawName.toUpperCase();
-            existing = {
-                kind: mode === 'WOOD' ? 'wood' : 'fabric',
-                overrideKey: overrideKey,
-                targetKey: cleanUpper,
-                fabricKey: mode === 'FABRIC' ? cleanUpper : '',
-                woodKey: mode === 'WOOD' ? cleanUpper : '',
-                label: cleanUpper,
-                category: mode === 'WOOD' ? 'WOOD_SWATCH' : 'FABRIC_SWATCH',
-                modelCount: 0,
-                moduleCount: 0,
-                sampleModels: [],
-                isCustom: true,
-                searchText: plainVisToken(rawName + ' ' + overrideKey),
-                searchBlob: plainVisToken(rawName + ' ' + overrideKey)
-            };
+            if (isCover) {
+                existing = {
+                    groupKey: groupKey,
+                    overrideKey: overrideKey,
+                    title: cleanUpper,
+                    subCat: 'PERSONALIZADA',
+                    mainCat: 'SALAS',
+                    isModular: 1,
+                    itemCount: 0,
+                    fabricCount: 0,
+                    samplePhoto: '',
+                    autoSkus: [],
+                    isCustom: true,
+                    searchText: plainVisToken(rawName + ' ' + overrideKey),
+                    searchBlob: plainVisToken(rawName + ' ' + overrideKey)
+                };
+            } else {
+                existing = {
+                    kind: mode === 'WOOD' ? 'wood' : 'fabric',
+                    overrideKey: overrideKey,
+                    targetKey: cleanUpper,
+                    fabricKey: mode === 'FABRIC' ? cleanUpper : '',
+                    woodKey: mode === 'WOOD' ? cleanUpper : '',
+                    label: cleanUpper,
+                    category: mode === 'WOOD' ? 'WOOD_SWATCH' : 'FABRIC_SWATCH',
+                    modelCount: 0,
+                    moduleCount: 0,
+                    sampleModels: [],
+                    isCustom: true,
+                    searchText: plainVisToken(rawName + ' ' + overrideKey),
+                    searchBlob: plainVisToken(rawName + ' ' + overrideKey)
+                };
+            }
             list.unshift(existing);
+        }
+        if (isCover) {
+            const curNote = getVisualOverridePhotoUrlInFotos(overrideKey) || '';
+            const covOverride = {
+                sku: overrideKey,
+                status: 'VISIBLE',
+                name: cleanUpper.slice(0, 140),
+                category: 'VISUAL_COVER',
+                price: null,
+                note: curNote,
+                updatedBy: (state.ownerSession && state.ownerSession.correo) || OWNER_EMAIL,
+                updatedAt: new Date().toLocaleString('es-MX')
+            };
+            if (!visualState.overridesMap) visualState.overridesMap = {};
+            visualState.overridesMap[overrideKey] = covOverride;
+            saveVisualOverridesToLocalStorage();
+            broadcastVisualOverrideUpdateToCotizador(overrideKey, covOverride, false);
         }
         if (inp) inp.value = '';
         visualState.filterMode = 'ALL';
@@ -11216,7 +11660,30 @@
         if (typeof window.selectVisualTarget === 'function') {
             window.selectVisualTarget(overrideKey);
         }
-        showVisualStageFeedback('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + escapeHtml(existing.label) + '" agregada. Ahora sube o arrastra su foto.', true);
+        const dispNm = isCover ? existing.title : existing.label;
+        showVisualStageFeedback(
+            isCover
+                ? ('✨ Portada "' + dispNm + '" creada. Sube su foto o asigna sus piezas abajo.')
+                : ('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + dispNm + '" agregada. Ahora sube o arrastra su foto.'),
+            true
+        );
+        if (isCover) {
+            try {
+                const auth = buildOwnerAuthPayload();
+                const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
+                    sku: overrideKey,
+                    op: 'SAVE',
+                    name: cleanUpper.slice(0, 140),
+                    category: 'VISUAL_COVER',
+                    note: getVisualOverridePhotoUrlInFotos(overrideKey) || ''
+                }), 18000);
+                if (res && res.ok && res.override) {
+                    visualState.overridesMap[overrideKey] = res.override;
+                    saveVisualOverridesToLocalStorage();
+                    broadcastVisualOverrideUpdateToCotizador(overrideKey, res.override, false);
+                }
+            } catch (eCreateCov) {}
+        }
     };
 
     window.saveSelectedVisualTargetName = async function () {
@@ -11268,6 +11735,7 @@
         if (!visualState.overridesMap) visualState.overridesMap = {};
         visualState.overridesMap[ovKey] = nextOverride;
         saveVisualOverridesToLocalStorage();
+        broadcastVisualOverrideUpdateToCotizador(ovKey, nextOverride, false);
         renderVisualTargetsList();
         renderVisualTargetStage();
 
@@ -11286,6 +11754,7 @@
                 if (res.override) {
                     visualState.overridesMap[ovKey] = res.override;
                     saveVisualOverridesToLocalStorage();
+                    broadcastVisualOverrideUpdateToCotizador(ovKey, res.override, false);
                 }
                 showVisualStageFeedback('✅ Nombre actualizado.', true);
             } else {
@@ -11314,8 +11783,10 @@
         const ovKey = String(target.overrideKey).trim().toUpperCase();
         const isWood = visualState.workMode === 'WOOD' || ovKey.indexOf('VWOD:') === 0;
         const isFabric = visualState.workMode === 'FABRIC' || ovKey.indexOf('VFAB:') === 0;
+        const isCover = !isWood && !isFabric;
         const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
         const dispLabel = getVisualTargetDisplayNameInFotos(target, isFabric || isWood);
+        const piecesKey = isCover ? coverPiecesKeyFromCoverKeyFotos(ovKey) : '';
 
         visualState.busy = true;
         showVisualStageFeedback('Eliminando...', true);
@@ -11332,7 +11803,24 @@
             };
             if (!visualState.overridesMap) visualState.overridesMap = {};
             visualState.overridesMap[ovKey] = elimOverride;
+            const hadPiecesRec = !!(piecesKey && visualState.overridesMap[piecesKey]);
+            if (piecesKey && hadPiecesRec) {
+                visualState.overridesMap[piecesKey] = {
+                    sku: piecesKey,
+                    status: 'ELIMINADO',
+                    name: elimOverride.name,
+                    category: 'VISUAL_COVER_PIECES',
+                    price: null,
+                    note: '',
+                    updatedBy: elimOverride.updatedBy,
+                    updatedAt: elimOverride.updatedAt
+                };
+            }
             saveVisualOverridesToLocalStorage();
+            broadcastVisualOverrideUpdateToCotizador(ovKey, elimOverride, true);
+            if (piecesKey && hadPiecesRec) {
+                broadcastVisualOverrideUpdateToCotizador(piecesKey, visualState.overridesMap[piecesKey], true);
+            }
 
             const list = isWood
                 ? visualState.woods
@@ -11352,12 +11840,22 @@
             const auth = buildOwnerAuthPayload();
             const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
                 sku: ovKey,
-                op: 'SAVE',
+                op: 'DELETE',
                 status: 'ELIMINADO',
                 name: elimOverride.name,
                 category: categoryTag,
                 note: ''
             }), 18000);
+            if (piecesKey && hadPiecesRec) {
+                callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
+                    sku: piecesKey,
+                    op: 'DELETE',
+                    status: 'ELIMINADO',
+                    name: elimOverride.name,
+                    category: 'VISUAL_COVER_PIECES',
+                    note: ''
+                }), 15000).catch(function () {});
+            }
             showVisualStageFeedback((res && res.ok) ? '✅ Eliminado.' : '⚠️ Eliminado local.', true);
         } catch (err) {
             showVisualStageFeedback('⚠️ Eliminado local.', true);
@@ -11531,6 +12029,9 @@
         }
         try {
             const isInEmbed = (window.parent && window.parent !== window) || (window.location.search || '').indexOf('embed=1') !== -1;
+            if (isInEmbed && window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
+                if (window.parent.creataShellSwitch('cotizacion')) return;
+            }
             window.location.href = isInEmbed ? './inventario.html?embed=1' : './inventario.html';
         } catch (e) {
             window.location.href = './inventario.html';
@@ -11540,6 +12041,9 @@
     window.goToCotizadorFromFotosLogo = function () {
         try {
             const isInEmbed = (window.parent && window.parent !== window) || (window.location.search || '').indexOf('embed=1') !== -1;
+            if (isInEmbed && window.parent && window.parent !== window && typeof window.parent.creataShellSwitch === 'function') {
+                if (window.parent.creataShellSwitch('cotizacion')) return;
+            }
             window.location.href = isInEmbed ? './inventario.html?embed=1' : './inventario.html';
         } catch (e) {
             window.location.href = './inventario.html';

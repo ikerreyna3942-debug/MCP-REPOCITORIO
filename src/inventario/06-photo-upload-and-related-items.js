@@ -885,10 +885,6 @@
         const badge = document.getElementById('uploadPhotoMatchedBadge');
         const dd = document.getElementById('uploadPhotoModelDropdown');
         const catSel = document.getElementById('uploadPhotoCategorySelect');
-        const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
-        if (appFotosLinkEl) {
-            appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
-        }
         if (it) {
             const cleanName = stripDimensionsFromProductText(it.n) || it.mo || it.s;
             const catFolder = resolvePhotoDestCategoryFolder(it);
@@ -1332,7 +1328,7 @@
 
     window.openUploadPhotoModal = function (prefillItem) {
         if (!canManageProductPhotos()) return;
-        stopUploadPhotoCamera();
+        if (typeof stopUploadPhotoCamera === 'function') stopUploadPhotoCamera();
         const resolvedItem = typeof prefillItem === 'string'
             ? (bySkuMap.get(cleanStr(prefillItem).toUpperCase()) || (cleanStr(prefillItem) ? { s: cleanStr(prefillItem).toUpperCase(), n: cleanStr(prefillItem).toUpperCase() } : null))
             : prefillItem;
@@ -1366,7 +1362,6 @@
             driveTrayEl.classList.add('hidden');
         }
 
-        const appFotosLinkEl = document.getElementById('uploadPhotoAppFotosLink');
         if (resolvedItem && resolvedItem.s) {
             const sku = String(resolvedItem.s).trim().toUpperCase();
             const nm = stripDimensionsFromProductText(resolvedItem.n) || resolvedItem.mo || sku;
@@ -1374,7 +1369,6 @@
             if (inp) inp.value = nm;
             if (hiddenSku) hiddenSku.value = sku;
             if (catSel && catFolder) catSel.value = catFolder.id;
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(sku));
             if (badge) {
                 badge.textContent = sku + ' · ' + nm + ' · ' + catFolder.name;
                 badge.classList.remove('hidden');
@@ -1384,7 +1378,6 @@
             if (inp) inp.value = '';
             if (hiddenSku) hiddenSku.value = '';
             if (catSel) catSel.value = 'AUTO';
-            if (appFotosLinkEl) appFotosLinkEl.setAttribute('href', buildFotosAppHref(''));
             if (badge) badge.classList.add('hidden');
             renderUploadPhotoProductInfoCard(null);
         }

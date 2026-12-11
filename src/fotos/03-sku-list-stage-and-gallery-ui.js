@@ -419,7 +419,6 @@
         const curReturnBtn = document.getElementById('curPhotoReturnBtn');
         const curUnlinkBtn = document.getElementById('curPhotoUnlinkBtn');
         const curArchiveBtn = document.getElementById('curPhotoArchiveBtn');
-        const curCopyBtn = document.getElementById('curPhotoCopyBtn');
         const curDeleteBtn = document.getElementById('curPhotoDeleteBtn');
         const curCanvas = document.getElementById('curPhotoCanvas');
         const quickNameEl = document.getElementById('skuQuickName');
@@ -456,7 +455,6 @@
             if (curReturnBtn) curReturnBtn.classList.add('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.add('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
-            if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
             renderNewPhotoStage();
@@ -679,7 +677,6 @@
             if (curReturnBtn) curReturnBtn.classList.remove('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.remove('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.remove('hidden');
-            if (curCopyBtn) curCopyBtn.classList.remove('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.remove('hidden');
             if (curCanvas) {
                 curCanvas.innerHTML =
@@ -694,7 +691,6 @@
             if (curReturnBtn) curReturnBtn.classList.add('hidden');
             if (curUnlinkBtn) curUnlinkBtn.classList.add('hidden');
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
-            if (curCopyBtn) curCopyBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) {
                 curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
@@ -1162,7 +1158,6 @@
                             '</div>' +
                             '<div class="card-quick-ops">' +
                                 '<button type="button" class="card-op-btn" title="Regresar a SUBIR PREN conservando nombre original" data-fotos-act="photo-op" data-op="return_to_inbox" data-source="ARCHIVED" data-fid="' + escapeHtml(af.id || '') + '">↩ Origen</button>' +
-                                '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="ARCHIVED" data-fid="' + escapeHtml(af.id || '') + '">📋 Copiar</button>' +
                             '</div>' +
                         '</div>' +
                     '</div>';
@@ -1194,7 +1189,7 @@
                 const cardKey = 'L::' + (item.sku || '') + '::' + item.id;
                 const primaryTitle = item.fileName || item.name || item.sku;
                 const isVisualItem = /^V(?:COV|FAB|WOD):/i.test(item.sku || '');
-                const hasSkuLink = Boolean(item.sku && !isVisualItem && !item.unlinkedInDrive);
+                const hasTargetLink = Boolean(item.sku && !item.unlinkedInDrive);
                 const displaySkuTag = isVisualItem ? (item.name || item.sku.replace(/^V(?:COV|FAB|WOD):/i, '')) : (item.sku || 'Libre en Drive');
                 const subText = [displaySkuTag, item.shortFolder].filter(Boolean).join(' · ');
                 const titleTooltip = item.fileName
@@ -1216,14 +1211,13 @@
                                 '<span>' + escapeHtml(subText) + '</span>' +
                                 '<span data-take-lbl="1" style="font-weight:800;color:' + (isSel ? '#CCA66B' : '#D0D9E4') + ';">' + (isSel ? '✓' : 'Tomar') + '</span>' +
                             '</div>' +
-                            (!isVisualItem && canDriveOps
+                            (canDriveOps
                                 ? ('<div class="card-quick-ops">' +
                                     '<button type="button" class="card-op-btn" title="Regresar al archivo origen (SUBIR PREN) conservando su nombre" data-fotos-act="photo-op" data-op="return_to_inbox" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">↩ Origen</button>' +
-                                    (hasSkuLink
-                                        ? ('<button type="button" class="card-op-btn" title="Quitar del producto sin borrar de Drive" data-fotos-act="photo-op" data-op="unlink_sku" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">🔗✕ Quitar</button>')
+                                    (hasTargetLink
+                                        ? ('<button type="button" class="card-op-btn" title="Quitar sin borrar de Drive" data-fotos-act="photo-op" data-op="unlink_sku" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">🔗✕ Quitar</button>')
                                         : '') +
                                     '<button type="button" class="card-op-btn" title="Mover a FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">📦 Archivar</button>' +
-                                    '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="LOADED" data-sku="' + escapeHtml(item.sku || '') + '" data-fid="' + escapeHtml(item.id || '') + '">📋 Copiar</button>' +
                                 '</div>')
                                 : '') +
                         '</div>' +
@@ -1284,7 +1278,6 @@
                             (canDriveOps
                                 ? ('<div class="card-quick-ops">' +
                                     '<button type="button" class="card-op-btn" title="Archivar en FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '" data-shortcut="' + escapeHtml(f.shortcutId || '') + '">📦 Archivar</button>' +
-                                    '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '">📋 Copiar</button>' +
                                 '</div>')
                                 : '') +
                         '</div>' +
@@ -1314,7 +1307,6 @@
                         (canDriveOps
                             ? ('<div class="card-quick-ops">' +
                                 '<button type="button" class="card-op-btn" title="Archivar en FOTOS ARCHIVADAS" data-fotos-act="photo-op" data-op="archive" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '" data-shortcut="' + escapeHtml(f.shortcutId || '') + '">📦 Archivar</button>' +
-                                '<button type="button" class="card-op-btn" title="Crear copia en SUBIR PREN" data-fotos-act="photo-op" data-op="copy" data-source="INBOX" data-fid="' + escapeHtml(f.id || '') + '">📋 Copiar</button>' +
                             '</div>')
                             : '') +
                     '</div>' +
@@ -1570,11 +1562,16 @@
     window.deleteLoadedPhotoBySku = async function (skuRaw, fileIdRaw, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         const sku = cleanStr(skuRaw).toUpperCase();
-        const prod = sku ? state.productBySku.get(sku) : null;
-        const saved = sku ? state.sessionSavedBySku.get(sku) : null;
+        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
+        const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
+        const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)
+            ? visualState.overridesMap[sku]
+            : null;
         const fid = cleanStr(fileIdRaw) ||
             (prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '') ||
-            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '');
+            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '') ||
+            (visOvCur ? extractDriveFileId(visOvCur.note || '') : '');
         const wasLocalOnly = isLocalTempPhotoId(fid) && !(prod && prod.inSheet1 && extractDriveFileId(saved && saved.previousUrl));
 
         if (!sku && !fid) return;
@@ -1597,11 +1594,32 @@
             writeFotosOfflineOutbox(cleanedQ);
         }
 
-        if (prod) {
+        if (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap) {
+            const prevOv = visualState.overridesMap[sku] || {};
+            const catTag = sku.indexOf('VFAB:') === 0
+                ? 'FABRIC_SWATCH'
+                : (sku.indexOf('VWOD:') === 0 ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+            const nextOv = Object.assign({}, prevOv, {
+                sku: sku,
+                status: prevOv.status === 'ELIMINADO' ? 'ELIMINADO' : 'VISIBLE',
+                name: cleanStr(prevOv.name || sku.slice(5)),
+                category: cleanStr(prevOv.category || catTag),
+                note: ''
+            });
+            visualState.overridesMap[sku] = nextOv;
+            if (typeof saveVisualOverridesToLocalStorage === 'function') saveVisualOverridesToLocalStorage();
+            if (typeof broadcastVisualOverrideUpdateToCotizador === 'function') {
+                broadcastVisualOverrideUpdateToCotizador(sku, nextOv, false);
+            }
+            if (visualState.workMode !== 'SKU') {
+                if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+                if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+            }
+        } else if (prod) {
             prod.photoUrl = '';
             prod.photoFileId = '';
         }
-        if (sku) {
+        if (sku && !isVisualKey) {
             state.sessionSavedBySku.delete(sku);
             state.sessionSavedLogs = state.sessionSavedLogs.filter((it) => it.sku !== sku);
             saveSavedOverridesNow();
@@ -1631,11 +1649,12 @@
         renderSessionHistoryLog();
         updateAssignButtonState();
         saveFotosUiCheckpointNow();
-        if (sku) {
+        if (sku && !isVisualKey) {
             notifySplitPeerOfPhotoUpdate(sku, '', '', '');
         }
         notifyFotosInboxChanged('delete_loaded');
-        showAssignFeedback('🗑 Foto borrada' + (sku ? (' de ' + escapeHtml(sku)) : '') + '.', true);
+        const label = isVisualKey ? cleanStr((visOvCur && visOvCur.name) || sku.slice(5)) : sku;
+        showGalleryActionFeedback('🗑 Foto borrada' + (label ? (' de ' + escapeHtml(label)) : '') + '.', true);
 
         if (wasLocalOnly) {
             unmarkSkuDeletedInQueue(sku, fid);
@@ -1653,6 +1672,8 @@
             if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
             if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
             unmarkSkuDeletedInQueue(sku, fid);
+        } else if (res && !res.ok) {
+            showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(res.error) || 'No se pudo eliminar la foto en Drive.'), false);
         }
     };
 
@@ -1692,16 +1713,41 @@
         }
     };
 
+    function showGalleryActionFeedback(msgHtml, isOk) {
+        const gBox = document.getElementById('galleryActionFeedbackBox');
+        if (gBox) {
+            if (!msgHtml) {
+                gBox.innerHTML = '';
+                gBox.className = 'assign-feedback-banner gallery-action-feedback hidden';
+            } else {
+                gBox.innerHTML = msgHtml;
+                gBox.className = 'assign-feedback-banner gallery-action-feedback ' + (isOk ? 'is-ok' : 'is-err');
+            }
+        }
+        if (typeof showAssignFeedback === 'function') {
+            showAssignFeedback(msgHtml, isOk);
+        }
+        if (typeof visualState !== 'undefined' && visualState && visualState.workMode !== 'SKU' && typeof showVisualStageFeedback === 'function') {
+            const plain = String(msgHtml || '').replace(/<[^>]+>/g, '');
+            showVisualStageFeedback(plain, isOk);
+        }
+    }
+
     window.runFotosLifecycleAction = async function (opts, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         const o = opts || {};
         const op = cleanStr(o.op).toLowerCase();
         const sku = cleanStr(o.sku).toUpperCase();
-        const prod = sku ? state.productBySku.get(sku) : null;
-        const saved = sku ? state.sessionSavedBySku.get(sku) : null;
+        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
+        const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
+        const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)
+            ? visualState.overridesMap[sku]
+            : null;
         const fid = cleanStr(o.fileId) ||
             (prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '') ||
-            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '');
+            (saved ? (saved.fileId || extractDriveFileId(saved.newUrl)) : '') ||
+            (visOvCur ? extractDriveFileId(visOvCur.note || '') : '');
         const source = cleanStr(o.source || (sku ? 'LOADED' : 'INBOX')).toUpperCase();
         const shortcutId = cleanStr(o.shortcutId);
 
@@ -1721,7 +1767,7 @@
                 renderInboxGallery();
                 renderSelectedProductStage();
                 updateAssignButtonState();
-                showAssignFeedback('🗑 Foto eliminada de FOTOS ARCHIVADAS.', true);
+                showGalleryActionFeedback('🗑 Foto eliminada de FOTOS ARCHIVADAS.', true);
                 const delArchRes = await callWebAppPost('fotos_photo_action', Object.assign({
                     op: 'delete',
                     driveFileId: fid,
@@ -1731,6 +1777,8 @@
                 if (delArchRes && delArchRes.ok) {
                     if (cleanStr(delArchRes.rev)) state.inboxRev = cleanStr(delArchRes.rev);
                     unmarkSkuDeletedInQueue('', fid);
+                } else if (delArchRes && !delArchRes.ok) {
+                    showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(delArchRes.error) || 'No se pudo eliminar de FOTOS ARCHIVADAS.'), false);
                 }
                 return;
             }
@@ -1739,12 +1787,37 @@
 
         if (!fid && !sku) return;
         if (fid && isLocalTempPhotoId(fid)) {
-            showAssignFeedback('⏳ Espera un segundo a que termine de sincronizarse la foto con Google Drive.', false);
+            showGalleryActionFeedback('⏳ Espera un segundo a que termine de sincronizarse la foto con Google Drive.', false);
             return;
         }
 
         const clearLocalSkuLinkOnly = () => {
             if (!sku) return;
+            if (isVisualKey) {
+                if (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) {
+                    const prevOv = visualState.overridesMap[sku] || {};
+                    const catTag = sku.indexOf('VFAB:') === 0
+                        ? 'FABRIC_SWATCH'
+                        : (sku.indexOf('VWOD:') === 0 ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+                    const nextOv = Object.assign({}, prevOv, {
+                        sku: sku,
+                        status: prevOv.status === 'ELIMINADO' ? 'ELIMINADO' : 'VISIBLE',
+                        name: cleanStr(prevOv.name || sku.slice(5)),
+                        category: cleanStr(prevOv.category || catTag),
+                        note: ''
+                    });
+                    visualState.overridesMap[sku] = nextOv;
+                    if (typeof saveVisualOverridesToLocalStorage === 'function') saveVisualOverridesToLocalStorage();
+                    if (typeof broadcastVisualOverrideUpdateToCotizador === 'function') {
+                        broadcastVisualOverrideUpdateToCotizador(sku, nextOv, false);
+                    }
+                    if (visualState.workMode !== 'SKU') {
+                        if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+                        if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+                    }
+                }
+                return;
+            }
             if (prod) {
                 prod.photoUrl = '';
                 prod.photoFileId = '';
@@ -1755,10 +1828,14 @@
             notifySplitPeerOfPhotoUpdate(sku, '', '', '');
         };
 
+        const displayTargetLabel = isVisualKey
+            ? cleanStr((visOvCur && visOvCur.name) || sku.slice(5))
+            : sku;
+
         // Optimistic UI feedback before server confirmation
         if (op === 'unlink_sku') {
             if (!sku) return;
-            const knownName = cleanStr((saved && saved.fileName) || (state.loadedFileNamesById && state.loadedFileNamesById[fid]) || sku);
+            const knownName = cleanStr((saved && saved.fileName) || (state.loadedFileNamesById && state.loadedFileNamesById[fid]) || displayTargetLabel);
             if (fid && !(state.loadedDriveFiles || []).some((x) => x && x.id === fid)) {
                 state.loadedDriveFiles = [{
                     id: fid,
@@ -1776,12 +1853,13 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('🔗✕ Foto quitada de <strong>' + escapeHtml(sku) + '</strong> (conservada en su carpeta de Drive).', true);
+            showGalleryActionFeedback('🔗✕ Foto quitada de <strong>' + escapeHtml(displayTargetLabel) + '</strong> (conservada en su carpeta de Drive).', true);
         } else if (op === 'archive') {
             const knownName = cleanStr(
                 (saved && saved.fileName) ||
                 (state.loadedFileNamesById && state.loadedFileNamesById[fid]) ||
                 ((state.inboxFiles.find((f) => f.id === fid) || {}).name) ||
+                displayTargetLabel ||
                 fid
             );
             clearLocalSkuLinkOnly();
@@ -1809,12 +1887,13 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('📦 Archivada en <strong>FOTOS ARCHIVADAS</strong> (' + escapeHtml(knownName) + ').', true);
+            showGalleryActionFeedback('📦 Archivada en <strong>FOTOS ARCHIVADAS</strong> (' + escapeHtml(knownName) + ').', true);
         } else if (op === 'return_to_inbox') {
             const knownName = cleanStr(
                 (saved && saved.fileName) ||
                 (state.loadedFileNamesById && state.loadedFileNamesById[fid]) ||
                 ((state.archivedFiles.find((f) => f.id === fid) || {}).name) ||
+                displayTargetLabel ||
                 fid
             );
             clearLocalSkuLinkOnly();
@@ -1831,9 +1910,9 @@
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
-            showAssignFeedback('↩ Regresando <strong>' + escapeHtml(knownName) + '</strong> a <strong>SUBIR PREN</strong>...', true);
+            showGalleryActionFeedback('↩ Regresando <strong>' + escapeHtml(knownName) + '</strong> a <strong>SUBIR PREN</strong>...', true);
         } else if (op === 'copy') {
-            showAssignFeedback('📋 Creando copia en <strong>SUBIR PREN</strong>...', true);
+            showGalleryActionFeedback('📋 Creando copia en <strong>SUBIR PREN</strong>...', true);
         }
 
         const res = await callWebAppPost('fotos_photo_action', Object.assign({
@@ -1850,9 +1929,12 @@
                 window.lockFotosPortal();
                 return;
             }
-            showAssignFeedback('❌ ' + escapeHtml(cleanStr(res && res.error) || 'No se pudo completar la acción en Google Drive.'), false);
+            showGalleryActionFeedback('❌ ' + escapeHtml(cleanStr(res && res.error) || 'No se pudo completar la acción en Google Drive.'), false);
             window.refreshInboxOnly(false, { forceRefresh: true, includeDriveInventory: true });
             loadSheetsCatalog({ silent: true });
+            if (typeof loadVisualOverridesFromServer === 'function') {
+                loadVisualOverridesFromServer(true);
+            }
             return;
         }
 
@@ -1876,18 +1958,25 @@
                     fromLoaded: false,
                     skuOrigin: ''
                 };
-                showAssignFeedback('📋 Copia lista en <strong>SUBIR PREN</strong>: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
+                showGalleryActionFeedback('📋 Copia lista en <strong>SUBIR PREN</strong>: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
             } else {
-                showAssignFeedback('✅ Regresada a <strong>SUBIR PREN</strong> con su nombre original: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
+                showGalleryActionFeedback('✅ Regresada a <strong>SUBIR PREN</strong> con su nombre original: <strong>' + escapeHtml(enriched.name) + '</strong>.', true);
             }
         } else if (op === 'archive' && res.file && res.file.id) {
             state.archivedFiles = [res.file].concat((state.archivedFiles || []).filter((x) => x && x.id !== res.file.id && x.id !== fid));
+            showGalleryActionFeedback('✅ Archivada en <strong>FOTOS ARCHIVADAS</strong>: <strong>' + escapeHtml(res.file.name || '') + '</strong>.', true);
+        } else if (op === 'unlink_sku') {
+            showGalleryActionFeedback('✅ Foto quitada de <strong>' + escapeHtml(displayTargetLabel) + '</strong>.', true);
         }
 
         invalidateLoadedPhotosCache();
         scheduleSaveFastCache();
         renderInboxGallery();
         renderSelectedProductStage();
+        if (typeof visualState !== 'undefined' && visualState && visualState.workMode !== 'SKU') {
+            if (typeof renderVisualTargetsList === 'function') renderVisualTargetsList();
+            if (typeof renderVisualTargetStage === 'function') renderVisualTargetStage();
+        }
         updateAssignButtonState();
         notifyFotosInboxChanged('photo_op_' + op);
     };
@@ -1900,9 +1989,6 @@
     };
     window.returnPhotoToInboxOrigin = function (sku, fileId, source, shortcutId, ev) {
         return window.runFotosLifecycleAction({ op: 'return_to_inbox', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
-    };
-    window.copyPhotoInDrive = function (sku, fileId, source, shortcutId, ev) {
-        return window.runFotosLifecycleAction({ op: 'copy', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
     };
 
     window.returnCurrentProductPhotoToInbox = function () {
@@ -1922,12 +2008,6 @@
         const prod = state.productBySku.get(state.selectedSku);
         const fid = prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '';
         window.runFotosLifecycleAction({ op: 'archive', sku: state.selectedSku, fileId: fid, source: 'LOADED' });
-    };
-    window.copyCurrentProductPhoto = function () {
-        if (!state.selectedSku) return;
-        const prod = state.productBySku.get(state.selectedSku);
-        const fid = prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '';
-        window.runFotosLifecycleAction({ op: 'copy', sku: state.selectedSku, fileId: fid, source: 'LOADED' });
     };
 
     window.deleteCurrentProductPhoto = function () {

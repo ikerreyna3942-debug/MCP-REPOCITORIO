@@ -11,20 +11,24 @@
     function buildUserProfile(emailRaw, userObj) {
         const em = normalizeEmail(emailRaw || (userObj && userObj.correo));
         if (!em || em.indexOf('@') === -1) return null;
+        const u = userObj || {};
+        const perms = (u && u.adminPermissions && typeof u.adminPermissions === 'object') ? u.adminPermissions : null;
         if (em === OWNER_EMAIL) {
+            const ownerMods = ['cotizacion', 'seguimiento'];
+            if (!(perms && perms.fotosApp === false)) ownerMods.push('fotos');
+            ownerMods.push('historial');
             return {
                 role: 'owner',
                 label: 'Dueño · Kevin',
                 displayName: (userObj && cleanStr(userObj.nombre)) || 'Kevin Reyna',
                 sheetTab: 'CUENTAS ADMINISTRATIVAS',
-                allowedModules: ['cotizacion', 'seguimiento', 'fotos', 'historial']
+                allowedModules: ownerMods
             };
         }
-        const u = userObj || {};
-        const perms = (u && u.adminPermissions && typeof u.adminPermissions === 'object') ? u.adminPermissions : null;
         const allowedModules = [];
         if (!perms || perms.cotizador !== false) allowedModules.push('cotizacion');
         if (!perms || perms.seguimiento !== false) allowedModules.push('seguimiento');
+        if (u.isAdmin === true && perms && perms.fotosApp === true) allowedModules.push('fotos');
         if (perms && perms.historial === true) allowedModules.push('historial');
         if (!allowedModules.length) allowedModules.push('cotizacion');
         const displayName = cleanStr(u.nombre) || em.split('@')[0];
@@ -128,7 +132,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-10.8';
+    const CREATA_APP_VERSION = 'shell-2026-12-11.1';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -215,18 +219,27 @@
     function syncRoleStorageKeys(profile, invSessionObj, tok) {
         try {
             localStorage.setItem(INV_SESSION_KEY, JSON.stringify(invSessionObj));
-            if (profile.role === 'owner') {
+            const allowed = Array.isArray(profile && profile.allowedModules) ? profile.allowedModules : [];
+            const canFotos = profile && (profile.role === 'owner' || allowed.indexOf('fotos') !== -1);
+            const canHist = profile && (profile.role === 'owner' || allowed.indexOf('historial') !== -1);
+            if (canFotos || canHist) {
                 const adminPayload = JSON.stringify({
                     correo: invSessionObj.correo,
                     nombre: invSessionObj.nombre,
-                    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+                    sheetTab: cleanStr(invSessionObj.sheetTab) || 'CUENTAS ADMINISTRATIVAS',
                     isAdmin: true,
                     adminPermissions: invSessionObj.adminPermissions || undefined,
                     authToken: tok,
                     verifiedAt: Date.now()
                 });
-                localStorage.setItem(FOTOS_SESSION_KEY, adminPayload);
-                localStorage.setItem(HIST_SESSION_KEY, adminPayload);
+                if (canFotos) {
+                    localStorage.setItem(FOTOS_SESSION_KEY, adminPayload);
+                    try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_private_fotos_manual_lock'); } catch (eLock) {}
+                } else {
+                    localStorage.removeItem(FOTOS_SESSION_KEY);
+                }
+                if (canHist) localStorage.setItem(HIST_SESSION_KEY, adminPayload);
+                else localStorage.removeItem(HIST_SESSION_KEY);
                 localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
             } else {
                 localStorage.removeItem('creata_private_kevin_panel_v1');
@@ -325,12 +338,13 @@
         } catch (e) {}
     }
 
-    function ensureModuleFrame(modId) {
+    function ensureModuleFrame(modId, initialUrl) {
         if (framesByModule[modId]) return framesByModule[modId];
         const mod = MODULES_BY_ID[modId];
         const workspace = document.getElementById('appWorkspace');
         if (!mod || !workspace) return null;
 
+        const customUrl = cleanStr(initialUrl);
         const iframe = document.createElement('iframe');
         iframe.className = 'module-frame hidden';
         iframe.setAttribute('data-frame-mod', modId);
@@ -339,7 +353,13 @@
         iframe.setAttribute('allowfullscreen', 'true');
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.addEventListener('load', () => hideEmbeddedInstallButtons(iframe));
-        iframe.src = withShellBust(mod.url);
+        if (customUrl && customUrl !== mod.url) {
+            iframe.setAttribute('data-cur-url', customUrl);
+            iframe.src = withShellBust(customUrl);
+        } else {
+            iframe.setAttribute('data-cur-url', mod.url);
+            iframe.src = withShellBust(mod.url);
+        }
         workspace.appendChild(iframe);
         framesByModule[modId] = iframe;
         return iframe;
@@ -349,7 +369,7 @@
         const allowed = getAllowedModulesForSession();
         if (allowed.indexOf(modId) === -1) {
             // Bloqueo estricto de módulo no autorizado
-            return;
+            return false;
         }
         activeModuleId = modId;
         const targetFrame = ensureModuleFrame(modId);
@@ -359,6 +379,7 @@
         });
         if (targetFrame) targetFrame.classList.remove('hidden');
         updateActiveTabClasses();
+        return true;
     }
 
     // Cambio de módulo desde un iframe hijo (misma pestaña, sin abrir ventanas nuevas)
@@ -366,14 +387,37 @@
         if (!activeSession) return false;
         const mod = MODULES_BY_ID[modId];
         if (!mod) return false;
-        if (url) {
-            const fr = ensureModuleFrame(modId);
-            if (fr && fr.getAttribute('data-cur-url') !== url) {
-                fr.setAttribute('data-cur-url', url);
-                fr.src = url;
+        const allowed = getAllowedModulesForSession();
+        if (allowed.indexOf(modId) === -1) return false;
+        const existed = Boolean(framesByModule[modId]);
+        const targetRaw = cleanStr(url) || mod.url;
+        const fr = ensureModuleFrame(modId, targetRaw);
+        if (!fr) return false;
+        if (existed) {
+            let needsReload = false;
+            try {
+                const targetParsed = new URL(targetRaw, window.location.href);
+                const curLoc = fr.contentWindow && fr.contentWindow.location;
+                const curPath = cleanStr(curLoc && curLoc.pathname);
+                if (!curPath || curPath === 'blank' || curPath !== targetParsed.pathname) {
+                    needsReload = true;
+                } else if (url) {
+                    const targetSku = targetParsed.searchParams.get('sku') || '';
+                    const curSku = new URLSearchParams((curLoc && curLoc.search) || '').get('sku') || '';
+                    if (targetSku && targetSku !== curSku) needsReload = true;
+                }
+            } catch (eLoc) {
+                if (fr.getAttribute('data-cur-url') !== targetRaw) needsReload = true;
+            }
+            if (needsReload) {
+                fr.setAttribute('data-cur-url', targetRaw);
+                fr.src = withShellBust(targetRaw);
             }
         }
-        switchModule(modId);
+        if (!switchModule(modId)) return false;
+        if (_shellBackNav && typeof _shellBackNav.syncDepthOnUserAction === 'function') {
+            _shellBackNav.syncDepthOnUserAction('shell_switch_' + modId, true);
+        }
         return true;
     };
 
@@ -903,8 +947,12 @@
                 },
                 {
                     id: 'embedded_subpage_return',
-                    isActive: () => Boolean(activeSession) && isEmbeddedFrameOnSubPage(getActiveFrameWindow()),
+                    isActive: () => Boolean(activeSession) && (activeModuleId !== 'cotizacion' || isEmbeddedFrameOnSubPage(getActiveFrameWindow())),
                     undo: () => {
+                        if (activeModuleId !== 'cotizacion' && getAllowedModulesForSession().indexOf('cotizacion') !== -1) {
+                            switchModule('cotizacion');
+                            return;
+                        }
                         const fr = framesByModule[activeModuleId];
                         if (fr) {
                             if (window.CreataBackNav && typeof window.CreataBackNav.replaceIframeUrl === 'function') {
@@ -1179,7 +1227,7 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            const APP4_RELEASE_TAG = '2026-12-10-v22';
+            const APP4_RELEASE_TAG = '2026-12-11-v23';
             const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
             try {
                 const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';

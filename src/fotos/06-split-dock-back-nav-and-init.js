@@ -266,6 +266,12 @@
         } else if (act === 'del-visual') {
             ev.stopPropagation();
             if (typeof window.deleteVisualTargetByKey === 'function') window.deleteVisualTargetByKey(el.getAttribute('data-visual-key') || '');
+        } else if (act === 'cover-add-sku') {
+            ev.stopPropagation();
+            if (typeof window.assignSkuToSelectedVisualCover === 'function') window.assignSkuToSelectedVisualCover(el.getAttribute('data-sku') || '');
+        } else if (act === 'cover-rem-sku') {
+            ev.stopPropagation();
+            if (typeof window.removeSkuFromSelectedVisualCover === 'function') window.removeSkuFromSelectedVisualCover(el.getAttribute('data-sku') || '');
         }
     }
 
