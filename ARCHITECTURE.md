@@ -180,7 +180,27 @@ node scripts/build-bundles.mjs && node scripts/build-bundles.mjs --check --verif
 | 10 | `10_Demand_Purchase_Suggestions` | `10-demand-and-purchase-suggestions.gs` | 695 | ~29 KB |
 | 11 | `11_Kevin_Archive_Sales` | `11-kevin-archive-and-sales-analysis.gs` | 1,889 | ~84 KB |
 
-### Procedimiento seguro de migración y limpieza de copias en Apps Script
+### Opción recomendada (automática en 1 comando con `clasp`)
+
+En lugar de copiar y pegar los 11 archivos a mano, usa `scripts/push-apps-script.mjs` desde tu PC (requiere Node.js instalado y activar una sola vez el interruptor **API de Google Apps Script** en `https://script.google.com/home/usersettings`):
+
+```bash
+# 1. Iniciar sesión con tu cuenta de Google en clasp (solo la primera vez)
+node scripts/push-apps-script.mjs --login
+
+# 2. Subir los 11 archivos modulares (conserva appsscript.json intacto y retira Código.gs + z_Parche_Fotos.gs.gs)
+node scripts/push-apps-script.mjs --script-id <TU_SCRIPT_ID>
+
+# Opcional (actualizaciones futuras de un solo módulo sin tocar los otros 10):
+node scripts/push-apps-script.mjs --script-id <TU_SCRIPT_ID> --only 07
+
+# Opcional (vista previa sin modificar Google Apps Script):
+node scripts/push-apps-script.mjs --script-id <TU_SCRIPT_ID> --dry-run
+```
+
+> El script valida sintaxis y carga V8 antes de subir, **NO publica automáticamente** (tú revisas en `script.google.com` y haces clic en **Implementar → Gestionar implementaciones → Editar → Nueva versión → Implementar**) y borra automáticamente su carpeta temporal al terminar.
+
+### Procedimiento manual (alternativa sin `clasp`)
 
 1. **Respaldo previo (opcional pero recomendado):** Antes de tocar el editor, confirma que la implementación actual funciona (en Apps Script el historial de versiones de implementaciones conserva siempre las versiones anteriores).
 2. **Renombrar `Código.gs` → `01_Config_Auth_Bootstrap`:** Reemplaza todo su contenido pegando únicamente `src/apps-script/01-config-auth-bootstrap-and-catalog-sync.gs`.

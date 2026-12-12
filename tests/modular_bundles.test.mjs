@@ -14,6 +14,14 @@ import {
   verifySyntax,
   sha256,
 } from '../scripts/build-bundles.mjs';
+import {
+  APPS_SCRIPT_DEPLOY_MAP,
+  isValidScriptId,
+  normalizeScriptIdInput,
+  resolveOnlySelectors,
+  validateAppsScriptSources,
+  stageClaspDirectory,
+} from '../scripts/push-apps-script.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -718,3 +726,102 @@ test('Apps Script V8 multi-file load safety: all 11 src/apps-script/*.gs files l
     );
   }
 });
+
+test('Apps Script clasp deployer (scripts/push-apps-script.mjs): maps 11 modules 1:1, preserves appsscript.json & .html, cleans legacy files, and supports --only & --dry-run', () => {
+  const appsBundle = BUNDLES.find((b) => b.id === 'apps-script');
+  assert.equal(APPS_SCRIPT_DEPLOY_MAP.length, 11);
+  assert.deepEqual(
+    APPS_SCRIPT_DEPLOY_MAP.map((m) => m.srcFile),
+    appsBundle.modules,
+    'APPS_SCRIPT_DEPLOY_MAP must mirror BUNDLES[apps-script].modules 1:1'
+  );
+  const remoteNames = new Set(APPS_SCRIPT_DEPLOY_MAP.map((m) => m.remoteName));
+  assert.equal(remoteNames.size, 11, 'All 11 remote Apps Script filenames must be unique');
+  for (const name of remoteNames) {
+    assert.ok(name.endsWith('.gs') && !name.endsWith('.gs.gs'), `Invalid remote name: ${name}`);
+  }
+
+  // Script ID normalization & strict injection-safe validation
+  const fakeId = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-';
+  assert.equal(
+    normalizeScriptIdInput(`https://script.google.com/home/projects/${fakeId}/edit`),
+    fakeId
+  );
+  assert.equal(
+    normalizeScriptIdInput(`https://script.google.com/u/1/home/projects/${fakeId}/edit`),
+    fakeId
+  );
+  assert.equal(isValidScriptId(fakeId), true);
+  assert.equal(isValidScriptId('short'), false);
+  assert.equal(isValidScriptId(`${fakeId}; rm -rf /`), false);
+
+  // --only selectors
+  const validated = validateAppsScriptSources(REPO_ROOT);
+  assert.equal(validated.length, 11);
+  const only7 = resolveOnlySelectors(['7'], validated);
+  assert.deepEqual(only7.map((m) => m.remoteName), ['07_Fotos_ProjectA_Manager.gs']);
+  const onlyMulti = resolveOnlySelectors(['4,8'], validated);
+  assert.deepEqual(
+    onlyMulti.map((m) => m.order),
+    ['04', '08']
+  );
+  assert.throws(() => resolveOnlySelectors(['99'], validated), /No module matched/);
+
+  // Staging tests in isolated tmpdir
+  const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'creata-clasp-stage-test-'));
+  try {
+    // 1) Missing appsscript.json MUST abort
+    assert.throws(
+      () => stageClaspDirectory(stageRoot, validated, { isPartial: false }),
+      /missing appsscript\.json/i
+    );
+
+    // 2) Full sync: preserves appsscript.json, .clasp.json, and .html; removes Código.js & z_Parche_Fotos.gs.js
+    const manifestBody = JSON.stringify({ timeZone: 'America/Cancun', runtimeVersion: 'V8' }, null, 2);
+    fs.writeFileSync(path.join(stageRoot, 'appsscript.json'), manifestBody, 'utf8');
+    fs.writeFileSync(path.join(stageRoot, '.clasp.json'), JSON.stringify({ scriptId: fakeId }), 'utf8');
+    fs.writeFileSync(path.join(stageRoot, 'Código.js'), '// old monolith\n', 'utf8');
+    fs.writeFileSync(path.join(stageRoot, 'z_Parche_Fotos.gs.js'), '// old patch\n', 'utf8');
+    fs.writeFileSync(path.join(stageRoot, 'Sidebar.html'), '<div>keep</div>\n', 'utf8');
+
+    const fullSummary = stageClaspDirectory(stageRoot, validated, { isPartial: false });
+    assert.deepEqual(fullSummary.removed, ['Código.js', 'z_Parche_Fotos.gs.js']);
+    assert.ok(fullSummary.preserved.includes('appsscript.json'));
+    assert.ok(fullSummary.preserved.includes('Sidebar.html'));
+    assert.equal(fullSummary.written.length, 11);
+    assert.equal(fs.readFileSync(path.join(stageRoot, 'appsscript.json'), 'utf8'), manifestBody);
+    assert.equal(fs.existsSync(path.join(stageRoot, 'Código.js')), false);
+    assert.equal(fs.existsSync(path.join(stageRoot, 'z_Parche_Fotos.gs.js')), false);
+    assert.equal(fs.existsSync(path.join(stageRoot, 'Sidebar.html')), true);
+    const claspCfg = JSON.parse(fs.readFileSync(path.join(stageRoot, '.clasp.json'), 'utf8'));
+    assert.deepEqual(claspCfg.scriptExtensions, ['.gs', '.js']);
+
+    // 3) Partial --only 07 mode: replaces ONLY module 07 (even if cloned as .js) without deleting other modules
+    fs.rmSync(path.join(stageRoot, '07_Fotos_ProjectA_Manager.gs'));
+    fs.writeFileSync(path.join(stageRoot, '07_Fotos_ProjectA_Manager.js'), '// stale remote 07\n', 'utf8');
+    const partialSummary = stageClaspDirectory(stageRoot, only7, { isPartial: true });
+    assert.deepEqual(partialSummary.removed, ['07_Fotos_ProjectA_Manager.js']);
+    assert.deepEqual(partialSummary.written, ['07_Fotos_ProjectA_Manager.gs']);
+    assert.equal(fs.existsSync(path.join(stageRoot, '07_Fotos_ProjectA_Manager.js')), false);
+    assert.equal(fs.existsSync(path.join(stageRoot, '07_Fotos_ProjectA_Manager.gs')), true);
+    assert.equal(fs.existsSync(path.join(stageRoot, '01_Config_Auth_Bootstrap.gs')), true);
+  } finally {
+    fs.rmSync(stageRoot, { recursive: true, force: true });
+  }
+
+  // CLI local --dry-run must exit 0 and list all 11 modules
+  const pushScript = path.join(REPO_ROOT, 'scripts', 'push-apps-script.mjs');
+  const dryStdout = execFileSync(process.execPath, [pushScript, '--dry-run'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  assert.match(dryStdout, /VALIDACIÓN OK: 11 módulos/);
+  assert.match(dryStdout, /01_Config_Auth_Bootstrap\.gs/);
+  assert.match(dryStdout, /11_Kevin_Archive_Sales\.gs/);
+
+  // .gitignore must exclude .clasp.json and .clasprc.json
+  const gitignore = fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8');
+  assert.match(gitignore, /^\.clasp\.json\s*$/m);
+  assert.match(gitignore, /^\.clasprc\.json\s*$/m);
+});
+
