@@ -5302,13 +5302,18 @@ select,
 .inv-fab-item.inv-has-update{box-shadow:inset 0 0 0 2px #d32f2f;}
 .inv-fab-item.inv-has-update::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#d32f2f;margin-left:6px;}
 
-/* Botón discreto arriba a la izquierda: Notificaciones */
-#invHeader .inv-logo-cell {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+/* Botón discreto arriba a la derecha (mirando el teléfono de frente): Notificaciones */
+#invHeader .inv-header-inner {
+  position: relative;
+}
+#invHeader .inv-header-inner:has(#headerNotificationsBtn:not(.hidden)) {
+  padding-top: 24px;
 }
 #invHeader #headerNotificationsBtn.inv-notif-top-btn {
+  position: absolute;
+  top: 4px;
+  right: 10px;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 4px;

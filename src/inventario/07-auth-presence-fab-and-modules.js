@@ -3918,22 +3918,52 @@
         return combined.slice(0, 50);
     }
 
+    // Solo novedades (no histórico): fotos y cotizaciones se muestran una vez y luego desaparecen
+    const INV_NOTIF_SEEN_KEY = 'creata_notif_seen_v2';
+    function readNotifSeen() {
+        try {
+            const o = JSON.parse(localStorage.getItem(INV_NOTIF_SEEN_KEY) || 'null');
+            if (o && typeof o === 'object') {
+                return { baselined: Boolean(o.baselined), photos: Array.isArray(o.photos) ? o.photos : [], quotes: Array.isArray(o.quotes) ? o.quotes : [] };
+            }
+        } catch (e) {}
+        return { baselined: false, photos: [], quotes: [] };
+    }
+    function writeNotifSeen(o) {
+        try { localStorage.setItem(INV_NOTIF_SEEN_KEY, JSON.stringify({ baselined: Boolean(o.baselined), photos: o.photos.slice(-300), quotes: o.quotes.slice(-300) })); } catch (e) {}
+    }
+    function notifPhotoKey(p) { return cleanStr(p && p.fileId) || (cleanStr(p && p.sku) + '|' + cleanStr(p && p.fecha)); }
+    function notifQuoteKey(q) { return cleanStr(q && q.quoteId) || cleanStr(q && q.folio) || cleanStr(q && q.orderCode); }
+    function markNotifListsSeen(allCurrentToo) {
+        const seen = readNotifSeen();
+        const c = computeInvNotificationsCounts();
+        const photos = allCurrentToo ? c.allPhotos : c.photosList;
+        const quotes = allCurrentToo ? c.allQuotes : c.quotesList;
+        photos.forEach(function (p) { const k = notifPhotoKey(p); if (k && seen.photos.indexOf(k) < 0) seen.photos.push(k); });
+        quotes.forEach(function (q) { const k = notifQuoteKey(q); if (k && seen.quotes.indexOf(k) < 0) seen.quotes.push(k); });
+        if (allCurrentToo) seen.baselined = true;
+        writeNotifSeen(seen);
+    }
+
     function computeInvNotificationsCounts() {
         const groups = getMergedNotifCatalogGroups();
-        const groupsWithReplies = groups.filter(g => g.repliesCount > 0);
+        const groupsWithReplies = groups.filter(g => g.unseenCount > 0);
         let unseenReplies = 0;
         groups.forEach(g => { unseenReplies += (Number(g.unseenCount) || 0); });
         if (_invNotifCatalogUnseenOverride !== null && Number.isFinite(_invNotifCatalogUnseenOverride)) {
             unseenReplies = Math.max(unseenReplies, _invNotifCatalogUnseenOverride);
         }
-        const quotesList = typeof filterAllowedGeneratedQuotesClient === 'function'
+        const allQuotes = typeof filterAllowedGeneratedQuotesClient === 'function'
             ? filterAllowedGeneratedQuotesClient(myRecentQuotesList)
             : (Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
-        const photosList = getMyUploadedPhotosForNotif();
-        const skusLog = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
-        const unseenSkus = skusLog.filter(x => x && !x.seen).length;
+        const allPhotos = getMyUploadedPhotosForNotif();
+        const seenStore = readNotifSeen();
+        const quotesList = seenStore.baselined ? allQuotes.filter(function (q) { return seenStore.quotes.indexOf(notifQuoteKey(q)) < 0; }) : [];
+        const photosList = seenStore.baselined ? allPhotos.filter(function (p) { return seenStore.photos.indexOf(notifPhotoKey(p)) < 0; }) : [];
+        const skusLog = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY).filter(x => x && !x.seen);
+        const unseenSkus = skusLog.length;
         const hasUpdate = (_invNotifUpdateState && _invNotifUpdateState.state === 'outdated') || Boolean(_invNotifUpdateState && _invNotifUpdateState.needsApkUpdate);
-        const attentionTotal = unseenReplies + unseenSkus + (hasUpdate ? 1 : 0);
+        const attentionTotal = unseenReplies + unseenSkus + photosList.length + quotesList.length + (hasUpdate ? 1 : 0);
 
         return {
             groups: groups,
@@ -3941,6 +3971,8 @@
             unseenReplies: unseenReplies,
             quotesList: quotesList,
             photosList: photosList,
+            allQuotes: allQuotes,
+            allPhotos: allPhotos,
             skusLog: skusLog,
             unseenSkus: unseenSkus,
             hasUpdate: hasUpdate,
@@ -4110,10 +4142,10 @@
 
         // 2. Respuestas de clientes (1 espacio por cliente)
         if (tab === 'all' || tab === 'replies') {
-            const listReplies = tab === 'replies' ? counts.groups : counts.groupsWithReplies.slice(0, 6);
+            const listReplies = counts.groupsWithReplies.slice(0, tab === 'replies' ? 30 : 6);
             let inner = '';
             if (!listReplies.length) {
-                inner = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin respuestas pendientes de catálogos interactivos.</span>' +
+                inner = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin respuestas nuevas.</span>' +
                     '<button type="button" class="inv-notif-pill" data-inv-act="notif-open-client-pdf" data-client-key="" style="border:1px solid #DFD4BF;cursor:pointer;">Seguimiento de pdf</button></div>';
             } else {
                 inner = listReplies.map(function (grp) {
@@ -4147,7 +4179,7 @@
             const skusSlice = tab === 'skus' ? counts.skusLog : counts.skusLog.slice(0, 6);
             let innerSkus = '';
             if (!skusSlice.length) {
-                innerSkus = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin nuevos SKUs detectados recientemente en las 5 tiendas o CEDIS.</span></div>';
+                innerSkus = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin SKUs nuevos en las 5 tiendas o CEDIS.</span></div>';
             } else {
                 innerSkus = skusSlice.map(function (row) {
                     return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
@@ -4162,7 +4194,7 @@
             }
             blocks.push(
                 '<div>' +
-                    '<div class="inv-notif-sec-title">Nuevos SKUs (5 tiendas y CEDIS)</div>' +
+                    '<div class="inv-notif-sec-title">SKUs nuevos (5 tiendas y CEDIS)</div>' +
                     '<div style="display:flex;flex-direction:column;gap:6px;">' + innerSkus + '</div>' +
                 '</div>'
             );
@@ -4173,7 +4205,7 @@
             const phSlice = tab === 'photos' ? counts.photosList : counts.photosList.slice(0, 6);
             let innerPh = '';
             if (!phSlice.length) {
-                innerPh = '<div class="inv-notif-item"><span style="color:#6F6860;">Aún no hay fotos subidas registradas en tu cuenta.</span></div>';
+                innerPh = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin fotos nuevas.</span></div>';
             } else {
                 innerPh = phSlice.map(function (p) {
                     const skuUp = cleanStr(p.sku).toUpperCase();
@@ -4198,7 +4230,7 @@
             }
             blocks.push(
                 '<div>' +
-                    '<div class="inv-notif-sec-title">Productos subidos (fotos)</div>' +
+                    '<div class="inv-notif-sec-title">Fotos nuevas</div>' +
                     '<div style="display:flex;flex-direction:column;gap:6px;">' + innerPh + '</div>' +
                 '</div>'
             );
@@ -4209,7 +4241,7 @@
             const qSlice = tab === 'quotes' ? counts.quotesList.slice(0, 30) : counts.quotesList.slice(0, 6);
             let innerQ = '';
             if (!qSlice.length) {
-                innerQ = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin cotizaciones recientes registradas en esta tienda.</span></div>';
+                innerQ = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin cotizaciones nuevas.</span></div>';
             } else {
                 innerQ = qSlice.map(function (q) {
                     const rawOrder = cleanStr(q.orderCode);
@@ -4229,7 +4261,7 @@
             }
             blocks.push(
                 '<div>' +
-                    '<div class="inv-notif-sec-title">Historial de tus cotizaciones</div>' +
+                    '<div class="inv-notif-sec-title">Cotizaciones nuevas</div>' +
                     '<div style="display:flex;flex-direction:column;gap:6px;">' + innerQ + '</div>' +
                 '</div>'
             );
@@ -4255,15 +4287,13 @@
 
     window.setInvNotificationsTab = function (tabName) {
         _invNotifActiveTab = cleanStr(tabName) || 'all';
-        if (_invNotifActiveTab === 'skus' || _invNotifActiveTab === 'all') {
-            window.markNewPhysicalSkusSeen();
-        }
         renderInvNotificationsModalBody();
     };
 
     window.refreshInvNotificationsAll = async function (forceManual) {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         _invNotifLoading = Boolean(forceManual);
+        let refreshedOk = false;
         const modal = document.getElementById('invNotificationsModal');
         if (modal && modal.classList.contains('open')) {
             renderInvNotificationsModalBody();
@@ -4288,6 +4318,7 @@
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
             const results = await Promise.all(tasks);
+            refreshedOk = true;
             const catRes = results[0];
             if (catRes && catRes.ok && Array.isArray(catRes.catalogs)) {
                 _invNotifCatalogRecords = catRes.catalogs;
@@ -4299,6 +4330,8 @@
             }
         } finally {
             _invNotifLoading = false;
+            // Primera carga exitosa: lo existente no es "nuevo"; solo lo que llegue después
+            try { if (refreshedOk && !readNotifSeen().baselined) markNotifListsSeen(true); } catch (eBase) {}
             refreshInvNotificationsBadgeUI();
             if (modal && modal.classList.contains('open')) {
                 renderInvNotificationsModalBody();
@@ -4317,13 +4350,19 @@
         if (!modal) return;
         modal.classList.add('open');
         notifyInvBackStatePush('inv_notifications_modal');
-        window.markNewPhysicalSkusSeen();
         renderInvNotificationsModalBody();
         window.refreshInvNotificationsAll(false);
     };
 
     window.closeInvNotificationsModal = function () {
         const modal = document.getElementById('invNotificationsModal');
+        const wasOpen = Boolean(modal && modal.classList.contains('open'));
         if (modal) modal.classList.remove('open');
+        // Lo que ya se vio desaparece: Notificaciones muestra solo novedades, no un histórico
+        if (wasOpen) {
+            try { window.markNewPhysicalSkusSeen(); } catch (eSk) {}
+            try { markNotifListsSeen(false); } catch (eSn) {}
+            try { refreshInvNotificationsBadgeUI(); } catch (eBd) {}
+        }
     };
 
