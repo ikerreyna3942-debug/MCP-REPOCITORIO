@@ -5554,6 +5554,7 @@
         return Object.assign({}, baseGrp, {
             items: matchedItems,
             displayTitle: singleTitle,
+            _isNarrowedSingle: matchedItems.length === 1,
             moduleCount: countDistinctModulesForGroup(baseGrp.typeKey, matchedItems),
             variationCount: countDistinctFabricsForGroup(baseGrp.typeKey, matchedItems),
             bedSizeCount: countDistinctBedSizesForGroup(baseGrp.typeKey, matchedItems),
@@ -6962,6 +6963,7 @@
             } else {
                 const it = grp.items[0];
                 const skuKey = String(it.s || '').toUpperCase();
+                const visualCoverUrl = (!grp._isNarrowedSingle) ? getGroupVisualCoverPhotoUrl(grp.key) : '';
                 row.setAttribute('data-card-sku', skuKey);
                 row.setAttribute('data-sku', String(it.s || ''));
                 row.onclick = function () {
@@ -6969,7 +6971,7 @@
                 };
                 row.innerHTML =
                     '<div class="inv-card-top-right">' + buildCardCartControlHtml(skuKey) + '</div>' +
-                    buildThumbHtml(it, { card: true, eager: i < eagerCount, boxRatio: 1 }) +
+                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : it, { card: true, eager: i < eagerCount, boxRatio: 1 }) +
                     '<div class="inv-card-body">' +
                         '<div class="inv-card-title" data-card-title="1">' + escapeHtml(grp.displayTitle || stripDimensionsFromProductText(it.n) || grp.title || it.s) + '</div>' +
                         buildCardPriceHtml(grp.items) +

@@ -429,3 +429,26 @@ test('Gestor de Fotos: permite buscar, asignar y quitar piezas en Portadas (COVE
   const visStage = elements.get('visualStageContentWrap');
   assert.equal(visStage.classList.contains('hidden'), true, 'Modo SKU debe ocultar #visualStageContentWrap');
 });
+
+test('Cotizador (inventario-app.js): tarjetas agrupadas con portada VCOV y 1 sola pieza en stock muestran foto de portada (sin romper vistas estrechadas o individuales)', () => {
+  const invSrc = fs.readFileSync(path.join(REPO_ROOT, 'inventario-app.js'), 'utf8');
+  assert.match(
+    invSrc,
+    /_isNarrowedSingle:\s*matchedItems\.length === 1/,
+    'buildFilteredGroupView debe marcar _isNarrowedSingle cuando filtra un grupo multi-pieza a 1 pieza'
+  );
+  const singleBranchIdx = invSrc.indexOf('const skuKey = String(it.s || \'\').toUpperCase();');
+  assert.ok(singleBranchIdx > 0, 'Debe existir la rama de tarjeta de 1 pieza');
+  const singleBranchSlice = invSrc.slice(singleBranchIdx, singleBranchIdx + 700);
+  assert.match(
+    singleBranchSlice,
+    /const visualCoverUrl = \(!grp\._isNarrowedSingle\) \? getGroupVisualCoverPhotoUrl\(grp\.key\) : '';/,
+    'La rama de 1 pieza debe consultar getGroupVisualCoverPhotoUrl(grp.key) cuando !grp._isNarrowedSingle'
+  );
+  assert.match(
+    singleBranchSlice,
+    /buildThumbHtml\(visualCoverUrl \? \{ f: visualCoverUrl \} : it,/,
+    'La tarjeta de 1 pieza debe renderizar visualCoverUrl cuando exista portada VCOV:'
+  );
+});
+
