@@ -14643,13 +14643,13 @@
         try {
             const o = JSON.parse(localStorage.getItem(INV_NOTIF_SEEN_KEY) || 'null');
             if (o && typeof o === 'object') {
-                return { baselined: Boolean(o.baselined), photos: Array.isArray(o.photos) ? o.photos : [], quotes: Array.isArray(o.quotes) ? o.quotes : [] };
+                return { baselined: Boolean(o.baselined), photos: Array.isArray(o.photos) ? o.photos : [], quotes: Array.isArray(o.quotes) ? o.quotes : [], readPhotos: Array.isArray(o.readPhotos) ? o.readPhotos : [], readQuotes: Array.isArray(o.readQuotes) ? o.readQuotes : [], readReplies: Array.isArray(o.readReplies) ? o.readReplies : [] };
             }
         } catch (e) {}
-        return { baselined: false, photos: [], quotes: [] };
+        return { baselined: false, photos: [], quotes: [], readPhotos: [], readQuotes: [], readReplies: [] };
     }
     function writeNotifSeen(o) {
-        try { localStorage.setItem(INV_NOTIF_SEEN_KEY, JSON.stringify({ baselined: Boolean(o.baselined), photos: o.photos.slice(-300), quotes: o.quotes.slice(-300) })); } catch (e) {}
+        try { localStorage.setItem(INV_NOTIF_SEEN_KEY, JSON.stringify({ baselined: Boolean(o.baselined), photos: o.photos.slice(-300), quotes: o.quotes.slice(-300), readPhotos: (o.readPhotos || []).slice(-300), readQuotes: (o.readQuotes || []).slice(-300), readReplies: (o.readReplies || []).slice(-300) })); } catch (e) {}
     }
     function notifPhotoKey(p) { return cleanStr(p && p.fileId) || (cleanStr(p && p.sku) + '|' + cleanStr(p && p.fecha)); }
     function notifQuoteKey(q) { return cleanStr(q && q.quoteId) || cleanStr(q && q.folio) || cleanStr(q && q.orderCode); }
@@ -14677,9 +14677,14 @@
             : (Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
         const allPhotos = getMyUploadedPhotosForNotif();
         const seenStore = readNotifSeen();
-        const quotesList = seenStore.baselined ? allQuotes.filter(function (q) { return seenStore.quotes.indexOf(notifQuoteKey(q)) < 0; }) : [];
-        const photosList = seenStore.baselined ? allPhotos.filter(function (p) { return seenStore.photos.indexOf(notifPhotoKey(p)) < 0; }) : [];
-        const skusLog = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY).filter(x => x && !x.seen);
+        // Las novedades no se borran: se quedan en la lista y solo se desmarcan al tocarlas (leídas)
+        const quotesAll = seenStore.baselined ? allQuotes.filter(function (q) { return seenStore.quotes.indexOf(notifQuoteKey(q)) < 0; }) : [];
+        const photosAll = seenStore.baselined ? allPhotos.filter(function (p) { return seenStore.photos.indexOf(notifPhotoKey(p)) < 0; }) : [];
+        const quotesList = quotesAll.filter(function (q) { return seenStore.readQuotes.indexOf(notifQuoteKey(q)) < 0; });
+        const photosList = photosAll.filter(function (p) { return seenStore.readPhotos.indexOf(notifPhotoKey(p)) < 0; });
+        const skusAll = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY).filter(x => x);
+        const skusLog = skusAll.filter(x => !x.seen);
+        const repliesAll = groups.filter(function (g) { return (Number(g.unseenCount) || 0) > 0 || (Number(g.repliesCount) || 0) > 0; });
         const unseenSkus = skusLog.length;
         const hasUpdate = (_invNotifUpdateState && _invNotifUpdateState.state === 'outdated') || Boolean(_invNotifUpdateState && _invNotifUpdateState.needsApkUpdate);
         const attentionTotal = unseenReplies + unseenSkus + photosList.length + quotesList.length + (hasUpdate ? 1 : 0);
@@ -14693,6 +14698,11 @@
             allQuotes: allQuotes,
             allPhotos: allPhotos,
             skusLog: skusLog,
+            skusAll: skusAll,
+            quotesAll: quotesAll,
+            photosAll: photosAll,
+            repliesAll: repliesAll,
+            readStore: seenStore,
             unseenSkus: unseenSkus,
             hasUpdate: hasUpdate,
             attentionTotal: attentionTotal
@@ -14818,6 +14828,33 @@
         }, 1800);
     }
 
+    // Marca visual: no leída = franja dorada; leída = tenue (sigue en la lista, no se borra)
+    function notifItemAttrs(key, unread) {
+        return ' data-notif-key="' + escapeHtml(key) + '"' + (unread
+            ? ' data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;"'
+            : ' style="opacity:.6;"');
+    }
+
+    window.markNotifItemRead = function (key) {
+        key = cleanStr(key);
+        if (!key) return;
+        const kind = key.charAt(0);
+        const id = key.slice(2);
+        if (kind === 's') {
+            const log = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
+            let ch = false;
+            log.forEach(function (r) { if (r && !r.seen && cleanStr(r.sku).toUpperCase() === id) { r.seen = true; ch = true; } });
+            if (ch) writeNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY, log, 80);
+        } else {
+            const st = readNotifSeen();
+            const arr = kind === 'p' ? st.readPhotos : (kind === 'q' ? st.readQuotes : st.readReplies);
+            if (arr.indexOf(id) < 0) { arr.push(id); writeNotifSeen(st); }
+        }
+        try { refreshInvNotificationsBadgeUI(); } catch (e) {}
+        const modal = document.getElementById('invNotificationsModal');
+        if (modal && modal.classList.contains('open')) renderInvNotificationsModalBody();
+    };
+
     function renderInvNotificationsModalBody() {
         const bodyEl = document.getElementById('invNotificationsBody');
         if (!bodyEl) return;
@@ -14860,7 +14897,7 @@
 
         // 2. Respuestas de clientes (1 espacio por cliente)
         if (tab === 'all' || tab === 'replies') {
-            const listReplies = counts.groupsWithReplies.slice(0, tab === 'replies' ? 30 : 6);
+            const listReplies = counts.repliesAll.slice(0, 30);
             let inner = '';
             if (listReplies.length) {
                 inner = listReplies.map(function (grp) {
@@ -14871,7 +14908,7 @@
                     if (grp.selectedItemsCount > 0) badges.push('<span class="inv-notif-pill">🛒 ' + grp.selectedItemsCount + '</span>');
                     if (grp.similarReqCount > 0) badges.push('<span class="inv-notif-pill is-warn">💬 ' + grp.similarReqCount + '</span>');
 
-                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-client-pdf" data-client-key="' + escapeHtml(grp.key) + '">' +
+                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('r:' + grp.key, grp.unseenCount > 0) + ' data-inv-act="notif-open-client-pdf" data-client-key="' + escapeHtml(grp.key) + '">' +
                         '<div style="min-width:0;flex:1;">' +
                             '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(grp.clientName) + '</div>' +
                             (grp.latestDoubt ? ('<div style="color:#5C492C;margin-top:2px;">“' + escapeHtml(grp.latestDoubt) + '”</div>') : '') +
@@ -14886,11 +14923,11 @@
 
         // 3. Nuevos SKUs (únicamente 5 tiendas y CEDIS, excluyendo LPPT)
         if (tab === 'all' || tab === 'skus') {
-            const skusSlice = tab === 'skus' ? counts.skusLog : counts.skusLog.slice(0, 6);
+            const skusSlice = counts.skusAll.slice(0, 30);
             let innerSkus = '';
             if (skusSlice.length) {
                 innerSkus = skusSlice.map(function (row) {
-                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
+                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('s:' + cleanStr(row.sku).toUpperCase(), !row.seen) + ' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
                         '<div style="min-width:0;flex:1;">' +
                             '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanStr(row.sku)) + ' · ' + escapeHtml(cleanStr(row.name)) + '</div>' +
                             '<div style="color:#146342;font-weight:700;margin-top:2px;">' + escapeHtml(cleanStr(row.breakdownText) || ('Existencia física: ' + (row.total || 0))) + '</div>' +
@@ -14905,14 +14942,14 @@
 
         // 4. Productos subidos (fotos)
         if (tab === 'all' || tab === 'photos') {
-            const phSlice = tab === 'photos' ? counts.photosList : counts.photosList.slice(0, 6);
+            const phSlice = counts.photosAll.slice(0, 30);
             let innerPh = '';
             if (phSlice.length) {
                 innerPh = phSlice.map(function (p) {
                     const skuUp = cleanStr(p.sku).toUpperCase();
                     const liveIt = skuUp ? bySkuMap.get(skuUp) : null;
                     const thumbHtml = liveIt ? buildThumbHtml(liveIt, { compact: true }) : '';
-                    return '<div class="inv-notif-item' + (skuUp ? ' is-clickable' : '') + '"' +
+                    return '<div class="inv-notif-item' + (skuUp ? ' is-clickable' : '') + '"' + notifItemAttrs('p:' + notifPhotoKey(p), counts.readStore.readPhotos.indexOf(notifPhotoKey(p)) < 0) +
                         (skuUp ? (' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(skuUp) + '"') : '') + '>' +
                         '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
                             thumbHtml +
@@ -14934,7 +14971,7 @@
 
         // 5. Historial de sus cotizaciones
         if (tab === 'all' || tab === 'quotes') {
-            const qSlice = tab === 'quotes' ? counts.quotesList.slice(0, 30) : counts.quotesList.slice(0, 6);
+            const qSlice = counts.quotesAll.slice(0, 30);
             let innerQ = '';
             if (qSlice.length) {
                 innerQ = qSlice.map(function (q) {
@@ -14942,7 +14979,7 @@
                     const folioOfficial = cleanStr(q.folio) || ((rawOrder && !/^[A-Z]+-\d+$/i.test(rawOrder)) ? rawOrder : '');
                     const qidVal = cleanStr(q.quoteId);
                     const cleanFolio = folioOfficial || (qidVal ? ('ID-' + qidVal) : 'COTIZACIÓN');
-                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-quotes-modal">' +
+                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('q:' + notifQuoteKey(q), counts.readStore.readQuotes.indexOf(notifQuoteKey(q)) < 0) + ' data-inv-act="notif-open-quotes-modal">' +
                         '<div style="min-width:0;flex:1;">' +
                             '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanFolio) + ' · ' + escapeHtml(cleanStr(q.clientName) || 'Prospecto') + '</div>' +
                             '<div style="color:#6F6860;margin-top:2px;">' +
@@ -15048,10 +15085,8 @@
         const modal = document.getElementById('invNotificationsModal');
         const wasOpen = Boolean(modal && modal.classList.contains('open'));
         if (modal) modal.classList.remove('open');
-        // Lo que ya se vio desaparece: Notificaciones muestra solo novedades, no un histórico
+        // Las notificaciones no se borran al cerrar: solo se desmarcan al tocarlas (leídas)
         if (wasOpen) {
-            try { window.markNewPhysicalSkusSeen(); } catch (eSk) {}
-            try { markNotifListsSeen(false); } catch (eSn) {}
             try { refreshInvNotificationsBadgeUI(); } catch (eBd) {}
         }
     };
@@ -22575,6 +22610,8 @@
                 const el = ev.target.closest('[data-inv-act]');
                 if (!el) return;
                 const act = el.getAttribute('data-inv-act');
+                const notifKey = el.getAttribute('data-notif-key');
+                if (notifKey && typeof window.markNotifItemRead === 'function') window.markNotifItemRead(notifKey);
                 if (act === 'upload-model-opt') {
                     if (typeof window.selectUploadPhotoModelOption === 'function') window.selectUploadPhotoModelOption(el.getAttribute('data-sku') || '');
                 } else if (act === 'subir-pren-pick') {

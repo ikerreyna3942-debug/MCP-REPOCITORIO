@@ -580,6 +580,8 @@
                 const el = ev.target.closest('[data-inv-act]');
                 if (!el) return;
                 const act = el.getAttribute('data-inv-act');
+                const notifKey = el.getAttribute('data-notif-key');
+                if (notifKey && typeof window.markNotifItemRead === 'function') window.markNotifItemRead(notifKey);
                 if (act === 'upload-model-opt') {
                     if (typeof window.selectUploadPhotoModelOption === 'function') window.selectUploadPhotoModelOption(el.getAttribute('data-sku') || '');
                 } else if (act === 'subir-pren-pick') {
