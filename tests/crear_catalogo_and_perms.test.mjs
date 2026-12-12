@@ -832,9 +832,9 @@ test('PDF Audit Fixes, FAB "Seguimiento de pdf", Interactive Client 0-Default & 
   assert.ok(logoCellMatch, '.inv-logo-cell must exist at top-left');
   assert.match(logoCellMatch[0], /id="headerNotificationsBtn"[^>]*onclick="openInvNotificationsModal\(\)"[\s\S]*?Notificaciones/, 'Discrete top-left Notificaciones button must sit in .inv-logo-cell');
   assert.match(invHtml, /id="invNotificationsModal"/, '#invNotificationsModal must exist in inventario.html');
-  for (const tab of ['all', 'replies', 'quotes', 'photos', 'skus', 'updates']) {
-    assert.match(invHtml, new RegExp('data-notif-tab="' + tab + '"'), 'Notifications modal must expose tab ' + tab);
-  }
+  // Notificaciones: un solo flujo de novedades, sin pestañas ni secciones
+  assert.doesNotMatch(invHtml, /data-notif-tab=/, 'Notifications modal must NOT have tabs/sections');
+  assert.match(invHtml, /id="invNotificationsBody"/);
 
   // 3) Interactive client catalog: quantity always defaults to 0, never exceeds real inventory (getMaxStockForSku), and keeps separate "🛒 Mis seleccionados" button
   assert.match(cliHtml, /id="ccTopSavedBtn"/, 'Client catalog must provide separate button for previously selected client products');

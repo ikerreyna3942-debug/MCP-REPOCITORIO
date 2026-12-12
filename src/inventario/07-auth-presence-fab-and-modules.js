@@ -4111,17 +4111,16 @@
 
         refreshInvNotificationsBadgeUI();
         const counts = computeInvNotificationsCounts();
-        const tab = _invNotifActiveTab || 'all';
+        const tab = 'all';
         const blocks = [];
 
         // 1. Actualización de la aplicación
         if (tab === 'all' || tab === 'updates') {
             const up = _invNotifUpdateState || {};
             const isOutdated = up.state === 'outdated' || up.needsApkUpdate;
-            if (tab === 'updates' || isOutdated) {
+            if (isOutdated) {
                 blocks.push(
                     '<div>' +
-                        '<div class="inv-notif-sec-title">Actualización del sistema</div>' +
                         '<div class="inv-notif-item">' +
                             '<div style="min-width:0;flex:1;">' +
                                 '<div style="font-weight:800;color:#1A1816;">' +
@@ -4144,10 +4143,7 @@
         if (tab === 'all' || tab === 'replies') {
             const listReplies = counts.groupsWithReplies.slice(0, tab === 'replies' ? 30 : 6);
             let inner = '';
-            if (!listReplies.length) {
-                inner = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin respuestas nuevas.</span>' +
-                    '<button type="button" class="inv-notif-pill" data-inv-act="notif-open-client-pdf" data-client-key="" style="border:1px solid #DFD4BF;cursor:pointer;">Seguimiento de pdf</button></div>';
-            } else {
+            if (listReplies.length) {
                 inner = listReplies.map(function (grp) {
                     const badges = [];
                     if (grp.unseenCount > 0) badges.push('<span class="inv-notif-pill is-alert">' + grp.unseenCount + ' nueva' + (grp.unseenCount === 1 ? '' : 's') + '</span>');
@@ -4166,21 +4162,14 @@
                     '</div>';
                 }).join('');
             }
-            blocks.push(
-                '<div>' +
-                    '<div class="inv-notif-sec-title">Respuestas del cliente</div>' +
-                    '<div style="display:flex;flex-direction:column;gap:6px;">' + inner + '</div>' +
-                '</div>'
-            );
+            if (inner) blocks.push(inner);
         }
 
         // 3. Nuevos SKUs (únicamente 5 tiendas y CEDIS, excluyendo LPPT)
         if (tab === 'all' || tab === 'skus') {
             const skusSlice = tab === 'skus' ? counts.skusLog : counts.skusLog.slice(0, 6);
             let innerSkus = '';
-            if (!skusSlice.length) {
-                innerSkus = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin SKUs nuevos en las 5 tiendas o CEDIS.</span></div>';
-            } else {
+            if (skusSlice.length) {
                 innerSkus = skusSlice.map(function (row) {
                     return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
                         '<div style="min-width:0;flex:1;">' +
@@ -4192,21 +4181,14 @@
                     '</div>';
                 }).join('');
             }
-            blocks.push(
-                '<div>' +
-                    '<div class="inv-notif-sec-title">SKUs nuevos (5 tiendas y CEDIS)</div>' +
-                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerSkus + '</div>' +
-                '</div>'
-            );
+            if (innerSkus) blocks.push(innerSkus);
         }
 
         // 4. Productos subidos (fotos)
         if (tab === 'all' || tab === 'photos') {
             const phSlice = tab === 'photos' ? counts.photosList : counts.photosList.slice(0, 6);
             let innerPh = '';
-            if (!phSlice.length) {
-                innerPh = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin fotos nuevas.</span></div>';
-            } else {
+            if (phSlice.length) {
                 innerPh = phSlice.map(function (p) {
                     const skuUp = cleanStr(p.sku).toUpperCase();
                     const liveIt = skuUp ? bySkuMap.get(skuUp) : null;
@@ -4228,21 +4210,14 @@
                     '</div>';
                 }).join('');
             }
-            blocks.push(
-                '<div>' +
-                    '<div class="inv-notif-sec-title">Fotos nuevas</div>' +
-                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerPh + '</div>' +
-                '</div>'
-            );
+            if (innerPh) blocks.push(innerPh);
         }
 
         // 5. Historial de sus cotizaciones
         if (tab === 'all' || tab === 'quotes') {
             const qSlice = tab === 'quotes' ? counts.quotesList.slice(0, 30) : counts.quotesList.slice(0, 6);
             let innerQ = '';
-            if (!qSlice.length) {
-                innerQ = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin cotizaciones nuevas.</span></div>';
-            } else {
+            if (qSlice.length) {
                 innerQ = qSlice.map(function (q) {
                     const rawOrder = cleanStr(q.orderCode);
                     const folioOfficial = cleanStr(q.folio) || ((rawOrder && !/^[A-Z]+-\d+$/i.test(rawOrder)) ? rawOrder : '');
@@ -4259,15 +4234,11 @@
                     '</div>';
                 }).join('');
             }
-            blocks.push(
-                '<div>' +
-                    '<div class="inv-notif-sec-title">Cotizaciones nuevas</div>' +
-                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerQ + '</div>' +
-                '</div>'
-            );
+            if (innerQ) blocks.push(innerQ);
         }
 
-        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;">Actualizando notificaciones…</div>' : '') + blocks.join('');
+        const feed = blocks.length ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + blocks.join('') + '</div>') : '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>';
+        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;">Actualizando notificaciones…</div>' : '') + feed;
     }
 
     window.markNewPhysicalSkusSeen = function () {
