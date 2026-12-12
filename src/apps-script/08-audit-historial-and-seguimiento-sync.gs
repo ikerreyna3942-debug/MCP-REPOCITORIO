@@ -6,6 +6,9 @@ function analizarCausaFalloCodigo_(errOrMsg, modulo, evento) {
   const raw = String((errOrMsg && (errOrMsg.stack || errOrMsg.message)) || errOrMsg || '').trim();
   const up = raw.toUpperCase();
 
+  if (/HTTP\s*(?:524|522|520|502|503|504)|ERROR CODE:\s*52[024]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
+    return 'Caída o tiempo de espera agotado (HTTP 524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
+  }
   if (/TOKEN|JWT|401|UNAUTHORIZED|CLAVESERVICIO|SESION|LOGIN\.ASPX/.test(up)) {
     return 'Token JWT o cookie de sesión ERP S Mueblería expirada en .erp_session_cache.json; se activa respaldo de renovación o cola en plantilla!K5.';
   }

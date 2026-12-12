@@ -1529,7 +1529,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para crear o editar cotizaciones.' });
       }
       return jsonResponse_(handleInvSubmitQuote_(body));
     }
@@ -1541,7 +1541,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para consultar cotizaciones.' });
       }
       return jsonResponse_(handleInvMyQuotes_(body));
     }
@@ -1553,7 +1553,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para descargar PDFs de cotización.' });
       }
       return jsonResponse_(handleInvDownloadErpQuotePdf_(body));
     }
@@ -1565,7 +1565,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para buscar clientes.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para buscar clientes.' });
       }
       return jsonResponse_(handleInvSearchErpClients_(body));
     }
@@ -1577,7 +1577,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para registrar clientes.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para registrar clientes.' });
       }
       return jsonResponse_(handleInvCreateErpClient_(body));
     }
@@ -6273,6 +6273,11 @@ function callSmuebleriaWcf_(method, innerXml) {
       continue;
     }
     if (code !== 200) {
+      if (code === 524 || code === 522 || code === 520 || code === 502 || code === 503 || code === 504) {
+        throw new Error(
+          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 200)
+        );
+      }
       throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 300));
     }
     return respText;
@@ -7154,6 +7159,17 @@ function handleInvSubmitQuote_(body) {
       };
     } catch (wcfErr) {
       if (items.length > 15 || editingQuoteIdNum > 0) {
+        const failWcfMsg = String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo');
+        const isWcfOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out/i.test(failWcfMsg);
+        try {
+          sh.getRange('K5:K6').setValues([
+            ['SOLO REVISIÓN (NO ENVIAR AL ERP)'],
+            ['⚠️ ERROR CONEXIÓN S MUEBLERÍA (' + ahoraStr + '): ' + failWcfMsg.slice(0, 120)]
+          ]);
+          // Conservar intacta plantilla!K8 ([BLOQUEADO-5])
+          sh.getRange('K9').setValue(ahoraStr);
+          SpreadsheetApp.flush();
+        } catch (ePlErr) {}
         registrarEventoHistorial_(ss, {
           clasificacion: 'FALLO DE CÓDIGO',
           modulo: 'AppsScript WCF · InsertarCotizacion',
@@ -7162,14 +7178,17 @@ function handleInvSubmitQuote_(body) {
           usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
           sucursal: erpStore,
           referencia: (editingFolioClean || estimatedFolio) + ' (' + items.length + ' partidas)',
-          detalle: String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo'),
-          analisis: editingQuoteIdNum > 0
-            ? 'La edición de cotizaciones existentes se envía en vivo a S Mueblería sin generar un folio duplicado en cola.'
-            : 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.'
+          detalle: failWcfMsg,
+          analisis: isWcfOutage
+            ? analizarCausaFalloCodigo_(wcfErr, 'AppsScript WCF · InsertarCotizacion', 'inv_submit_quote')
+            : (editingQuoteIdNum > 0
+              ? 'La edición de cotizaciones existentes se envía en vivo a S Mueblería sin generar un folio duplicado en cola.'
+              : 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.')
         });
         return {
           ok: false,
-          error: 'No fue posible conectar en vivo con S Mueblería para ' + (editingQuoteIdNum > 0 ? 'actualizar la cotización' : ('registrar las ' + items.length + ' partidas')) + ' (' + String((wcfErr && wcfErr.message) || wcfErr).slice(0, 140) + '). Intenta nuevamente en unos segundos.'
+          erpUnavailable: isWcfOutage,
+          error: 'No fue posible conectar en vivo con S Mueblería para ' + (editingQuoteIdNum > 0 ? 'actualizar la cotización' : ('registrar las ' + items.length + ' partidas')) + ' (' + failWcfMsg.slice(0, 180) + '). Intenta nuevamente en unos segundos.'
         };
       }
       // Respaldo automático: si el token caché en Drive expiró (<=15 partidas), encolar en plantilla!K5 para que servicio_en_vivo.py la suba e hidrate sesión
@@ -11059,6 +11078,26 @@ function handleInvCreateErpClient_(body) {
       };
     }
 
+    const isExternalWcfOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out|address unavailable|dns error/i.test(clientWarn);
+    if (isExternalWcfOutage) {
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'FALLO DE CÓDIGO',
+        modulo: 'AppsScript WCF · InsertarCliente',
+        evento: 'SERVIDOR S MUEBLERÍA SIN RESPUESTA AL DAR DE ALTA CLIENTE',
+        estado: '⚠️ ERROR CONEXIÓN',
+        usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
+        sucursal: verifiedUser.erpStore || verifiedUser.sheetTab || '',
+        referencia: fullName,
+        detalle: clientWarn.slice(0, 260),
+        analisis: analizarCausaFalloCodigo_(clientWarn, 'AppsScript WCF · InsertarCliente', 'inv_create_erp_client')
+      });
+      return {
+        ok: false,
+        erpUnavailable: true,
+        error: 'El servidor externo S Mueblería no respondió a tiempo al registrar el cliente (' + clientWarn.slice(0, 160) + '). Intenta nuevamente en unos momentos.'
+      };
+    }
+
     // Respaldo inmediato: si S Mueblería rechaza InsertarCliente (ej. correo duplicado o restricción de sucursal),
     // registrar como Lead con todos sus datos (Nombre, Paterno, Materno, Teléfono, Correo) para no frenar la cotización.
     const innerLead =
@@ -11080,10 +11119,18 @@ function handleInvCreateErpClient_(body) {
       '<Nextel></Nextel>' +
       '<Extension></Extension>' +
       '<IdTipoCliente>1</IdTipoCliente>';
-    const xmlLeadResp = callSmuebleriaWcf_('InsertarLead', innerLead);
-    const mLead = xmlLeadResp.match(/<[^>]*InsertarLeadResult>(-?\d+)</);
+    let xmlLeadResp = '';
+    let leadErrMsg = '';
+    try {
+      xmlLeadResp = callSmuebleriaWcf_('InsertarLead', innerLead);
+    } catch (eInsLead) {
+      leadErrMsg = String((eInsLead && eInsLead.message) || eInsLead || '');
+    }
+    const mLead = xmlLeadResp ? xmlLeadResp.match(/<[^>]*InsertarLeadResult>(-?\d+)</) : null;
     const idLeadNew = mLead ? parseInt(mLead[1], 10) : 0;
     if (!idLeadNew || idLeadNew <= 0) {
+      const failDetail = leadErrMsg || clientWarn || xmlLeadResp.slice(0, 220);
+      const isLeadOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out/i.test(failDetail);
       registrarEventoHistorial_(ss, {
         clasificacion: 'FALLO DE CÓDIGO',
         modulo: 'AppsScript WCF · InsertarCliente / InsertarLead',
@@ -11092,12 +11139,13 @@ function handleInvCreateErpClient_(body) {
         usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
         sucursal: verifiedUser.erpStore || verifiedUser.sheetTab || '',
         referencia: fullName,
-        detalle: clientWarn || xmlLeadResp.slice(0, 220),
-        analisis: analizarCausaFalloCodigo_(clientWarn || xmlLeadResp, 'AppsScript WCF · InsertarLead', 'inv_create_erp_client')
+        detalle: failDetail.slice(0, 260),
+        analisis: analizarCausaFalloCodigo_(failDetail, 'AppsScript WCF · InsertarLead', 'inv_create_erp_client')
       });
       return {
         ok: false,
-        error: 'No se pudo dar de alta al cliente en S Mueblería (' + (clientWarn || xmlLeadResp.slice(0, 180)) + ').'
+        erpUnavailable: isLeadOutage,
+        error: 'No se pudo dar de alta al cliente en S Mueblería (' + failDetail.slice(0, 180) + ').'
       };
     }
 
@@ -14495,6 +14543,9 @@ function analizarCausaFalloCodigo_(errOrMsg, modulo, evento) {
   const raw = String((errOrMsg && (errOrMsg.stack || errOrMsg.message)) || errOrMsg || '').trim();
   const up = raw.toUpperCase();
 
+  if (/HTTP\s*(?:524|522|520|502|503|504)|ERROR CODE:\s*52[024]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
+    return 'Caída o tiempo de espera agotado (HTTP 524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
+  }
   if (/TOKEN|JWT|401|UNAUTHORIZED|CLAVESERVICIO|SESION|LOGIN\.ASPX/.test(up)) {
     return 'Token JWT o cookie de sesión ERP S Mueblería expirada en .erp_session_cache.json; se activa respaldo de renovación o cola en plantilla!K5.';
   }

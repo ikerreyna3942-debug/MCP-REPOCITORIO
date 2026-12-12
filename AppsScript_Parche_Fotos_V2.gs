@@ -451,7 +451,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para crear o editar cotizaciones.' });
       }
       return jsonResponse_(handleInvSubmitQuote_(body));
     }
@@ -463,7 +463,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para consultar cotizaciones.' });
       }
       return jsonResponse_(handleInvMyQuotes_(body));
     }
@@ -475,7 +475,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para continuar.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para descargar PDFs de cotización.' });
       }
       return jsonResponse_(handleInvDownloadErpQuotePdf_(body));
     }
@@ -487,7 +487,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para buscar clientes.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para buscar clientes.' });
       }
       return jsonResponse_(handleInvSearchErpClients_(body));
     }
@@ -499,7 +499,7 @@ function doPost(e) {
         if (!tokInfo || !tokInfo.email) {
           return jsonResponse_({ ok: false, authRequired: true, error: 'Tu sesión expiró. Confirma tu contraseña para registrar clientes.' });
         }
-        return jsonResponse_({ ok: false });
+        return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para registrar clientes.' });
       }
       return jsonResponse_(handleInvCreateErpClient_(body));
     }

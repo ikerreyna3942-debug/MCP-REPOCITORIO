@@ -365,7 +365,7 @@
                 ? (cleanStr(quoteDraftMeta.erpAdvisorId) || cleanStr(sess.erpAdvisorId))
                 : cleanStr(sess.erpAdvisorId);
 
-            const res = await callInvWebAppPost('inv_create_erp_client', {
+            const createClientPayload = {
                 authToken: sess.authToken || '',
                 sheetTab: sess.sheetTab || '',
                 advisorEmail: sess.correo || '',
@@ -384,16 +384,30 @@
                 cp: cp,
                 ciudad: ciudad,
                 estado: estado
-            }, 30000);
+            };
+            let res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 30000);
+            if (res && !res.ok && res.retryable === true) {
+                showNewErpClientMsg('Servidor ocupado · Reintentando guardar cliente...', 'warn');
+                await new Promise(r => setTimeout(r, 2500));
+                res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 30000);
+            }
 
-            if (res && res.authRequired) {
-                showNewErpClientMsg('Confirma tu contraseña para registrar clientes.', 'warn');
-                promptSessionReauth(res.error || 'Confirma tu contraseña para continuar.', null);
+            const isSilentAuthReject = Boolean(res && !res.ok && !res.unavailable && !res.needsRedeploy && !res.forbidden && !cleanStr(res.error));
+            if ((res && res.authRequired) || isSilentAuthReject) {
+                const msgAuth = (res && res.error) || 'Confirma tu contraseña para registrar clientes.';
+                showNewErpClientMsg(msgAuth, 'warn');
+                promptSessionReauth(msgAuth, null);
                 return;
             }
 
             if (!res || res.needsRedeploy || res.unavailable) {
-                showNewErpClientMsg('Registro de clientes no disponible en este momento.', 'warn');
+                const rawCliErr = cleanStr(res && res.error);
+                const cliTimeoutMsg = (res && res.needsRedeploy)
+                    ? 'Actualiza la implementación de Apps Script para habilitar el registro de clientes.'
+                    : (/abort|timeout|timed?\s*out/i.test(rawCliErr)
+                        ? 'S Mueblería no respondió a tiempo al registrar el cliente. Intenta de nuevo en unos momentos.'
+                        : 'No se pudo conectar con S Mueblería para registrar el cliente en este momento.');
+                showNewErpClientMsg(cliTimeoutMsg, 'warn');
                 return;
             }
 
@@ -770,6 +784,52 @@
         renderQuoteTotalsOnly();
     }
 
+    function buildQuoteItemStockBreakdownClient(liveIt) {
+        if (!liveIt || !Array.isArray(liveIt.st) || !liveIt.st.length) return null;
+        const out = {
+            modelo: cleanStr(liveIt.mo),
+            cedis_bodega: 0,
+            cedis_piso: 0,
+            casa_bodega: 0,
+            casa_piso: 0,
+            ptc_bodega: 0,
+            ptc_piso: 0,
+            colosio_bodega: 0,
+            colosio_piso: 0,
+            playa_bodega: 0,
+            playa_piso: 0
+        };
+        let matchedAny = false;
+        for (let w = 0; w < WAREHOUSES.length && w < liveIt.st.length; w++) {
+            const lbl = String(WAREHOUSES[w] || '').trim().toUpperCase();
+            if (!lbl || isLpptWarehouse(lbl)) continue;
+            const val = Math.max(0, Number(liveIt.st[w]) || 0);
+            const isPiso = /PISO/.test(lbl);
+            if (/CEDIS/.test(lbl)) {
+                if (isPiso) out.cedis_piso += val;
+                else out.cedis_bodega += val;
+                matchedAny = true;
+            } else if (/CASA\s*CREATA|BONAMPAK/.test(lbl)) {
+                if (isPiso) out.casa_piso += val;
+                else out.casa_bodega += val;
+                matchedAny = true;
+            } else if (/PUERTO\s*CANCUN|\bPTC\b/.test(lbl)) {
+                if (isPiso) out.ptc_piso += val;
+                else out.ptc_bodega += val;
+                matchedAny = true;
+            } else if (/COLOSIO|COLOCIO|OUTLET/.test(lbl)) {
+                if (isPiso) out.colosio_piso += val;
+                else out.colosio_bodega += val;
+                matchedAny = true;
+            } else if (/PLAYA/.test(lbl)) {
+                if (isPiso) out.playa_piso += val;
+                else out.playa_bodega += val;
+                matchedAny = true;
+            }
+        }
+        return matchedAny ? out : null;
+    }
+
     function collectQuoteSubmissionPayload(sendToErp) {
         if (!isActiveQuoteCompleted()) {
             saveQuoteDraftMeta();
@@ -824,14 +884,22 @@
             deliveryDate: isoDateToDMY(quoteDraftMeta.deliveryDateIso || getDefaultDeliveryIsoDate()),
             notes: cleanStr(quoteDraftMeta.notes),
             extraDiscount: bd.extraDiscount,
-            items: bd.lines.map(ln => ({
-                sku: ln.sku,
-                name: ln.name,
-                qty: ln.qty,
-                discountPct: ln.discountPct,
-                unitList: ln.unitList,
-                lineSubtotal: ln.lineSubtotal
-            })),
+            items: bd.lines.map(ln => {
+                const liveIt = bySkuMap.get(String(ln.key || ln.sku || '').trim().toUpperCase());
+                const stockBreakdown = buildQuoteItemStockBreakdownClient(liveIt);
+                const itemOut = {
+                    sku: ln.sku,
+                    name: ln.name,
+                    qty: ln.qty,
+                    discountPct: ln.discountPct,
+                    unitList: ln.unitList,
+                    lineSubtotal: ln.lineSubtotal
+                };
+                const modStr = cleanStr(liveIt && liveIt.mo);
+                if (modStr) itemOut.model = modStr;
+                if (stockBreakdown) itemOut.stockBreakdown = stockBreakdown;
+                return itemOut;
+            }),
             breakdown: bd
         };
     }
@@ -2498,18 +2566,29 @@
         );
 
         try {
-            const res = await callInvWebAppPost('inv_submit_quote', payload, 65000);
+            let res = await callInvWebAppPost('inv_submit_quote', payload, 65000);
+            const retryDelaysMs = (typeof window !== 'undefined' && Array.isArray(window.__CREATA_QUOTE_RETRY_DELAYS_MS))
+                ? window.__CREATA_QUOTE_RETRY_DELAYS_MS
+                : [2500, 5000];
+            for (let rIdx = 0; rIdx < retryDelaysMs.length && res && !res.ok && res.retryable === true; rIdx++) {
+                renderQuoteStatusBanner(
+                    'warn',
+                    '<div class="font-extrabold uppercase">⏳ Servidor ocupado · Reintentando automáticamente (' + (rIdx + 1) + '/' + retryDelaysMs.length + ')...</div>' +
+                    '<div>' + escapeHtml(cleanStr(res.error) || 'Otra operación estaba en curso; reintentando sin duplicar folio.') + '</div>'
+                );
+                await new Promise(r => setTimeout(r, Math.max(0, Number(retryDelaysMs[rIdx]) || 0)));
+                res = await callInvWebAppPost('inv_submit_quote', payload, 65000);
+            }
 
-            if (res && res.authRequired) {
+            const isSilentAuthReject = Boolean(res && !res.ok && !res.unavailable && !res.needsRedeploy && !res.forbidden && !cleanStr(res.error));
+            if ((res && res.authRequired) || isSilentAuthReject) {
+                const authMsg = (res && res.error) || 'Tu sesión requiere confirmación para emitir tu cotización.';
                 renderQuoteStatusBanner(
                     'warn',
                     '<div class="font-extrabold uppercase">Verificación requerida</div>' +
-                    '<div>' + escapeHtml(res.error || 'Confirma tu contraseña para continuar.') + '</div>'
+                    '<div>' + escapeHtml(authMsg) + '</div>'
                 );
-                promptSessionReauth(
-                    res.error || 'Confirma tu contraseña para emitir tu cotización.',
-                    !!sendToErp
-                );
+                promptSessionReauth(authMsg, !!sendToErp);
                 return;
             }
 
@@ -2815,11 +2894,11 @@
                 return;
             }
 
-            if (res && !res.ok && !res.unavailable && !res.needsRedeploy && res.error) {
+            if (res && !res.ok && !res.unavailable && !res.needsRedeploy && (res.error || res.forbidden)) {
                 renderQuoteStatusBanner(
                     'err',
-                    '<div class="font-extrabold uppercase">No se pudo registrar la cotización</div>' +
-                    '<div>' + escapeHtml(res.error) + '</div>'
+                    '<div class="font-extrabold uppercase">' + (res.forbidden ? 'Permiso denegado' : 'No se pudo registrar la cotización') + '</div>' +
+                    '<div>' + escapeHtml(res.error || 'Tu cuenta no tiene permisos activos para emitir esta cotización.') + '</div>'
                 );
                 return;
             }
@@ -2868,12 +2947,31 @@
                 } catch (eLiveChk) {}
             }
 
-            window.copyCartSummary();
+            if (res && res.needsRedeploy) {
+                window.copyCartSummary();
+                renderQuoteStatusBanner(
+                    'warn',
+                    '<div class="font-extrabold uppercase">Plantilla generada y copiada al portapapeles</div>' +
+                    '<div>Actualiza la versión publicada de <code>AppsScript_Creata_Drive_Sheets.gs</code> en <em>Extensiones → Apps Script → Implementar → Administrar implementaciones → Editar → Nueva versión</em> para registrar directamente la cotización.</div>' +
+                    '<div class="pt-1"><button type="button" onclick="printQuoteTemplate()" class="underline font-extrabold">Abrir Vista / PDF de esta Cotización →</button></div>'
+                );
+                return;
+            }
+
+            const rawNetErr = cleanStr(res && res.error);
+            const isAbortTimeout = /abort|timeout|timed?\s*out/i.test(rawNetErr);
+            const netErrDesc = isAbortTimeout
+                ? 'La conexión superó los 65 segundos sin respuesta de S Mueblería (posible saturación o caída temporal en sistema.smuebleria.com). Verifica en "Ver pdf" si alcanzó a registrarse antes de reintentar.'
+                : ('No se recibió respuesta del servidor en este momento' + (rawNetErr ? (' (' + escapeHtml(rawNetErr) + ')') : '') + '. Verifica tu conexión o el estado de S Mueblería e intenta nuevamente.');
             renderQuoteStatusBanner(
-                'warn',
-                '<div class="font-extrabold uppercase">Plantilla generada y copiada al portapapeles</div>' +
-                '<div>Actualiza la versión publicada de <code>AppsScript_Creata_Drive_Sheets.gs</code> en <em>Extensiones → Apps Script → Implementar → Administrar implementaciones → Editar → Nueva versión</em> para registrar directamente la cotización.</div>' +
-                '<div class="pt-1"><button type="button" onclick="printQuoteTemplate()" class="underline font-extrabold">Abrir Vista / PDF de esta Cotización →</button></div>'
+                'err',
+                '<div class="font-extrabold uppercase">⚠️ Sin respuesta de S Mueblería / Tiempo de espera agotado</div>' +
+                '<div>' + netErrDesc + '</div>' +
+                '<div class="pt-1 flex flex-wrap items-center gap-3">' +
+                    '<button type="button" onclick="submitQuoteToSystem(true)" class="underline font-extrabold">🔄 Reintentar</button>' +
+                    '<button type="button" onclick="openQuoteGeneratedPdfsModal()" class="underline font-extrabold">📄 Ver pdf</button>' +
+                    '<button type="button" onclick="printQuoteTemplate()" class="underline font-extrabold">Vista previa</button>' +
+                '</div>'
             );
         } catch (quoteErr) {
             const msgErr = (quoteErr && quoteErr.message) ? quoteErr.message : String(quoteErr);

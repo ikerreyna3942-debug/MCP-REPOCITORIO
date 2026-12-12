@@ -619,6 +619,11 @@ function callSmuebleriaWcf_(method, innerXml) {
       continue;
     }
     if (code !== 200) {
+      if (code === 524 || code === 522 || code === 520 || code === 502 || code === 503 || code === 504) {
+        throw new Error(
+          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 200)
+        );
+      }
       throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 300));
     }
     return respText;
@@ -1500,6 +1505,17 @@ function handleInvSubmitQuote_(body) {
       };
     } catch (wcfErr) {
       if (items.length > 15 || editingQuoteIdNum > 0) {
+        const failWcfMsg = String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo');
+        const isWcfOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out/i.test(failWcfMsg);
+        try {
+          sh.getRange('K5:K6').setValues([
+            ['SOLO REVISIÓN (NO ENVIAR AL ERP)'],
+            ['⚠️ ERROR CONEXIÓN S MUEBLERÍA (' + ahoraStr + '): ' + failWcfMsg.slice(0, 120)]
+          ]);
+          // Conservar intacta plantilla!K8 ([BLOQUEADO-5])
+          sh.getRange('K9').setValue(ahoraStr);
+          SpreadsheetApp.flush();
+        } catch (ePlErr) {}
         registrarEventoHistorial_(ss, {
           clasificacion: 'FALLO DE CÓDIGO',
           modulo: 'AppsScript WCF · InsertarCotizacion',
@@ -1508,14 +1524,17 @@ function handleInvSubmitQuote_(body) {
           usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
           sucursal: erpStore,
           referencia: (editingFolioClean || estimatedFolio) + ' (' + items.length + ' partidas)',
-          detalle: String((wcfErr && wcfErr.message) || wcfErr || 'Fallo WCF directo'),
-          analisis: editingQuoteIdNum > 0
-            ? 'La edición de cotizaciones existentes se envía en vivo a S Mueblería sin generar un folio duplicado en cola.'
-            : 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.'
+          detalle: failWcfMsg,
+          analisis: isWcfOutage
+            ? analizarCausaFalloCodigo_(wcfErr, 'AppsScript WCF · InsertarCotizacion', 'inv_submit_quote')
+            : (editingQuoteIdNum > 0
+              ? 'La edición de cotizaciones existentes se envía en vivo a S Mueblería sin generar un folio duplicado en cola.'
+              : 'Las cotizaciones mayores a 15 partidas se envían directo por WCF sin truncar en las 15 filas visuales de plantilla.')
         });
         return {
           ok: false,
-          error: 'No fue posible conectar en vivo con S Mueblería para ' + (editingQuoteIdNum > 0 ? 'actualizar la cotización' : ('registrar las ' + items.length + ' partidas')) + ' (' + String((wcfErr && wcfErr.message) || wcfErr).slice(0, 140) + '). Intenta nuevamente en unos segundos.'
+          erpUnavailable: isWcfOutage,
+          error: 'No fue posible conectar en vivo con S Mueblería para ' + (editingQuoteIdNum > 0 ? 'actualizar la cotización' : ('registrar las ' + items.length + ' partidas')) + ' (' + failWcfMsg.slice(0, 180) + '). Intenta nuevamente en unos segundos.'
         };
       }
       // Respaldo automático: si el token caché en Drive expiró (<=15 partidas), encolar en plantilla!K5 para que servicio_en_vivo.py la suba e hidrate sesión

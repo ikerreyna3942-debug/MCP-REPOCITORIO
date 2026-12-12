@@ -2395,6 +2395,26 @@ function handleInvCreateErpClient_(body) {
       };
     }
 
+    const isExternalWcfOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out|address unavailable|dns error/i.test(clientWarn);
+    if (isExternalWcfOutage) {
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'FALLO DE CÓDIGO',
+        modulo: 'AppsScript WCF · InsertarCliente',
+        evento: 'SERVIDOR S MUEBLERÍA SIN RESPUESTA AL DAR DE ALTA CLIENTE',
+        estado: '⚠️ ERROR CONEXIÓN',
+        usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
+        sucursal: verifiedUser.erpStore || verifiedUser.sheetTab || '',
+        referencia: fullName,
+        detalle: clientWarn.slice(0, 260),
+        analisis: analizarCausaFalloCodigo_(clientWarn, 'AppsScript WCF · InsertarCliente', 'inv_create_erp_client')
+      });
+      return {
+        ok: false,
+        erpUnavailable: true,
+        error: 'El servidor externo S Mueblería no respondió a tiempo al registrar el cliente (' + clientWarn.slice(0, 160) + '). Intenta nuevamente en unos momentos.'
+      };
+    }
+
     // Respaldo inmediato: si S Mueblería rechaza InsertarCliente (ej. correo duplicado o restricción de sucursal),
     // registrar como Lead con todos sus datos (Nombre, Paterno, Materno, Teléfono, Correo) para no frenar la cotización.
     const innerLead =
@@ -2416,10 +2436,18 @@ function handleInvCreateErpClient_(body) {
       '<Nextel></Nextel>' +
       '<Extension></Extension>' +
       '<IdTipoCliente>1</IdTipoCliente>';
-    const xmlLeadResp = callSmuebleriaWcf_('InsertarLead', innerLead);
-    const mLead = xmlLeadResp.match(/<[^>]*InsertarLeadResult>(-?\d+)</);
+    let xmlLeadResp = '';
+    let leadErrMsg = '';
+    try {
+      xmlLeadResp = callSmuebleriaWcf_('InsertarLead', innerLead);
+    } catch (eInsLead) {
+      leadErrMsg = String((eInsLead && eInsLead.message) || eInsLead || '');
+    }
+    const mLead = xmlLeadResp ? xmlLeadResp.match(/<[^>]*InsertarLeadResult>(-?\d+)</) : null;
     const idLeadNew = mLead ? parseInt(mLead[1], 10) : 0;
     if (!idLeadNew || idLeadNew <= 0) {
+      const failDetail = leadErrMsg || clientWarn || xmlLeadResp.slice(0, 220);
+      const isLeadOutage = /HTTP\s*(?:524|522|520|502|503|504)|tiempo de espera|indisponibilidad temporal|timed?\s*out/i.test(failDetail);
       registrarEventoHistorial_(ss, {
         clasificacion: 'FALLO DE CÓDIGO',
         modulo: 'AppsScript WCF · InsertarCliente / InsertarLead',
@@ -2428,12 +2456,13 @@ function handleInvCreateErpClient_(body) {
         usuario: (verifiedUser.nombre || verifiedUser.correo) + ' (' + verifiedUser.correo + ')',
         sucursal: verifiedUser.erpStore || verifiedUser.sheetTab || '',
         referencia: fullName,
-        detalle: clientWarn || xmlLeadResp.slice(0, 220),
-        analisis: analizarCausaFalloCodigo_(clientWarn || xmlLeadResp, 'AppsScript WCF · InsertarLead', 'inv_create_erp_client')
+        detalle: failDetail.slice(0, 260),
+        analisis: analizarCausaFalloCodigo_(failDetail, 'AppsScript WCF · InsertarLead', 'inv_create_erp_client')
       });
       return {
         ok: false,
-        error: 'No se pudo dar de alta al cliente en S Mueblería (' + (clientWarn || xmlLeadResp.slice(0, 180)) + ').'
+        erpUnavailable: isLeadOutage,
+        error: 'No se pudo dar de alta al cliente en S Mueblería (' + failDetail.slice(0, 180) + ').'
       };
     }
 
