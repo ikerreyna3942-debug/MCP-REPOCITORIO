@@ -1188,11 +1188,28 @@
         }
     }
 
+    function getAndroidPdfBridgeForInv() {
+        try {
+            if (typeof window === 'undefined') return null;
+            if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
+            if (window.parent && window.parent !== window && window.parent.AndroidPdfBridge) return window.parent.AndroidPdfBridge;
+            if (window.top && window.top !== window && window.top.AndroidPdfBridge) return window.top.AndroidPdfBridge;
+        } catch (e) {}
+        return null;
+    }
+
     let lastGeneratedPdfBlobState = null;
 
     window.openLastGeneratedPdfFallback = function () {
         if (!lastGeneratedPdfBlobState || !lastGeneratedPdfBlobState.blob) return false;
-        const { blob, url, name } = lastGeneratedPdfBlobState;
+        const { blob, url, name, base64 } = lastGeneratedPdfBlobState;
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.viewPdf === 'function' && base64) {
+            try {
+                androidBridge.viewPdf(base64, name);
+                return true;
+            } catch (eBrView) {}
+        }
         if (typeof File === 'function' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {
                 const pdfFile = new File([blob], name, { type: 'application/pdf' });
@@ -1226,7 +1243,8 @@
     }
 
     function triggerBase64PdfBrowserDownload(base64Str, fileName) {
-        const blob = base64ToPdfBlob(base64Str);
+        const cleanB64 = String(base64Str || '').replace(/\s+/g, '');
+        const blob = base64ToPdfBlob(cleanB64);
         const safeName = cleanStr(fileName) || 'CREATA-muebles-cotización.pdf';
         const finalName = /\.pdf$/i.test(safeName) ? safeName : (safeName + '.pdf');
 
@@ -1234,7 +1252,15 @@
             try { URL.revokeObjectURL(lastGeneratedPdfBlobState.url); } catch (eRev) {}
         }
         const blobUrl = URL.createObjectURL(blob);
-        lastGeneratedPdfBlobState = { blob: blob, url: blobUrl, name: finalName };
+        lastGeneratedPdfBlobState = { blob: blob, url: blobUrl, name: finalName, base64: cleanB64 };
+
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.savePdf === 'function' && cleanB64) {
+            try {
+                androidBridge.savePdf(cleanB64, finalName, false);
+                return blob;
+            } catch (eBrSave) {}
+        }
 
         // En iPhone/iPad (Safari y PWA standalone), <a download> sobre blob tras await suele ignorarse o bloquearse:
         // priorizar Hoja de Compartir nativa de iOS y ofrecer botón síncrono si el gesto expiró.
@@ -1917,6 +1943,17 @@
         const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
         const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
         const cliName = cleanStr(payload && payload.clientName) || 'Cliente';
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.savePdf === 'function' && snap.pdfBase64) {
+            const cleanB64 = String(snap.pdfBase64 || '').replace(/\s+/g, '');
+            if (cleanB64) {
+                try {
+                    const formalName = cleanStr(snap.pdfFileName) || buildFormalQuotePdfFileName(folioTxt, cliName);
+                    androidBridge.savePdf(cleanB64, formalName, true);
+                    return true;
+                } catch (eAndSh) {}
+            }
+        }
         const pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         if (pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {

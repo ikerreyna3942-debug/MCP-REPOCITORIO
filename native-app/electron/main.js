@@ -1,5 +1,6 @@
 const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
 
 const APP_URL = 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html';
 const ALLOWED_HOSTS = new Set([
@@ -13,6 +14,10 @@ const ALLOWED_HOSTS = new Set([
   'ntfy.sh'
 ]);
 
+// Todos los .exe (instalado, portable, actualizado) comparten la misma carpeta de datos y por tanto la misma sesión.
+try { app.setPath('userData', path.join(app.getPath('appData'), 'CREATA Muebles')); } catch (_) {}
+
+const appWindows = new Set();
 let mainWindow = null;
 let appTray = null;
 let isQuitting = false;
@@ -31,30 +36,82 @@ async function clearSessionCacheAndReload(targetUrl) {
       safeUrl = targetUrl;
     }
   } catch (_) {}
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    await mainWindow.loadURL(safeUrl).catch(() => {
-      try { mainWindow.webContents.reloadIgnoringCache(); } catch (_) {}
-    });
-    mainWindow.show();
-    mainWindow.focus();
+  const wins = Array.from(appWindows).filter((w) => w && !w.isDestroyed());
+  if (!wins.length) { createWindow(); return true; }
+  for (const w of wins) {
+    // Solo la ventana que pidió la actualización cambia de URL; las demás recargan sin caché.
+    if (w === mainWindow) {
+      await w.loadURL(safeUrl).catch(() => { try { w.webContents.reloadIgnoringCache(); } catch (_) {} });
+      w.show();
+      w.focus();
+    } else {
+      try { w.webContents.reloadIgnoringCache(); } catch (_) {}
+    }
   }
   return true;
 }
 
-ipcMain.handle('creata:clear-cache-and-reload', async (_ev, targetUrl) => {
+ipcMain.handle('creata:clear-cache-and-reload', async (ev, targetUrl) => {
+  try {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w && !w.isDestroyed()) mainWindow = w;
+  } catch (_) {}
   return clearSessionCacheAndReload(targetUrl);
 });
+
+// ── Bóveda de sesión compartida en disco: iniciar sesión 1 vez sirve para todas las ventanas y programas ──
+function vaultPath() {
+  return path.join(app.getPath('userData'), 'creata-shared-auth-v1.json');
+}
+function readVault() {
+  try {
+    const j = JSON.parse(fs.readFileSync(vaultPath(), 'utf8'));
+    if (j && typeof j === 'object') return { items: (j.items && typeof j.items === 'object') ? j.items : {}, explicitLogout: Boolean(j.explicitLogout) };
+  } catch (_) {}
+  return { items: {}, explicitLogout: false };
+}
+function writeVault(v) {
+  try {
+    const p = vaultPath();
+    const tmp = p + '.tmp';
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(v), 'utf8');
+    fs.renameSync(tmp, p);
+  } catch (_) {}
+}
+function broadcastVault(channel, sender) {
+  appWindows.forEach((w) => {
+    try {
+      if (w && !w.isDestroyed() && (!sender || w.webContents !== sender)) w.webContents.send(channel, readVault());
+    } catch (_) {}
+  });
+}
+ipcMain.on('creata:read-shared-auth-sync', (ev) => { ev.returnValue = readVault(); });
+ipcMain.handle('creata:read-shared-auth', () => readVault());
+ipcMain.handle('creata:write-shared-auth', (ev, items) => {
+  const cur = readVault();
+  const clean = {};
+  if (items && typeof items === 'object') {
+    Object.keys(items).forEach((k) => { if (typeof items[k] === 'string' && /^creata_|^inv_|^app4_|^fotos_|^hist_/i.test(k)) clean[k] = items[k]; });
+  }
+  writeVault({ items: Object.assign({}, cur.items, clean), explicitLogout: false });
+  broadcastVault('creata:shared-auth-changed', ev.sender);
+  return true;
+});
+ipcMain.handle('creata:clear-shared-auth', (ev) => {
+  writeVault({ items: {}, explicitLogout: true });
+  broadcastVault('creata:shared-auth-changed', ev.sender);
+  return true;
+});
+ipcMain.handle('creata:open-new-window', () => { createWindow(); return true; });
 
 const gotLock = app.requestSingleInstanceLock ? app.requestSingleInstanceLock() : true;
 if (!gotLock) {
   app.quit();
 } else {
+  // Abrir el programa otra vez (otro .exe o acceso directo) crea una ventana nueva ya con sesión.
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    if (app.isReady()) createWindow();
   });
 }
 
@@ -68,7 +125,7 @@ function setupTray(iconPath) {
       {
         label: 'Abrir CREATA Muebles',
         click: () => {
-          if (mainWindow) {
+          if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.show();
             mainWindow.focus();
           } else {
@@ -77,7 +134,11 @@ function setupTray(iconPath) {
         }
       },
       {
-        label: '↻ Actualizar última versión',
+        label: 'Abrir nueva ventana',
+        click: () => { createWindow(); }
+      },
+      {
+        label: 'Actualizar',
         click: () => {
           clearSessionCacheAndReload('').catch(() => {});
         }
@@ -110,7 +171,7 @@ function createWindow() {
   const iconPath = path.join(__dirname, '..', 'build-assets', 'icon.png');
   setupTray(iconPath);
 
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 390,
@@ -129,6 +190,14 @@ function createWindow() {
     }
   });
 
+  appWindows.add(win);
+  mainWindow = win;
+  win.on('focus', () => { mainWindow = win; });
+  win.on('closed', () => {
+    appWindows.delete(win);
+    if (mainWindow === win) mainWindow = Array.from(appWindows)[0] || null;
+  });
+
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null);
   }
@@ -141,15 +210,18 @@ function createWindow() {
   });
 
   // Al cerrar la ventana, ocultar en la bandeja del sistema para seguir recibiendo notificaciones 24/7
-  mainWindow.on('close', (ev) => {
-    if (!isQuitting && appTray) {
+  win.on('close', (ev) => {
+    // Solo la última ventana abierta se esconde en la bandeja; las extra se cierran normal.
+    const visibleCount = Array.from(appWindows).filter((w) => w && !w.isDestroyed() && w.isVisible()).length;
+    if (!isQuitting && appTray && visibleCount <= 1) {
       ev.preventDefault();
+      mainWindow = win;
       mainWindow.hide();
     }
   });
 
   // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
@@ -163,40 +235,40 @@ function createWindow() {
   });
 
   function triggerDesktopBack() {
-    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) return;
+    if (!win || win.isDestroyed() || !win.webContents) return;
     const js = '(function(){try{return typeof window.__creataHandleNativeBack==="function"?String(window.__creataHandleNativeBack("desktop_back")||""):"";}catch(e){return "";}})()';
-    mainWindow.webContents.executeJavaScript(js, true).then((res) => {
+    win.webContents.executeJavaScript(js, true).then((res) => {
       if (res === 'handled' || res === 'armed' || res === 'blocked' || res === 'root') return;
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && mainWindow.webContents.canGoBack()) {
-        mainWindow.webContents.goBack();
+      if (win && !win.isDestroyed() && win.webContents && win.webContents.canGoBack()) {
+        win.webContents.goBack();
       }
     }).catch(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && mainWindow.webContents.canGoBack()) {
-        mainWindow.webContents.goBack();
+      if (win && !win.isDestroyed() && win.webContents && win.webContents.canGoBack()) {
+        win.webContents.goBack();
       }
     });
   }
 
   // Botones laterales del ratón / teclas multimedia en Windows y Linux
-  mainWindow.on('app-command', (_ev, cmd) => {
+  win.on('app-command', (_ev, cmd) => {
     if (cmd === 'browser-backward') {
       triggerDesktopBack();
-    } else if (cmd === 'browser-forward' && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoForward()) {
-      mainWindow.webContents.goForward();
+    } else if (cmd === 'browser-forward' && win && !win.isDestroyed() && win.webContents.canGoForward()) {
+      win.webContents.goForward();
     }
   });
 
   // Gestos de trackpad de 2 dedos en macOS
-  mainWindow.on('swipe', (_ev, direction) => {
+  win.on('swipe', (_ev, direction) => {
     if (direction === 'left') {
       triggerDesktopBack();
-    } else if (direction === 'right' && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoForward()) {
-      mainWindow.webContents.goForward();
+    } else if (direction === 'right' && win && !win.isDestroyed() && win.webContents.canGoForward()) {
+      win.webContents.goForward();
     }
   });
 
   // Atajos nativos de retroceso en escritorio (Alt+Izquierda en Windows/Linux, Cmd+[ en macOS, BrowserBack)
-  mainWindow.webContents.on('before-input-event', (event, input) => {
+  win.webContents.on('before-input-event', (event, input) => {
     if (!input || input.type !== 'keyDown') return;
     const isMac = process.platform === 'darwin';
     const isBackShortcut =
@@ -204,22 +276,28 @@ function createWindow() {
       input.key === 'GoBack' ||
       (!isMac && input.alt && !input.control && !input.meta && input.key === 'ArrowLeft') ||
       (isMac && input.meta && !input.control && !input.alt && input.key === '[');
+    const isNewWin = (isMac ? input.meta : input.control) && !input.alt && !input.shift && String(input.key).toLowerCase() === 'n';
+    if (isNewWin) {
+      event.preventDefault();
+      createWindow();
+      return;
+    }
     if (isBackShortcut) {
       event.preventDefault();
       triggerDesktopBack();
     }
   });
 
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
+  win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
     if (errorCode === -3) return; // ERR_ABORTED
     if (validatedURL && validatedURL.startsWith('http')) {
-      mainWindow.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+      win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
     }
   });
 
   appSession.clearCache().catch(() => {}).finally(() => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.loadURL(APP_URL);
+    if (win && !win.isDestroyed()) {
+      win.loadURL(APP_URL);
     }
   });
 }

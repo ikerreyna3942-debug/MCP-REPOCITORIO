@@ -106,6 +106,43 @@
         } catch (e) {}
     }
 
+    // ── Bóveda de sesión compartida del Programa PC: iniciar sesión 1 vez sirve para todas las ventanas/.exe ──
+    const SHARED_VAULT_KEYS = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, HIST_SESSION_KEY, DEVICE_ID_KEY, REMEMBER_CREDS_KEY];
+    let lastVaultPushSig = '';
+    function getDesktopVaultBridge() {
+        try { return (window.creataNative && window.creataNative.isDesktopApp) ? window.creataNative : null; } catch (e) { return null; }
+    }
+    function hydrateFromDesktopVault(vault) {
+        const br = getDesktopVaultBridge();
+        if (!br) return false;
+        try {
+            const v = vault || (typeof br.readSharedAuthSync === 'function' ? br.readSharedAuthSync() : null);
+            if (!v || v.explicitLogout || !v.items) return false;
+            let changed = false;
+            SHARED_VAULT_KEYS.forEach((k) => {
+                const val = v.items[k];
+                if (typeof val === 'string' && val && !localStorage.getItem(k)) {
+                    localStorage.setItem(k, val);
+                    changed = true;
+                }
+            });
+            return changed;
+        } catch (e) { return false; }
+    }
+    function pushToDesktopVault() {
+        const br = getDesktopVaultBridge();
+        if (!br || typeof br.writeSharedAuth !== 'function') return;
+        try {
+            const items = {};
+            SHARED_VAULT_KEYS.forEach((k) => { const val = localStorage.getItem(k); if (val) items[k] = val; });
+            if (!items[APP4_SESSION_KEY] && !items[INV_SESSION_KEY]) return;
+            const sig = JSON.stringify(items);
+            if (sig === lastVaultPushSig) return;
+            lastVaultPushSig = sig;
+            br.writeSharedAuth(items);
+        } catch (e) {}
+    }
+
     function getDeviceId() {
         try {
             let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -282,6 +319,7 @@
 
         activeSession = app4Obj;
         openAppShell();
+        pushToDesktopVault();
     }
 
     function getAllowedModulesForSession() {
@@ -538,6 +576,7 @@
                 renderNavigation();
             }
             syncRoleStorageKeys(freshProfile, invSessionObj, freshTok);
+            pushToDesktopVault();
         } catch (e) {}
     }
 
@@ -787,6 +826,8 @@
 
     window.logoutCreataApp = function () {
         activeSession = null;
+        lastVaultPushSig = '';
+        try { const br = getDesktopVaultBridge(); if (br && typeof br.clearSharedAuth === 'function') br.clearSharedAuth(); } catch (eVault) {}
         pendingBranchContext = null;
         pendingKeyUpgrade = null;
         clearMountedFrames();
@@ -989,6 +1030,7 @@
     // Sincronizar token renovado desde el módulo embebido / otras pestañas y detectar cierre de sesión explícito
     setInterval(() => {
         if (!activeSession) return;
+        pushToDesktopVault();
         try {
             const rawInv = localStorage.getItem(INV_SESSION_KEY);
             const rawApp4 = localStorage.getItem(APP4_SESSION_KEY);
@@ -1282,7 +1324,21 @@
             });
         }
         initShellBackNav();
+        hydrateFromDesktopVault();
         fillRememberedCredentials();
         restoreExistingSession();
+        try {
+            const br = getDesktopVaultBridge();
+            if (br && typeof br.onSharedAuthChange === 'function') {
+                br.onSharedAuthChange((vault) => {
+                    if (!vault) return;
+                    if (vault.explicitLogout) {
+                        if (activeSession) window.logoutCreataApp();
+                    } else if (!activeSession && hydrateFromDesktopVault(vault)) {
+                        restoreExistingSession();
+                    }
+                });
+            }
+        } catch (eVaultSub) {}
     });
 })();

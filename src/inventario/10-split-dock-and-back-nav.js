@@ -167,6 +167,13 @@
                     undo: function () { window.closeInitialQuestionModal(); },
                     escapeAllowed: true
                 },
+                // Priority 2a-quater: Notifications Center Modal (z-index: 92)
+                {
+                    id: 'inv_notifications_modal',
+                    isActive: function () { return isModalOpenById('invNotificationsModal'); },
+                    undo: function () { window.closeInvNotificationsModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 2b: Settings Modal (z-index: 86)
                 {
                     id: 'settings_modal',
@@ -593,6 +600,20 @@
                     if (typeof window.revokeSingleSettingsSession === 'function') window.revokeSingleSettingsSession(el.getAttribute('data-dev-id') || '');
                 } else if (act === 'edit-settings-prod') {
                     if (typeof window.selectSettingsProductForEdit === 'function') window.selectSettingsProductForEdit(el.getAttribute('data-sku') || '');
+                } else if (act === 'notif-open-client-pdf') {
+                    const cliKey = el.getAttribute('data-client-key') || '';
+                    if (typeof window.openInAppPdfTracking === 'function') window.openInAppPdfTracking(cliKey);
+                } else if (act === 'notif-open-sku') {
+                    const targetSku = el.getAttribute('data-sku') || '';
+                    if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
+                    if (targetSku && typeof window.openProductDetail === 'function') window.openProductDetail(targetSku, false, true);
+                } else if (act === 'notif-open-quotes-modal') {
+                    if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
+                    if (typeof window.openQuoteGeneratedPdfsModal === 'function') window.openQuoteGeneratedPdfsModal();
+                } else if (act === 'notif-apply-update') {
+                    if (typeof window.applyInventarioUpdate === 'function') window.applyInventarioUpdate();
+                } else if (act === 'notif-check-update') {
+                    if (typeof window.checkInventarioUpdate === 'function') window.checkInventarioUpdate(true);
                 }
             });
             document.addEventListener('change', function (ev) {

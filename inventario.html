@@ -38,6 +38,11 @@
         <div class="inv-header-inner">
             <div class="inv-top-row">
                 <div class="inv-logo-cell">
+                    <button type="button" id="headerNotificationsBtn" class="inv-notif-top-btn hidden" onclick="openInvNotificationsModal()" title="Notificaciones" aria-label="Notificaciones">
+                        <span class="inv-notif-top-dot" id="headerNotificationsDot" aria-hidden="true"></span>
+                        <span>Notificaciones</span>
+                        <span id="headerNotificationsBadge" class="inv-notif-top-badge hidden">0</span>
+                    </button>
                     <button type="button" id="headerLogoBtn" class="inv-logo-btn" onclick="goHomeFromLogo()" aria-label="Inicio CREATA" title="Inicio">
                         <img id="headerLogoImg" src="" alt="CREATA MUEBLES" width="127" height="44" decoding="async" fetchpriority="high" class="logo-img" draggable="false">
                     </button>
@@ -172,6 +177,14 @@
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>
                 </span>
                 <span class="inv-fab-item-label">Seguimiento de cotización</span>
+            </button>
+
+            <button type="button" id="fabPdfTrackingBtn" class="inv-fab-item hidden" role="menuitem" onclick="closeFabMenu(); openInAppPdfTracking();">
+                <span class="inv-fab-item-ico" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                </span>
+                <span class="inv-fab-item-label">Seguimiento de pdf</span>
+                <span id="fabPdfTrackingBadge" class="inv-fab-item-badge hidden">0</span>
             </button>
 
             <button type="button" id="fabPurchaseSuggestionBtn" class="inv-fab-item" role="menuitem" onclick="closeFabMenu(); openPurchaseSuggestionModal();">
@@ -1098,10 +1111,7 @@
                     <p id="settingsUpdateMsg" class="inv-settings-section-sub">Buscando nuevas versiones…</p>
                     <p id="settingsUpdateVer" class="inv-settings-section-sub" style="font-size:11px;opacity:.8;"></p>
                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">
-                        <a id="settingsApkUpdateLink" class="inv-btn" href="https://github.com/ikerreyna3942-debug/MCP-REPOCITORIO/releases/download/creata-app-latest/CREATA-App-Android.apk" target="_blank" rel="noopener noreferrer" onclick="return openCreataApkDownload(event)" style="display:none;background:#d32f2f;color:#fff;border-radius:8px;padding:9px 16px;font-weight:700;text-decoration:none;text-align:center;">📲 Descargar nuevo APK Android</a>
-                        <button type="button" id="settingsUpdateBtn" class="inv-btn" onclick="applyInventarioUpdate()">↻ Reiniciar y actualizar</button>
-                        <button type="button" id="settingsCheckUpdateBtn" class="inv-btn-secondary" style="padding:6px 10px;font-size:11px;" onclick="checkInventarioUpdate(true)">🔍 Buscar</button>
-                        <button type="button" id="settingsSimOldVerBtn" class="inv-btn-secondary hidden" style="padding:6px 10px;font-size:11px;" onclick="simulateOldVersionForKevinTest()">🧪 Probar versión vieja</button>
+                        <button type="button" id="settingsUpdateBtn" class="inv-btn" onclick="applyInventarioUpdate()">Actualizar</button>
                     </div>
                 </section>
 
@@ -1758,6 +1768,30 @@
                     <button type="submit" id="btnInitialQuestionSubmit" class="inv-btn-primary" style="width:100%; max-width:340px; justify-content:center;" disabled>Continuar</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- MODAL DE NOTIFICACIONES (RESPUESTAS DE CLIENTES · COTIZACIONES · FOTOS SUBIDAS · NUEVOS SKUS 5 TIENDAS Y CEDIS · ACTUALIZACIONES) -->
+    <div id="invNotificationsModal" class="modal-backdrop" style="z-index:92;" onclick="if(event.target===this) closeInvNotificationsModal()">
+        <div class="inv-modal-card inv-notif-modal-card">
+            <div class="inv-modal-head inv-modal-head-dark">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                    <h3 class="inv-modal-title">Notificaciones</h3>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" onclick="refreshInvNotificationsAll(true)" class="inv-notif-refresh-btn" title="Actualizar notificaciones">↻</button>
+                    <button type="button" onclick="closeInvNotificationsModal()" class="inv-modal-close-dark" aria-label="Cerrar">✕</button>
+                </div>
+            </div>
+            <div class="inv-notif-tabs" role="tablist" aria-label="Secciones de notificaciones">
+                <button type="button" class="inv-notif-tab is-active" data-notif-tab="all" onclick="setInvNotificationsTab('all')">Todo</button>
+                <button type="button" class="inv-notif-tab" data-notif-tab="replies" onclick="setInvNotificationsTab('replies')">Respuestas <span id="notifTabCntReplies"></span></button>
+                <button type="button" class="inv-notif-tab" data-notif-tab="quotes" onclick="setInvNotificationsTab('quotes')">Cotizaciones <span id="notifTabCntQuotes"></span></button>
+                <button type="button" class="inv-notif-tab" data-notif-tab="photos" onclick="setInvNotificationsTab('photos')">Fotos <span id="notifTabCntPhotos"></span></button>
+                <button type="button" class="inv-notif-tab" data-notif-tab="skus" onclick="setInvNotificationsTab('skus')">SKUs (5 tiendas + CEDIS) <span id="notifTabCntSkus"></span></button>
+                <button type="button" class="inv-notif-tab" data-notif-tab="updates" onclick="setInvNotificationsTab('updates')">Actualización <span id="notifTabCntUpdates"></span></button>
+            </div>
+            <div id="invNotificationsBody" class="inv-modal-body inv-notif-body"></div>
         </div>
     </div>
 

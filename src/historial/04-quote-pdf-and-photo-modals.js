@@ -27,6 +27,15 @@
     return false;
   }
 
+  function getHistAndroidPdfBridge() {
+    try {
+      if (global.AndroidPdfBridge) return global.AndroidPdfBridge;
+      if (global.parent && global.parent !== global && global.parent.AndroidPdfBridge) return global.parent.AndroidPdfBridge;
+      if (global.top && global.top !== global && global.top.AndroidPdfBridge) return global.top.AndroidPdfBridge;
+    } catch (e) {}
+    return null;
+  }
+
   async function triggerHistoryBase64PdfDownload(base64Str, fileName, shareUrl) {
     const cleanB64 = String(base64Str || '').replace(/\s+/g, '');
     const bin = global.atob(cleanB64);
@@ -35,6 +44,14 @@
     const blob = new Blob([bytes], { type: 'application/pdf' });
     const safeName = cleanStr(fileName) || 'CREATA-muebles-cotización_SIN-FOLIO.pdf';
     const finalName = /\.pdf$/i.test(safeName) ? safeName : (safeName + '.pdf');
+
+    const androidBridge = getHistAndroidPdfBridge();
+    if (androidBridge && typeof androidBridge.savePdf === 'function' && cleanB64) {
+      try {
+        androidBridge.savePdf(cleanB64, finalName, false);
+        return { method: 'android_bridge', fileName: finalName };
+      } catch (eAnd) {}
+    }
 
     if (isHistIosDevice()) {
       try {
@@ -136,7 +153,7 @@
         createShareLink: wantShareLink
       }, 45000);
 
-      const shareUrl = cleanStr(res && (res.shareUrl || res.driveUrl || res.pdfUrl || res.viewUrl));
+      const shareUrl = cleanStr(res && (res.pdfDriveUrl || res.pdfDownloadUrl || res.shareUrl || res.driveUrl || res.pdfUrl || res.viewUrl));
       if (res && res.ok && res.pdfBase64) {
         const fname = buildFormalQuotePdfName(q.folioErp || q.idErp, q.cliente);
         const dlRes = await triggerHistoryBase64PdfDownload(res.pdfBase64, fname, shareUrl);

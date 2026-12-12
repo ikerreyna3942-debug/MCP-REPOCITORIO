@@ -51,65 +51,121 @@
     }
   }
 
+  function buildCompactCatalogItemRow(it) {
+    return [
+      it.sku,
+      it.name,
+      it.mainCategory,
+      it.subCategory,
+      it.model,
+      formatUniversalMeasures(it),
+      it.fabric,
+      it.fabricColor,
+      it.wood,
+      it.woodColor || '',
+      Math.round((Number(it.priceNum) || 0) * 100) / 100,
+      it.qty,
+      it.bodegaQty,
+      it.pisoQty,
+      it.lpptQty,
+      it.image === PLACEHOLDER_SVG ? '' : it.image,
+      (it.swatchImage && !/^data:/i.test(String(it.swatchImage))) ? it.swatchImage : '',
+      getPartidaQty(it.id),
+      getPartidaNote(it.id),
+      it.rawType || '',
+      it.variantLabel || '',
+      formatUniversalAcabados(it),
+      it.branchStockText || ''
+    ];
+  }
+
   function buildClientCatalogPayload(includedOpt, catalogIdOpt) {
     const included = includedOpt || getIncludedItems();
     const fieldKeysOn = FIELD_OPTIONS.filter(function (f) { return !!state.fields[f.key]; }).map(function (f) { return f.key; });
     const linkKeysOn = state.deliveryMode === 'pdf'
       ? []
-      : LINK_OPTION_META.filter(function (lo) { return !!state.linkOpts[lo.key]; }).map(function (lo) { return lo.key; });
+      : LINK_OPTION_META.filter(function (lo) {
+          if (lo.key === 'showSimilar') return Boolean(state.linkOpts.showSimilar && state.similarCount >= 1);
+          return Boolean(state.linkOpts[lo.key]);
+        }).map(function (lo) { return lo.key; });
     const sess = (_ctx && _ctx.session) ? _ctx.session : {};
     const maxDisc = getActiveMaxDiscountPct();
     const safeDisc = Math.max(0, Math.min(maxDisc, Number(state.discountPct) || 0));
-    const compactItems = included.slice(0, 60).map(function (it) {
-      return [
-        it.sku,
-        it.name,
-        it.mainCategory,
-        it.subCategory,
-        it.model,
-        it.measures,
-        it.fabric,
-        it.fabricColor,
-        it.wood,
-        it.woodColor || '',
-        Math.round((Number(it.priceNum) || 0) * 100) / 100,
-        it.qty,
-        it.bodegaQty,
-        it.pisoQty,
-        it.lpptQty,
-        it.image === PLACEHOLDER_SVG ? '' : it.image,
-        (state.fields.muestra && it.swatchImage && !/^data:/i.test(String(it.swatchImage))) ? it.swatchImage : '',
-        getPartidaQty(it.id),
-        getPartidaNote(it.id),
-        it.rawType || '',
-        it.variantLabel || '',
-        it.materials || '',
-        it.branchStockText || ''
-      ];
-    });
+    const sliceItems = included.slice(0, 60);
+    const compactItems = sliceItems.map(buildCompactCatalogItemRow);
+
+    // Mapa de 1..4 productos similares curados por el asesor para cada SKU incluido (cuando está activo)
+    const simCountActive = (state.deliveryMode === 'url' && state.linkOpts.showSimilar && state.similarCount >= 1)
+      ? Math.min(4, Math.max(1, Number(state.similarCount) || 1))
+      : 0;
+    const simBySku = {};
+    if (simCountActive > 0) {
+      sliceItems.forEach(function (it) {
+        const sims = getEffectiveSimilarItemsForSku(it.sku, simCountActive);
+        if (sims.length) {
+          simBySku[String(it.sku).toUpperCase()] = sims.map(function (sIt) {
+            return [
+              sIt.sku,
+              sIt.name,
+              formatUniversalCategory(sIt),
+              formatUniversalMeasures(sIt),
+              formatUniversalAcabados(sIt),
+              Math.round((Number(sIt.priceNum) || 0) * 100) / 100,
+              Math.max(0, Number(sIt.qty) || 0),
+              sIt.image === PLACEHOLDER_SVG ? '' : sIt.image
+            ];
+          });
+        }
+      });
+    }
+
+    // Productos ya seleccionados previamente por el cliente (guardados en botón aparte para no mezclarlos)
+    const clientSavedRows = [];
+    if (state.replyingToEntry && state.keepClientItemsInReply && Array.isArray(state.clientSelectedItems)) {
+      state.clientSelectedItems.forEach(function (ci) {
+        const sk = String((ci && ci.sku) || '').trim().toUpperCase();
+        if (!sk) return;
+        const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+        clientSavedRows.push([
+          sk,
+          (found && found.name) || (ci && ci.name) || sk,
+          Math.max(1, Number(ci && ci.qty) || 1),
+          found ? (Math.round((Number(found.priceNum) || 0) * 100) / 100) : 0,
+          found ? (found.image === PLACEHOLDER_SVG ? '' : found.image) : '',
+          found ? Math.max(0, Number(found.qty) || 0) : 99
+        ]);
+      });
+    }
+
+    const parentCid = (state.replyingToEntry && (state.replyingToEntry.parentId || state.replyingToEntry.id)) || '';
+
     return {
-      v: 3,
+      v: 4,
       dn: resolveActiveCatalogDocName(),
       ct: state.clientTitle || '',
       cn: state.clientNote || '',
       wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
       cid: catalogIdOpt || state.catalogId || '',
+      pcid: parentCid,
       an: String(sess.nombre || '').trim(),
       st: String(sess.erpStore || sess.branchLabel || '').trim(),
-      tp: state.templateId,
+      tp: normalizeTemplateId(state.templateId),
       sm: state.sortMode,
-      pf: state.priceFormat,
+      pf: safeDisc > 0 ? 'descuento' : state.priceFormat,
       dp: safeDisc,
       qm: state.qtyMode,
-      bp: state.includeIntroLogoPages ? 1 : 0,
+      bp: 0,
+      sc: simCountActive,
+      smMap: simBySku,
+      cs: clientSavedRows,
       f: fieldKeysOn,
       lo: linkKeysOn,
-      s: included.map(function (it) { return it.sku; }),
+      s: sliceItems.map(function (it) { return it.sku; }),
       d: compactItems
     };
   }
 
-  // ---- Nombre del PDF y del Link del catálogo (desde menú + → Configuración) ----
+  // ---- Nombre del PDF y del Link del catálogo (estrictamente desde menú + → Configuración) ----
   const CATALOG_PDF_NAME_KEY = 'creata_inv_pdf_catalog_name_v1';
   const CATALOG_PDF_DEFAULT_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
   const CATALOG_LINK_NAME_KEY = 'creata_inv_link_catalog_name_v1';
@@ -151,10 +207,10 @@
     if (state.deliveryMode === 'url') {
       return buildCatalogLinkDisplayName();
     }
-    return buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
+    return buildCatalogPdfFileBase();
   }
 
-  // URL corta y limpia con el nombre asignado en Configuración (?n=<Nombre-Asignado>&id=CAT-YYYYMMDD-NNNN)
+  // URL corta y limpia con el nombre exacto configurado en Configuración (?n=<Nombre-Asignado>&id=CAT-YYYYMMDD-NNNN)
   function buildShareableClientCatalogUrl(includedOpt, catalogIdOpt) {
     const cid = catalogIdOpt || state.editingCatalogId || state.catalogId || genCatalogId();
     if (!state.catalogId) state.catalogId = cid;
@@ -318,7 +374,7 @@
     });
   }
 
-  // ---- Parseo de respuesta del cliente + búsqueda inteligente de comparables ----
+  // ---- Parseo de respuesta del cliente + búsqueda enfocada en similares solicitados ----
   function parseCatalogClientReply(replyText) {
     const raw = String(replyText || '').trim();
     const likedItems = [];
@@ -337,16 +393,16 @@
       }
     }
     const similarSkus = [];
-    const simMatch = raw.match(/iguales\/similares a SKU:\s*([^\n]+)/i);
+    const simMatch = raw.match(/(?:iguales\/similares|similares)\s+a\s+SKU:\s*([^\n]+)/i);
     if (simMatch && simMatch[1]) {
       simMatch[1].split(/[,\s]+/).forEach(function (s) {
         const k = String(s || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '');
         if (k && similarSkus.indexOf(k) === -1) similarSkus.push(k);
       });
     }
-    const msgMatch = raw.match(/Mensaje:\s*([^\n]+)/i);
+    const msgMatch = raw.match(/(?:Mensaje|Duda|Comentario):\s*([^\n]+)/i);
     const clientComment = msgMatch ? String(msgMatch[1] || '').trim() : '';
-    const cliMatch = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|iguales\/similares|$))/i);
+    const cliMatch = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|Duda:|Comentario:|✨|💬|iguales\/similares|Solicito|$))/i);
     const clientName = cliMatch ? String(cliMatch[1] || '').trim().replace(/[.:,\s]+$/, '') : '';
     return {
       rawText: raw,
@@ -359,46 +415,52 @@
 
   function findComparableItemsForReply(parsed) {
     const p = parsed || { likedItems: [], similarSkus: [] };
-    const interestSkus = {};
+    const excludeSkus = {};
+    (p.likedItems || []).forEach(function (li) { excludeSkus[String(li.sku || '').toUpperCase()] = true; });
+    (p.similarSkus || []).forEach(function (sk) { excludeSkus[String(sk || '').toUpperCase()] = true; });
+
+    // Priorizar estrictamente los productos similares que solicitó el cliente; si no pidió similares, usar los seleccionados
+    const targetSkus = (p.similarSkus && p.similarSkus.length)
+      ? p.similarSkus
+      : (p.likedItems || []).map(function (li) { return li.sku; });
+
     const baseItems = [];
-    (p.likedItems || []).forEach(function (li) {
-      interestSkus[li.sku] = true;
-      const found = state.allItems.find(function (x) { return x.sku === li.sku; });
-      if (found) baseItems.push(found);
-    });
-    (p.similarSkus || []).forEach(function (sk) {
-      interestSkus[sk] = true;
-      const found = state.allItems.find(function (x) { return x.sku === sk; });
+    targetSkus.forEach(function (skRaw) {
+      const sk = String(skRaw || '').toUpperCase();
+      const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
       if (found && baseItems.indexOf(found) === -1) baseItems.push(found);
     });
     if (!baseItems.length) {
-      return state.allItems.slice(0, 8);
+      return state.allItems.slice(0, 8).map(function (it) { return { item: it, score: 1, baseSku: '', reason: it.subCategory || '' }; });
     }
     const scored = [];
     state.allItems.forEach(function (cand) {
-      if (interestSkus[cand.sku]) return;
+      const cSku = String(cand.sku || '').toUpperCase();
+      if (excludeSkus[cSku]) return;
       let bestScore = 0;
       let reason = '';
+      let bestBaseSku = '';
       for (let i = 0; i < baseItems.length; i++) {
         const b = baseItems[i];
         let sc = 0;
         const reasons = [];
-        if (cand.subCategory && cand.subCategory === b.subCategory) { sc += 5; reasons.push(cand.subCategory); }
+        if (cand.subCategory && cand.subCategory === b.subCategory) { sc += 6; reasons.push(cand.subCategory); }
         else if (cand.mainCategory && cand.mainCategory === b.mainCategory) { sc += 2; reasons.push(cand.mainCategory); }
-        if (cand.colorBucket && cand.colorBucket === b.colorBucket) { sc += 2; reasons.push('Tono ' + cand.colorBucket); }
-        if (cand.wood && b.wood && cand.wood === b.wood && hasVal(cand.wood)) { sc += 2; reasons.push('Madera ' + cand.wood); }
+        if (cand.colorBucket && cand.colorBucket === b.colorBucket) { sc += 2; reasons.push(cand.colorBucket); }
+        if (cand.wood && b.wood && cand.wood === b.wood && hasVal(cand.wood)) { sc += 2; reasons.push(cand.wood); }
         if (b.priceNum > 0 && cand.priceNum > 0) {
           const ratio = Math.abs(cand.priceNum - b.priceNum) / b.priceNum;
-          if (ratio <= 0.25) { sc += 2; reasons.push('Precio similar'); }
+          if (ratio <= 0.25) { sc += 2; }
           else if (ratio <= 0.45) { sc += 1; }
         }
         if (sc > bestScore) {
           bestScore = sc;
-          reason = reasons.slice(0, 2).join(' · ') || 'Alternativa recomendada';
+          bestBaseSku = b.sku;
+          reason = reasons.slice(0, 2).join(' · ') || 'Similar';
         }
       }
       if (bestScore >= 2) {
-        scored.push({ item: cand, score: bestScore, reason: reason });
+        scored.push({ item: cand, score: bestScore, baseSku: bestBaseSku, reason: reason });
       }
     });
     scored.sort(function (a, b) { return (b.score - a.score) || (a.item.priceNum - b.item.priceNum); });
@@ -407,28 +469,79 @@
 
   function buildReplyDraftMessage(entry, parsed, selectedCompareSkus) {
     const cli = (parsed && parsed.clientName) || (entry && entry.cliente) || '';
-    const lines = ['Hola' + (cli ? (' ' + cli) : '') + ', gracias por revisar el catálogo *' + ((entry && entry.nombre) || 'CREATA') + '*.'];
-    if (parsed && parsed.likedItems && parsed.likedItems.length) {
-      lines.push('');
-      lines.push('Recibí tu interés en:');
-      parsed.likedItems.forEach(function (li) {
-        lines.push('• ' + li.qty + 'x ' + (li.name || li.sku) + ' (' + li.sku + ')');
-      });
-    }
+    const lines = ['Hola' + (cli ? (' ' + cli) : '') + ', te comparto las opciones solicitadas:'];
     const selList = Object.keys(selectedCompareSkus || {}).filter(function (k) { return !!selectedCompareSkus[k]; });
     if (selList.length) {
-      lines.push('');
-      lines.push('Te comparto estas opciones comparables disponibles en inventario:');
       selList.forEach(function (sk) {
         const it = state.allItems.find(function (x) { return x.sku === sk; });
         if (!it) return;
-        const specs = [hasVal(it.measures) ? it.measures : '', hasVal(it.fabric) ? it.fabric : '', hasVal(it.fabricColor) ? it.fabricColor : ''].filter(Boolean).join(' · ');
-        lines.push('• ' + it.name + ' (' + it.sku + ')' + (specs ? (' — ' + specs) : '') + (it.priceNum > 0 ? (' · ' + formatCurrencyMXN(it.priceNum)) : ''));
+        const specs = [formatUniversalMeasures(it), formatUniversalAcabados(it)].filter(Boolean).join(' · ');
+        lines.push('• ' + it.name + ' (' + it.sku + ')' + (specs ? (' — ' + specs) : '') + (it.priceNum > 0 ? (' · ' + formatItemPrice(it)) : ''));
       });
     }
-    lines.push('');
-    lines.push('¿Te gustaría que prepare tu cotización formal o te envíe fotos detalladas de alguna opción?');
     return lines.join('\n');
+  }
+
+  // Agrupación en 1 solo espacio por cliente para no ensuciar la vista cuando un cliente responde o tiene varios envíos
+  function resolveCatalogClientGroupInfo(entry) {
+    const h = entry || {};
+    const replied = /RESPOND/i.test(String(h.estatus || ''));
+    const parsed = replied ? parseCatalogClientReply(h.respuesta) : null;
+    const rawClient = String(h.cliente || (parsed && parsed.clientName) || '').trim();
+    const cleanKey = normPlain(rawClient);
+    if (cleanKey) {
+      return {
+        key: 'CLI:' + cleanKey,
+        clientLabel: rawClient,
+        isNamedClient: true,
+        parsed: parsed,
+        replied: replied
+      };
+    }
+    const threadId = String((h.payload && h.payload.pcid) || h.parentId || h.id || '').trim();
+    return {
+      key: 'DOC:' + (threadId || h.id || 'CAT'),
+      clientLabel: String(h.nombre || h.id || 'Catálogo sin cliente').trim(),
+      isNamedClient: false,
+      parsed: parsed,
+      replied: replied
+    };
+  }
+
+  function groupCatalogHistoryByClient(list) {
+    const groupsMap = {};
+    const groupsOrder = [];
+    const seenMap = readSeenReplies();
+    (list || []).forEach(function (h) {
+      if (!h || !h.id) return;
+      const info = resolveCatalogClientGroupInfo(h);
+      let grp = groupsMap[info.key];
+      if (!grp) {
+        grp = {
+          key: info.key,
+          clientLabel: info.clientLabel,
+          isNamedClient: info.isNamedClient,
+          entries: [],
+          repliedCount: 0,
+          unseenCount: 0,
+          latestEntry: h,
+          latestRepliedEntry: null
+        };
+        groupsMap[info.key] = grp;
+        groupsOrder.push(grp);
+      }
+      if (!grp.isNamedClient && info.isNamedClient) {
+        grp.clientLabel = info.clientLabel;
+        grp.isNamedClient = true;
+      }
+      grp.entries.push({ entry: h, parsed: info.parsed, replied: info.replied });
+      if (info.replied) {
+        grp.repliedCount++;
+        if (!grp.latestRepliedEntry) grp.latestRepliedEntry = h;
+        if (seenMap[h.id] !== (h.fechaRespuesta || '1')) grp.unseenCount++;
+      }
+    });
+    return groupsOrder;
   }
 
   // ---- Aviso "1": respuestas de clientes aún no vistas ----
@@ -449,6 +562,9 @@
     });
     try { localStorage.setItem(CAT_REPLIES_SEEN_KEY, JSON.stringify(seen)); } catch (e) {}
     state.unseenReplies = 0;
+    if (typeof window !== 'undefined' && typeof window.__creataRefreshCatalogBadge === 'function') {
+      try { window.__creataRefreshCatalogBadge(0); } catch (eB) {}
+    }
   }
   function replyBadgeHtml() {
     return state.unseenReplies > 0 ? ` <span class="ccat-mini-chip is-on">${state.unseenReplies}</span>` : '';
@@ -456,10 +572,13 @@
   function refreshUnseenReplies() {
     if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
     _ctx.catalogApi('list', { mine: true }).then(function (res) {
-      if (!_mountedRoot || !res || !res.ok) return;
+      if (!res || !res.ok) return;
       state.catReplies = mergeCatalogHistory(res.items);
       state.unseenReplies = countUnseenReplies(state.catReplies);
-      render();
+      if (typeof window !== 'undefined' && typeof window.__creataRefreshCatalogBadge === 'function') {
+        try { window.__creataRefreshCatalogBadge(state.unseenReplies); } catch (eB) {}
+      }
+      if (_mountedRoot) render();
     }).catch(function () {});
   }
 
@@ -763,61 +882,111 @@
       </div>`;
   }
 
+  function renderInteractiveReplyCardsHtml(parsed) {
+    const p = parsed || { likedItems: [], similarSkus: [], clientComment: '' };
+    const liked = Array.isArray(p.likedItems) ? p.likedItems : [];
+    const sims = Array.isArray(p.similarSkus) ? p.similarSkus : [];
+    const comment = String(p.clientComment || '').trim();
+
+    const likedCards = liked.map(function (li) {
+      const sk = String(li.sku || '').toUpperCase();
+      const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+      const img = (found && found.image) || PLACEHOLDER_SVG;
+      return `
+        <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border-radius:8px;background:#FFFFFF;border:1px solid #B5E4CC;">
+          <img src="${escapeHtml(img)}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:5px;background:#FAF8F4;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+          <div style="min-width:0;">
+            <div style="font-weight:800;color:var(--cc-dark);max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml((found && found.name) || li.name || sk)}</div>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <span style="color:var(--cc-muted);font-weight:700;">${escapeHtml(sk)}</span>
+              <span style="padding:1px 5px;border-radius:999px;background:#146342;color:#FFF;font-weight:800;">×${Number(li.qty) || 1}</span>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    const simCards = sims.map(function (skRaw) {
+      const sk = String(skRaw || '').toUpperCase();
+      const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+      const img = (found && found.image) || PLACEHOLDER_SVG;
+      return `
+        <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border-radius:8px;background:#FFFFFF;border:1px solid #E0917A;">
+          <img src="${escapeHtml(img)}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:5px;background:#FAF8F4;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+          <div style="min-width:0;">
+            <div style="font-weight:800;color:var(--cc-dark);max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml((found && found.name) || sk)}</div>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <span style="color:var(--cc-muted);font-weight:700;">${escapeHtml(sk)}</span>
+              <span style="padding:1px 5px;border-radius:999px;background:#E0917A;color:#252C32;font-weight:800;">💬 Similares</span>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    return `
+      <div style="display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
+        ${comment ? `
+          <div style="padding:6px 8px;border-radius:7px;background:#FFFFFF;border-left:3px solid var(--cc-gold);font-weight:700;color:var(--cc-dark);">
+            💬 “${escapeHtml(comment)}”
+          </div>
+        ` : ''}
+        ${(likedCards || simCards) ? `
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${likedCards}${simCards}
+          </div>
+        ` : (!comment ? `<div style="color:var(--cc-ink-2);font-weight:700;">${escapeHtml(p.rawText || 'Respuesta recibida')}</div>` : '')}
+      </div>`;
+  }
+
   function renderReplyModalHtml() {
     const rep = state.replyModal;
     if (!rep || !rep.entry) return '';
     const entry = rep.entry;
-    const parsed = rep.parsed || { likedItems: [], similarSkus: [], rawText: '' };
+    const parsed = rep.parsed || { likedItems: [], similarSkus: [], clientComment: '', rawText: '' };
     const comps = rep.comparables || [];
     const selectedCount = Object.keys(rep.selectedCompareSkus || {}).filter(function (k) { return !!rep.selectedCompareSkus[k]; }).length;
+    const requestedSkus = (parsed.similarSkus && parsed.similarSkus.length)
+      ? parsed.similarSkus
+      : (parsed.likedItems || []).map(function (x) { return x.sku; });
+
     return `
       <div class="ccat-overlay ccat-no-print" data-ccat-action="close-reply">
-        <div class="ccat-modal" style="max-width:640px;" onclick="event.stopPropagation()">
+        <div class="ccat-modal" style="max-width:660px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
             <div>
-              <strong class="ccat-title-sz">💬 Responder y enviar opciones · ${escapeHtml(entry.nombre || entry.id)}</strong>
-              <div style="color:#E1DBC5;">${escapeHtml(entry.cliente || parsed.clientName || 'Cliente')}</div>
+              <strong class="ccat-title-sz">💬 Contestar · ${escapeHtml(entry.cliente || parsed.clientName || entry.nombre || entry.id)}</strong>
             </div>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-reply" aria-label="Cerrar">✕</button>
           </div>
-          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow-y:auto;">
-            <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
-              <strong style="display:block;margin-bottom:3px;color:var(--cc-dark);">Lo que respondió el cliente:</strong>
-              <div style="white-space:pre-wrap;color:var(--cc-ink-2);line-height:1.4;">${escapeHtml(parsed.rawText || entry.respuesta || 'Sin detalle')}</div>
-            </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto;">
+            ${renderInteractiveReplyCardsHtml(parsed)}
             <div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
-                <strong>Opciones comparables sugeridas (${comps.length})</strong>
-                <span style="color:var(--cc-muted);font-weight:700;">${selectedCount} seleccionadas</span>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+                <strong>Productos similares para enviar${requestedSkus.length ? (' (' + escapeHtml(requestedSkus.join(', ')) + ')') : ''}</strong>
+                <span class="ccat-count-pill">${selectedCount} elegidos</span>
               </div>
               ${comps.length ? `
-                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;max-height:220px;overflow-y:auto;padding-right:2px;">
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;max-height:260px;overflow-y:auto;padding-right:2px;">
                   ${comps.map(function (c) {
                     const it = c.item || c;
                     const on = !!(rep.selectedCompareSkus && rep.selectedCompareSkus[it.sku]);
                     return `
                       <div class="ccat-photo-card ${on ? 'is-included' : ''}" style="cursor:pointer;padding:6px;" data-ccat-action="reply-toggle-cmp" data-sku="${escapeHtml(it.sku)}">
                         <div style="display:flex;gap:6px;align-items:center;">
-                          <img src="${escapeHtml(it.image)}" alt="" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#FAF8F4;border:1px solid #EFECE6;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                          <img src="${escapeHtml(it.image)}" alt="" style="width:46px;height:46px;object-fit:contain;border-radius:6px;background:#FAF8F4;border:1px solid #EFECE6;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                           <div style="min-width:0;flex:1;">
                             <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${on ? '✓ ' : ''}${escapeHtml(it.name)}</div>
                             <div style="color:var(--cc-gold);font-weight:800;">${escapeHtml(formatCurrencyMXN(it.priceNum))}</div>
-                            <div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.reason || it.subCategory)}</div>
+                            <div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)}${c.baseSku ? (' · ≈ ' + escapeHtml(c.baseSku)) : ''}</div>
                           </div>
                         </div>
                       </div>`;
                   }).join('')}
                 </div>
-              ` : '<div style="color:var(--cc-muted);">No se encontraron alternativas adicionales en inventario.</div>'}
+              ` : '<div style="color:var(--cc-muted);">Sin similares automáticos; puedes abrir el editor para elegir cualquier producto.</div>'}
             </div>
-            <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Mensaje de respuesta sugerido:</label>
-              <textarea id="ccatReplyDraftText" class="ccat-input" rows="5" style="resize:vertical;">${escapeHtml(rep.draftMessage || '')}</textarea>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-              <button type="button" class="ccat-btn" data-ccat-action="reply-copy">📋 Copiar respuesta</button>
-              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="reply-make-catalog">📘 Cargar partidas + agregar nuevas (${(parsed.likedItems || []).length + selectedCount})</button>
-              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="reply-whatsapp">📲 Enviar por WhatsApp</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;padding-top:6px;border-top:1px solid #EFECE6;">
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="reply-make-catalog">Abrir en editor (${selectedCount} nuevos)</button>
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="reply-whatsapp">📲 WhatsApp</button>
             </div>
           </div>
         </div>
@@ -825,48 +994,212 @@
   }
 
   function renderHistModalHtml() {
-    const hm = state.histModal;
-    const list = (hm.history || []).slice(0, 60);
+    const hm = state.histModal || { history: [], selectedGroupKey: '' };
+    const list = (hm.history || []).slice(0, 80);
+    const groups = groupCatalogHistoryByClient(list);
     const maxDisc = getActiveMaxDiscountPct();
-    const rows = list.map(function (h) {
-      const replied = /RESPOND/i.test(String(h.estatus || ''));
-      const parsed = replied ? parseCatalogClientReply(h.respuesta) : null;
-      const hasLiked = Boolean(parsed && parsed.likedItems && parsed.likedItems.length);
-      const isUrl = h.tipo !== 'PDF';
+    const activeGroup = hm.selectedGroupKey
+      ? groups.find(function (g) { return g.key === hm.selectedGroupKey; })
+      : null;
+
+    if (activeGroup) {
+      const threadRows = activeGroup.entries.map(function (item) {
+        const h = item.entry;
+        const replied = item.replied;
+        const parsed = item.parsed;
+        const hasLiked = Boolean(parsed && parsed.likedItems && parsed.likedItems.length);
+        const isUrl = h.tipo !== 'PDF';
+        return `
+          <div style="padding:9px 10px;border:1px solid #EFECE6;border-radius:10px;background:#FFFFFF;margin-bottom:8px;display:flex;flex-direction:column;gap:7px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;">
+                ${h.url && isUrl
+                  ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
+                  : `<strong>${escapeHtml(h.nombre || h.id)}</strong>`}
+                <span style="color:var(--cc-muted);">${escapeHtml(fmtHistDate(h.fechaRespuesta || h.fecha))} · ${Number(h.productos) || 0} prod.</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;">
+                ${h.url && isUrl ? `<button type="button" class="ccat-mini-chip" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}" title="Copiar enlace">📋</button>` : ''}
+                ${isUrl ? `<button type="button" class="ccat-mini-chip" data-ccat-action="hist-edit-url" data-id="${escapeHtml(h.id)}" title="Editar enlace">✏️</button>` : ''}
+                <span class="ccat-mini-chip ${replied ? 'is-on' : ''}">${replied ? 'Respondió' : 'Enviado'}</span>
+              </div>
+            </div>
+            ${replied ? renderInteractiveReplyCardsHtml(parsed) : ''}
+            ${replied ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${hasLiked ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="hist-create-quote" data-id="${escapeHtml(h.id)}" title="Candado máx. ${maxDisc}%">Crear cotización</button>` : ''}
+                <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="hist-open-reply" data-id="${escapeHtml(h.id)}">Contestar</button>
+              </div>
+            ` : ''}
+          </div>`;
+      }).join('');
+
       return `
-        <div style="padding:8px 0;border-bottom:1px solid #EFECE6;display:flex;flex-direction:column;gap:6px;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
-            <div style="min-width:0;flex:1;">
-              ${h.url && isUrl
-                ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="display:block;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
-                : `<strong style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.nombre || h.id)}</strong>`}
-              <span style="color:var(--cc-muted);display:block;overflow-wrap:anywhere;">${escapeHtml([fmtHistDate(h.fecha), h.tipo, h.productos ? (h.productos + ' partidas') : '', h.plantilla, h.cliente ? ('Cliente: ' + h.cliente) : ''].filter(Boolean).join(' · '))}</span>
+        <div class="ccat-overlay ccat-no-print" data-ccat-action="close-hist">
+          <div class="ccat-modal" style="max-width:620px;" onclick="event.stopPropagation()">
+            <div class="ccat-modal-head">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <button type="button" class="ccat-btn" style="padding:3px 8px;min-height:24px;" data-ccat-action="hist-back-groups">← Clientes</button>
+                <strong class="ccat-title-sz" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(activeGroup.clientLabel)} (${activeGroup.entries.length})</strong>
+              </div>
+              <button type="button" class="ccat-modal-close" data-ccat-action="close-hist" aria-label="Cerrar">✕</button>
             </div>
-            <span class="ccat-mini-chip ${replied ? 'is-on' : ''}">${replied ? 'Respondió' : 'Sin respuesta'}</span>
+            <div style="padding:10px 12px;max-height:76vh;overflow-y:auto;background:#FAF8F4;">
+              ${threadRows}
+            </div>
           </div>
-          ${replied ? `
-            <div style="padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
-              <div style="font-weight:800;color:var(--cc-dark);margin-bottom:2px;">Respuesta del cliente${h.fechaRespuesta ? (' · ' + escapeHtml(fmtHistDate(h.fechaRespuesta))) : ''}:</div>
-              <div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cc-ink-2);line-height:1.4;">${escapeHtml(h.respuesta || 'El cliente respondió el catálogo.')}</div>
+        </div>`;
+    }
+
+    // Vista agrupada: 1 solo espacio por cliente (al seleccionar se abre el historial de ese cliente)
+    const groupCards = groups.map(function (grp) {
+      const latest = grp.latestRepliedEntry || grp.latestEntry || {};
+      const latestParsed = grp.latestRepliedEntry ? parseCatalogClientReply(grp.latestRepliedEntry.respuesta) : null;
+      const likedCnt = latestParsed && latestParsed.likedItems ? latestParsed.likedItems.length : 0;
+      const simCnt = latestParsed && latestParsed.similarSkus ? latestParsed.similarSkus.length : 0;
+      const hasDoubt = Boolean(latestParsed && latestParsed.clientComment);
+      return `
+        <div style="padding:9px 11px;border:1px solid ${grp.repliedCount > 0 ? '#E0917A' : '#E6E1D8'};border-radius:10px;background:#FFFFFF;margin-bottom:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;" data-ccat-action="hist-open-group" data-group-key="${escapeHtml(grp.key)}">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="color:var(--cc-dark);">${escapeHtml(grp.clientLabel)}</strong>
+              ${grp.entries.length > 1 ? `<span class="ccat-count-pill">${grp.entries.length} envíos</span>` : ''}
+              ${likedCnt ? `<span class="ccat-mini-chip" style="background:#EDF8F2;color:#146342;border-color:#B5E4CC;">🛒 ${likedCnt}</span>` : ''}
+              ${simCnt ? `<span class="ccat-mini-chip" style="background:#FEF3C7;color:#92400E;border-color:#F59E0B;">💬 ${simCnt} similares</span>` : ''}
+              ${hasDoubt ? `<span class="ccat-mini-chip">❓ Duda</span>` : ''}
             </div>
-          ` : ''}
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${replied ? `<button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="hist-reply-send" data-id="${escapeHtml(h.id)}" title="Mantiene los productos del cliente y te deja agregar nuevas partidas">💬 Responder y enviar</button>` : ''}
-            ${replied && hasLiked ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="hist-create-quote" data-id="${escapeHtml(h.id)}" title="Respeta candado de descuento máx. ${maxDisc}%">🧾 Hacer cotización (máx. ${maxDisc}%)</button>` : ''}
-            ${replied ? `<button type="button" class="ccat-btn" data-ccat-action="hist-open-reply" data-id="${escapeHtml(h.id)}">🔍 Comparables / WhatsApp</button>` : ''}
-            ${h.url && isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}">📋 Copiar URL</button>` : ''}
-            ${isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-edit-url" data-id="${escapeHtml(h.id)}">✏️ Editar URL</button>` : ''}
+            <div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(fmtHistDate(latest.fechaRespuesta || latest.fecha))} · ${escapeHtml(latest.nombre || latest.id || '')}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span class="ccat-mini-chip ${grp.repliedCount > 0 ? 'is-on' : ''}">${grp.repliedCount > 0 ? ('Respondió' + (grp.repliedCount > 1 ? (' (' + grp.repliedCount + ')') : '')) : 'Enviado'}</span>
+            <span style="font-weight:800;color:var(--cc-dark);">→</span>
           </div>
         </div>`;
     }).join('');
+
     return `
       <div class="ccat-overlay ccat-no-print" data-ccat-action="close-hist">
         <div class="ccat-modal" style="max-width:580px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
-            <strong class="ccat-title-sz">Historial de catálogos y respuestas</strong>
+            <strong class="ccat-title-sz">Seguimiento de pdf</strong>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-hist" aria-label="Cerrar">✕</button>
           </div>
-          <div style="padding:10px 12px;max-height:74vh;overflow-y:auto;">${rows || '<div style="text-align:center;color:var(--cc-muted);padding:12px;">Sin catálogos.</div>'}</div>
+          <div style="padding:10px 12px;max-height:76vh;overflow-y:auto;background:#FAF8F4;">
+            ${groupCards || '<div style="text-align:center;color:var(--cc-muted);padding:16px;">Sin catálogos ni respuestas registradas.</div>'}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderClientSelectedItemsModalHtml() {
+    if (!state.clientItemsModalOpen) return '';
+    const items = Array.isArray(state.clientSelectedItems) ? state.clientSelectedItems : [];
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-client-items-modal">
+        <div class="ccat-modal" style="max-width:520px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <strong class="ccat-title-sz">🛒 Productos ya seleccionados por el cliente (${items.length})</strong>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-client-items-modal" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;max-height:72vh;overflow-y:auto;">
+            <label class="ccat-check-pill" style="background:#FAF8F4;">
+              <input type="checkbox" id="ccatKeepClientItemsChk" ${state.keepClientItemsInReply !== false ? 'checked' : ''}>
+              <span>Conservar estos productos del cliente en un botón separado dentro del nuevo enlace</span>
+            </label>
+            ${items.length ? items.map(function (ci, idx) {
+              const sk = String(ci.sku || '').toUpperCase();
+              const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+              const img = (found && found.image) || PLACEHOLDER_SVG;
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--cc-border);border-radius:8px;background:#FFF;">
+                  <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                    <img src="${escapeHtml(img)}" alt="" style="width:40px;height:40px;object-fit:contain;border-radius:6px;background:#FAF8F4;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                    <div style="min-width:0;">
+                      <div style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml((found && found.name) || ci.name || sk)}</div>
+                      <div style="color:var(--cc-muted);font-weight:700;">${escapeHtml(sk)} · Cantidad: <strong>${Number(ci.qty) || 1}</strong></div>
+                    </div>
+                  </div>
+                  <button type="button" class="ccat-btn" data-ccat-action="remove-client-saved-item" data-idx="${idx}" title="Quitar de seleccionados del cliente">✕</button>
+                </div>`;
+            }).join('') : '<div style="color:var(--cc-muted);text-align:center;padding:12px;">Sin productos previos del cliente.</div>'}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderSimilarEditorModalHtml() {
+    const sem = state.similarEditorModal;
+    if (!sem || !sem.sku) return '';
+    const baseSku = String(sem.sku || '').toUpperCase();
+    const baseItem = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === baseSku; });
+    if (!baseItem) return '';
+    const maxCnt = Math.max(1, Math.min(4, Number(state.similarCount) || 1));
+    const currentSims = getEffectiveSimilarItemsForSku(baseSku, maxCnt);
+    const currentSet = {};
+    currentSims.forEach(function (s) { currentSet[String(s.sku).toUpperCase()] = true; });
+
+    const qNorm = normPlain(sem.query || '');
+    const pool = qNorm
+      ? state.allItems.filter(function (it) {
+          return String(it.sku).toUpperCase() !== baseSku && itemMatchesFuzzyTerm(it, qNorm);
+        }).slice(0, 16)
+      : computeAutoSimilarItemsForSku(baseSku, 8);
+
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-sim-editor">
+        <div class="ccat-modal" style="max-width:640px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <div>
+              <strong class="ccat-title-sz">🔀 Productos similares (${currentSims.length} / ${maxCnt}) · ${escapeHtml(baseItem.name)}</strong>
+            </div>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-sim-editor" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto;">
+            <div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
+                <strong>Asignados para mostrar al cliente (máx. ${maxCnt})</strong>
+                <button type="button" class="ccat-mini-chip" data-ccat-action="reset-item-similars" data-sku="${escapeHtml(baseSku)}">↺ Restaurar automáticos</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:6px;">
+                ${currentSims.length ? currentSims.map(function (sIt) {
+                  return `
+                    <div style="border:1.5px solid var(--cc-dark);border-radius:8px;padding:6px;background:#FFF;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                      <img src="${escapeHtml(sIt.image)}" alt="" style="width:36px;height:36px;object-fit:contain;border-radius:5px;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(sIt.name)}</div>
+                        <div style="color:var(--cc-gold);font-weight:800;">${escapeHtml(sIt.sku)}</div>
+                      </div>
+                      <button type="button" class="ccat-mini-chip" data-ccat-action="toggle-item-similar-pick" data-base="${escapeHtml(baseSku)}" data-sim="${escapeHtml(sIt.sku)}" title="Quitar">✕</button>
+                    </div>`;
+                }).join('') : '<div style="color:var(--cc-muted);">Selecciona abajo hasta ' + maxCnt + ' productos similares.</div>'}
+              </div>
+            </div>
+
+            <div style="border-top:1px solid #EFECE6;padding-top:8px;">
+              <input type="search" id="ccatSimEditorSearchInput" class="ccat-input" placeholder="Buscar otro producto o SKU para cambiar..." value="${escapeHtml(sem.query || '')}" style="margin-bottom:8px;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px;max-height:220px;overflow-y:auto;">
+                ${pool.map(function (cand) {
+                  const isOn = !!currentSet[String(cand.sku).toUpperCase()];
+                  return `
+                    <div class="ccat-photo-card ${isOn ? 'is-included' : ''}" style="padding:6px;cursor:pointer;" data-ccat-action="toggle-item-similar-pick" data-base="${escapeHtml(baseSku)}" data-sim="${escapeHtml(cand.sku)}">
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <img src="${escapeHtml(cand.image)}" alt="" style="width:38px;height:38px;object-fit:contain;border-radius:5px;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                        <div style="min-width:0;flex:1;">
+                          <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${isOn ? '✓ ' : '+ '}${escapeHtml(cand.name)}</div>
+                          <div style="color:var(--cc-muted);font-weight:700;">${escapeHtml(cand.sku)} · ${escapeHtml(formatCurrencyMXN(cand.priceNum))}</div>
+                        </div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-sim-editor">Listo</button>
+            </div>
+          </div>
         </div>
       </div>`;
   }

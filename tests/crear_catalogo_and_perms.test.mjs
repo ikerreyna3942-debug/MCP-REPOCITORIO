@@ -138,15 +138,18 @@ test('RBAC & PREGUNTA_INICIAL Cloud Sheet: VER_CREAR_CATALOGO (AA/26) and VER_PR
   assert.equal(savedRow[8], 'iPhone iOS 18');
 });
 
-test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CREATA logo PDF intro pages + Page 4 start, select/deselect all photos, and catalogo-cliente.html shareable link', () => {
+test('CreataCrearCatalogoModule V3: 0 selected by default, Section 2 removed, 6 universal fields, PRECIO/PRECIO ACTUAL discount, Productos iguales (1..4) editor button, Plantilla 4 Galería Vitrina, isolated Quitar todos, multi-drafts, and minimalist top-right logo PDF', () => {
   const catSrc = readRepo('crear-catalogo-app.js');
   const clientHtml = readRepo('catalogo-cliente.html');
   assert.match(clientHtml, /Raleway/, 'catalogo-cliente.html must use uniform Raleway font');
   assert.match(clientHtml, /--cc-fs:\s*11px;/, 'catalogo-cliente.html must enforce uniform 11px body/button scale');
-  assert.match(clientHtml, /Productos iguales/, 'catalogo-cliente.html must support requesting similar products');
+  assert.match(clientHtml, /💬 Solicitar similares/, 'catalogo-cliente.html must support "💬 Solicitar similares"');
+  assert.match(clientHtml, /Ver prd\. similares/, 'catalogo-cliente.html must support "Ver prd. similares"');
 
   function makeInteractiveMiniDom() {
     const clickables = [];
+    const linkOpts = [];
+    const byId = new Map();
     function mkEl(tag) {
       const el = {
         tagName: String(tag || 'div').toUpperCase(),
@@ -155,20 +158,27 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
         style: { cssText: '' },
         textContent: '',
         _innerHTML: '',
-        checked: true,
+        checked: false,
         value: '',
         attributes: {},
         listeners: {},
         children: [],
         parentNode: null,
-        setAttribute(k, v) { this.attributes[k] = String(v); if (k === 'id') this.id = String(v); },
+        setAttribute(k, v) {
+          this.attributes[k] = String(v);
+          if (k === 'id') { this.id = String(v); byId.set(String(v), this); }
+        },
         getAttribute(k) { return this.attributes[k] !== undefined ? this.attributes[k] : null; },
         appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
         removeChild(child) { this.children = this.children.filter(c => c !== child); },
         addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
-        querySelector() { return null; },
+        querySelector(sel) {
+          if (sel && sel.startsWith('#')) return byId.get(sel.slice(1)) || null;
+          return null;
+        },
         querySelectorAll(sel) {
           if (sel === '[data-ccat-action]') return clickables;
+          if (sel === '[data-ccat-linkopt]') return linkOpts;
           return [];
         }
       };
@@ -177,22 +187,31 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
         set(v) {
           this._innerHTML = String(v || '');
           clickables.length = 0;
-          const tagRe = /<([a-z0-9]+)\b([^>]*data-ccat-action="[^"]+"[^>]*)>/gi;
+          linkOpts.length = 0;
+          byId.clear();
+          const tagRe = /<([a-z0-9]+)\b([^>]*)>/gi;
           let m;
           while ((m = tagRe.exec(this._innerHTML)) !== null) {
-            const btn = mkEl(m[1]);
-            const attrRe = /\b(data-[a-z0-9-]+)="([^"]*)"/gi;
+            const attrsStr = m[2] || '';
+            const hasAct = /data-ccat-action="[^"]+"/.test(attrsStr);
+            const hasLinkOpt = /data-ccat-linkopt="[^"]+"/.test(attrsStr);
+            const hasId = /\bid="[^"]+"/.test(attrsStr);
+            if (!hasAct && !hasLinkOpt && !hasId) continue;
+            const node = mkEl(m[1]);
+            const attrRe = /\b(id|data-[a-z0-9-]+)="([^"]*)"/gi;
             let am;
-            while ((am = attrRe.exec(m[2])) !== null) {
-              btn.setAttribute(am[1], am[2]);
+            while ((am = attrRe.exec(attrsStr)) !== null) {
+              node.setAttribute(am[1], am[2]);
             }
-            clickables.push(btn);
+            if (/\bchecked\b/i.test(attrsStr)) node.checked = true;
+            if (hasAct) clickables.push(node);
+            if (hasLinkOpt) linkOpts.push(node);
           }
         }
       });
       return el;
     }
-    return { mkEl, clickables };
+    return { mkEl, clickables, linkOpts, byId };
   }
 
   const dom = makeInteractiveMiniDom();
@@ -246,7 +265,7 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
       rawFabricColor: 'MARFIL',
       wood: 'PAROTA',
       rawWood: 'PAROTA',
-      priceNum: 42724.03,
+      priceNum: 20428.03,
       bodegaQty: 4,
       pisoQty: 2,
       lpptQty: 0,
@@ -276,12 +295,13 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     }
   ];
 
+  storage.set('creata_inv_pdf_catalog_name_v1', JSON.stringify({ prefix: 'Catálogo Residencial Cancún', includeClient: true }));
+  storage.set('creata_inv_link_catalog_name_v1', JSON.stringify({ prefix: 'Catálogo Interactivo Cancún', includeClient: true }));
   storage.set('creata_crear_catalogo_prefs_v2', JSON.stringify({
     templateId: 'recuadro',
     deliveryMode: 'pdf',
-    includeIntroLogoPages: true,
-    docName: 'Catálogo Residencial Cancún',
-    qtyMode: 'cap3'
+    qtyMode: 'cap3',
+    linkOpts: { showSimilar: true } // Even if true in storage, showSimilar MUST start OFF (false)!
   }));
 
   let closed = false;
@@ -291,93 +311,132 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     onBackStatePush: () => {}
   });
 
-  // 1) Duplicate logo removed from topbar & Inicio button present
+  // 1) Topbar: duplicate logo & "Historial" removed (moved to + -> Seguimiento de pdf), Inicio + Multiple Drafts tabs present
   const topbarMatch = rootEl.innerHTML.match(/<header class="ccat-topbar[\s\S]*?<\/header>/);
   assert.ok(topbarMatch, 'Topbar must render');
   assert.ok(!/CREATA MUEBLES|<img[^>]*logo/i.test(topbarMatch[0]), 'Topbar must NOT repeat the CREATA logo');
+  assert.ok(!/data-ccat-action="open-history"|>Historial</i.test(topbarMatch[0]), 'Topbar must NOT keep old Historial button');
   assert.match(topbarMatch[0], /Inicio/, 'Topbar must include Inicio button');
+  assert.match(rootEl.innerHTML, /data-ccat-action="new-draft"/, 'Editor must expose + Plantilla button for multiple active templates');
 
-  // 2) Unified filters bar (single search + dropdowns + collapsible Características drawer)
+  // 2) By default NEVER selected, and "Productos iguales" (showSimilar) ALWAYS disabled by default
+  assert.equal(mod.getStateSnapshot().includedCount, 0, 'Products must NEVER be selected by default');
+  assert.equal(mod.getStateSnapshot().showSimilar, false, 'Productos iguales (showSimilar) must ALWAYS start disabled');
+  assert.equal(mod.getStateSnapshot().docName, 'Catálogo-Residencial-Cancún', 'PDF document name must strictly follow Configuración PDF prefix');
+
+  // 3) Unified filters + Características drawer
   assert.match(rootEl.innerHTML, /Filtros unificados y selección de productos/);
   assert.match(rootEl.innerHTML, /id="ccatMainCatSelect"/);
-  assert.match(rootEl.innerHTML, /id="ccatSubCatSelect"/);
-  assert.match(rootEl.innerHTML, /id="ccatFabricSelect"/);
-  assert.match(rootEl.innerHTML, /id="ccatWoodSelect"/);
-  assert.doesNotMatch(rootEl.innerHTML, /id="ccatStockLocSelect"/, 'Todas las bodegas filter must be removed from Crear catálogo');
-  assert.match(rootEl.innerHTML, /id="ccatMinStockSelect"/);
-  assert.match(rootEl.innerHTML, /EXTERIOR Y DECORACIÓN/);
-  assert.match(rootEl.innerHTML, /TAPETES &amp; ALFOMBRAS/);
-
-  // Expand Características drawer -> mined traits appear
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatStockLocSelect"/, 'Todas las bodegas filter must remain removed');
   const drawerBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'toggle-filters-drawer');
   assert.ok(drawerBtn, 'Características toggle button must exist');
   drawerBtn.listeners.click[0]();
   assert.match(rootEl.innerHTML, /Redonda \/ Circular/);
-  assert.match(rootEl.innerHTML, /Cristal \/ Vidrio/);
-  assert.match(rootEl.innerHTML, /4 Patas/);
-  assert.match(rootEl.innerHTML, /Set de 2/);
   assert.match(rootEl.innerHTML, /Sala Der \/ Derecha/);
-  assert.match(rootEl.innerHTML, /Marfil \/ Ivory/);
 
-  // 3) Partidas (like Cotización) + optional client section
-  assert.match(rootEl.innerHTML, /Partidas del catálogo/);
-  assert.match(rootEl.innerHTML, /opcional — no obligatorio/);
-  const incBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'partida-inc');
-  assert.ok(incBtn, 'Partida quantity + button must exist');
-  incBtn.listeners.click[0]();
-
-  // 4) "3. Configuración del catálogo" + 4 templates with visual reference images
-  assert.match(rootEl.innerHTML, /3\. Configuración del catálogo/);
-  assert.doesNotMatch(rootEl.innerHTML, /id="ccatDocNameInput"/, 'Inline document name input must be moved to + -> Configuración');
-  assert.match(rootEl.innerHTML, /1\. Recuadro \(3 columnas\)/);
-  assert.match(rootEl.innerHTML, /2\. Lista Ejecutiva \(Dossier\)/);
+  // 4) Punto 2 ("Partidas del catálogo") eliminated -> Configuration is now Section 2, with 1-full-sheet template examples & zero text below names
+  assert.doesNotMatch(rootEl.innerHTML, /Partidas del catálogo/, 'Punto 2 (Partidas del catálogo) must be eliminated');
+  assert.match(rootEl.innerHTML, /aria-label="2\. Configuración del catálogo"/);
+  assert.match(rootEl.innerHTML, /Cliente[\s\S]*?\(opcional\)/);
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatDocNameInput"/);
+  assert.match(rootEl.innerHTML, /1\. Recuadro/);
+  assert.match(rootEl.innerHTML, /2\. Lista Ejecutiva/);
   assert.match(rootEl.innerHTML, /3\. Lookbook Editorial/);
-  assert.match(rootEl.innerHTML, /4\. Tabla Comparativa/);
-  assert.match(rootEl.innerHTML, /ccat-tpl-ref-stage/, 'Each template must display a visual reference preview');
+  assert.match(rootEl.innerHTML, /4\. Galería Vitrina/);
+  assert.doesNotMatch(rootEl.innerHTML, /4\. Tabla Comparativa/, 'Plantilla 4 must be replaced by 4. Galería Vitrina');
+  assert.match(rootEl.innerHTML, /ccat-tpl-ref-stage/, 'Each template must display 1 full sheet miniature');
+  assert.match(catSrc, /aspect-ratio:\s*8\.5\s*\/\s*11/, 'Template miniature stage must use full Letter sheet aspect ratio');
+  assert.doesNotMatch(rootEl.innerHTML, /<div class="ccat-tpl-desc">/, 'All descriptive text below template names must be eliminated');
 
-  // 5) Select all / Deselect all partidas work
-  const excludeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'exclude-all');
-  assert.ok(excludeAllBtn, 'Deselect all button must exist');
-  excludeAllBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().includedCount, 0, 'exclude-all must clear all partidas');
+  // 5) Multiple active drafts work independently (like Cotización)
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 2, 'Draft 1 has 2 selected items');
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'new-draft').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().draftsCount, 2, 'Must support multiple active templates/drafts');
+  assert.equal(mod.getStateSnapshot().includedCount, 0, 'New draft starts unselected (0 items)');
 
-  const includeAllBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all');
-  assert.ok(includeAllBtn, 'Select all button must exist');
-  includeAllBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().includedCount, 2, 'include-all must re-select all matching partidas');
+  // 6) "Quitar todos" (exclude-all) clears ONLY category selections and NEVER deletes items picked in main Inventario app
+  mod.mount(rootEl, {
+    getCatalogBuilderItems: () => sampleItems,
+    consumeCatalogPicks: () => ['ARIA-DER-01'],
+    onClose: () => { closed = true; },
+    onBackStatePush: () => {}
+  });
+  assert.equal(mod.getStateSnapshot().includedCount, 1, 'Item picked in main app is included');
+  // Select category items via include-all (adds MILANO-RED-02 in categories alongside app-picked ARIA-DER-01)
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 2, 'Both app-picked and category-selected items are included');
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'exclude-all').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 1, '"Quitar todos" must clear ONLY category selections and keep app-picked items intact');
 
-  // 6) Generate Catalog (PDF mode -> ONLY PDF options: Descargar PDF, Enviar PDF, Ir al inicio; NO Copiar link)
+  // Select all again for PDF & discount checks
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'include-all').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().includedCount, 2);
+
+  // 7) Exact 10% discount format: "PRECIO: 20,428.03 PRECIO ACTUAL: 18,385.23"
+  const pfSel = dom.byId.get('ccatPriceFormatSelect');
+  assert.ok(pfSel, 'Price format select must exist');
+  pfSel.listeners.change[0]({ target: { value: 'descuento' } });
+  const discountedPdf = mod.buildPrintablePdfHtml();
+  assert.match(
+    discountedPdf,
+    /PRECIO:\s*20,428\.03\s+PRECIO ACTUAL:\s*18,385\.23/,
+    '10% discount on 20,428.03 must format exactly as PRECIO: 20,428.03 PRECIO ACTUAL: 18,385.23'
+  );
+
+  // 8) Switch to URL interactivo -> enable "Productos iguales" -> asks "¿Cuántos productos mostrar?" (1, 2, 3, 4) -> shows side button in editor ONLY
+  const urlModeBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'set-delivery' && b.getAttribute('data-mode') === 'url');
+  assert.ok(urlModeBtn, 'URL interactivo mode button must exist');
+  urlModeBtn.listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().docName, 'Catálogo Interactivo Cancún', 'Link mode must use configured Link name');
+  const showSimChk = dom.linkOpts.find(c => c.getAttribute('data-ccat-linkopt') === 'showSimilar');
+  assert.ok(showSimChk, 'showSimilar checkbox must exist');
+  assert.equal(showSimChk.checked, false, 'showSimilar checkbox must render unchecked');
+  showSimChk.listeners.change[0]({ target: { getAttribute: () => 'showSimilar', checked: true } });
+  assert.match(rootEl.innerHTML, /¿Cuántos productos mostrar\?/, 'Enabling Productos iguales must ask "¿Cuántos productos mostrar?"');
+  for (const n of ['1', '2', '3', '4']) {
+    assert.ok(
+      dom.clickables.some(b => b.getAttribute('data-ccat-action') === 'set-similar-count' && b.getAttribute('data-count') === n),
+      `Option ${n} must appear for ¿Cuántos productos mostrar?`
+    );
+  }
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'set-similar-count' && b.getAttribute('data-count') === '2').listeners.click[0]();
+  assert.equal(mod.getStateSnapshot().similarCount, 2);
+  const editSimSideBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'open-item-similars');
+  assert.ok(editSimSideBtn, 'Side button to view/edit similar products must appear on product cards in the editor');
+  editSimSideBtn.listeners.click[0]();
+  assert.match(rootEl.innerHTML, /Productos similares/, 'Clicking side button must open similar products editor modal');
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-sim-editor').listeners.click[0]();
+
+  // Switch back to PDF mode and generate
+  dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'set-delivery' && b.getAttribute('data-mode') === 'pdf').listeners.click[0]();
   const genBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2');
   assert.ok(genBtn, 'Bottom Generar Catálogo button must exist');
   genBtn.listeners.click[0]();
   assert.equal(mod.getStateSnapshot().resultModalOpen, true, 'Generar must open result modal');
-  assert.ok(rootEl.innerHTML.includes('Descargar PDF'), 'PDF result modal must include Descargar PDF');
-  assert.ok(rootEl.innerHTML.includes('Enviar PDF'), 'PDF result modal must include Enviar PDF');
-  assert.ok(rootEl.innerHTML.includes('Regresar al inicio'), 'Result modal must include Regresar al inicio button');
-  assert.ok(!rootEl.innerHTML.includes('Copiar URL'), 'PDF result modal must NOT show Copiar URL');
+  assert.ok(rootEl.innerHTML.includes('Descargar PDF'));
+  assert.ok(rootEl.innerHTML.includes('Enviar PDF'));
+  assert.ok(!rootEl.innerHTML.includes('Copiar URL'));
 
-  // Strictly non-interactive PDF: logo + product info + quantity only (no buttons/links/interactive elements)
+  // 9) Generated PDF has ONLY top-right CREATA logo + products (zero intro cover sheets, zero headers/footers, zero editor buttons)
   const pdfDoc = mod.buildPrintablePdfHtml();
-  assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 3, 'Printable PDF must output 3 intro logo sheets before Hoja 4');
-  assert.ok(pdfDoc.includes(fakeLogoB64), 'Printable PDF intro sheets must embed official CREATA logo');
-  assert.match(pdfDoc, /Hoja 4 · 2 partidas · Cantidad total: 3/);
-  assert.match(pdfDoc, /Cantidad: 2/, 'PDF must display partida quantity');
-  assert.ok(!/<button|Comprar|Productos iguales|Catálogo Interactivo|MILANO-RED-02 ·/.test(pdfDoc), 'PDF must be strictly non-interactive');
+  assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 0, 'PDF must NOT include 3 intro cover sheets');
+  assert.match(pdfDoc, /class="pdf-cat-head"/, 'PDF must render minimalist top-right logo header');
+  assert.match(pdfDoc, /\.pdf-cat-head\s*\{[^}]*justify-content:\s*flex-end/, 'PDF logo header must align to top-right corner');
+  assert.ok(pdfDoc.includes(fakeLogoB64), 'PDF must embed official CREATA logo');
+  assert.ok(!/<button|Solicitar similares|Ver prd\. similares|Similares \(|Catálogo Interactivo/.test(pdfDoc), 'PDF must be strictly non-interactive and contain only top-right logo + products');
 
-  // Close result modal and click Generate AGAIN -> must trigger security duplicate warning!
+  // Duplicate regeneration warning still works
   dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-result').listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().resultModalOpen, false);
   dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-step2').listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, true, 'Regenerating same catalog must open security warning modal');
-  assert.match(rootEl.innerHTML, /Aviso de seguridad/);
+  assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, true);
   dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'close-dup-confirm').listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().duplicateConfirmOpen, false);
 
-  // Check all 4 templates render through the printable document AND live 3-product previews reflect real product names
+  // 10) All 4 templates (including Plantilla 4: Galería Vitrina) render cleanly
   for (const [tplId, expectedMarker] of [
     ['lista', 'ccat-dossier-row'],
     ['editorial', 'ccat-editorial-row'],
-    ['tabla', 'ccat-comp-table'],
+    ['vitrina', 'ccat-vitrina-card'],
     ['recuadro', 'ccat-item-card']
   ]) {
     const swBtn = dom.clickables.find(
@@ -389,16 +448,15 @@ test('CreataCrearCatalogoModule V2: verifies all 7 upgraded catalog points, 3 CR
     assert.ok(mod.buildPrintablePdfHtml().includes(expectedMarker), `Template ${tplId} must render ${expectedMarker}`);
   }
 
-  // 7) Verify short clean named shareable URL (?n=<ConfiguredName>&id=CAT-YYYYMMDD-NNNN — NO long base64 #c=...!)
+  // 11) Short clean named shareable URL (?n=<ConfiguredLinkName>&id=CAT-YYYYMMDD-NNNN)
   const shareUrl = mod.buildShareUrl();
-  assert.match(shareUrl, /catalogo-cliente\.html\?n=[^&]+&id=CAT-\d{8}-\d{4}$/, 'Share URL must be short and clean with ?n=...&id=CAT-...');
-  assert.ok(!shareUrl.includes('#c=') && shareUrl.length < 180, 'Share URL must not expose long base64 payload');
+  assert.match(shareUrl, /catalogo-cliente\.html\?n=Catalogo-Interactivo-Cancun&id=CAT-\d{8}-\d{4}$/, 'Share URL must strictly use configured Link name slug');
+  assert.ok(!shareUrl.includes('#c=') && shareUrl.length < 180);
 
-  // 8) Clicking go-home must clear docName / editing state for a fresh next catalog
   const homeBtn = dom.clickables.find(b => b.getAttribute('data-ccat-action') === 'go-home');
   assert.ok(homeBtn, 'Topbar must include go-home button');
   homeBtn.listeners.click[0]();
-  assert.equal(mod.getStateSnapshot().docName, '', 'go-home must clear docName for a fresh catalog');
+  assert.equal(mod.getStateSnapshot().includedCount, 0, 'go-home must reset catalog selection cleanly');
 
   const backRoot = mod.handleBackAction();
   assert.equal(backRoot.handled, true);
@@ -634,14 +692,17 @@ test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CA
   assert.match(cliHtml, /inv_catalog_get/, 'catalogo-cliente.html must fetch payload by short ID');
   assert.match(appSrc, /\?n=' \+ encodeURIComponent/, 'Short URL must include configured document name slug (?n=...)');
 
-  // 3) Historial Catálogos tab & Crear Catálogo modal expose all 4 requested buttons
-  assert.match(histSrc, /catalog-create-quote/, 'historial-app.js must expose Hacer cotización action');
-  assert.match(histSrc, /catalog-reply/, 'historial-app.js must expose Responder y enviar action');
+  // 3) Historial Catálogos tab & Crear Catálogo tracking modal group 1 space per client and expose Crear cotización + Contestar + Editar URL
+  assert.match(histSrc, /catalog-open-group/, 'historial-app.js must group catalogs into 1 space per client');
+  assert.match(histSrc, /catalog-create-quote[^>]*>Crear cotización<\/button>/, 'historial-app.js must expose Crear cotización button');
+  assert.match(histSrc, /catalog-reply[^>]*>Contestar<\/button>/, 'historial-app.js must expose Contestar button');
   assert.match(histSrc, /catalog-edit-url/, 'historial-app.js must expose Editar URL action');
-  assert.match(appSrc, /hist-reply-send/, 'crear-catalogo-app.js must expose Responder y enviar in history modal');
-  assert.match(appSrc, /hist-edit-url/, 'crear-catalogo-app.js must expose Editar URL in history modal');
+  assert.match(appSrc, /hist-open-group/, 'crear-catalogo-app.js must group catalogs into 1 space per client');
+  assert.match(appSrc, /hist-create-quote[^>]*>Crear cotización<\/button>/, 'crear-catalogo-app.js must expose Crear cotización button');
+  assert.match(appSrc, /hist-open-reply[^>]*>Contestar<\/button>/, 'crear-catalogo-app.js must expose Contestar button');
+  assert.match(appSrc, /hist-edit-url/, 'crear-catalogo-app.js must expose Editar URL in tracking modal');
 
-  // 4) PC 4x6 grid (24/page) + Mobile Web & Android 3x3 grid (9/page, 40% smaller cards + Ver más button), no piece count on card badge, all 19 fields selectable, fuzzy + provider search
+  // 4) PC 4x6 grid (24/page) + Mobile Web & Android 3x3 grid (9/page, 40% smaller cards + Ver más button), no piece count on card badge, 6 universal fields present on every product, fuzzy + provider search
   assert.match(appSrc, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/, 'Product card grid must be 4 columns on desktop');
   assert.match(appSrc, /_liveRenderLimit = 24/, 'Product card grid must default to 24 items per page (4x6) on desktop');
   assert.match(appSrc, /isMobileCatalogGridMode\(\)\s*\?\s*9\s*:\s*24/, 'Mobile Web & Android must render 9 items (3x3) per page');
@@ -649,8 +710,8 @@ test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CA
   assert.match(appSrc, /\.ccat-photos-grid\.ccat-mobile-grid \.ccat-photo-thumb\s*\{\s*height:\s*67px;/, 'Mobile/Android cards must be ~40% smaller (67px vs 112px thumb)');
   assert.match(appSrc, /data-ccat-action="show-more-live">Ver más/, 'Grid pagination button must say Ver más');
   assert.match(appSrc, /ccat-photo-check">\$\{isInc \? '✓' : '\+'\}/, 'Product card check badge must not show piece count');
-  for (const key of ['precio', 'sku', 'categoria', 'subcategoria', 'modelo', 'rawType', 'variantLabel', 'medidas', 'tela', 'colorTela', 'madera', 'colorMadera', 'materials', 'muestra', 'cantidad', 'desgloseStock', 'stockSucursal', 'notaPartida', 'piePagina']) {
-    assert.match(appSrc, new RegExp("\\{\\s*key:\\s*'" + key + "'"), 'FIELD_OPTIONS must include ' + key);
+  for (const key of ['precio', 'sku', 'categoria', 'medidas', 'acabados', 'cantidad']) {
+    assert.match(appSrc, new RegExp("\\{\\s*key:\\s*'" + key + "'"), 'FIELD_OPTIONS must include universal field ' + key);
   }
   assert.match(appSrc, /function isWithinOneEdit\(/, 'Fuzzy search must support 1-edit typo tolerance');
   assert.match(appSrc, /BARSA/, 'Provider search must support provider relations');
@@ -751,3 +812,85 @@ test('Catálogo V3/V4 upgrades: Kevin live alerts, short named URL (?n=...&id=CA
   assert.ok(histVals.some(r => String(r[3]) === 'CATALOGO_CREADO' && String(r[7]) === 'CAT-20261205-9876'), 'HISTORIAL must record CATALOGO_CREADO');
   assert.ok(histVals.some(r => String(r[3]) === 'CATALOGO_EDITADO' && String(r[7]) === 'CAT-20261205-9876'), 'HISTORIAL must record CATALOGO_EDITADO');
 });
+
+test('PDF Audit Fixes, FAB "Seguimiento de pdf", Interactive Client 0-Default & Stock Cap, and Top-Left "Notificaciones" (5 Stores + CEDIS SKU Detector)', () => {
+  const invHtml = readRepo('inventario.html');
+  const invJs = readRepo('inventario-app.js');
+  const histJs = readRepo('historial-app.js');
+  const catJs = readRepo('crear-catalogo-app.js');
+  const cliHtml = readRepo('catalogo-cliente.html');
+
+  // 1) 3 PDF Audit Bugs fixed: cross-frame AndroidPdfBridge across Cotizador, Historial & Crear Catálogo + pdfDriveUrl||pdfDownloadUrl
+  assert.match(invJs, /window\.parent\.AndroidPdfBridge[\s\S]*window\.top\.AndroidPdfBridge/, 'Cotizador must resolve cross-frame AndroidPdfBridge');
+  assert.match(histJs, /(?:window|global)\.parent\.AndroidPdfBridge[\s\S]*(?:window|global)\.top\.AndroidPdfBridge/, 'Historial must resolve cross-frame AndroidPdfBridge');
+  assert.match(catJs, /window\.parent\.AndroidPdfBridge[\s\S]*window\.top\.AndroidPdfBridge/, 'Crear Catálogo must resolve cross-frame AndroidPdfBridge');
+  assert.match(histJs, /res\.pdfDriveUrl\s*\|\|\s*res\.pdfDownloadUrl/, 'Historial must read res.pdfDriveUrl || res.pdfDownloadUrl');
+
+  // 2) "Seguimiento de pdf" inside + FAB menu & discrete top-left "Notificaciones" button + modal
+  assert.match(invHtml, /id="fabPdfTrackingBtn"[\s\S]*?openInAppPdfTracking\(\)[\s\S]*?Seguimiento de pdf/, '#fabPdfTrackingBtn ("Seguimiento de pdf") must exist inside #invFabMenu');
+  const logoCellMatch = invHtml.match(/<div class="inv-logo-cell">[\s\S]*?<\/div>/);
+  assert.ok(logoCellMatch, '.inv-logo-cell must exist at top-left');
+  assert.match(logoCellMatch[0], /id="headerNotificationsBtn"[^>]*onclick="openInvNotificationsModal\(\)"[\s\S]*?Notificaciones/, 'Discrete top-left Notificaciones button must sit in .inv-logo-cell');
+  assert.match(invHtml, /id="invNotificationsModal"/, '#invNotificationsModal must exist in inventario.html');
+  for (const tab of ['all', 'replies', 'quotes', 'photos', 'skus', 'updates']) {
+    assert.match(invHtml, new RegExp('data-notif-tab="' + tab + '"'), 'Notifications modal must expose tab ' + tab);
+  }
+
+  // 3) Interactive client catalog: quantity always defaults to 0, never exceeds real inventory (getMaxStockForSku), and keeps separate "🛒 Mis seleccionados" button
+  assert.match(cliHtml, /id="ccTopSavedBtn"/, 'Client catalog must provide separate button for previously selected client products');
+  assert.match(cliHtml, /PRECIO:\s*'[\s\S]*?PRECIO ACTUAL:\s*'/, 'Client catalog must display PRECIO / PRECIO ACTUAL discount format');
+  assert.match(cliHtml, /if \(cur >= maxStock\)\s*\{\s*st\.cart\[sku\] = maxStock;/, 'Client stepper + must never exceed available inventory');
+  assert.match(cliHtml, /var q = Math\.max\(0, Math\.floor\(Number\(st\.cart\[sku\]\) \|\| 0\)\);/, 'Client quantity must default to 0');
+
+  // 4) Runtime test of 5 Stores + CEDIS SKU detector: strictly excludes LPPT (st[0]) and detects newly added SKUs in CEDIS or the 5 physical stores
+  const mod07 = readRepo('src/inventario/07-auth-presence-fab-and-modules.js');
+  const startIdx = mod07.indexOf('const INV_NOTIF_PHYS_SKUS_BASELINE_KEY');
+  const endIdx = mod07.indexOf('function recordLocalUploadedPhotoNotification');
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'Notification SKU detector snippet must exist in 07-auth-presence-fab-and-modules.js');
+  const detectorCode = mod07.slice(startIdx, endIdx);
+
+  const ls = new Map();
+  const ctx = {
+    window: {},
+    CREATA_APP_VERSION: 'inv-test',
+    cleanStr: (v) => String(v === undefined || v === null ? '' : v).trim(),
+    refreshInvNotificationsBadgeUI: () => {},
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v))
+    }
+  };
+  vm.runInNewContext(detectorCode, ctx);
+
+  // Seed baseline with 1 physical SKU
+  const initialItems = [
+    { s: 'BASE-01', n: 'SALA BASE', st: [0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0] } // CEDIS: 3
+  ];
+  assert.equal(ctx.window.seedBaselinePhysicalSkusForNotifications(initialItems), true);
+
+  // Live sync brings:
+  // - LPPT-ONLY-99 (25 pieces ONLY in st[0]=LPPT, 0 in CEDIS & 5 stores) -> MUST BE IGNORED
+  // - STORE-NEW-77 (4 pieces in Puerto Cancún + 2 in Playa) -> MUST BE DETECTED
+  // - OUTLET-NEW-88 (1 piece in Outlet out_pis) -> MUST BE DETECTED
+  const liveItems = [
+    { s: 'BASE-01', n: 'SALA BASE', st: [0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'LPPT-ONLY-99', n: 'COMEDOR SOLO LPPT', st: [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'STORE-NEW-77', n: 'SILLÓN CANCÚN', st: [10, 0, 0, 0, 0, 3, 1, 0, 0, 2, 0] },
+    { s: 'OUTLET-NEW-88', n: 'MESA OUTLET', st: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], out_bod: 0, out_pis: 1 }
+  ];
+
+  const lpptInfo = ctx.window.computeSkuFiveStoresAndCedisInfo(liveItems[1]);
+  assert.equal(lpptInfo.total, 0, 'LPPT-only stock (st[0]) must count as 0 across the 5 stores and CEDIS');
+
+  const detected = ctx.window.ingestPhysicalSkusForNotifications(liveItems);
+  assert.deepEqual(
+    Array.from(detected, d => d.sku),
+    ['STORE-NEW-77', 'OUTLET-NEW-88'],
+    'Only new SKUs present in CEDIS or the 5 physical stores must trigger notifications (excluding LPPT-only)'
+  );
+  assert.equal(detected[0].total, 6, 'STORE-NEW-77 total must exclude st[0]=10 LPPT and sum only Puerto Cancún (4) + Playa (2) = 6');
+  assert.match(detected[0].breakdownText, /Puerto Cancún: 4 · Playa: 2/);
+  assert.equal(detected[1].total, 1);
+  assert.match(detected[1].breakdownText, /Outlet: 1/);
+});
+

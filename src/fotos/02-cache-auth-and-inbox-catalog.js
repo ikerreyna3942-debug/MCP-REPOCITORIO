@@ -490,6 +490,18 @@
     }
 
     function checkExistingFotosOwnerSession() {
+        // Programa PC: traer la sesión compartida de otras ventanas/.exe para no pedir clave otra vez
+        try {
+            const br = (window.creataNative || (window.top && window.top.creataNative) || null);
+            if (br && br.isDesktopApp && typeof br.readSharedAuthSync === 'function') {
+                const v = br.readSharedAuthSync();
+                if (v && !v.explicitLogout && v.items) {
+                    ['creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1', 'creata_inv_advisor_session_v1', 'creata_app4_pilot_session_v1', 'creata_inv_presence_dev_v1'].forEach((k) => {
+                        if (typeof v.items[k] === 'string' && v.items[k] && !localStorage.getItem(k)) localStorage.setItem(k, v.items[k]);
+                    });
+                }
+            }
+        } catch (eVaultF) {}
         try {
             if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(MANUAL_LOCK_FLAG) === '1') {
                 return { valid: false, otherEmail: '', needsReauth: false };

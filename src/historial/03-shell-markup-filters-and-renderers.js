@@ -459,6 +459,55 @@
     return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
 
+  function parseHistCatalogReplyBrief(rawText) {
+    const raw = String(rawText || '').trim();
+    const liked = [];
+    const seen = {};
+    const lineRe = /[•*-]\s*(\d+)\s*x\s*([^\n(]+?)\s*\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
+    let m;
+    while ((m = lineRe.exec(raw)) !== null) {
+      const sk = String(m[3] || '').trim().toUpperCase();
+      if (!sk) continue;
+      if (seen[sk]) seen[sk].qty += Math.max(1, parseInt(m[1], 10) || 1);
+      else {
+        const obj = { sku: sk, qty: Math.max(1, parseInt(m[1], 10) || 1), name: String(m[2] || '').trim() };
+        seen[sk] = obj;
+        liked.push(obj);
+      }
+    }
+    const sims = [];
+    const simM = raw.match(/(?:iguales\/similares|similares)\s+a\s+SKU:\s*([^\n]+)/i);
+    if (simM && simM[1]) {
+      simM[1].split(/[,\s]+/).forEach(function (s) {
+        const k = String(s || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+        if (k && sims.indexOf(k) === -1) sims.push(k);
+      });
+    }
+    const msgM = raw.match(/(?:Mensaje|Duda|Comentario):\s*([^\n]+)/i);
+    const comment = msgM ? String(msgM[1] || '').trim() : '';
+    const cliM = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|Duda:|Comentario:|✨|💬|iguales\/similares|Solicito|$))/i);
+    const cli = cliM ? String(cliM[1] || '').trim().replace(/[.:,\s]+$/, '') : '';
+    return { liked: liked, sims: sims, comment: comment, clientName: cli, raw: raw };
+  }
+
+  function renderHistReplyVisualChipsHtml(parsed) {
+    const p = parsed || { liked: [], sims: [], comment: '', raw: '' };
+    const likedChips = (p.liked || []).map(function (li) {
+      return '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-size:11px;font-weight:800;">🛒 '
+        + escapeHtml(li.name || li.sku) + ' (' + escapeHtml(li.sku) + ') ×' + li.qty + '</span>';
+    }).join('');
+    const simChips = (p.sims || []).map(function (sk) {
+      return '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-size:11px;font-weight:800;">💬 Similares: '
+        + escapeHtml(sk) + '</span>';
+    }).join('');
+    return '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid #E6E1D8;">'
+      + (p.comment ? '<div style="padding:5px 8px;border-radius:6px;background:#FFFFFF;border-left:3px solid #A38251;font-size:11px;font-weight:700;color:#1A1816;">💬 “' + escapeHtml(p.comment) + '”</div>' : '')
+      + ((likedChips || simChips)
+        ? ('<div style="display:flex;flex-wrap:wrap;gap:5px;">' + likedChips + simChips + '</div>')
+        : (!p.comment ? ('<div style="font-size:11px;color:#334155;font-weight:700;">' + escapeHtml(p.raw || 'Respondió') + '</div>') : ''))
+      + '</div>';
+  }
+
   function renderCatalogsTab() {
     const box = $('hist_catalogsContainer');
     if (!box) return;
@@ -474,41 +523,106 @@
     const list = state.catalogRows.filter(function (c) {
       return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.respuesta, c.tipo].join(' ')).includes(q);
     });
+    box.__catList = list;
     if (!list.length) {
       box.innerHTML = '<div class="cm-empty">Sin catálogos.</div>';
       return;
     }
     const isAdm = Boolean(state.session && state.session.isAdmin);
     const maxDisc = (typeof mountOpts.getMaxDiscountPct === 'function') ? mountOpts.getMaxDiscountPct() : 24;
-    box.innerHTML = list.map(function (c, i) {
-      const replied = /RESPONDI/i.test(c.estatus || '');
-      const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Sin respuesta</span>';
-      const meta = [fmtCatalogDate(c.fecha), c.tipo, c.productos ? (c.productos + ' partidas') : '', c.cliente, isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
-      const hasSkuInReply = replied && /\(\s*SKU:\s*[A-Za-z0-9._-]+\s*\)/i.test(c.respuesta || '');
-      return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;">'
-        + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-          ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ' + escapeHtml(c.nombre || c.id) + '</a>'
-          : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>') + pill + '</div>'
-        + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
-        + (replied
-          ? '<div style="font-size:11px;margin-top:6px;padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid #E6E1D8;">'
-            + '<div style="font-weight:800;color:#1A1816;margin-bottom:2px;">Respuesta del cliente' + (c.fechaRespuesta ? (' · ' + escapeHtml(fmtCatalogDate(c.fechaRespuesta))) : '') + ':</div>'
-            + '<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#334155;">' + escapeHtml(c.respuesta || 'Respondió el catálogo.') + '</div>'
-            + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
-            + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">💬 Responder y enviar</button>'
-            + (hasSkuInReply ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado de descuento máx. ' + maxDisc + '%">🧾 Hacer cotización (máx. ' + maxDisc + '%)</button>' : '')
-            + '</div></div>'
-          : '')
-        + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-          ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
-            + '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
-            + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar URL</button>'
-            + '</div>'
-          : '')
+
+    // Agrupar en 1 solo espacio por cliente para no ensuciar la vista; al seleccionar abre el historial de ese cliente
+    const groupsMap = {};
+    const groups = [];
+    list.forEach(function (c, idx) {
+      const replied = /RESPOND/i.test(c.estatus || '');
+      const parsed = replied ? parseHistCatalogReplyBrief(c.respuesta) : null;
+      const cliLabel = cleanStr(c.cliente || (parsed && parsed.clientName) || '');
+      const grpKey = cliLabel ? ('CLI:' + normalizeSearchText(cliLabel)) : ('DOC:' + cleanStr(c.id || idx));
+      let grp = groupsMap[grpKey];
+      if (!grp) {
+        grp = {
+          key: grpKey,
+          label: cliLabel || cleanStr(c.nombre || c.id || 'Catálogo'),
+          rows: [],
+          repliedCount: 0,
+          latest: c,
+          latestParsed: null
+        };
+        groupsMap[grpKey] = grp;
+        groups.push(grp);
+      }
+      grp.rows.push({ c: c, idx: idx, replied: replied, parsed: parsed });
+      if (replied) {
+        grp.repliedCount++;
+        if (!grp.latestParsed) grp.latestParsed = parsed;
+      }
+    });
+
+    const activeGrp = state.selectedCatalogGroupKey
+      ? groups.find(function (g) { return g.key === state.selectedCatalogGroupKey; })
+      : null;
+
+    if (activeGrp) {
+      const threadHtml = activeGrp.rows.map(function (row) {
+        const c = row.c;
+        const i = row.idx;
+        const replied = row.replied;
+        const parsed = row.parsed;
+        const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Enviado</span>';
+        const meta = [fmtCatalogDate(c.fechaRespuesta || c.fecha), c.tipo, c.productos ? (c.productos + ' prod.') : '', isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
+        const hasLiked = Boolean(parsed && parsed.liked && parsed.liked.length);
+        return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;margin-bottom:7px;">'
+          + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
+            ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ' + escapeHtml(c.nombre || c.id) + '</a>'
+            : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>') + pill + '</div>'
+          + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
+          + (replied
+            ? renderHistReplyVisualChipsHtml(parsed)
+              + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
+              + (hasLiked ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado máx. ' + maxDisc + '%">Crear cotización</button>' : '')
+              + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">Contestar</button>'
+              + '</div>'
+            : '')
+          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
+            ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
+              + '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
+              + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar URL</button>'
+              + '</div>'
+            : '')
+          + '</article>';
+      }).join('');
+
+      box.innerHTML = '<div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">'
+        + '<button type="button" class="cm-btn" data-hist-action="catalog-back-groups">← Clientes</button>'
+        + '<strong style="font-size:12px;">' + escapeHtml(activeGrp.label) + ' (' + activeGrp.rows.length + ')</strong>'
+        + '</div>' + threadHtml;
+      return;
+    }
+
+    box.innerHTML = groups.map(function (grp) {
+      const lp = grp.latestParsed;
+      const likedCnt = lp && lp.liked ? lp.liked.length : 0;
+      const simCnt = lp && lp.sims ? lp.sims.length : 0;
+      const hasDoubt = Boolean(lp && lp.comment);
+      const pill = grp.repliedCount > 0
+        ? '<span class="cm-pill cm-pill-emerald">Respondió' + (grp.repliedCount > 1 ? (' (' + grp.repliedCount + ')') : '') + '</span>'
+        : '<span class="cm-pill cm-pill-amber">Enviado</span>';
+      return '<article class="cm-hist-audit-item" data-hist-action="catalog-open-group" data-group-key="' + escapeHtml(grp.key) + '" style="padding:9px 11px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">'
+        + '<div style="min-width:0;flex:1;">'
+        + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+        + '<strong style="font-size:12px;">' + escapeHtml(grp.label) + '</strong>'
+        + (grp.rows.length > 1 ? '<span class="cm-pill cm-pill-slate">' + grp.rows.length + ' envíos</span>' : '')
+        + (likedCnt ? '<span class="cm-pill cm-pill-emerald">🛒 ' + likedCnt + '</span>' : '')
+        + (simCnt ? '<span class="cm-pill cm-pill-bronze">💬 ' + simCnt + ' similares</span>' : '')
+        + (hasDoubt ? '<span class="cm-pill cm-pill-slate">❓ Duda</span>' : '')
+        + '</div>'
+        + '<div style="font-size:11px;color:#64748B;">' + escapeHtml(fmtCatalogDate(grp.latest.fechaRespuesta || grp.latest.fecha)) + ' · ' + escapeHtml(grp.latest.nombre || grp.latest.id || '') + '</div>'
+        + '</div>'
+        + '<div style="display:flex;align-items:center;gap:6px;">' + pill + '<strong style="font-size:12px;">→</strong></div>'
         + '</article>';
     }).join('');
-    box.__catList = list;
   }
 
   function getFilteredPhotos() {

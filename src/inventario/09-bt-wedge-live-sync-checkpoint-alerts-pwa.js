@@ -939,10 +939,16 @@
             lastLiveSignature = nextSig;
             // Guardar respaldo offline limpio (antes de overrides locales) para evitar arrastrar ediciones viejas
             const cleanLiveCacheSnapshot = liveItems.map(x => Object.assign({}, x, { st: Array.isArray(x.st) ? x.st.slice() : [] }));
+            if (typeof window.seedBaselinePhysicalSkusForNotifications === 'function' && Array.isArray(allItems) && allItems.length > 0) {
+                try { window.seedBaselinePhysicalSkusForNotifications(allItems); } catch (eSeedNotif) {}
+            }
             allItems = liveItems;
             window.CREATA_INV_DATA = liveItems;
             applyAllProductOverridesToCatalog();
             indexItemsAndGroups();
+            if (typeof window.ingestPhysicalSkusForNotifications === 'function') {
+                try { window.ingestPhysicalSkusForNotifications(allItems); } catch (eIngNotif) {}
+            }
             scheduleSaveLiveInventoryCache(cleanLiveCacheSnapshot);
 
             const inp = document.getElementById('invSearchInput');

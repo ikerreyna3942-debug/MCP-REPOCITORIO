@@ -430,9 +430,18 @@ test('Full Update Engine: version alignment across inventario-app.js, creata-bac
   assert.match(APP_CREATA_JS, /creata-back-nav\.js\?chk=/);
   assert.match(INV_APP, /CREATA_APP_VERSION\s*=\s*'inv-\d{4}-\d{2}-\d{2}\.\d+'/);
 
-  // Settings UI includes both Reiniciar y actualizar and manual Buscar buttons
-  assert.match(INV_HTML, /id="settingsUpdateBtn"[^>]*onclick="applyInventarioUpdate\(\)"/);
-  assert.match(INV_HTML, /id="settingsCheckUpdateBtn"[^>]*onclick="checkInventarioUpdate\(true\)"/);
+  // Settings UI has ONE single "Actualizar" button (no Buscar / Probar versión vieja / APK link)
+  assert.match(INV_HTML, /id="settingsUpdateBtn"[^>]*onclick="applyInventarioUpdate\(\)"[^>]*>Actualizar<\/button>/);
+  assert.doesNotMatch(INV_HTML, /id="settingsCheckUpdateBtn"/);
+  assert.doesNotMatch(INV_HTML, /id="settingsSimOldVerBtn"/);
+  assert.doesNotMatch(INV_HTML, /id="settingsApkUpdateLink"/);
+  assert.match(ELECTRON_MAIN, /second-instance[\s\S]*createWindow\(\)/);
+  assert.match(ELECTRON_MAIN, /app\.setPath\('userData'/);
+  assert.match(ELECTRON_MAIN, /creata:write-shared-auth/);
+  assert.match(ELECTRON_MAIN, /creata:read-shared-auth-sync/);
+  assert.match(ELECTRON_PRELOAD, /readSharedAuthSync/);
+  assert.match(ELECTRON_PRELOAD, /clearSharedAuth/);
+  assert.match(APP_CREATA_JS, /hydrateFromDesktopVault\(\);\s*fillRememberedCredentials\(\)/);
 
   // checkInventarioUpdate checks all 3 published artifacts and applyInventarioUpdate runs 2-pass cache wipe + dynamic asset refresh + native bridges
   assert.match(INV_UPD, /fetch\('creata-back-nav\.js\?chk='\s*\+\s*ts/);
@@ -674,7 +683,7 @@ test('Android in-app 1-button APK updater & persistent release signing: workflow
   // Running v134 when published min APK is 140 -> triggers in-app 1-button APK update mode
   await win.checkInventarioUpdate(true);
   assert.equal(els.settingsUpdateBadge.textContent, 'Nueva app Android');
-  assert.match(els.settingsApkUpdateLink.textContent, /Actualizar APK ahora/);
+  assert.equal(els.settingsUpdateBtn.textContent, 'Actualizar');
   assert.match(els.settingsUpdateVer.textContent, /App Android v1\.0\.34/);
 
   // Tapping the button calls AndroidPdfBridge.downloadAndInstallApk directly without navigating away
@@ -686,7 +695,7 @@ test('Android in-app 1-button APK updater & persistent release signing: workflow
 
   // Progress callback updates live button text
   win.__creataOnApkUpdateProgress(65, 'downloading', 'Descargando APK 65%');
-  assert.match(els.settingsApkUpdateLink.textContent, /65%/);
+  assert.match(els.settingsUpdateBtn.textContent, /65%/);
 });
 
 test('Legacy existing team APK: shows green Al día without uninstall nag, clears stale download/update keys on Reiniciar y actualizar, and arms legacy WebView back guard', async () => {
@@ -764,7 +773,7 @@ test('Legacy existing team APK: shows green Al día without uninstall nag, clear
 
   await win.checkInventarioUpdate(true);
   assert.equal(els.settingsUpdateBadge.textContent, 'Al día', 'Existing old APK must show green Al día when web code is current');
-  assert.equal(els.settingsApkUpdateLink.style.display, 'none', 'Must NOT nag existing team APKs to uninstall');
+  assert.equal(els.settingsUpdateBtn.textContent, 'Actualizar', 'Single button always reads Actualizar');
 
   // Clicking Reiniciar y actualizar wipes stale download/hash keys while keeping user login
   win.AndroidPdfBridge.clearAllDownloadsCacheAndRestart = (u) => { nativeClearAllUrl = u; };
@@ -835,17 +844,15 @@ test('Kevin-only old-version test simulation: hidden from advisors, switches Kev
     return { win, els, localMap };
   }
 
-  // Non-Kevin advisor: button stays hidden and simulate is blocked
+  // Non-Kevin advisor: simulate is blocked
   const adv = runSimCase(false);
   await adv.win.checkInventarioUpdate(true);
-  assert.equal(adv.els.settingsSimOldVerBtn.classList.contains('hidden'), true);
   assert.equal(adv.win.simulateOldVersionForKevinTest(), false);
   assert.equal(adv.localMap.has('creata_kevin_sim_old_ver_v1'), false);
 
   // Kevin owner: button visible, simulates inv-2026-12-01.0 -> red Desactualizada -> applyInventarioUpdate clears it -> green Al día
   const kev = runSimCase(true);
   await kev.win.checkInventarioUpdate(true);
-  assert.equal(kev.els.settingsSimOldVerBtn.classList.contains('hidden'), false);
   assert.equal(kev.els.settingsUpdateBadge.textContent, 'Al día');
 
   assert.equal(kev.win.simulateOldVersionForKevinTest(), true);

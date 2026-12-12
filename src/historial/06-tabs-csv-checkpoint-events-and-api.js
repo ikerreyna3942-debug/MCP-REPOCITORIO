@@ -364,6 +364,12 @@
       } else if (action === 'refresh') {
         syncAllProjectHistory(false);
         if (state.activeTab === 'catalogs') loadCatalogsFromServer(true);
+      } else if (action === 'catalog-open-group') {
+        state.selectedCatalogGroupKey = actBtn.getAttribute('data-group-key') || '';
+        renderCatalogsTab();
+      } else if (action === 'catalog-back-groups') {
+        state.selectedCatalogGroupKey = '';
+        renderCatalogsTab();
       } else if (action === 'catalog-copy') {
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
@@ -384,7 +390,7 @@
             items: likedItems,
             clientName: it.cliente || '',
             catalogId: it.id,
-            discountPct: 0,
+            discountPct: Number(it.discountPct) || 0,
             notes: msgM ? msgM[1].trim() : ''
           });
           if (res && !res.ok && typeof showToast === 'function') showToast(res.error || 'No se pudo crear la cotización');
@@ -393,49 +399,13 @@
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
         if (it) {
-          const rawRep = String(it.respuesta || '');
-          const likedSkus = [];
-          const lineRe = /\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
-          let lm;
-          while ((lm = lineRe.exec(rawRep)) !== null) {
-            const sk = String(lm[1]).trim().toUpperCase();
-            if (sk && likedSkus.indexOf(sk) === -1) likedSkus.push(sk);
-          }
           if (typeof mountOpts.openCatalogForEditOrReply === 'function') {
             mountOpts.openCatalogForEditOrReply({
-              mode: 'reply',
+              mode: 'open_reply_modal',
               entry: it,
-              skus: likedSkus,
               clientName: it.cliente || '',
-              docName: (it.nombre || 'Catálogo') + ' · Respuesta'
+              docName: it.nombre || ''
             });
-          } else {
-            const invList = (typeof mountOpts.getCatalogBuilderItems === 'function') ? mountOpts.getCatalogBuilderItems() : [];
-            const baseCats = {};
-            invList.forEach(function (p) {
-              const sk = String(p.sku || p.s || '').toUpperCase();
-              if (likedSkus.indexOf(sk) !== -1) baseCats[String(p.subCategory || p.tp || '').toUpperCase()] = true;
-            });
-            const comps = invList.filter(function (p) {
-              const sk = String(p.sku || p.s || '').toUpperCase();
-              if (likedSkus.indexOf(sk) !== -1) return false;
-              return !!baseCats[String(p.subCategory || p.tp || '').toUpperCase()];
-            }).slice(0, 4);
-            const lines = ['Hola' + (it.cliente ? (' ' + it.cliente) : '') + ', gracias por responder el catálogo *' + (it.nombre || it.id) + '*.'];
-            if (comps.length) {
-              lines.push('', 'De acuerdo con los productos que te gustaron, te comparto opciones comparables disponibles:');
-              comps.forEach(function (c) {
-                const nm = c.name || c.n || c.sku;
-                const pr = Number(c.priceNum) > 0 ? (' · $' + Number(c.priceNum).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '';
-                lines.push('• ' + nm + ' (' + (c.sku || c.s) + ')' + pr);
-              });
-            }
-            lines.push('', '¿Te preparo la cotización o te comparto más detalles?');
-            const msg = lines.join('\n');
-            copyTextSilent(msg);
-            if (typeof global.open === 'function') {
-              global.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
-            }
           }
         }
       } else if (action === 'catalog-edit-url') {

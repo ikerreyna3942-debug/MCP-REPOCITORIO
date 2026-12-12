@@ -447,24 +447,79 @@
         box-shadow: 0 3px 10px rgba(37,44,50,0.1);
       }
       .ccat-tpl-ref-stage {
-        height: 158px;
+        aspect-ratio: 8.5 / 11;
+        min-height: 215px;
         border-radius: 8px;
-        border: 1px solid var(--cc-border);
+        border: 1px solid #D8D1C5;
         background: #FFFFFF;
-        padding: 6px;
+        padding: 7px 8px;
         overflow: hidden;
         position: relative;
+        box-shadow: 0 2px 6px rgba(26,24,22,0.06);
+        display: flex;
+        flex-direction: column;
       }
       .ccat-tpl-ref-zoom {
         position: absolute;
         top: 4px;
-        right: 4px;
+        left: 4px;
         z-index: 2;
         padding: 2px 6px;
         border-radius: 6px;
         background: rgba(37,44,50,0.85);
         color: #FFFFFF;
         border: none;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .ccat-drafts-bar {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+      .ccat-draft-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--cc-border);
+        background: #FAF8F4;
+        color: var(--cc-dark);
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .ccat-draft-tab.is-active {
+        background: var(--cc-dark);
+        color: #FFFFFF;
+        border-color: var(--cc-dark);
+      }
+      .ccat-draft-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+        border-radius: 999px;
+        border: none;
+        background: rgba(128,128,128,0.22);
+        color: inherit;
+        font-weight: 900;
+        cursor: pointer;
+        padding: 0;
+        line-height: 1;
+      }
+      .ccat-photo-sim-btn {
+        position: absolute;
+        bottom: 6px;
+        right: 6px;
+        z-index: 3;
+        padding: 2px 6px;
+        border-radius: 6px;
+        border: 1px solid var(--cc-dark);
+        background: rgba(37,44,50,0.92);
+        color: #FFFFFF;
         font-weight: 800;
         cursor: pointer;
       }
@@ -490,10 +545,11 @@
         border-color: var(--cc-dark);
       }
       .ccat-photo-card.is-excluded {
-        opacity: 0.48;
-        background: #F3EFE8;
+        opacity: 0.72;
+        background: #FAF8F4;
       }
       .ccat-photo-thumb {
+        position: relative;
         height: 112px;
         background: #FFFFFF;
         display: flex;
@@ -514,6 +570,7 @@
         position: absolute;
         top: 6px;
         left: 6px;
+        z-index: 2;
         width: 20px;
         height: 20px;
         border-radius: 6px;
@@ -523,7 +580,7 @@
         align-items: center;
         justify-content: center;
         font-weight: 900;
-        color: transparent;
+        color: #6F6860;
       }
       .ccat-photo-card.is-included .ccat-photo-check {
         background: var(--cc-dark);
@@ -534,6 +591,7 @@
         position: absolute;
         top: 6px;
         right: 6px;
+        z-index: 2;
         width: 22px;
         height: 22px;
         border-radius: 6px;
@@ -646,38 +704,7 @@
         gap: 10px;
         flex-wrap: wrap;
       }
-      /* Paso 2: Hojas 1-3 con logotipo CREATA + Hoja 4 Catálogo */
-      .ccat-intro-page {
-        background: #FFFFFF;
-        border: 1px solid var(--cc-border);
-        border-radius: 12px;
-        min-height: 240px;
-        margin-bottom: 12px;
-        padding: 24px 18px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        position: relative;
-        text-align: center;
-      }
-      .ccat-intro-page-tag {
-        position: absolute;
-        top: 10px;
-        right: 12px;
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: var(--cc-subtle);
-        color: var(--cc-muted);
-        font-weight: 800;
-        text-transform: uppercase;
-      }
-      .ccat-intro-logo {
-        max-width: 220px;
-        height: 58px;
-        object-fit: contain;
-      }
-      /* Plantillas Paso 2 (adaptadas a escritorio, Android y iOS) */
+      /* Plantillas (adaptadas a escritorio, Android y iOS) */
       .ccat-grid-recuadro {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -790,39 +817,43 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 5px;
       }
-      .ccat-comp-table-wrap {
+      /* Plantilla 4: Galería Vitrina (2 columnas grandes con foto protagonista) */
+      .ccat-vitrina-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .ccat-vitrina-card {
         background: #FFFFFF;
         border: 1px solid var(--cc-border);
-        border-radius: 10px;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
       }
-      .ccat-comp-table {
-        width: 100%;
-        border-collapse: collapse;
-      }
-      .ccat-comp-table th {
-        background: var(--cc-dark);
-        color: #FFFFFF;
-        text-align: left;
-        padding: 7px 8px;
-        font-weight: 800;
-        text-transform: uppercase;
-        white-space: nowrap;
-      }
-      .ccat-comp-table td {
-        padding: 7px 8px;
+      .ccat-vitrina-stage {
+        height: 230px;
+        background: #FFFFFF;
+        padding: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
         border-bottom: 1px solid #EFECE6;
-        vertical-align: middle;
       }
-      .ccat-table-thumb {
-        width: 44px;
-        height: 44px;
+      .ccat-vitrina-stage img {
+        max-width: 100%;
+        max-height: 100%;
         object-fit: contain;
-        border: 1px solid #EFECE6;
-        border-radius: 6px;
-        background: #FFF;
-        display: block;
+      }
+      .ccat-vitrina-body {
+        padding: 10px 12px;
+        background: #FAF8F4;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
       }
       @media (max-width: 780px) {
         .ccat-item-stage { height: 112px; padding: 6px; }
@@ -834,9 +865,9 @@
         .ccat-editorial-img { min-height: 120px; padding: 8px; }
         .ccat-editorial-info { padding: 8px 9px; }
         .ccat-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
-        .ccat-comp-table th { padding: 6px; font-size: 9px; }
-        .ccat-comp-table td { padding: 5px 6px; font-size: 9px; }
-        .ccat-table-thumb { width: 34px; height: 34px; }
+        .ccat-vitrina-grid { gap: 8px; }
+        .ccat-vitrina-stage { height: 145px; padding: 7px; }
+        .ccat-vitrina-body { padding: 7px 8px; }
       }
       @media (max-width: 360px) {
         .ccat-dossier-row { grid-template-columns: 66px minmax(0, 1fr) 68px; gap: 5px; padding: 6px; }
@@ -966,68 +997,152 @@
     const f = state.fields;
     const pairs = [];
     if (!it) return pairs;
-    if (f.sku && hasVal(it.sku)) pairs.push(['SKU', it.sku]);
-    if (f.categoria && hasVal(it.mainCategory)) pairs.push(['Categoría', it.mainCategory]);
-    if (f.subcategoria && hasVal(it.subCategory)) pairs.push(['Subcategoría', it.subCategory]);
-    if (f.modelo && hasVal(it.model)) pairs.push(['Modelo', it.model]);
-    if (f.rawType && hasVal(it.rawType)) pairs.push(['Tipo', it.rawType]);
-    if (f.variantLabel && hasVal(it.variantLabel)) pairs.push(['Variante', it.variantLabel]);
-    if (f.medidas && hasVal(it.measures)) pairs.push(['Medidas', it.measures]);
-    if (f.tela && hasVal(it.fabric)) pairs.push(['Tela', it.fabric]);
-    if (f.colorTela && hasVal(it.fabricColor)) pairs.push(['Color tela', it.fabricColor]);
-    if (f.madera && hasVal(it.wood)) pairs.push(['Madera', it.wood]);
-    if (f.colorMadera && hasVal(it.woodColor)) pairs.push(['Tono madera', it.woodColor]);
-    if (f.materials && hasVal(it.materials)) pairs.push(['Materiales', it.materials]);
+    if (f.sku && hasVal(it.sku)) pairs.push(['Código', it.sku]);
+    if (f.categoria) pairs.push(['Categoría', formatUniversalCategory(it)]);
+    if (f.medidas) pairs.push(['Medidas', formatUniversalMeasures(it)]);
+    if (f.acabados) pairs.push(['Acabados', formatUniversalAcabados(it)]);
     if (f.cantidad && state.qtyMode !== 'hide') {
       const qTxt = formatQty(it.qty);
-      if (qTxt) pairs.push(['Stock', qTxt]);
-    }
-    if (f.desgloseStock) {
-      pairs.push(['Desglose', 'Bod: ' + (it.bodegaQty || 0) + ' · Piso: ' + (it.pisoQty || 0) + ' · LPPT: ' + (it.lpptQty || 0)]);
-    }
-    if (f.stockSucursal && hasVal(it.branchStockText)) {
-      pairs.push(['Sucursales', it.branchStockText]);
+      if (qTxt) pairs.push(['Disponibilidad', qTxt]);
     }
     return pairs;
   }
 
-  // Vista previa en vivo de cada una de las 4 plantillas con los primeros 3 productos y la configuración actual del asesor
+  function buildFullSheetPreviewItems(previewItems, countNeeded) {
+    const fallbackSamples = [
+      {
+        id: 'sample-1', sku: 'CREATA-01', name: 'SALA MODULAR ARIA', mainCategory: 'SALAS',
+        subCategory: 'SALAS MODULARES', measures: '285 × 210 × 82 CM',
+        fabric: 'LINO', fabricColor: 'MARFIL', wood: 'PAROTA', woodColor: 'NATURAL',
+        priceNum: 24900, qty: 4, image: PLACEHOLDER_SVG
+      },
+      {
+        id: 'sample-2', sku: 'CREATA-02', name: 'COMEDOR PAROTA 8P', mainCategory: 'COMEDORES',
+        subCategory: 'COMEDORES COMPLETOS', measures: '240 × 110 × 76 CM',
+        fabric: 'BOUCLÉ', fabricColor: 'ARENA', wood: 'PAROTA', woodColor: 'MIEL',
+        priceNum: 32500, qty: 3, image: PLACEHOLDER_SVG
+      },
+      {
+        id: 'sample-3', sku: 'CREATA-03', name: 'SILLÓN OCASIONAL NÓRDICO', mainCategory: 'SALAS',
+        subCategory: 'SILLONES OCASIONALES', measures: '78 × 82 × 79 CM',
+        fabric: 'CHENILLE', fabricColor: 'TAUPE', wood: 'ROBLE', woodColor: 'NATURAL',
+        priceNum: 11800, qty: 6, image: PLACEHOLDER_SVG
+      },
+      {
+        id: 'sample-4', sku: 'CREATA-04', name: 'CREDENZA NOGAL SLIM', mainCategory: 'COMPLEMENTOS',
+        subCategory: 'CREDENZAS', measures: '180 × 45 × 75 CM',
+        fabric: '', fabricColor: '', wood: 'NOGAL', woodColor: 'TABACO',
+        priceNum: 19400, qty: 2, image: PLACEHOLDER_SVG
+      },
+      {
+        id: 'sample-5', sku: 'CREATA-05', name: 'CAMA KING LINO ARENA', mainCategory: 'RECÁMARAS',
+        subCategory: 'CAMAS', measures: '210 × 205 × 125 CM',
+        fabric: 'LINO', fabricColor: 'ARENA', wood: 'TZALAM', woodColor: 'NATURAL',
+        priceNum: 21900, qty: 3, image: PLACEHOLDER_SVG
+      },
+      {
+        id: 'sample-6', sku: 'CREATA-06', name: 'MESA DE CENTRO TRAVERTINO', mainCategory: 'SALAS',
+        subCategory: 'MESAS DE CENTRO', measures: '120 × 120 × 38 CM',
+        fabric: '', fabricColor: '', wood: 'ROBLE', woodColor: 'ARENA', materials: 'PIEDRA TRAVERTINO',
+        priceNum: 16200, qty: 5, image: PLACEHOLDER_SVG
+      }
+    ];
+    const seed = (Array.isArray(previewItems) && previewItems.filter(Boolean).length)
+      ? previewItems.filter(Boolean)
+      : (state.allItems.length ? state.allItems.slice(0, countNeeded) : fallbackSamples);
+    const out = [];
+    for (let i = 0; i < countNeeded; i++) {
+      out.push(seed[i % seed.length] || fallbackSamples[i % fallbackSamples.length]);
+    }
+    return out;
+  }
+
+  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba a la derecha + productos)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
-    const rawList = Array.isArray(previewItems) ? previewItems.filter(Boolean).slice(0, 3) : [];
-    const fallbackItem = {
-      id: 'sample', sku: 'CREATA-01', name: 'SALA MODULAR CREATA', mainCategory: 'SALAS',
-      subCategory: 'SALAS MODULARES', model: 'ARIA', measures: '285 × 210 × 82 CM',
-      fabric: 'LINO MARFIL', fabricColor: 'MARFIL', wood: 'PAROTA', woodColor: 'NATURAL',
-      priceNum: 24900, qty: 4, bodegaQty: 2, pisoQty: 2, lpptQty: 0,
-      image: PLACEHOLDER_SVG, swatchImage: PLACEHOLDER_SVG
-    };
-    const items = rawList.length ? rawList : [fallbackItem];
-    const maxSpecs = isExpanded ? 4 : 2;
-    const fsSmall = isExpanded ? '10px' : '8.5px';
+    const normTpl = normalizeTemplateId(tplId);
+    const needed = normTpl === 'recuadro' ? 6 : (normTpl === 'editorial' ? 3 : 4);
+    const items = buildFullSheetPreviewItems(previewItems, needed);
+    const maxSpecs = isExpanded ? 3 : 2;
+    const fsTitle = isExpanded ? '9.5px' : '6.8px';
+    const fsSmall = isExpanded ? '8.5px' : '6px';
+    const logoSrc = getSafeLogoSrc();
+
+    const sheetHeaderHtml = `
+      <div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
+        ${logoSrc
+          ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
+          : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
+      </div>`;
 
     function miniMetaLine(it) {
       const pairs = collectItemSpecPairs(it).slice(0, maxSpecs);
-      const note = f.notaPartida ? getPartidaNote(it.id) : '';
-      const chips = pairs.map(function (p) { return p[0] + ': ' + p[1]; });
-      if (note) chips.unshift(note);
-      return chips.join(' · ');
+      return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
-    if (tplId === 'recuadro') {
-      return `
-        <div style="display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(items.length, 3))},minmax(0,1fr));gap:${isExpanded ? '8px' : '4px'};height:100%;align-items:stretch;">
+    let bodyHtml = '';
+    if (normTpl === 'recuadro') {
+      bodyHtml = `
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const sw = escapeHtml(it.swatchImage || it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:6px;padding:${isExpanded ? '6px' : '3px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;overflow:hidden;">
-              <div style="position:relative;height:${isExpanded ? '92px' : '58px'};background:#FFF;border-radius:4px;display:flex;align-items:center;justify-content:center;padding:2px;">
+            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px' : '2.5px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:2px;overflow:hidden;">
                 <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                ${f.muestra ? `<img src="${sw}" alt="" style="position:absolute;bottom:2px;right:2px;width:${isExpanded ? '16px' : '11px'};height:${isExpanded ? '16px' : '11px'};border-radius:50%;object-fit:cover;border:1px solid #FFF;" onerror="this.style.display='none'">` : ''}
               </div>
-              <div style="margin-top:3px;min-width:0;">
-                <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+              <div style="margin-top:2px;min-width:0;flex-shrink:0;">
+                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+    } else if (normTpl === 'lista') {
+      bodyHtml = `
+        <div style="display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '6px' : '3.5px'};flex:1;min-height:0;">
+          ${items.map(function (it) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px 7px' : '2.5px 4px'};display:grid;grid-template-columns:${isExpanded ? '58px 1fr auto' : '32px 1fr auto'};gap:${isExpanded ? '7px' : '4px'};align-items:center;background:#FAF8F4;min-height:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '48px' : '28px'};background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+              <div style="min-width:0;">
+                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                <div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
+              </div>
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#252C32;color:#FFF;border-radius:4px;padding:${isExpanded ? '3px 6px' : '2px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '125px' : '72px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>`;
+    } else if (normTpl === 'editorial') {
+      bodyHtml = `
+        <div style="display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
+          ${items.map(function (it, idx) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            const imgBox = `<div style="background:#FFF;padding:3px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:${isExpanded ? '6px 8px' : '3px 5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FAF8F4;overflow:hidden;">
+              <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+            </div>`;
+            return `<div style="border:1px solid #E6E1D8;border-radius:5px;display:grid;grid-template-columns:1fr 1.15fr;overflow:hidden;min-height:0;">${idx % 2 === 1 ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+          }).join('')}
+        </div>`;
+    } else {
+      // 4. Galería Vitrina (2 columnas × 2 filas grandes por hoja completa)
+      bodyHtml = `
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '8px' : '4.5px'};flex:1;min-height:0;">
+          ${items.map(function (it) {
+            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
+            const meta = miniMetaLine(it);
+            return `<div style="border:1px solid #E6E1D8;border-radius:6px;display:flex;flex-direction:column;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFFFFF;padding:${isExpanded ? '6px' : '3px'};display:flex;align-items:center;justify-content:center;border-bottom:1px solid #EFECE6;overflow:hidden;">
+                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              </div>
+              <div style="padding:${isExpanded ? '5px 7px' : '3px 4px'};background:#FAF8F4;min-width:0;flex-shrink:0;">
+                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
               </div>
@@ -1035,68 +1150,32 @@
           }).join('')}
         </div>`;
     }
-    if (tplId === 'lista') {
-      return `
-        <div style="display:flex;flex-direction:column;gap:${isExpanded ? '6px' : '4px'};height:100%;justify-content:center;overflow-y:auto;">
-          ${items.map(function (it) {
-            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const sw = escapeHtml(it.swatchImage || it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:6px;padding:${isExpanded ? '6px' : '3px 5px'};display:grid;grid-template-columns:${isExpanded ? '54px 1fr auto' : '34px 1fr auto'};gap:5px;align-items:center;background:#FAF8F4;">
-              <div style="height:${isExpanded ? '46px' : '30px'};background:#FFF;border-radius:4px;display:flex;align-items:center;justify-content:center;padding:2px;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
-              <div style="min-width:0;">
-                <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                <div style="display:flex;align-items:center;gap:3px;min-width:0;">
-                  ${f.muestra ? `<img src="${sw}" alt="" style="width:10px;height:10px;border-radius:50%;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">` : ''}
-                  <span style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || it.subCategory)}</span>
-                </div>
-              </div>
-              <div style="background:#252C32;color:#FFF;border-radius:4px;padding:3px 6px;font-size:${fsSmall};font-weight:800;white-space:nowrap;">${f.precio && Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : ('×' + getPartidaQty(it.id))}</div>
-            </div>`;
-          }).join('')}
-        </div>`;
-    }
-    if (tplId === 'editorial') {
-      return `
-        <div style="display:flex;flex-direction:column;gap:${isExpanded ? '6px' : '3px'};height:100%;overflow-y:auto;">
-          ${items.map(function (it, idx) {
-            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
-            const imgBox = `<div style="background:#FFF;padding:2px;display:flex;align-items:center;justify-content:center;height:${isExpanded ? '66px' : '38px'};"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:3px 6px;display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FAF8F4;">
-              <div style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-              ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-            </div>`;
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;display:grid;grid-template-columns:1fr 1.25fr;overflow:hidden;flex-shrink:0;">${idx % 2 === 1 ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
-          }).join('')}
-        </div>`;
-    }
+
     return `
-      <div style="border:1px solid #E6E1D8;border-radius:6px;overflow:hidden;height:100%;background:#FFF;display:flex;flex-direction:column;">
-        <div style="background:#252C32;color:#FFF;padding:3px 5px;display:grid;grid-template-columns:${isExpanded ? '34px 1.2fr 1fr auto' : '24px 1.2fr 1fr auto'};gap:4px;font-size:${fsSmall};font-weight:800;">
-          <span>FOTO</span><span>PRODUCTO</span><span>DATOS</span><span>${f.precio ? 'PRECIO' : 'CANT.'}</span>
-        </div>
-        <div style="overflow-y:auto;flex:1;">
-          ${items.map(function (it) {
-            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
-            return `<div style="padding:${isExpanded ? '5px' : '3px 5px'};border-bottom:1px solid #EFECE6;display:grid;grid-template-columns:${isExpanded ? '34px 1.2fr 1fr auto' : '24px 1.2fr 1fr auto'};gap:4px;align-items:center;">
-              <img src="${img}" alt="" style="width:${isExpanded ? '30px' : '20px'};height:${isExpanded ? '30px' : '20px'};object-fit:contain;border:1px solid #EFECE6;border-radius:3px;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-              <span style="font-size:${fsSmall};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</span>
-              <span style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || '—')}</span>
-              <span style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;">${f.precio && Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : getPartidaQty(it.id)}</span>
-            </div>`;
-          }).join('')}
-        </div>
+      <div style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:#FFFFFF;">
+        ${sheetHeaderHtml}
+        ${bodyHtml}
       </div>`;
+  }
+
+  function countDraftSelectedItems(d) {
+    if (!d || typeof d !== 'object') return 0;
+    const seen = {};
+    let total = 0;
+    Object.keys(d.pickedSkus || {}).forEach(function (k) {
+      if (d.pickedSkus[k]) { seen[String(k).toUpperCase()] = true; total++; }
+    });
+    Object.keys(d.selectedIds || {}).forEach(function (k) {
+      if (d.selectedIds[k] && !seen[String(k).toUpperCase()]) { seen[String(k).toUpperCase()] = true; total++; }
+    });
+    return total;
   }
 
   function renderStep1Html() {
     const matched = getMatchedItems();
     const included = getIncludedItems(matched);
     const cols = getDynamicCategoryColumns();
-    const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 3);
+    const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 6);
 
     const topFabrics = collectRankedTokens(state.allItems, 'fabricTokens', state.fabricQuery, 40);
     const topWoodTones = collectRankedTokens(state.allItems, 'woodToneTokens', state.woodToneQuery, 40);
@@ -1163,14 +1242,37 @@
     });
 
     const totalPieces = included.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
-    const invCount = included.filter(function (it) { return getPartidaSource(it) === 'Inventario'; }).length;
+    const invCount = included.filter(function (it) { return Boolean(state.pickedSkus[String(it.sku).toUpperCase()]); }).length;
+    const showSimSideBtn = Boolean(state.deliveryMode === 'url' && state.linkOpts.showSimilar && state.similarCount >= 1);
+    const clientSavedCount = Array.isArray(state.clientSelectedItems) ? state.clientSelectedItems.length : 0;
+    const draftsList = Array.isArray(state.drafts) ? state.drafts : [];
+    const samplePct = getActiveDiscountPctForDisplay() || 10;
+    const sampleAfter = formatNumberMXN(Math.round(20428.03 * (1 - samplePct / 100) * 100) / 100);
 
     return `
       <header class="ccat-topbar ccat-no-print">
-        <div class="ccat-topbar-left"></div>
+        <div class="ccat-topbar-left">
+          <div class="ccat-drafts-bar" role="tablist" aria-label="Plantillas activas">
+            ${draftsList.map(function (d) {
+              const isAct = d.id === state.activeDraftId;
+              const dCnt = isAct ? included.length : countDraftSelectedItems(d);
+              const titleText = d.clientTitle ? (d.label + ' · ' + d.clientTitle) : d.label;
+              return `
+                <div class="ccat-draft-tab ${isAct ? 'is-active' : ''}" data-ccat-action="switch-draft" data-draft-id="${escapeHtml(d.id)}" title="${escapeHtml(titleText)}">
+                  <span>${escapeHtml(titleText)}${dCnt ? (' (' + dCnt + ')') : ''}</span>
+                  <button type="button" class="ccat-draft-close" data-ccat-action="close-draft" data-draft-id="${escapeHtml(d.id)}" aria-label="Cerrar ${escapeHtml(d.label)}">✕</button>
+                </div>`;
+            }).join('')}
+            <button type="button" class="ccat-btn" style="padding:4px 9px;min-height:26px;" data-ccat-action="new-draft" title="Tener otra plantilla activa">+ Plantilla</button>
+          </div>
+          ${clientSavedCount > 0 ? `
+            <button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="open-client-items-modal" title="Ver productos ya seleccionados por el cliente sin mezclarlos con los nuevos">
+              🛒 Seleccionados del cliente (${clientSavedCount})
+            </button>
+          ` : ''}
+        </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button type="button" class="ccat-btn" data-ccat-action="go-home">🏠 Inicio</button>
-          <button type="button" class="ccat-btn" data-ccat-action="open-hist">Historial${replyBadgeHtml()}</button>
           <button type="button" class="ccat-btn" data-ccat-action="reset-filters">↺ Limpiar</button>
           <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="close-module">← Volver</button>
         </div>
@@ -1179,14 +1281,17 @@
       <div class="ccat-container">
         ${state.editingCatalogId ? `
           <div style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#FEF3C7;border:1px solid #F59E0B;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="color:#92400E;font-weight:800;">✏️ Editando URL existente: <strong>${escapeHtml(state.editingCatalogId)}</strong> — Al generar se actualizará el mismo enlace.</span>
+            <span style="color:#92400E;font-weight:800;">✏️ Editando URL existente: <strong>${escapeHtml(state.editingCatalogId)}</strong></span>
             <button type="button" class="ccat-btn" data-ccat-action="cancel-edit-url">Crear como nuevo</button>
           </div>
         ` : ''}
         ${state.replyingToEntry ? `
           <div style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#EDF8F2;border:1px solid #B5E4CC;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="color:#146342;font-weight:800;">💬 Respondiendo a <strong>${escapeHtml(state.replyingToEntry.cliente || state.replyingToEntry.nombre || state.replyingToEntry.id)}</strong> — Se conservan los productos elegidos por el cliente y puedes agregar nuevas partidas abajo.</span>
-            <button type="button" class="ccat-btn" data-ccat-action="cancel-reply-mode">Cerrar modo respuesta</button>
+            <span style="color:#146342;font-weight:800;">💬 Contestando a <strong>${escapeHtml(state.replyingToEntry.cliente || state.replyingToEntry.nombre || state.replyingToEntry.id)}</strong></span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${clientSavedCount > 0 ? `<button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="open-client-items-modal">🛒 Seleccionados del cliente (${clientSavedCount})</button>` : ''}
+              <button type="button" class="ccat-btn" data-ccat-action="cancel-reply-mode">Cerrar respuesta</button>
+            </div>
           </div>
         ` : ''}
 
@@ -1199,11 +1304,11 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="include-all">✓ Seleccionar todos</button>
-              <button type="button" class="ccat-btn ccat-btn-soft-danger" data-ccat-action="exclude-all">✕ Quitar todos</button>
+              <button type="button" class="ccat-btn ccat-btn-soft-danger" data-ccat-action="exclude-all" title="Quita únicamente las partidas seleccionadas en categorías (conserva las de la aplicación)">✕ Quitar todos</button>
             </div>
           </div>
 
-          <!-- Buscador general único (búsqueda aproximada y por proveedor) -->
+          <!-- Buscador general único -->
           <div style="display:flex;gap:6px;margin-bottom:8px;">
             <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.liveSearchDraft)}">
             <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="add-free-term" title="Fijar palabra de búsqueda">+ Fijar</button>
@@ -1276,24 +1381,30 @@
             </div>
           ` : ''}
 
-          <!-- Cuadrícula (PC: 4×6 = 24 · App Web móvil y Android: 3×3 = 9 fichas 40% más chicas + botón Ver más) -->
+          <!-- Cuadrícula (0 seleccionados por defecto + botón lateral de Similares en el editor cuando está activo) -->
           ${visibleItems.length ? `
             <div class="ccat-photos-grid${isMobileCatalogGridMode() ? ' ccat-mobile-grid' : ''}">
               ${visibleItems.map(function (it) {
-                const isInc = !state.excludedIds[it.id];
-                const srcOrigin = getPartidaSource(it);
-                const specHint = [hasVal(it.measures) ? it.measures : '', hasVal(it.fabric) ? it.fabric : '', hasVal(it.wood) ? it.wood : ''].filter(Boolean).slice(0, 2).join(' · ');
+                const isInc = isCatalogCardSelected(it);
+                const isFromApp = Boolean(state.pickedSkus[String(it.sku).toUpperCase()]);
+                const specHint = [formatUniversalMeasures(it), formatUniversalAcabados(it)].filter(Boolean).slice(0, 2).join(' · ');
+                const simListCount = showSimSideBtn ? getEffectiveSimilarItemsForSku(it.sku).length : 0;
                 return `
                   <article class="ccat-photo-card ${isInc ? 'is-included' : 'is-excluded'}" data-ccat-action="toggle-item" data-id="${escapeHtml(it.id)}">
                     <span class="ccat-photo-check">${isInc ? '✓' : '+'}</span>
                     <button type="button" class="ccat-photo-zoom-btn" data-ccat-action="open-zoom" data-sku="${escapeHtml(it.sku)}" title="Aumentar foto">🔍</button>
                     <div class="ccat-photo-thumb">
                       <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                      ${showSimSideBtn ? `
+                        <button type="button" class="ccat-photo-sim-btn" data-ccat-action="open-item-similars" data-sku="${escapeHtml(it.sku)}" title="Ver y editar productos similares (${simListCount}/${state.similarCount})">
+                          🔀 Similares (${simListCount})
+                        </button>
+                      ` : ''}
                     </div>
                     <div class="ccat-photo-body">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:3px;">
-                        <div style="font-weight:800;color:var(--cc-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)} · ${escapeHtml(it.subCategory)}</div>
-                        ${isInc && srcOrigin !== 'Catálogo' ? `<span style="padding:1px 4px;border-radius:999px;background:#EDF8F2;color:#146342;font-weight:800;font-size:8.5px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>` : ''}
+                        <div style="font-weight:800;color:var(--cc-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.sku)} · ${escapeHtml(formatUniversalCategory(it))}</div>
+                        ${isFromApp ? `<span style="padding:1px 4px;border-radius:999px;background:#EDF8F2;color:#146342;font-weight:800;font-size:8.5px;flex-shrink:0;">App</span>` : ''}
                       </div>
                       <div style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
                       ${specHint ? `<div class="ccat-photo-spec" style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
@@ -1318,55 +1429,20 @@
           `}
         </section>
 
-        <!-- SECCIÓN 2: PARTIDAS (COMO COTIZACIÓN) Y DATOS DEL CLIENTE (OPCIONAL) -->
-        <section class="ccat-card" aria-label="2. Partidas del catálogo y cliente opcional">
+        <!-- SECCIÓN 2: CONFIGURACIÓN DEL CATÁLOGO (Se eliminó la antigua sección de Partidas) -->
+        <section class="ccat-card" aria-label="2. Configuración del catálogo">
           <div class="ccat-sec-head">
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">2</span>
-              <h3 class="ccat-sec-title">Partidas del catálogo (${included.length} partidas)</h3>
+              <h3 class="ccat-sec-title">Configuración del catálogo</h3>
             </div>
-            ${included.length ? `<button type="button" class="ccat-btn ccat-btn-soft-danger" data-ccat-action="exclude-all">Vaciar partidas</button>` : ''}
+            <span style="color:var(--cc-muted);font-weight:700;">Link Interactivo o PDF</span>
           </div>
 
-          ${included.length ? `
-            <div style="max-height:260px;overflow-y:auto;border:1px solid #EFECE6;border-radius:10px;padding:6px 8px;background:#FAF8F4;margin-bottom:10px;">
-              ${included.slice(0, 80).map(function (it, idx) {
-                const pq = getPartidaQty(it.id);
-                const pNote = getPartidaNote(it.id);
-                const srcOrigin = getPartidaSource(it);
-                const badgeBg = srcOrigin === 'Inventario' ? '#EDF8F2' : (srcOrigin === 'Cliente' ? '#FEF3C7' : '#EFECE6');
-                const badgeFg = srcOrigin === 'Inventario' ? '#146342' : (srcOrigin === 'Cliente' ? '#92400E' : '#4A453F');
-                return `
-                  <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #EFECE6;flex-wrap:wrap;">
-                    <span style="font-weight:800;color:var(--cc-gold);min-width:22px;">#${idx + 1}</span>
-                    <img src="${escapeHtml(it.image)}" alt="" style="width:36px;height:36px;object-fit:contain;border-radius:6px;background:#FFF;border:1px solid #E6E1D8;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                    <div style="min-width:140px;flex:1;">
-                      <div style="display:flex;align-items:center;gap:5px;">
-                        <span style="font-weight:800;color:var(--cc-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</span>
-                        <span style="padding:1px 6px;border-radius:999px;background:${badgeBg};color:${badgeFg};font-weight:800;font-size:9.5px;flex-shrink:0;">${escapeHtml(srcOrigin)}</span>
-                      </div>
-                      <div style="color:var(--cc-muted);">${escapeHtml(it.sku)} · ${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</div>
-                    </div>
-                    <input type="text" class="ccat-input" style="max-width:150px;" data-ccat-partida-note="${escapeHtml(it.id)}" maxlength="80" placeholder="Espacio / nota (opc.)" value="${escapeHtml(pNote)}">
-                    <div style="display:inline-flex;align-items:center;gap:4px;background:#FFF;border:1px solid var(--cc-border);border-radius:8px;padding:2px 4px;">
-                      <button type="button" class="ccat-btn" style="padding:2px 7px;" data-ccat-action="partida-dec" data-id="${escapeHtml(it.id)}">−</button>
-                      <strong style="min-width:22px;text-align:center;">${pq}</strong>
-                      <button type="button" class="ccat-btn" style="padding:2px 7px;" data-ccat-action="partida-inc" data-id="${escapeHtml(it.id)}">+</button>
-                    </div>
-                    <button type="button" class="ccat-btn" data-ccat-action="partida-remove" data-id="${escapeHtml(it.id)}" title="Quitar partida">✕</button>
-                  </div>`;
-              }).join('')}
-            </div>
-          ` : `
-            <div style="padding:12px;text-align:center;color:var(--cc-muted);background:#FAF8F4;border-radius:8px;margin-bottom:10px;">
-              Selecciona productos arriba (o desde el Inventario) para agregarlos como partidas al catálogo.
-            </div>
-          `}
-
-          <!-- Información del cliente (NO obligatoria) -->
-          <div style="padding-top:8px;border-top:1px solid #EFECE6;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Información del cliente <span style="color:var(--cc-muted);font-weight:600;">(opcional — no obligatorio)</span></strong>
+          <!-- Información del cliente (opcional) -->
+          <div style="padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #EFECE6;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <strong>Cliente <span style="color:var(--cc-muted);font-weight:600;">(opcional)</span></strong>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-sub-btn ${state.clientMode === 'none' ? 'is-on' : ''}" data-ccat-action="cli-mode" data-mode="none">Sin datos</button>
                 <button type="button" class="ccat-sub-btn ${state.clientMode === 'search' ? 'is-on' : ''}" data-ccat-action="cli-mode" data-mode="search">Buscar cliente</button>
@@ -1375,26 +1451,14 @@
             </div>
             ${renderClientPanelHtml()}
           </div>
-        </section>
-
-        <!-- SECCIÓN 3: CONFIGURACIÓN DEL CATÁLOGO -->
-        <section class="ccat-card" aria-label="3. Configuración del catálogo">
-          <div class="ccat-sec-head">
-            <div class="ccat-sec-title-wrap">
-              <span class="ccat-sec-badge">3</span>
-              <h3 class="ccat-sec-title">3. Configuración del catálogo</h3>
-            </div>
-            <span style="color:var(--cc-muted);font-weight:700;">Link Interactivo o PDF (no interactivo)</span>
-          </div>
 
           <!-- Tipo de catálogo: Link Interactivo vs PDF No Interactivo -->
           <div class="ccat-delivery-grid">
             <div class="ccat-delivery-card ${state.deliveryMode === 'url' ? 'is-on' : ''}" data-ccat-action="set-delivery" data-mode="url">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
                 <strong style="color:var(--cc-dark);">🔗 Link Interactivo (URL corta)</strong>
                 <span class="ccat-sec-badge" style="background:${state.deliveryMode === 'url' ? '#A38251' : '#CFC7B8'};">${state.deliveryMode === 'url' ? 'Activo' : 'Elegir'}</span>
               </div>
-              <p style="margin:0 0 8px;color:var(--cc-muted);">Enlace corto y limpio para que el cliente vea fotos, elija cantidades, solicite opciones iguales y envíe su respuesta.</p>
               ${state.deliveryMode === 'url' ? `
                 <div class="ccat-linkopts-grid">
                   ${LINK_OPTION_META.map(function (lo) {
@@ -1406,31 +1470,36 @@
                     `;
                   }).join('')}
                 </div>
+                ${state.linkOpts.showSimilar ? `
+                  <div onclick="event.stopPropagation()" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#FFF;border:1.5px solid ${state.similarCount >= 1 ? 'var(--cc-dark)' : '#E0917A'};display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <strong style="color:var(--cc-dark);">¿Cuántos productos mostrar?</strong>
+                    <div style="display:flex;gap:5px;">
+                      ${[1, 2, 3, 4].map(function (n) {
+                        const on = Number(state.similarCount) === n;
+                        return `<button type="button" class="ccat-btn ${on ? 'ccat-btn-dark' : ''}" style="min-width:34px;padding:4px 10px;" data-ccat-action="set-similar-count" data-count="${n}">${n}</button>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
               ` : ''}
             </div>
 
             <div class="ccat-delivery-card ${state.deliveryMode === 'pdf' ? 'is-on' : ''}" data-ccat-action="set-delivery" data-mode="pdf">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
-                <strong style="color:var(--cc-dark);">📄 PDF (Solo producto, logo y cantidad)</strong>
+                <strong style="color:var(--cc-dark);">📄 PDF (Logotipo arriba derecha y productos)</strong>
                 <span class="ccat-sec-badge" style="background:${state.deliveryMode === 'pdf' ? '#A38251' : '#CFC7B8'};">${state.deliveryMode === 'pdf' ? 'Activo' : 'Elegir'}</span>
               </div>
-              <p style="margin:0 0 8px;color:var(--cc-muted);">Documento limpio <strong>no interactivo</strong>: incluye únicamente logotipo CREATA, información del producto y cantidad.</p>
-              ${state.deliveryMode === 'pdf' ? `
-                <label class="ccat-check-pill" onclick="event.stopPropagation()">
-                  <input type="checkbox" id="ccatIntroPagesCheck" ${state.includeIntroLogoPages ? 'checked' : ''}>
-                  <span>Incluir Hojas 1, 2 y 3 con logotipo CREATA e iniciar catálogo en Hoja 4</span>
-                </label>
-              ` : ''}
+              <p style="margin:0;color:var(--cc-muted);">Coloca únicamente el logotipo CREATA en la esquina superior derecha y los productos seleccionados.</p>
             </div>
           </div>
 
-          <!-- Campos de información de producto -->
+          <!-- Información general presente en todos los productos -->
           <div style="margin-top:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Información del producto a mostrar <span style="color:var(--cc-muted);font-weight:600;">(Foto y Nombre siempre incluidos)</span></strong>
+              <strong>Información general del producto <span style="color:var(--cc-muted);font-weight:600;">(Foto y Nombre siempre incluidos)</span></strong>
               <div style="display:flex;gap:5px;">
                 <button type="button" class="ccat-mini-chip" data-ccat-action="fields-all">Marcar todo</button>
-                <button type="button" class="ccat-mini-chip" data-ccat-action="fields-min">Mínimo (Foto + Modelo + Precio)</button>
+                <button type="button" class="ccat-mini-chip" data-ccat-action="fields-min">Mínimo (Foto + Nombre + Precio)</button>
               </div>
             </div>
             <div class="ccat-checks-grid">
@@ -1447,7 +1516,7 @@
 
           <div class="ccat-cfg-grid-4" style="margin-top:10px;">
             <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Orden de productos (solo asesor)</label>
+              <label style="display:block;font-weight:800;margin-bottom:4px;">Orden de productos</label>
               <select id="ccatSortSelect" class="ccat-select">
                 <option value="price-asc" ${state.sortMode === 'price-asc' ? 'selected' : ''}>Precio: menor a mayor</option>
                 <option value="price-desc" ${state.sortMode === 'price-desc' ? 'selected' : ''}>Precio: mayor a menor</option>
@@ -1466,42 +1535,41 @@
               </select>
             </div>
             <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Descuento % (candado máx. ${maxDisc}%)</label>
+              <label style="display:block;font-weight:800;margin-bottom:4px;">Descuento % (máx. ${maxDisc}%)</label>
               <input type="number" id="ccatDiscountPctInput" class="ccat-input" min="0" max="${maxDisc}" step="1" value="${Math.min(maxDisc, Number(state.discountPct) || 0)}">
+              <div style="color:var(--cc-muted);font-size:10px;margin-top:2px;">PRECIO: 20,428.03 PRECIO ACTUAL: ${sampleAfter}</div>
             </div>
             <div>
-              <label style="display:block;font-weight:800;margin-bottom:4px;">Visualización de stock</label>
+              <label style="display:block;font-weight:800;margin-bottom:4px;">Visualización de disponibilidad</label>
               <select id="ccatQtyModeSelect" class="ccat-select">
                 <option value="exact" ${state.qtyMode === 'exact' ? 'selected' : ''}>Cantidad real disponible</option>
                 <option value="available_only" ${state.qtyMode === 'available_only' ? 'selected' : ''}>Solo leyenda "DISPONIBLE"</option>
                 <option value="cap1" ${state.qtyMode === 'cap1' ? 'selected' : ''}>Tope máx. 1 PZA</option>
                 <option value="cap3" ${state.qtyMode === 'cap3' ? 'selected' : ''}>Tope máx. 3 PZAS</option>
                 <option value="cap5" ${state.qtyMode === 'cap5' ? 'selected' : ''}>Tope máx. 5 PZAS</option>
-                <option value="hide" ${state.qtyMode === 'hide' ? 'selected' : ''}>Ocultar stock</option>
+                <option value="hide" ${state.qtyMode === 'hide' ? 'selected' : ''}>Ocultar disponibilidad</option>
               </select>
             </div>
           </div>
 
-          <!-- 4 Plantillas con vista previa en vivo de los primeros 3 productos y la configuración actual -->
+          <!-- 4 Plantillas con vista previa de 1 hoja completa y CERO texto debajo de los nombres -->
           <div style="margin-top:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Plantilla del catálogo (ejemplo vivo con los primeros ${tplPreviewItems.length} productos)</strong>
-              <span style="color:var(--cc-muted);">Haz clic en una plantilla para elegirla o en 🔍 para ampliar</span>
+              <strong>Plantilla del catálogo</strong>
             </div>
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
-                const isOn = state.templateId === tpl.id;
+                const isOn = normalizeTemplateId(state.templateId) === tpl.id;
                 return `
                   <div class="ccat-tpl-card ${isOn ? 'is-on' : ''}" data-ccat-action="set-template" data-tpl="${tpl.id}">
                     <div class="ccat-tpl-ref-stage">
-                      <button type="button" class="ccat-tpl-ref-zoom" data-ccat-action="preview-template-ref" data-tpl="${tpl.id}" title="Ver ejemplo visual ampliado">🔍 Ejemplo</button>
+                      <button type="button" class="ccat-tpl-ref-zoom" data-ccat-action="preview-template-ref" data-tpl="${tpl.id}" title="Ampliar hoja">🔍</button>
                       ${renderTemplateVisualReferenceHtml(tpl.id, tplPreviewItems, false)}
                     </div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                       <strong style="color:var(--cc-dark);">${escapeHtml(tpl.label)}</strong>
-                      <span style="font-weight:800;color:${isOn ? '#A38251' : '#6F6860'};">${isOn ? '✓ Elegida' : 'Elegir'}</span>
+                      <span style="font-weight:800;color:${isOn ? '#A38251' : '#6F6860'};">${isOn ? '✓' : ''}</span>
                     </div>
-                    <div style="color:var(--cc-muted);">${escapeHtml(tpl.desc)}</div>
                   </div>
                 `;
               }).join('')}
@@ -1515,44 +1583,39 @@
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <strong>${escapeHtml(resolveActiveCatalogDocName())}</strong>
           <span style="color:var(--cc-muted);">·</span>
-          <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'}</span>
+          <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF'}</span>
           <span style="color:var(--cc-muted);">·</span>
-          <span>${included.length} partidas (${totalPieces} pzas)</span>
+          <span>${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
         </div>
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
-          ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ' partidas) →')}
+          ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ') →')}
         </button>
       </div>
     `;
   }
 
-  // Renderizado estrictamente NO interactivo para PDF: únicamente información del producto, logo y cantidad
+  // Renderizado limpio NO interactivo por plantilla (Recuadro, Lista Ejecutiva, Lookbook Editorial y Galería Vitrina)
   function renderCatalogItemsByTemplate(items) {
     const f = state.fields;
+    const normTpl = normalizeTemplateId(state.templateId);
     if (!items.length) {
       return `<div class="ccat-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin productos seleccionados.</div>`;
     }
 
-    if (state.templateId === 'recuadro') {
+    if (normTpl === 'recuadro') {
       return `
         <div class="ccat-grid-recuadro">
           ${items.map(function (it) {
-            const pQty = getPartidaQty(it.id);
-            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
-            const qLabel = 'Cantidad: ' + pQty;
             const cells = collectItemSpecPairs(it);
             return `
               <article class="ccat-item-card">
                 <div class="ccat-item-stage">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                  <span style="position:absolute;top:7px;left:7px;padding:2px 7px;border-radius:999px;background:#252C32;color:#FFF;font-weight:800;">${escapeHtml(qLabel)}</span>
-                  ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:7px;right:7px;width:24px;height:24px;border-radius:50%;object-fit:cover;border:1.5px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,0.2);" onerror="this.style.display='none'">` : ''}
                 </div>
                 <div style="padding:9px 10px;display:flex;flex-direction:column;flex:1;justify-content:space-between;">
                   <div>
                     <h4 class="ccat-title-sz" style="margin:3px 0 4px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
-                    ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:3px;">${escapeHtml(pNote)}</div>` : ''}
-                    ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                    ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-gold);">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                     ${cells.length ? `
                       <div class="ccat-spec-cells">
                         ${cells.map(function (pair) {
@@ -1569,22 +1632,18 @@
       `;
     }
 
-    if (state.templateId === 'lista') {
+    if (normTpl === 'lista') {
       return `
         <div>
           ${items.map(function (it) {
-            const pQty = getPartidaQty(it.id);
-            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
             const pairs = collectItemSpecPairs(it);
             return `
               <article class="ccat-dossier-row">
                 <div class="ccat-dossier-img">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                  ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:50%;object-fit:cover;border:1.5px solid #FFF;" onerror="this.style.display='none'">` : ''}
                 </div>
                 <div class="ccat-dossier-info">
                   <h4 class="ccat-title-sz" style="margin:2px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
-                  ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
                   <div style="display:flex;flex-wrap:wrap;gap:6px 10px;color:var(--cc-ink-2);font-weight:700;">
                     ${pairs.map(function (pair) {
                       return `<span><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</span>`;
@@ -1593,7 +1652,6 @@
                 </div>
                 <div class="ccat-dossier-price">
                   ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                  <div style="margin-top:4px;color:#E1DBC5;font-weight:800;">Cantidad: ${pQty}</div>
                 </div>
               </article>
             `;
@@ -1602,28 +1660,23 @@
       `;
     }
 
-    if (state.templateId === 'editorial') {
+    if (normTpl === 'editorial') {
       return `
         <div>
           ${items.map(function (it, idx) {
-            const pQty = getPartidaQty(it.id);
-            const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
             const pairs = collectItemSpecPairs(it);
             const imgBlock = `
               <div class="ccat-editorial-img">
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" style="max-width:100%;max-height:210px;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                ${f.muestra ? `<img src="${escapeHtml(it.swatchImage)}" alt="" style="position:absolute;bottom:10px;right:10px;width:26px;height:26px;border-radius:50%;object-fit:cover;border:2px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,0.2);" onerror="this.style.display='none'">` : ''}
               </div>`;
             const infoBlock = `
               <div class="ccat-editorial-info">
                 <h4 class="ccat-title-sz" style="margin:4px 0 6px;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
-                ${pNote ? `<div style="color:#6F6860;font-weight:700;margin-bottom:4px;">${escapeHtml(pNote)}</div>` : ''}
-                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-dark);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-gold);margin-bottom:8px;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 <div class="ccat-editorial-specs">
                   ${pairs.map(function (pair) {
                     return `<div><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
                   }).join('')}
-                  <div><strong>Cantidad:</strong> ${pQty}</div>
                 </div>
               </div>`;
             return `<article class="ccat-editorial-row ${idx % 2 === 1 ? 'is-odd' : 'is-even'}">${idx % 2 === 1 ? (infoBlock + imgBlock) : (imgBlock + infoBlock)}</article>`;
@@ -1632,64 +1685,42 @@
       `;
     }
 
-    // Plantilla 4: Tabla Comparativa (estrictamente no interactiva)
-    const showExtraCol = Boolean(f.sku || f.categoria || f.subcategoria || f.rawType || f.variantLabel || f.materials || f.desgloseStock || f.stockSucursal);
+    // Plantilla 4: Galería Vitrina (2 columnas amplias con foto protagonista)
     return `
-      <div class="ccat-comp-table-wrap">
-        <table class="ccat-comp-table">
-          <thead>
-            <tr>
-              <th>Foto</th>
-              <th>Producto</th>
-              ${f.modelo ? '<th>Modelo</th>' : ''}
-              ${f.medidas ? '<th>Medidas</th>' : ''}
-              ${(f.tela || f.colorTela) ? '<th>Tela / Color</th>' : ''}
-              ${(f.madera || f.colorMadera) ? '<th>Madera</th>' : ''}
-              ${showExtraCol ? '<th>Especificaciones</th>' : ''}
-              <th>Cantidad</th>
-              ${f.precio ? '<th>Precio</th>' : ''}
-            </tr>
-          </thead>
-          <tbody>
-            ${items.map(function (it) {
-              const pQty = getPartidaQty(it.id);
-              const pNote = f.notaPartida ? getPartidaNote(it.id) : '';
-              const extras = [];
-              if (f.sku && hasVal(it.sku)) extras.push('SKU: ' + it.sku);
-              if (f.categoria && hasVal(it.mainCategory)) extras.push(it.mainCategory);
-              if (f.subcategoria && hasVal(it.subCategory)) extras.push(it.subCategory);
-              if (f.rawType && hasVal(it.rawType)) extras.push('Tipo: ' + it.rawType);
-              if (f.variantLabel && hasVal(it.variantLabel)) extras.push('Var.: ' + it.variantLabel);
-              if (f.materials && hasVal(it.materials)) extras.push('Mat.: ' + it.materials);
-              if (f.desgloseStock) extras.push('Bod ' + (it.bodegaQty || 0) + ' / Piso ' + (it.pisoQty || 0) + ' / LPPT ' + (it.lpptQty || 0));
-              if (f.stockSucursal && hasVal(it.branchStockText)) extras.push(it.branchStockText);
-              return `
-                <tr>
-                  <td class="ccat-td-img">
-                    <img src="${escapeHtml(it.image)}" alt="" class="ccat-table-thumb" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-                  </td>
-                  <td class="ccat-td-name" style="font-weight:800;color:var(--cc-dark);min-width:160px;">${escapeHtml(it.name)}${pNote ? ('<div style="font-weight:600;color:#6F6860;">' + escapeHtml(pNote) + '</div>') : ''}</td>
-                  ${f.modelo ? `<td data-label="Modelo">${escapeHtml(hasVal(it.model) ? it.model : '—')}</td>` : ''}
-                  ${f.medidas ? `<td data-label="Medidas">${escapeHtml(hasVal(it.measures) ? it.measures : '—')}</td>` : ''}
-                  ${(f.tela || f.colorTela) ? `<td data-label="Tela / Color">${escapeHtml([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' · ') || '—')}</td>` : ''}
-                  ${(f.madera || f.colorMadera) ? `<td data-label="Madera">${escapeHtml([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' · ') || '—')}</td>` : ''}
-                  ${showExtraCol ? `<td data-label="Especificaciones" style="color:#4A453F;">${escapeHtml(extras.join(' · ') || '—')}</td>` : ''}
-                  <td data-label="Cantidad" style="font-weight:800;white-space:nowrap;">${pQty}</td>
-                  ${f.precio ? `<td data-label="Precio" style="font-weight:800;white-space:nowrap;">${Number(it.priceNum) > 0 ? escapeHtml(formatItemPrice(it)) : '—'}</td>` : ''}
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
+      <div class="ccat-vitrina-grid">
+        ${items.map(function (it) {
+          const pairs = collectItemSpecPairs(it);
+          return `
+            <article class="ccat-vitrina-card">
+              <div class="ccat-vitrina-stage">
+                <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              </div>
+              <div class="ccat-vitrina-body">
+                <h4 class="ccat-title-sz" style="margin:0;font-weight:800;color:var(--cc-dark);">${escapeHtml(it.name)}</h4>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-title-sz" style="font-weight:800;color:var(--cc-gold);">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${pairs.length ? `
+                  <div class="ccat-spec-cells">
+                    ${pairs.map(function (pair) {
+                      return `<div class="ccat-spec-cell"><div style="color:var(--cc-muted);font-weight:700;">${escapeHtml(pair[0])}</div><div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pair[1])}</div></div>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </article>
+          `;
+        }).join('')}
       </div>
     `;
   }
 
   function renderModalsOverlayHtml(included) {
+    if (state.similarEditorModal) return renderSimilarEditorModalHtml();
+    if (state.clientItemsModalOpen) return renderClientSelectedItemsModalHtml();
     if (state.replyModal) return renderReplyModalHtml();
     if (state.histModal) return renderHistModalHtml();
     if (state.duplicateConfirmModal) return renderDuplicateConfirmModalHtml();
     if (state.resultModal) return renderResultModalHtml();
+
     // 1) Zoom HD de foto
     if (state.zoomModal) {
       const z = state.zoomModal;
@@ -1721,25 +1752,24 @@
       `;
     }
 
-    // 2) Vista previa ampliada de plantilla con los primeros 3 productos y la configuración actual
+    // 2) Vista previa ampliada de 1 hoja completa de plantilla (sin texto descriptivo debajo)
     if (state.templatePreviewId) {
-      const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templatePreviewId; }) || TEMPLATE_OPTIONS[0];
-      const preview3 = ((included && included.length) ? included : state.allItems).slice(0, 3);
+      const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(state.templatePreviewId); }) || TEMPLATE_OPTIONS[0];
+      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, 6);
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
-          <div class="ccat-modal" style="max-width:720px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal" style="max-width:560px;" onclick="event.stopPropagation()">
             <div class="ccat-modal-head">
-              <strong class="ccat-title-sz">Ejemplo en vivo (${preview3.length} productos) · ${escapeHtml(tpl.label)}</strong>
+              <strong class="ccat-title-sz">${escapeHtml(tpl.label)}</strong>
               <button type="button" class="ccat-modal-close" data-ccat-action="close-tpl-preview" aria-label="Cerrar">✕</button>
             </div>
-            <div style="padding:14px;">
-              <div style="min-height:240px;max-height:54vh;overflow-y:auto;border:1px solid var(--cc-border);border-radius:10px;padding:10px;background:#FFF;">
-                ${renderTemplateVisualReferenceHtml(tpl.id, preview3, true)}
+            <div style="padding:14px;background:#FAF8F4;overflow-y:auto;">
+              <div style="aspect-ratio:8.5/11;max-width:440px;margin:0 auto;border:1px solid #D8D1C5;border-radius:8px;padding:12px 14px;background:#FFFFFF;box-shadow:0 4px 14px rgba(26,24,22,0.08);">
+                ${renderTemplateVisualReferenceHtml(tpl.id, previewItems, true)}
               </div>
-              <p style="margin:10px 0;color:var(--cc-ink-2);font-weight:600;">${escapeHtml(tpl.desc)} (Muestra la configuración real que seleccionaste arriba).</p>
-              <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
                 <button type="button" class="ccat-btn" data-ccat-action="close-tpl-preview">Cerrar</button>
-                <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="choose-previewed-tpl" data-tpl="${tpl.id}">✓ Elegir esta plantilla</button>
+                <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="choose-previewed-tpl" data-tpl="${tpl.id}">✓ Elegir</button>
               </div>
             </div>
           </div>

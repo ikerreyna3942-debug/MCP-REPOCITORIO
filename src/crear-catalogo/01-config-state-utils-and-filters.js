@@ -206,66 +206,57 @@
     { id: 'terracota', group: 'tono', label: 'Terracota / Mostaza / Rosa', re: /\b(TERRACOTA|MOSTAZA|OCRE|CORAL|ROSA|BLUSH|VINO|BURDEOS| ladrillo)\b/i }
   ];
 
-  // 4 Plantillas oficiales con descripción visual de referencia
+  // 4 Plantillas oficiales (sin texto descriptivo debajo; Plantilla 4: Galería Vitrina 2 columnas grandes)
   const TEMPLATE_OPTIONS = [
     {
       id: 'recuadro',
       num: '1',
-      label: '1. Recuadro (3 columnas)',
-      short: '1. Recuadro',
-      desc: 'Cuadrícula comercial de 3 tarjetas por fila con foto grande, precio y celdas técnicas.'
+      label: '1. Recuadro',
+      short: '1. Recuadro'
     },
     {
       id: 'lista',
       num: '2',
-      label: '2. Lista Ejecutiva (Dossier)',
-      short: '2. Lista Ejecutiva',
-      desc: 'Ficha horizontal ejecutiva con foto izquierda, tabla de acabados, muestra y bloque de precio.'
+      label: '2. Lista Ejecutiva',
+      short: '2. Lista Ejecutiva'
     },
     {
       id: 'editorial',
       num: '3',
       label: '3. Lookbook Editorial',
-      short: '3. Lookbook Editorial',
-      desc: 'Presentación de revista interiorista con pliegos alternados de gran formato.'
+      short: '3. Lookbook Editorial'
     },
     {
-      id: 'tabla',
+      id: 'vitrina',
       num: '4',
-      label: '4. Tabla Comparativa',
-      short: '4. Tabla Comparativa',
-      desc: 'Matriz ejecutiva compacta con miniatura, código, medidas, acabados, stock y precio.'
+      label: '4. Galería Vitrina',
+      short: '4. Galería Vitrina'
     }
   ];
 
-  // Personalización completa de campos del sistema a mostrar en el catálogo
+  function normalizeTemplateId(rawId) {
+    const id = String(rawId || '').trim().toLowerCase();
+    if (id === 'tabla') return 'vitrina';
+    if (TEMPLATE_OPTIONS.some(function (t) { return t.id === id; })) return id;
+    return 'recuadro';
+  }
+
+  // Información general presente en todos los productos del inventario (Foto y Nombre siempre incluidos)
   const FIELD_OPTIONS = [
     { key: 'precio', label: 'Precio' },
-    { key: 'sku', label: 'SKU / Código' },
-    { key: 'categoria', label: 'Categoría principal' },
-    { key: 'subcategoria', label: 'Subcategoría' },
-    { key: 'modelo', label: 'Modelo' },
-    { key: 'rawType', label: 'Tipo de mueble' },
-    { key: 'variantLabel', label: 'Variante' },
+    { key: 'sku', label: 'Código / SKU' },
+    { key: 'categoria', label: 'Categoría' },
     { key: 'medidas', label: 'Medidas' },
-    { key: 'tela', label: 'Tela' },
-    { key: 'colorTela', label: 'Color de tela' },
-    { key: 'madera', label: 'Madera / Estructura' },
-    { key: 'colorMadera', label: 'Color / Tono madera' },
-    { key: 'materials', label: 'Materiales generales' },
-    { key: 'muestra', label: 'Muestra visual' },
-    { key: 'cantidad', label: 'Cantidad disponible' },
-    { key: 'desgloseStock', label: 'Desglose Bodega / Piso / LPPT' },
-    { key: 'stockSucursal', label: 'Desglose por sucursal/bodega' },
-    { key: 'notaPartida', label: 'Nota / Espacio de la partida' },
-    { key: 'piePagina', label: 'Numeración y pie de página' }
+    { key: 'acabados', label: 'Acabados y materiales' },
+    { key: 'cantidad', label: 'Disponibilidad' }
   ];
 
   const LINK_OPTION_META = [
-    { key: 'requestSimilar', label: 'Solicitar productos iguales' },
-    { key: 'showStock', label: 'Mostrar estatus de stock' },
-    { key: 'allowQty', label: 'Selector de cantidad (− 1 +)' },
-    { key: 'allowBuy', label: 'Botón Solicitud / solicitar productos' }
+    { key: 'requestSimilar', label: 'Botón "Solicitar similares"' },
+    { key: 'showSimilar', label: 'Productos iguales / Ver prd. similares' },
+    { key: 'showStock', label: 'Mostrar disponibilidad' },
+    { key: 'allowQty', label: 'Selector de cantidad (− 0 +)' },
+    { key: 'allowBuy', label: 'Botón Agregar' }
   ];
 
   const STOCK_LOCATION_OPTIONS = [
@@ -301,9 +292,33 @@
     return isMobileCatalogGridMode() ? 9 : 24;
   }
 
+  function buildDefaultFieldsState() {
+    return {
+      precio: true,
+      sku: false,
+      categoria: false,
+      medidas: true,
+      acabados: true,
+      cantidad: true
+    };
+  }
+
+  function buildDefaultLinkOptsState() {
+    return {
+      requestSimilar: true,
+      showSimilar: false, // SIEMPRE desactivado por defecto hasta que el asesor lo active y elija 1..4
+      showStock: true,
+      allowQty: true,
+      allowBuy: true
+    };
+  }
+
   const state = {
     step: 'questions',
     allItems: [],
+    // Múltiples plantillas / borradores activos simultáneamente (como Cotización)
+    drafts: [],
+    activeDraftId: '',
     // Filtros unificados
     searchTerms: [],
     liveSearchDraft: '',
@@ -320,7 +335,7 @@
     descMatchMode: 'smart',
     filtersExpanded: false,
     // Configuración del catálogo
-    docName: 'Catálogo de productos',
+    docName: '',
     clientTitle: '',
     clientNote: '',
     advisorWhatsapp: '',
@@ -331,46 +346,29 @@
     clientMsg: '',
     clientPhone: '',
     clientNew: { nombre: '', telefono: '', correo: '' },
-    deliveryMode: 'url', // 'url' (Link Interactivo) | 'pdf' (PDF No Interactivo: solo info producto, logo y cantidad)
-    includeIntroLogoPages: true,
-    templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'tabla'
+    deliveryMode: 'url', // 'url' (Link Interactivo) | 'pdf' (PDF No Interactivo: solo logo arriba derecha + productos)
+    includeIntroLogoPages: false,
+    templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'vitrina'
     sortMode: 'price-asc',
     priceFormat: 'desde',
     discountPct: 0,
     qtyMode: 'exact',
-    fields: {
-      precio: true,
-      sku: false,
-      categoria: false,
-      subcategoria: true,
-      modelo: true,
-      rawType: false,
-      variantLabel: false,
-      medidas: true,
-      tela: true,
-      colorTela: true,
-      madera: true,
-      colorMadera: false,
-      materials: false,
-      muestra: true,
-      cantidad: true,
-      desgloseStock: false,
-      stockSucursal: false,
-      notaPartida: true,
-      piePagina: true
-    },
-    linkOpts: {
-      requestSimilar: true,
-      showStock: true,
-      allowQty: true,
-      allowBuy: true,
-      clientFilters: true
-    },
-    // Selección de productos y Partidas (sin perder origen Inventario vs Catálogo)
-    excludedIds: {},
-    pickedSkus: {},
+    fields: buildDefaultFieldsState(),
+    linkOpts: buildDefaultLinkOptsState(),
+    // Configuración de "Ver prd. similares" (siempre inicia desactivado; al activar pregunta 1, 2, 3 o 4)
+    similarPromptOpen: false,
+    similarCount: 0, // 0 = sin elegir aún, 1..4 = cantidad configurada
+    customSimilarsBySku: {}, // { [baseSku]: ['SKU1', 'SKU2', ...] }
+    similarEditorModal: null, // { sku: string, query: string }
+    // Selección explícita (0 seleccionados por defecto; separa Categorías vs App Inventario vs Cliente)
+    selectedIds: {}, // seleccionados en la cuadrícula de categorías del editor
+    excludedIds: {}, // compatibilidad interna
+    pickedSkus: {}, // seleccionados desde la app principal de Inventario ("Catálogo")
+    clientSelectedItems: [], // [{ sku, qty, name }] ya elegidos por el cliente (en botón separado)
+    keepClientItemsInReply: true,
+    clientItemsModalOpen: false,
     partidasMeta: {}, // { [itemId]: { qty: number, note: string, source: 'inventario'|'catalogo'|'cliente' } }
-    // Historial, Edición URL, Modales y Respuestas
+    // Seguimiento de PDF / Historial agrupado por cliente, Edición URL, Modales y Respuestas
     catalogId: '',
     editingCatalogId: '',
     replyingToEntry: null,
@@ -379,7 +377,7 @@
     catReplies: [],
     resultModal: null,
     duplicateConfirmModal: null,
-    histModal: null,
+    histModal: null, // { history: [], selectedGroupKey: '' }
     replyModal: null,
     zoomModal: null,
     templatePreviewId: ''
@@ -415,36 +413,79 @@
     return '';
   }
 
-  function formatCurrencyMXN(num) {
+  function formatNumberMXN(num) {
     const n = Number(num) || 0;
-    return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function formatCurrencyMXN(num) {
+    return '$' + formatNumberMXN(num);
+  }
+
+  function getActiveDiscountPctForDisplay() {
+    const pct = Math.max(0, Math.min(95, Number(state.discountPct) || 0));
+    if (pct > 0 && (state.priceFormat === 'descuento' || Number(state.discountPct) > 0)) {
+      return pct;
+    }
+    return 0;
   }
 
   function effectiveUnitPrice(item) {
     const base = Number(item && item.priceNum) || 0;
-    if (state.priceFormat === 'descuento') {
-      const pct = Math.max(0, Math.min(95, Number(state.discountPct) || 0));
-      return base * (1 - pct / 100);
+    const pct = getActiveDiscountPctForDisplay();
+    if (pct > 0) {
+      return Math.round(base * (1 - pct / 100) * 100) / 100;
     }
     return base;
   }
 
   function formatItemPrice(item) {
     const base = Number(item && item.priceNum) || 0;
+    const pct = getActiveDiscountPctForDisplay();
+    if (pct > 0) {
+      const finalP = effectiveUnitPrice(item);
+      return 'PRECIO: ' + formatNumberMXN(base) + ' PRECIO ACTUAL: ' + formatNumberMXN(finalP);
+    }
     if (state.priceFormat === 'exacto') {
       return formatCurrencyMXN(base);
     }
     if (state.priceFormat === 'iva') {
       return formatCurrencyMXN(base) + ' (IVA inc.)';
     }
-    if (state.priceFormat === 'descuento') {
-      const pct = Math.max(0, Math.min(95, Number(state.discountPct) || 0));
-      const finalP = effectiveUnitPrice(item);
-      return pct > 0
-        ? (formatCurrencyMXN(finalP) + ' (-' + pct + '%)')
-        : formatCurrencyMXN(base);
-    }
     return 'Desde ' + formatCurrencyMXN(base);
+  }
+
+  function formatUniversalAcabados(it) {
+    if (!it) return 'Acabado de línea';
+    const parts = [];
+    const seen = {};
+    function pushClean(v) {
+      if (!hasVal(v)) return;
+      const clean = String(v).trim();
+      const key = normPlain(clean);
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      parts.push(clean);
+    }
+    pushClean(it.fabric);
+    pushClean(it.fabricColor);
+    pushClean(it.wood);
+    pushClean(it.woodColor);
+    pushClean(it.materials);
+    return parts.length ? parts.slice(0, 3).join(' · ') : 'Acabado de línea';
+  }
+
+  function formatUniversalCategory(it) {
+    if (!it) return 'MUEBLES';
+    if (hasVal(it.subCategory)) return String(it.subCategory).trim();
+    if (hasVal(it.mainCategory)) return String(it.mainCategory).trim();
+    if (hasVal(it.categoryLabel)) return String(it.categoryLabel).trim();
+    return 'MUEBLES';
+  }
+
+  function formatUniversalMeasures(it) {
+    if (it && hasVal(it.measures)) return String(it.measures).trim();
+    return 'Medida estándar';
   }
 
   function formatQty(rawQty) {
@@ -638,16 +679,17 @@
     return out;
   }
 
+  const CATALOG_DRAFTS_KEY = 'creata_crear_catalogo_drafts_v1';
+
   function loadSavedPrefs() {
     try {
       const raw = localStorage.getItem(STORAGE_PREFS_KEY);
       if (!raw) return;
       const p = JSON.parse(raw);
       if (!p || typeof p !== 'object') return;
-      if (TEMPLATE_OPTIONS.some(function (t) { return t.id === p.templateId; })) state.templateId = p.templateId;
+      if (p.templateId) state.templateId = normalizeTemplateId(p.templateId);
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
-      if (typeof p.includeIntroLogoPages === 'boolean') state.includeIntroLogoPages = p.includeIntroLogoPages;
-      if (typeof p.docName === 'string' && p.docName.trim() && p.docName.trim() !== 'Catálogo CREATA Muebles' && p.docName.trim() !== 'Catálogo de productos CREATA Muebles') state.docName = p.docName.trim();
+      state.includeIntroLogoPages = false;
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
       if (p.sortMode) state.sortMode = p.sortMode;
       if (p.priceFormat) state.priceFormat = p.priceFormat;
@@ -660,28 +702,304 @@
       }
       if (p.linkOpts && typeof p.linkOpts === 'object') {
         LINK_OPTION_META.forEach(function (lo) {
+          if (lo.key === 'showSimilar') return; // SIEMPRE desactivado por defecto
           if (typeof p.linkOpts[lo.key] === 'boolean') state.linkOpts[lo.key] = p.linkOpts[lo.key];
         });
       }
+      state.linkOpts.showSimilar = false;
+      state.similarCount = 0;
+      state.similarPromptOpen = false;
     } catch (e) {}
   }
 
   function savePrefs() {
     try {
+      const linkOptsToSave = Object.assign({}, state.linkOpts, { showSimilar: false });
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({
         templateId: state.templateId,
         deliveryMode: state.deliveryMode,
-        includeIntroLogoPages: state.includeIntroLogoPages,
-        docName: state.docName,
+        includeIntroLogoPages: false,
         advisorWhatsapp: state.advisorWhatsapp,
         sortMode: state.sortMode,
         priceFormat: state.priceFormat,
         discountPct: state.discountPct,
         qtyMode: state.qtyMode,
         fields: state.fields,
-        linkOpts: state.linkOpts
+        linkOpts: linkOptsToSave
       }));
     } catch (e) {}
+    syncActiveCatalogDraft();
+  }
+
+  function nextCatalogDraftLabel() {
+    const used = {};
+    (state.drafts || []).forEach(function (d) {
+      const m = String((d && d.label) || '').match(/^Plantilla\s+(\d+)$/i);
+      if (m) used[Number(m[1])] = true;
+    });
+    let n = 1;
+    while (used[n]) n++;
+    return 'Plantilla ' + n;
+  }
+
+  function snapshotCurrentStateToDraftObj(existingId, existingLabel) {
+    const id = existingId || ('cdraft_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
+    return {
+      id: id,
+      label: existingLabel || nextCatalogDraftLabel(),
+      updatedAt: Date.now(),
+      clientTitle: state.clientTitle || '',
+      clientPhone: state.clientPhone || '',
+      clientMode: state.clientMode || 'none',
+      deliveryMode: state.deliveryMode || 'url',
+      templateId: normalizeTemplateId(state.templateId),
+      sortMode: state.sortMode || 'price-asc',
+      priceFormat: state.priceFormat || 'desde',
+      discountPct: Number(state.discountPct) || 0,
+      qtyMode: state.qtyMode || 'exact',
+      fields: Object.assign(buildDefaultFieldsState(), state.fields || {}),
+      linkOpts: Object.assign(buildDefaultLinkOptsState(), state.linkOpts || {}),
+      similarCount: Number(state.similarCount) || 0,
+      similarPromptOpen: Boolean(state.similarPromptOpen),
+      customSimilarsBySku: JSON.parse(JSON.stringify(state.customSimilarsBySku || {})),
+      selectedIds: Object.assign({}, state.selectedIds || {}),
+      pickedSkus: Object.assign({}, state.pickedSkus || {}),
+      clientSelectedItems: JSON.parse(JSON.stringify(state.clientSelectedItems || [])),
+      keepClientItemsInReply: state.keepClientItemsInReply !== false,
+      partidasMeta: JSON.parse(JSON.stringify(state.partidasMeta || {})),
+      editingCatalogId: state.editingCatalogId || '',
+      replyingToEntry: state.replyingToEntry ? JSON.parse(JSON.stringify(state.replyingToEntry)) : null
+    };
+  }
+
+  function applyDraftObjToState(d) {
+    if (!d || typeof d !== 'object') return;
+    state.activeDraftId = d.id;
+    state.clientTitle = String(d.clientTitle || '');
+    state.clientPhone = String(d.clientPhone || '');
+    state.clientMode = d.clientMode || (state.clientTitle ? 'search' : 'none');
+    state.deliveryMode = d.deliveryMode === 'pdf' ? 'pdf' : 'url';
+    state.templateId = normalizeTemplateId(d.templateId);
+    state.sortMode = d.sortMode || 'price-asc';
+    state.priceFormat = d.priceFormat || 'desde';
+    state.discountPct = Math.max(0, Math.min(95, Number(d.discountPct) || 0));
+    state.qtyMode = d.qtyMode || 'exact';
+    state.fields = Object.assign(buildDefaultFieldsState(), d.fields || {});
+    state.linkOpts = Object.assign(buildDefaultLinkOptsState(), d.linkOpts || {});
+    state.similarCount = Math.max(0, Math.min(4, Number(d.similarCount) || 0));
+    if (!state.linkOpts.showSimilar) {
+      state.similarCount = 0;
+      state.similarPromptOpen = false;
+    } else {
+      state.similarPromptOpen = state.similarCount === 0 ? true : Boolean(d.similarPromptOpen);
+    }
+    state.customSimilarsBySku = (d.customSimilarsBySku && typeof d.customSimilarsBySku === 'object') ? JSON.parse(JSON.stringify(d.customSimilarsBySku)) : {};
+    state.selectedIds = (d.selectedIds && typeof d.selectedIds === 'object') ? Object.assign({}, d.selectedIds) : {};
+    state.pickedSkus = (d.pickedSkus && typeof d.pickedSkus === 'object') ? Object.assign({}, d.pickedSkus) : {};
+    state.clientSelectedItems = Array.isArray(d.clientSelectedItems) ? JSON.parse(JSON.stringify(d.clientSelectedItems)) : [];
+    state.keepClientItemsInReply = d.keepClientItemsInReply !== false;
+    state.partidasMeta = (d.partidasMeta && typeof d.partidasMeta === 'object') ? JSON.parse(JSON.stringify(d.partidasMeta)) : {};
+    state.editingCatalogId = String(d.editingCatalogId || '');
+    state.replyingToEntry = d.replyingToEntry || null;
+    state.catalogId = state.editingCatalogId || '';
+    state.clientItemsModalOpen = false;
+    state.similarEditorModal = null;
+  }
+
+  function persistCatalogDraftsToStorage() {
+    try {
+      const payload = {
+        activeDraftId: state.activeDraftId,
+        drafts: (state.drafts || []).slice(0, 12)
+      };
+      localStorage.setItem(CATALOG_DRAFTS_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function syncActiveCatalogDraft() {
+    if (!Array.isArray(state.drafts) || !state.drafts.length) return;
+    const idx = state.drafts.findIndex(function (d) { return d && d.id === state.activeDraftId; });
+    if (idx < 0) return;
+    const cur = state.drafts[idx];
+    state.drafts[idx] = snapshotCurrentStateToDraftObj(cur.id, cur.label);
+    persistCatalogDraftsToStorage();
+  }
+
+  function initCatalogDraftsSystem() {
+    let loaded = null;
+    try {
+      const raw = localStorage.getItem(CATALOG_DRAFTS_KEY);
+      if (raw) loaded = JSON.parse(raw);
+    } catch (e) {}
+    const validDrafts = (loaded && Array.isArray(loaded.drafts))
+      ? loaded.drafts.filter(function (d) { return d && d.id; })
+      : [];
+    if (validDrafts.length) {
+      state.drafts = validDrafts;
+      const target = validDrafts.find(function (d) { return d.id === loaded.activeDraftId; }) || validDrafts[0];
+      applyDraftObjToState(target);
+      return;
+    }
+    state.selectedIds = {};
+    state.pickedSkus = {};
+    state.clientSelectedItems = [];
+    state.linkOpts.showSimilar = false;
+    state.similarCount = 0;
+    state.similarPromptOpen = false;
+    const first = snapshotCurrentStateToDraftObj('', 'Plantilla 1');
+    state.drafts = [first];
+    state.activeDraftId = first.id;
+    persistCatalogDraftsToStorage();
+  }
+
+  function createNewCatalogDraft(switchNow) {
+    syncActiveCatalogDraft();
+    const label = nextCatalogDraftLabel();
+    const freshFields = Object.assign(buildDefaultFieldsState(), state.fields || {});
+    const freshLinkOpts = Object.assign(buildDefaultLinkOptsState(), state.linkOpts || {}, { showSimilar: false });
+    const draft = {
+      id: 'cdraft_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      label: label,
+      updatedAt: Date.now(),
+      clientTitle: '',
+      clientPhone: '',
+      clientMode: 'none',
+      deliveryMode: state.deliveryMode || 'url',
+      templateId: normalizeTemplateId(state.templateId),
+      sortMode: state.sortMode || 'price-asc',
+      priceFormat: state.priceFormat || 'desde',
+      discountPct: Number(state.discountPct) || 0,
+      qtyMode: state.qtyMode || 'exact',
+      fields: freshFields,
+      linkOpts: freshLinkOpts,
+      similarCount: 0,
+      similarPromptOpen: false,
+      customSimilarsBySku: {},
+      selectedIds: {},
+      pickedSkus: {},
+      clientSelectedItems: [],
+      keepClientItemsInReply: true,
+      partidasMeta: {},
+      editingCatalogId: '',
+      replyingToEntry: null
+    };
+    state.drafts.push(draft);
+    if (switchNow !== false) {
+      applyDraftObjToState(draft);
+    }
+    persistCatalogDraftsToStorage();
+    return draft;
+  }
+
+  function switchCatalogDraft(draftId) {
+    if (!draftId || draftId === state.activeDraftId) return;
+    syncActiveCatalogDraft();
+    const found = (state.drafts || []).find(function (d) { return d && d.id === draftId; });
+    if (!found) return;
+    applyDraftObjToState(found);
+    persistCatalogDraftsToStorage();
+  }
+
+  function closeCatalogDraft(draftId) {
+    if (!Array.isArray(state.drafts) || !state.drafts.length) return;
+    if (state.drafts.length <= 1) {
+      // Si solo queda 1 plantilla, limpiarla a estado nuevo en 0 seleccionados
+      state.selectedIds = {};
+      state.pickedSkus = {};
+      state.clientSelectedItems = [];
+      state.partidasMeta = {};
+      state.customSimilarsBySku = {};
+      state.clientTitle = '';
+      state.clientPhone = '';
+      state.clientMode = 'none';
+      state.editingCatalogId = '';
+      state.replyingToEntry = null;
+      state.linkOpts.showSimilar = false;
+      state.similarCount = 0;
+      state.similarPromptOpen = false;
+      state.drafts[0] = snapshotCurrentStateToDraftObj(state.drafts[0].id, 'Plantilla 1');
+      state.activeDraftId = state.drafts[0].id;
+      persistCatalogDraftsToStorage();
+      return;
+    }
+    const idx = state.drafts.findIndex(function (d) { return d && d.id === draftId; });
+    if (idx < 0) return;
+    const wasActive = state.drafts[idx].id === state.activeDraftId;
+    state.drafts.splice(idx, 1);
+    if (wasActive) {
+      const next = state.drafts[Math.max(0, idx - 1)] || state.drafts[0];
+      applyDraftObjToState(next);
+    }
+    persistCatalogDraftsToStorage();
+  }
+
+  // Motor de similitud por producto (para "Productos iguales / Ver prd. similares" 1..4 editable en editor)
+  function computeAutoSimilarItemsForSku(baseSku, maxCount) {
+    const skU = String(baseSku || '').trim().toUpperCase();
+    const cap = Math.max(1, Math.min(8, Number(maxCount) || 4));
+    const base = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === skU; });
+    if (!base) return [];
+    const baseTraits = Array.isArray(base.traits) ? base.traits : [];
+    const scored = [];
+    for (let i = 0; i < state.allItems.length; i++) {
+      const cand = state.allItems[i];
+      if (!cand || String(cand.sku).toUpperCase() === skU) continue;
+      let sc = 0;
+      if (cand.subCategory && cand.subCategory === base.subCategory) sc += 6;
+      else if (cand.mainCategory && cand.mainCategory === base.mainCategory) sc += 2;
+      if (cand.colorBucket && cand.colorBucket === base.colorBucket) sc += 2;
+      if (cand.wood && base.wood && hasVal(cand.wood) && cand.wood === base.wood) sc += 2;
+      if (cand.sizeGroup && cand.sizeGroup === base.sizeGroup) sc += 1.5;
+      if (baseTraits.length && Array.isArray(cand.traits)) {
+        for (let t = 0; t < baseTraits.length; t++) {
+          if (cand.traits.indexOf(baseTraits[t]) !== -1) sc += 1.2;
+        }
+      }
+      if (base.priceNum > 0 && cand.priceNum > 0) {
+        const diffRatio = Math.abs(cand.priceNum - base.priceNum) / base.priceNum;
+        if (diffRatio <= 0.25) sc += 2;
+        else if (diffRatio <= 0.45) sc += 1;
+      }
+      if (sc > 0) scored.push({ item: cand, score: sc });
+    }
+    scored.sort(function (a, b) {
+      return (b.score - a.score) || (Math.abs(a.item.priceNum - base.priceNum) - Math.abs(b.item.priceNum - base.priceNum));
+    });
+    return scored.slice(0, cap).map(function (entry) { return entry.item; });
+  }
+
+  function getEffectiveSimilarItemsForSku(baseSku, overrideCount) {
+    const skU = String(baseSku || '').trim().toUpperCase();
+    const count = Math.max(0, Math.min(4, Number(overrideCount !== undefined ? overrideCount : state.similarCount) || 0));
+    if (!skU || count <= 0) return [];
+    const customList = Array.isArray(state.customSimilarsBySku[skU]) ? state.customSimilarsBySku[skU] : null;
+    const out = [];
+    const seen = {};
+    seen[skU] = true;
+    if (customList) {
+      for (let i = 0; i < customList.length && out.length < count; i++) {
+        const cSku = String(customList[i] || '').trim().toUpperCase();
+        if (!cSku || seen[cSku]) continue;
+        const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === cSku; });
+        if (found) {
+          seen[cSku] = true;
+          out.push(found);
+        }
+      }
+      // Si el asesor editó manualmente la lista, respetar su lista exacta (incluso vacía mientras edita en el modal)
+      const isEditingThisSku = Boolean(state.similarEditorModal && String(state.similarEditorModal.sku || '').toUpperCase() === skU);
+      if (out.length > 0 || isEditingThisSku) return out.slice(0, count);
+    }
+    const autoList = computeAutoSimilarItemsForSku(skU, count);
+    for (let j = 0; j < autoList.length && out.length < count; j++) {
+      const it = autoList[j];
+      const k = String(it.sku).toUpperCase();
+      if (!seen[k]) {
+        seen[k] = true;
+        out.push(it);
+      }
+    }
+    return out;
   }
 
   function collectRankedTokens(items, propName, queryStr, maxOut) {
@@ -874,7 +1192,7 @@
     const hasSubFilter = state.selectedSubs.length > 0;
 
     let list = state.allItems.filter(function (it) {
-      // Piezas marcadas desde el Inventario ("Catálogo") se conservan siempre visibles y sin perderse
+      // Piezas marcadas desde la aplicación principal ("Catálogo") se conservan siempre visibles y sin perderse
       if (state.pickedSkus[String(it.sku).toUpperCase()]) return true;
       // 1) Búsqueda libre flexible (sin requerir coincidencia exacta y relacionando proveedores)
       if (activeFreeTerms.length > 0) {
@@ -940,20 +1258,33 @@
     return list;
   }
 
+  function isCatalogCardSelected(it) {
+    if (!it) return false;
+    const skuU = String(it.sku || '').toUpperCase();
+    return Boolean(state.pickedSkus[skuU] || state.selectedIds[it.id]);
+  }
+
   function getIncludedItems(matchedOpt) {
     const matched = matchedOpt || getMatchedItems();
     const byId = {};
     const out = [];
-    // Mantener siempre las partidas provenientes del Inventario ("Catálogo") sin perderlas al cambiar filtros
+    // 1) Siempre conservar las partidas seleccionadas desde la aplicación principal ("Catálogo")
     state.allItems.forEach(function (it) {
       const skuU = String(it.sku).toUpperCase();
-      if (state.pickedSkus[skuU] && !state.excludedIds[it.id] && !byId[it.id]) {
+      if (state.pickedSkus[skuU] && !byId[it.id]) {
         byId[it.id] = true;
         out.push(it);
       }
     });
+    // 2) Partidas explícitamente marcadas en la cuadrícula del editor (respetando orden de matched y conservando las de otras categorías ya marcadas)
     matched.forEach(function (it) {
-      if (!state.excludedIds[it.id] && !byId[it.id]) {
+      if (state.selectedIds[it.id] && !byId[it.id]) {
+        byId[it.id] = true;
+        out.push(it);
+      }
+    });
+    state.allItems.forEach(function (it) {
+      if (state.selectedIds[it.id] && !byId[it.id]) {
         byId[it.id] = true;
         out.push(it);
       }

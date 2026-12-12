@@ -94,6 +94,22 @@
         if (state.replyModal) state.replyModal.draftMessage = val || '';
       });
 
+      bindInputPreserveFocus('ccatSimEditorSearchInput', function (val) {
+        if (state.similarEditorModal) {
+          state.similarEditorModal.query = val || '';
+          rerenderPreservingInput('ccatSimEditorSearchInput');
+        }
+      });
+
+      const keepCliChk = _mountedRoot.querySelector('#ccatKeepClientItemsChk');
+      if (keepCliChk && keepCliChk.addEventListener) {
+        keepCliChk.addEventListener('change', function (ev) {
+          state.keepClientItemsInReply = !!ev.target.checked;
+          syncActiveCatalogDraft();
+          render();
+        });
+      }
+
       const mainCatSel = _mountedRoot.querySelector('#ccatMainCatSelect');
       if (mainCatSel && mainCatSel.addEventListener) {
         mainCatSel.addEventListener('change', function (ev) {
@@ -145,6 +161,11 @@
       if (pfSel && pfSel.addEventListener) {
         pfSel.addEventListener('change', function (ev) {
           state.priceFormat = ev.target.value || 'desde';
+          if (state.priceFormat !== 'descuento') {
+            state.discountPct = 0;
+          } else if (!state.discountPct) {
+            state.discountPct = Math.min(10, getActiveMaxDiscountPct());
+          }
           savePrefs();
           render();
         });
@@ -157,24 +178,9 @@
           render();
         });
       }
-      const introChk = _mountedRoot.querySelector('#ccatIntroPagesCheck');
-      if (introChk && introChk.addEventListener) {
-        introChk.addEventListener('change', function (ev) {
-          state.includeIntroLogoPages = !!ev.target.checked;
-          savePrefs();
-          render();
-        });
-      }
     }
 
     if (_mountedRoot.querySelectorAll) {
-      const noteInputs = _mountedRoot.querySelectorAll('[data-ccat-partida-note]');
-      for (let i = 0; i < noteInputs.length; i++) {
-        noteInputs[i].addEventListener('input', function (ev) {
-          const pid = ev.target.getAttribute('data-ccat-partida-note');
-          if (pid) setPartidaNote(pid, ev.target.value || '');
-        });
-      }
       const fieldChks = _mountedRoot.querySelectorAll('[data-ccat-field]');
       for (let i = 0; i < fieldChks.length; i++) {
         fieldChks[i].addEventListener('change', function (ev) {
@@ -190,11 +196,20 @@
       for (let i = 0; i < linkOptChks.length; i++) {
         linkOptChks[i].addEventListener('change', function (ev) {
           const k = ev.target.getAttribute('data-ccat-linkopt');
-          if (k) {
-            state.linkOpts[k] = !!ev.target.checked;
-            savePrefs();
-            render();
+          if (!k) return;
+          const isChecked = !!ev.target.checked;
+          state.linkOpts[k] = isChecked;
+          if (k === 'showSimilar') {
+            if (isChecked) {
+              state.similarCount = 0;
+              state.similarPromptOpen = true;
+            } else {
+              state.similarCount = 0;
+              state.similarPromptOpen = false;
+            }
           }
+          savePrefs();
+          render();
         });
       }
 
@@ -217,7 +232,7 @@
       scale: 1,
       img: it.image,
       title: it.name,
-      sub: [it.model !== '—' ? ('Modelo: ' + it.model) : '', it.measures, it.fabric].filter(Boolean).join(' · '),
+      sub: [formatUniversalCategory(it), formatUniversalMeasures(it), formatUniversalAcabados(it)].filter(Boolean).join(' · '),
       price: state.fields.precio ? formatItemPrice(it) : ''
     };
     if (_ctx && typeof _ctx.onBackStatePush === 'function') _ctx.onBackStatePush('ccat_zoom');
@@ -226,8 +241,17 @@
 
   function resetAllCatalogFormForNew() {
     resetAllFiltersForPicks();
+    state.selectedIds = {};
     state.pickedSkus = {};
+    state.clientSelectedItems = [];
+    state.keepClientItemsInReply = true;
+    state.clientItemsModalOpen = false;
     state.partidasMeta = {};
+    state.customSimilarsBySku = {};
+    state.linkOpts.showSimilar = false;
+    state.similarCount = 0;
+    state.similarPromptOpen = false;
+    state.similarEditorModal = null;
     state.clientMode = 'none';
     state.clientTitle = '';
     state.clientPhone = '';
@@ -248,6 +272,7 @@
     state.zoomModal = null;
     state.templatePreviewId = '';
     _liveRenderLimit = getCatalogGridPageSize();
+    syncActiveCatalogDraft();
   }
 
   function applyPayloadToBuilder(payload, fallbackEntry) {
@@ -255,26 +280,42 @@
     const entry = fallbackEntry || {};
     const cid = String(p.cid || entry.id || '').trim();
     resetAllFiltersForPicks();
+    state.selectedIds = {};
     state.pickedSkus = {};
     state.partidasMeta = {};
+    state.customSimilarsBySku = {};
     state.editingCatalogId = cid;
     state.replyingToEntry = null;
     state.deliveryMode = 'url';
-    state.docName = String(p.dn || entry.nombre || '').trim();
     state.clientTitle = String(p.ct || entry.cliente || '').trim();
     state.clientNote = String(p.cn || '').trim();
     state.clientMode = state.clientTitle ? 'search' : 'none';
-    if (p.tp && TEMPLATE_OPTIONS.some(function (t) { return t.id === p.tp; })) state.templateId = p.tp;
+    state.docName = resolveActiveCatalogDocName();
+    if (p.tp) state.templateId = normalizeTemplateId(p.tp);
     if (p.sm) state.sortMode = p.sm;
     if (p.pf) state.priceFormat = p.pf;
     if (p.dp !== undefined) state.discountPct = Math.min(getActiveMaxDiscountPct(), Math.max(0, Number(p.dp) || 0));
     if (p.qm) state.qtyMode = p.qm;
-    if (p.bp !== undefined) state.includeIntroLogoPages = Boolean(p.bp);
+    state.includeIntroLogoPages = false;
     if (Array.isArray(p.f)) {
       FIELD_OPTIONS.forEach(function (fo) { state.fields[fo.key] = p.f.indexOf(fo.key) !== -1; });
     }
     if (Array.isArray(p.lo)) {
       LINK_OPTION_META.forEach(function (lo) { state.linkOpts[lo.key] = p.lo.indexOf(lo.key) !== -1; });
+      if (p.lo.indexOf('requestEqual') !== -1) state.linkOpts.requestSimilar = true;
+    }
+    state.similarCount = Math.max(0, Math.min(4, Number(p.sc) || 0));
+    if (state.linkOpts.showSimilar && state.similarCount === 0) state.similarCount = 3;
+    if (!state.linkOpts.showSimilar) state.similarCount = 0;
+    if (p.smMap && typeof p.smMap === 'object') {
+      Object.keys(p.smMap).forEach(function (baseSk) {
+        const arr = p.smMap[baseSk];
+        if (Array.isArray(arr) && arr.length) {
+          state.customSimilarsBySku[String(baseSk).toUpperCase()] = arr.map(function (r) {
+            return Array.isArray(r) ? String(r[0] || '').toUpperCase() : String((r && r.sku) || '').toUpperCase();
+          }).filter(Boolean);
+        }
+      });
     }
     const skuQtyNote = {};
     if (Array.isArray(p.d) && p.d.length) {
@@ -294,10 +335,8 @@
       state.allItems.forEach(function (it) {
         const sk = String(it.sku || '').toUpperCase();
         if (skuQtyNote[sk]) {
-          state.pickedSkus[sk] = true;
+          state.selectedIds[it.id] = true;
           state.partidasMeta[it.id] = { qty: skuQtyNote[sk].qty, note: skuQtyNote[sk].note, source: 'catalogo' };
-        } else {
-          state.excludedIds[it.id] = true;
         }
       });
     }
@@ -305,48 +344,108 @@
     state.replyModal = null;
     state.resultModal = null;
     _liveRenderLimit = getCatalogGridPageSize();
-    showModuleToast('✏️ Editando URL ' + (cid || '') + ' (' + getIncludedItems().length + ' partidas)');
+    syncActiveCatalogDraft();
+    showModuleToast('✏️ Editando URL ' + (cid || '') + ' (' + getIncludedItems().length + ' seleccionados)');
     render();
   }
 
   function loadReplyIntoBuilder(entry, extraSkus) {
     if (!entry) return;
     const parsed = parseCatalogClientReply(entry.respuesta || '');
-    const keepMap = {};
-    (parsed.likedItems || []).forEach(function (li) {
-      const sk = String(li.sku || '').trim().toUpperCase();
-      if (sk) keepMap[sk] = { qty: Math.max(1, Number(li.qty) || 1), source: 'cliente' };
-    });
+    const clientItems = (parsed.likedItems || []).map(function (li) {
+      return {
+        sku: String(li.sku || '').trim().toUpperCase(),
+        qty: Math.max(1, Number(li.qty) || 1),
+        name: String(li.name || '').trim()
+      };
+    }).filter(function (x) { return Boolean(x.sku); });
+
+    const newAdvisorSkus = {};
     (extraSkus || []).forEach(function (skRaw) {
       const sk = String(skRaw || '').trim().toUpperCase();
-      if (sk && !keepMap[sk]) keepMap[sk] = { qty: 1, source: 'catalogo' };
+      if (sk) newAdvisorSkus[sk] = true;
     });
+
     resetAllFiltersForPicks();
+    state.selectedIds = {};
     state.pickedSkus = {};
     state.partidasMeta = {};
+    // Guardar los productos ya elegidos por el cliente en un botón separado para no mezclarlos con los nuevos del asesor
+    state.clientSelectedItems = clientItems;
+    state.keepClientItemsInReply = true;
+    state.clientItemsModalOpen = false;
     state.editingCatalogId = '';
     state.replyingToEntry = entry;
     state.deliveryMode = 'url';
     const cliName = parsed.clientName || entry.cliente || '';
     state.clientTitle = cliName;
     state.clientMode = cliName ? 'search' : 'none';
-    state.docName = 'Propuesta ' + (cliName || entry.nombre || 'Cliente');
-    const hasKeep = Object.keys(keepMap).length > 0;
+    state.docName = resolveActiveCatalogDocName();
+
     state.allItems.forEach(function (it) {
       const sk = String(it.sku || '').toUpperCase();
-      if (keepMap[sk]) {
-        state.pickedSkus[sk] = true;
-        state.partidasMeta[it.id] = { qty: keepMap[sk].qty, note: '', source: keepMap[sk].source };
-      } else if (hasKeep) {
-        state.excludedIds[it.id] = true;
+      if (newAdvisorSkus[sk]) {
+        state.selectedIds[it.id] = true;
+        state.partidasMeta[it.id] = { qty: 1, note: '', source: 'catalogo' };
       }
     });
+
     state.replyModal = null;
     state.histModal = null;
     state.resultModal = null;
     _liveRenderLimit = getCatalogGridPageSize();
-    showModuleToast('💬 Productos del cliente cargados — agrega nuevas partidas y genera el enlace');
+    syncActiveCatalogDraft();
+    showModuleToast(
+      clientItems.length
+        ? ('💬 ' + clientItems.length + ' producto(s) del cliente guardados en botón aparte · Selecciona los nuevos a enviar')
+        : '💬 Selecciona los productos similares para contestar al cliente'
+    );
     render();
+  }
+
+  function resolveTrackingGroupKeyFromHint(list, hintRaw) {
+    const hint = String(hintRaw || '').trim();
+    if (!hint) return '';
+    const groups = groupCatalogHistoryByClient(list || []);
+    const direct = groups.find(function (g) { return g.key === hint; });
+    if (direct) return direct.key;
+    const byId = groups.find(function (g) {
+      return g.entries.some(function (e) { return e.entry && e.entry.id === hint; });
+    });
+    if (byId) return byId.key;
+    const normHint = normPlain(hint);
+    const byClient = groups.find(function (g) { return normPlain(g.clientLabel) === normHint; });
+    return byClient ? byClient.key : '';
+  }
+
+  function openCatalogHistoryModal(groupHintOpt) {
+    const initialList = mergeCatalogHistory(state.catReplies || []);
+    const initialGroupKey = resolveTrackingGroupKeyFromHint(initialList, groupHintOpt);
+    state.histModal = {
+      history: initialList,
+      selectedGroupKey: initialGroupKey
+    };
+    markRepliesSeen(initialList);
+    render();
+    if (_ctx && typeof _ctx.catalogApi === 'function') {
+      _ctx.catalogApi('list', { mine: true }).then(function (res) {
+        if (!state.histModal) return;
+        if (!res || !res.ok) {
+          reportCatalogError('CATALOGO_HIST_LIST_ERROR', (res && res.error) || 'No se pudo cargar seguimiento de PDF');
+          return;
+        }
+        const merged = mergeCatalogHistory(res.items);
+        state.catReplies = merged;
+        state.histModal.history = merged;
+        if (groupHintOpt && !state.histModal.selectedGroupKey) {
+          state.histModal.selectedGroupKey = resolveTrackingGroupKeyFromHint(merged, groupHintOpt);
+        }
+        markRepliesSeen(merged);
+        render();
+      }).catch(function (err) {
+        reportCatalogError('CATALOGO_HIST_LIST_EXCEPTION', (err && err.message) || String(err));
+      });
+    }
   }
 
   function editExistingCatalogById(catalogId, fallbackEntry) {
@@ -379,6 +478,7 @@
     if (!act) return;
 
     if (act === 'close-module') {
+      syncActiveCatalogDraft();
       if (_ctx && typeof _ctx.onClose === 'function') _ctx.onClose();
       return;
     }
@@ -389,14 +489,119 @@
       else render();
       return;
     }
+    if (act === 'new-draft') {
+      createNewCatalogDraft(true);
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
+    if (act === 'switch-draft') {
+      const did = el.getAttribute('data-draft-id') || '';
+      switchCatalogDraft(did);
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
+    if (act === 'close-draft') {
+      const did = el.getAttribute('data-draft-id') || '';
+      closeCatalogDraft(did);
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
+    if (act === 'open-client-items-modal') {
+      state.clientItemsModalOpen = true;
+      render();
+      return;
+    }
+    if (act === 'close-client-items-modal') {
+      state.clientItemsModalOpen = false;
+      render();
+      return;
+    }
+    if (act === 'remove-client-saved-item') {
+      const idx = Number(el.getAttribute('data-idx'));
+      if (Array.isArray(state.clientSelectedItems) && idx >= 0 && idx < state.clientSelectedItems.length) {
+        state.clientSelectedItems.splice(idx, 1);
+        syncActiveCatalogDraft();
+      }
+      render();
+      return;
+    }
+    if (act === 'set-similar-count') {
+      const cnt = Math.max(1, Math.min(4, Number(el.getAttribute('data-count')) || 1));
+      state.similarCount = cnt;
+      state.linkOpts.showSimilar = true;
+      state.similarPromptOpen = false;
+      Object.keys(state.customSimilarsBySku || {}).forEach(function (k) {
+        if (Array.isArray(state.customSimilarsBySku[k]) && state.customSimilarsBySku[k].length > cnt) {
+          state.customSimilarsBySku[k] = state.customSimilarsBySku[k].slice(0, cnt);
+        }
+      });
+      savePrefs();
+      showModuleToast('✓ Se mostrarán ' + cnt + ' producto(s) similar(es) · Puedes editarlos en cada producto');
+      render();
+      return;
+    }
+    if (act === 'open-item-similars') {
+      const sk = String(el.getAttribute('data-sku') || '').trim().toUpperCase();
+      if (sk) {
+        state.similarEditorModal = { sku: sk, query: '' };
+        render();
+      }
+      return;
+    }
+    if (act === 'close-sim-editor') {
+      state.similarEditorModal = null;
+      syncActiveCatalogDraft();
+      render();
+      return;
+    }
+    if (act === 'reset-item-similars') {
+      const sk = String(el.getAttribute('data-sku') || '').trim().toUpperCase();
+      if (sk && state.customSimilarsBySku) {
+        delete state.customSimilarsBySku[sk];
+        syncActiveCatalogDraft();
+      }
+      render();
+      return;
+    }
+    if (act === 'toggle-item-similar-pick') {
+      const baseSk = String(el.getAttribute('data-base') || '').trim().toUpperCase();
+      const simSk = String(el.getAttribute('data-sim') || '').trim().toUpperCase();
+      if (!baseSk || !simSk || baseSk === simSk) return;
+      const maxCnt = Math.max(1, Math.min(4, Number(state.similarCount) || 1));
+      const existing = Array.isArray(state.customSimilarsBySku[baseSk])
+        ? state.customSimilarsBySku[baseSk].slice()
+        : getEffectiveSimilarItemsForSku(baseSk, maxCnt).map(function (x) { return String(x.sku).toUpperCase(); });
+      const pos = existing.indexOf(simSk);
+      if (pos >= 0) {
+        existing.splice(pos, 1);
+      } else if (maxCnt === 1) {
+        existing.splice(0, existing.length, simSk);
+      } else if (existing.length < maxCnt) {
+        existing.push(simSk);
+      } else {
+        showModuleToast('Máximo ' + maxCnt + ' similares (quita uno con ✕ para cambiarlo)');
+        return;
+      }
+      state.customSimilarsBySku[baseSk] = existing;
+      syncActiveCatalogDraft();
+      render();
+      return;
+    }
     if (act === 'cancel-edit-url') {
       state.editingCatalogId = '';
+      syncActiveCatalogDraft();
       showModuleToast('Modo edición cerrado · se generará un catálogo nuevo');
       render();
       return;
     }
     if (act === 'cancel-reply-mode') {
       state.replyingToEntry = null;
+      state.clientSelectedItems = [];
+      state.clientItemsModalOpen = false;
+      syncActiveCatalogDraft();
       render();
       return;
     }
@@ -418,11 +623,6 @@
       state.selectedSubs = [];
       state.descQuery = '';
       state.selectedDescTraits = [];
-      state.excludedIds = {};
-      state.pickedSkus = {};
-      state.partidasMeta = {};
-      state.editingCatalogId = '';
-      state.replyingToEntry = null;
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       return;
@@ -543,23 +743,21 @@
     }
     if (act === 'fields-min') {
       FIELD_OPTIONS.forEach(function (f) {
-        state.fields[f.key] = (f.key === 'precio' || f.key === 'modelo');
+        state.fields[f.key] = (f.key === 'precio');
       });
       savePrefs();
       render();
       return;
     }
     if (act === 'set-template') {
-      const tpl = el.getAttribute('data-tpl');
-      if (TEMPLATE_OPTIONS.some(function (t) { return t.id === tpl; })) {
-        state.templateId = tpl;
-        savePrefs();
-        render();
-      }
+      const tpl = normalizeTemplateId(el.getAttribute('data-tpl'));
+      state.templateId = tpl;
+      savePrefs();
+      render();
       return;
     }
     if (act === 'preview-template-ref') {
-      state.templatePreviewId = el.getAttribute('data-tpl') || 'recuadro';
+      state.templatePreviewId = normalizeTemplateId(el.getAttribute('data-tpl'));
       render();
       return;
     }
@@ -570,7 +768,7 @@
     }
     if (act === 'choose-previewed-tpl') {
       const tpl = el.getAttribute('data-tpl');
-      if (tpl) state.templateId = tpl;
+      if (tpl) state.templateId = normalizeTemplateId(tpl);
       state.templatePreviewId = '';
       savePrefs();
       render();
@@ -579,62 +777,34 @@
     if (act === 'include-all') {
       const matched = getMatchedItems();
       for (let i = 0; i < matched.length; i++) {
-        delete state.excludedIds[matched[i].id];
+        state.selectedIds[matched[i].id] = true;
       }
-      showModuleToast('✓ Todas las partidas seleccionadas (' + matched.length + ')');
+      syncActiveCatalogDraft();
+      showModuleToast('✓ ' + matched.length + ' productos seleccionados');
       render();
       return;
     }
     if (act === 'exclude-all') {
-      const matched = getMatchedItems();
-      for (let i = 0; i < matched.length; i++) {
-        state.excludedIds[matched[i].id] = true;
-      }
-      state.allItems.forEach(function (it) {
-        if (state.pickedSkus[String(it.sku).toUpperCase()]) state.excludedIds[it.id] = true;
-      });
-      state.pickedSkus = {};
-      showModuleToast('Partidas vaciadas');
+      // Quita ÚNICAMENTE las partidas seleccionadas en el panel de categorías; NO borra las seleccionadas en la aplicación (pickedSkus)
+      state.selectedIds = {};
+      syncActiveCatalogDraft();
+      const keptAppCount = Object.keys(state.pickedSkus || {}).filter(function (k) { return !!state.pickedSkus[k]; }).length;
+      showModuleToast(keptAppCount > 0 ? ('Partidas de categorías quitadas · Se conservan ' + keptAppCount + ' de la aplicación') : 'Partidas de categorías quitadas');
       render();
       return;
     }
     if (act === 'toggle-item') {
       const id = el.getAttribute('data-id');
       if (!id) return;
-      if (state.excludedIds[id]) {
-        delete state.excludedIds[id];
+      const found = state.allItems.find(function (x) { return x.id === id; });
+      const skuU = found ? String(found.sku || '').toUpperCase() : String(id).toUpperCase();
+      if (state.selectedIds[id] || state.pickedSkus[skuU]) {
+        delete state.selectedIds[id];
+        delete state.pickedSkus[skuU];
       } else {
-        state.excludedIds[id] = true;
+        state.selectedIds[id] = true;
       }
-      render();
-      return;
-    }
-    if (act === 'partida-inc') {
-      const id = el.getAttribute('data-id');
-      if (id) {
-        delete state.excludedIds[id];
-        setPartidaQty(id, getPartidaQty(id) + 1);
-      }
-      render();
-      return;
-    }
-    if (act === 'partida-dec') {
-      const id = el.getAttribute('data-id');
-      if (id) {
-        const cur = getPartidaQty(id);
-        if (cur <= 1) state.excludedIds[id] = true;
-        else setPartidaQty(id, cur - 1);
-      }
-      render();
-      return;
-    }
-    if (act === 'partida-remove') {
-      const id = el.getAttribute('data-id');
-      if (id) {
-        state.excludedIds[id] = true;
-        const found = state.allItems.find(function (x) { return x.id === id; });
-        if (found) delete state.pickedSkus[String(found.sku).toUpperCase()];
-      }
+      syncActiveCatalogDraft();
       render();
       return;
     }
@@ -647,6 +817,10 @@
       const inc = getIncludedItems();
       if (!inc.length) {
         showModuleToast('Selecciona al menos 1 producto para generar el catálogo');
+        return;
+      }
+      if (state.deliveryMode === 'url' && state.linkOpts.showSimilar && !(state.similarCount >= 1)) {
+        showModuleToast('Elige cuántos productos similares mostrar (1, 2, 3 o 4)');
         return;
       }
       openResultModalForNewCatalog(false);
@@ -668,10 +842,10 @@
         state.resultModal = {
           id: prev.id,
           tipo: pTipo,
-          docName: prev.nombre || state.docName,
+          docName: prev.nombre || resolveActiveCatalogDocName(),
           clientTitle: prev.cliente || state.clientTitle,
           count: prev.productos || getIncludedItems().length,
-          templateLabel: prev.plantilla || ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+          templateLabel: prev.plantilla || ((TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(state.templateId); }) || {}).short || ''),
           currentUrl: prev.url || (pTipo === 'URL' ? buildShareableClientCatalogUrl(null, prev.id) : ''),
           waUrl: prev.waUrl || (pTipo === 'URL' ? getCachedShortUrl(prev.id) : ''),
           pdfStatus: pTipo === 'PDF' ? 'building' : '',
@@ -698,6 +872,7 @@
       state.clientMsg = '';
       state.clientResults = [];
       if (state.clientMode === 'none') { state.clientTitle = ''; state.clientPhone = ''; state.clientNote = ''; }
+      syncActiveCatalogDraft();
       render();
       return;
     }
@@ -705,32 +880,27 @@
     if (act === 'cli-create') { createCatalogClient(); return; }
     if (act === 'cli-pick') {
       const c = (state.clientResults || [])[Number(el.getAttribute('data-idx'))];
-      if (c) { applyChosenClient(c); render(); }
+      if (c) { applyChosenClient(c); syncActiveCatalogDraft(); render(); }
       return;
     }
     if (act === 'cli-clear') {
       state.clientTitle = ''; state.clientPhone = ''; state.clientNote = '';
+      syncActiveCatalogDraft();
       render();
       return;
     }
     if (act === 'open-hist') {
-      state.histModal = { history: mergeCatalogHistory([]) };
-      markRepliesSeen(state.catReplies);
+      openCatalogHistoryModal('');
+      return;
+    }
+    if (act === 'hist-open-group' && state.histModal) {
+      state.histModal.selectedGroupKey = el.getAttribute('data-group-key') || '';
       render();
-      if (_ctx && typeof _ctx.catalogApi === 'function') {
-        _ctx.catalogApi('list', { mine: true }).then(function (res) {
-          if (!state.histModal) return;
-          if (!res || !res.ok) {
-            reportCatalogError('CATALOGO_HIST_LIST_ERROR', (res && res.error) || 'No se pudo cargar historial de catálogos');
-            return;
-          }
-          state.histModal.history = mergeCatalogHistory(res.items);
-          markRepliesSeen(state.histModal.history);
-          render();
-        }).catch(function (err) {
-          reportCatalogError('CATALOGO_HIST_LIST_EXCEPTION', (err && err.message) || String(err));
-        });
-      }
+      return;
+    }
+    if (act === 'hist-back-groups' && state.histModal) {
+      state.histModal.selectedGroupKey = '';
+      render();
       return;
     }
     if (act === 'close-hist') {
@@ -886,8 +1056,8 @@
     if (act === 'result-send-pdf') {
       const phoneEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatResultPhone') : null;
       const ph = String((phoneEl && phoneEl.value) || state.clientPhone || '').replace(/\D+/g, '');
-      const docLbl = (state.resultModal && state.resultModal.docName) || buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
-      const msg = '*' + docLbl + '* (' + getIncludedItems().length + ' partidas).';
+      const docLbl = (state.resultModal && state.resultModal.docName) || buildCatalogPdfFileBase();
+      const msg = '*' + docLbl + '* (' + getIncludedItems().length + ' productos).';
       downloadRealCatalogPdf({ shareWhatsApp: true, phone: ph, docLabel: docLbl, message: msg });
       return;
     }

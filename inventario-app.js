@@ -11217,7 +11217,42 @@
     let pendingPdfDownloadRetryOpts = null;
     let erpPdfDownloadInFlight = false;
 
+    // Programa PC: bóveda de sesión compartida entre todas las ventanas/.exe (iniciar sesión 1 sola vez)
+    const INV_SHARED_VAULT_KEYS = [
+        'creata_inv_advisor_session_v1', 'creata_app4_pilot_session_v1',
+        'creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1',
+        'creata_inv_presence_dev_v1', 'creata_app4_saved_creds_v1'
+    ];
+    function getDesktopVaultBridge() {
+        try {
+            const b = (typeof getElectronNativeBridge === 'function') ? getElectronNativeBridge() : (window.creataNative || null);
+            return (b && b.isDesktopApp) ? b : null;
+        } catch (e) { return null; }
+    }
+    function hydrateInvFromDesktopVault() {
+        const br = getDesktopVaultBridge();
+        if (!br || typeof br.readSharedAuthSync !== 'function') return;
+        try {
+            const v = br.readSharedAuthSync();
+            if (!v || v.explicitLogout || !v.items) return;
+            INV_SHARED_VAULT_KEYS.forEach((k) => {
+                const val = v.items[k];
+                if (typeof val === 'string' && val && !localStorage.getItem(k)) localStorage.setItem(k, val);
+            });
+        } catch (e) {}
+    }
+    function pushInvToDesktopVault() {
+        const br = getDesktopVaultBridge();
+        if (!br || typeof br.writeSharedAuth !== 'function') return;
+        try {
+            const items = {};
+            INV_SHARED_VAULT_KEYS.forEach((k) => { const val = localStorage.getItem(k); if (val) items[k] = val; });
+            if (items['creata_inv_advisor_session_v1'] || items['creata_app4_pilot_session_v1']) br.writeSharedAuth(items);
+        } catch (e) {}
+    }
+
     function loadAdvisorSession() {
+        hydrateInvFromDesktopVault();
         try {
             const raw = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || 'null');
             if (raw && typeof raw === 'object' && raw.correo && (raw.branchLabel || raw.sheetTab)) {
@@ -11291,6 +11326,7 @@
             } else {
                 localStorage.removeItem(AUTH_SESSION_KEY);
             }
+            if (activeAdvisorSession) pushInvToDesktopVault();
         } catch (e) {}
     }
 
@@ -11650,6 +11686,9 @@
 
         if (res && res.unavailable && !skipOfflineQueue) {
             enqueueInvOfflineOutbox(action, payloadObj);
+        }
+        if (action === 'inv_upload_product_photo' && res && res.ok && typeof recordLocalUploadedPhotoNotification === 'function') {
+            try { recordLocalUploadedPhotoNotification(payloadObj, res); } catch (ePhNotif) {}
         }
         return res;
     }
@@ -12559,10 +12598,30 @@
         window.openInAppCrearCatalogo();
     };
 
+    window.openInAppPdfTracking = function (groupHintOpt) {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
+            pendingPostAuthModuleIntent = 'pdf_tracking';
+            openAuthModalForStartup();
+            return;
+        }
+        if (!canAccessCrearCatalogo()) {
+            window.openComingSoonCatalogModal();
+            return;
+        }
+        if (typeof window.closeInvNotificationsModal === 'function') {
+            window.closeInvNotificationsModal();
+        }
+        window.openInAppCrearCatalogo();
+        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.openTrackingModal === 'function') {
+            window.CreataCrearCatalogoModule.openTrackingModal(groupHintOpt || '');
+        }
+    };
+
     window.openInAppModule = function (moduleName) {
         if (moduleName === 'seguimiento') window.openInAppSeguimiento();
         else if (moduleName === 'historial') window.openInAppHistorial();
         else if (moduleName === 'crear_catalogo') window.openInAppCrearCatalogo();
+        else if (moduleName === 'pdf_tracking') window.openInAppPdfTracking();
         else window.closeInAppModules();
     };
 
@@ -12570,6 +12629,7 @@
         window.closeFabMenu();
         closeProductDetail();
         closeCartModal();
+        if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
         if (typeof window.closeCatalogFilterModal === 'function') window.closeCatalogFilterModal();
         if (typeof window.closeUploadPhotoModal === 'function') window.closeUploadPhotoModal();
         if (typeof window.closeBarcodeScanner === 'function') window.closeBarcodeScanner();
@@ -12658,6 +12718,11 @@
         }
         if (intent === 'crear_catalogo' && !isGuestSession()) {
             window.handleCreateCatalogFabClick();
+            if (typeof window.maybeTriggerStartupInitialQuestion === 'function') window.maybeTriggerStartupInitialQuestion();
+            return;
+        }
+        if (intent === 'pdf_tracking' && !isGuestSession()) {
+            window.openInAppPdfTracking();
             if (typeof window.maybeTriggerStartupInitialQuestion === 'function') window.maybeTriggerStartupInitialQuestion();
             return;
         }
@@ -13339,6 +13404,7 @@
         const headerSwitchStoreBtnText = document.getElementById('headerSwitchStoreBtnText');
         const headerExtraWrap = document.getElementById('invHeaderExtra');
         const headerHistBtn = document.getElementById('headerHistorialBtn');
+        const headerNotifBtn = document.getElementById('headerNotificationsBtn');
         const guestBadgeWrap = document.getElementById('headerGuestBadgeWrap');
         const guestBadgeText = document.getElementById('headerGuestBadgeText');
 
@@ -13347,6 +13413,7 @@
         const fabCreateCatalogBtn = document.getElementById('fabCreateCatalogBtn');
         const fabCalculatorBtn = document.getElementById('fabCalculatorBtn');
         const fabSeguimientoBtn = document.getElementById('fabSeguimientoBtn');
+        const fabPdfTrackingBtn = document.getElementById('fabPdfTrackingBtn');
         const fabPurchaseSuggestionBtn = document.getElementById('fabPurchaseSuggestionBtn');
         const fabInitialQuestionBtn = document.getElementById('fabInitialQuestionBtn');
         const fabUploadPhotoBtn = document.getElementById('fabUploadPhotoBtn');
@@ -13372,6 +13439,16 @@
         const canOpenCrearCatalogo = canAccessCrearCatalogo();
         const canOpenPreguntaInicial = canSeePreguntaInicial();
         const canSwitchStorePerm = !nonAdminUserPerms || nonAdminUserPerms.cambiarTienda !== false;
+
+        if (headerNotifBtn) {
+            headerNotifBtn.classList.toggle('hidden', !isAuthed || guestMode);
+        }
+        if ((!isAuthed || guestMode) && typeof window.closeInvNotificationsModal === 'function') {
+            window.closeInvNotificationsModal();
+        }
+        if (isAuthed && !guestMode && typeof scheduleQuietInvNotificationsRefresh === 'function') {
+            scheduleQuietInvNotificationsRefresh();
+        }
 
         if (headerHistBtn) {
             headerHistBtn.classList.toggle('hidden', !canSeeHistorial);
@@ -13402,6 +13479,7 @@
             window.closePriceCalculatorModal();
         }
         if (fabSeguimientoBtn) fabSeguimientoBtn.classList.toggle('hidden', !canSeeSeguimiento);
+        if (fabPdfTrackingBtn) fabPdfTrackingBtn.classList.toggle('hidden', !isAuthed || guestMode);
         if (fabPurchaseSuggestionBtn) fabPurchaseSuggestionBtn.classList.toggle('hidden', !isAuthed);
         if (fabInitialQuestionBtn) fabInitialQuestionBtn.classList.toggle('hidden', !canOpenPreguntaInicial);
         if (fabUploadPhotoBtn) fabUploadPhotoBtn.classList.toggle('hidden', !canUploadDrivePhotos);
@@ -13549,7 +13627,26 @@
     }
 
     let pendingReauthActionCallback = null;
+    let lastSilentReauthMs = 0;
     function promptSessionReauth(reasonMsg, retrySendFlag) {
+        // Sesión única: antes de pedir contraseña, intentar renovar en silencio con la sesión/credenciales ya guardadas.
+        const nowMs = Date.now();
+        let hasSavedKey = false;
+        try { hasSavedKey = Boolean(activeAdvisorSession && readStoredInvAccessKeyFallback(activeAdvisorSession)); } catch (eSk) {}
+        if (hasSavedKey && !activeAdvisorSession.isGuest && !activeAdvisorSession.mustChangeKey && (nowMs - lastSilentReauthMs) > 20000) {
+            lastSilentReauthMs = nowMs;
+            Promise.resolve().then(() => renewInvAuthTokenIfPossible(activeAdvisorSession, true)).then((tok) => {
+                if (!tok) { showReauthModal(reasonMsg, retrySendFlag); return; }
+                try {
+                    if (typeof retrySendFlag === 'function') retrySendFlag();
+                    else if (typeof retrySendFlag === 'boolean') submitQuoteToSystem(retrySendFlag, true);
+                } catch (eSilentRetry) {}
+            }).catch(() => { showReauthModal(reasonMsg, retrySendFlag); });
+            return;
+        }
+        showReauthModal(reasonMsg, retrySendFlag);
+    }
+    function showReauthModal(reasonMsg, retrySendFlag) {
         pendingQuoteRetrySendToErp = (typeof retrySendFlag === 'boolean') ? retrySendFlag : null;
         pendingReauthActionCallback = (typeof retrySendFlag === 'function') ? retrySendFlag : null;
         const modal = document.getElementById('authModal');
@@ -14155,6 +14252,7 @@
         if (typeof window.resetStartupInitialQuestionFlag === 'function') window.resetStartupInitialQuestionFlag();
         if (typeof window.closePriceCalculatorModal === 'function') window.closePriceCalculatorModal();
         if (typeof window.clearPriceCalculator === 'function') window.clearPriceCalculator(true);
+        if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
         try {
             if (typeof sessionStorage !== 'undefined') {
                 sessionStorage.removeItem(KEVIN_ROLE_PREVIEW_KEY);
@@ -14183,6 +14281,7 @@
             localStorage.removeItem('creata_live_app_quotes_bridge_v1');
         } catch (eClrRole) {}
         saveAdvisorSession(null);
+        try { const brOut = getDesktopVaultBridge(); if (brOut && typeof brOut.clearSharedAuth === 'function') brOut.clearSharedAuth(); } catch (eVaultOut) {}
         pendingAuthContext = null;
         pendingQuoteRetrySendToErp = null;
         currentNextOrderCode = '';
@@ -14208,6 +14307,745 @@
         } catch (eShellOut) {}
         openAuthModalForStartup();
     };
+
+    // ------------------------------------------------------------------------
+    // CENTRO DE NOTIFICACIONES DISCRETO (ARRIBA IZQUIERDA):
+    // 1) Respuestas del cliente (agrupadas 1 espacio por cliente -> abre Seguimiento de pdf)
+    // 2) Historial de sus cotizaciones
+    // 3) Productos que suba (fotos)
+    // 4) Nuevos SKUs agregados únicamente considerando las 5 tiendas y CEDIS (excluye LPPT)
+    // 5) Actualizaciones disponibles de la app
+    // ------------------------------------------------------------------------
+    const INV_NOTIF_PHYS_SKUS_BASELINE_KEY = 'creata_inv_notif_phys_skus_v1';
+    const INV_NOTIF_NEW_SKUS_LOG_KEY = 'creata_inv_notif_new_skus_log_v1';
+    const INV_NOTIF_MY_UPLOADED_PHOTOS_KEY = 'creata_inv_my_uploaded_photos_v1';
+    const INV_CATALOG_LOCAL_HIST_KEY = 'creata_catalogos_hist_v1';
+    const INV_CATALOG_SEEN_REPLIES_KEY = 'creata_catalogos_seen_replies_v1';
+
+    let _invNotifActiveTab = 'all';
+    let _invNotifCatalogRecords = [];
+    let _invNotifRemotePhotos = [];
+    let _invNotifLoading = false;
+    let _invNotifQuietTimer = null;
+    let _invNotifQuietBootedEmail = '';
+    let _invNotifCatalogUnseenOverride = null;
+    let _invNotifUpdateState = {
+        state: 'unknown',
+        publishedVer: '',
+        installedVer: CREATA_APP_VERSION,
+        needsApkUpdate: false,
+        staleParts: []
+    };
+
+    window.computeSkuFiveStoresAndCedisInfo = function (it) {
+        const st = (it && Array.isArray(it.st)) ? it.st : [];
+        // IMPORTANTE: st[0] es LPPT (proveedor externo) y SE EXCLUYE estrictamente.
+        // Únicamente se consideran CEDIS + las 5 tiendas físicas:
+        // CEDIS (st[1]+st[2]), Casa Creata (st[3]+st[4]), Puerto Cancún (st[5]+st[6]),
+        // Colosio (st[7]+st[8]), Playa (st[9]+st[10]) y Outlet Colosio (out_bod+out_pis o st[11]+st[12]).
+        const cedis = Math.max(0, (Number(st[1]) || 0) + (Number(st[2]) || 0));
+        const casa = Math.max(0, (Number(st[3]) || 0) + (Number(st[4]) || 0));
+        const ptc = Math.max(0, (Number(st[5]) || 0) + (Number(st[6]) || 0));
+        const col = Math.max(0, (Number(st[7]) || 0) + (Number(st[8]) || 0));
+        const pla = Math.max(0, (Number(st[9]) || 0) + (Number(st[10]) || 0));
+        const outFromProps = Math.max(0, (Number(it && it.out_bod) || 0) + (Number(it && it.out_pis) || 0));
+        const outFromSt = Math.max(0, (Number(st[11]) || 0) + (Number(st[12]) || 0));
+        const outlet = outFromProps > 0 ? outFromProps : outFromSt;
+        const total = cedis + casa + ptc + col + pla + outlet;
+        const parts = [];
+        if (cedis > 0) parts.push('CEDIS: ' + cedis);
+        if (casa > 0) parts.push('Casa Creata: ' + casa);
+        if (ptc > 0) parts.push('Puerto Cancún: ' + ptc);
+        if (col > 0) parts.push('Colosio: ' + col);
+        if (pla > 0) parts.push('Playa: ' + pla);
+        if (outlet > 0) parts.push('Outlet: ' + outlet);
+        return {
+            total: total,
+            cedis: cedis,
+            casa: casa,
+            puertoCancun: ptc,
+            colosio: col,
+            playa: pla,
+            outlet: outlet,
+            breakdownText: parts.join(' · ')
+        };
+    };
+
+    function readNotifJsonList(storageKey) {
+        try {
+            const raw = localStorage.getItem(storageKey);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function writeNotifJsonList(storageKey, arr, maxLen) {
+        try {
+            const list = Array.isArray(arr) ? arr.slice(0, maxLen || 100) : [];
+            localStorage.setItem(storageKey, JSON.stringify(list));
+        } catch (e) {}
+    }
+
+    window.seedBaselinePhysicalSkusForNotifications = function (items) {
+        if (!Array.isArray(items) || !items.length) return false;
+        try {
+            const existingRaw = localStorage.getItem(INV_NOTIF_PHYS_SKUS_BASELINE_KEY);
+            if (existingRaw !== null) return false;
+            const skus = [];
+            const seen = new Set();
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                const sku = cleanStr(it && it.s).toUpperCase();
+                if (!sku || seen.has(sku)) continue;
+                const info = window.computeSkuFiveStoresAndCedisInfo(it);
+                if (info.total > 0) {
+                    seen.add(sku);
+                    skus.push(sku);
+                }
+            }
+            localStorage.setItem(INV_NOTIF_PHYS_SKUS_BASELINE_KEY, JSON.stringify(skus));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    };
+
+    window.ingestPhysicalSkusForNotifications = function (items) {
+        if (!Array.isArray(items) || !items.length) return [];
+        let baselineArr = null;
+        try {
+            const raw = localStorage.getItem(INV_NOTIF_PHYS_SKUS_BASELINE_KEY);
+            if (raw === null) {
+                window.seedBaselinePhysicalSkusForNotifications(items);
+                return [];
+            }
+            const parsed = JSON.parse(raw);
+            baselineArr = Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            baselineArr = [];
+        }
+
+        const knownSet = new Set(baselineArr.map(s => cleanStr(s).toUpperCase()).filter(Boolean));
+        const newlyAdded = [];
+        const nowStr = new Date().toLocaleString('es-MX');
+        const nowTs = Date.now();
+
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const sku = cleanStr(it && it.s).toUpperCase();
+            if (!sku || knownSet.has(sku)) continue;
+            const info = window.computeSkuFiveStoresAndCedisInfo(it);
+            if (info.total <= 0) continue;
+            knownSet.add(sku);
+            baselineArr.push(sku);
+            newlyAdded.push({
+                sku: sku,
+                name: cleanStr(it && (it.n || it.mo)) || sku,
+                total: info.total,
+                breakdownText: info.breakdownText,
+                fecha: nowStr,
+                ts: nowTs,
+                seen: false
+            });
+        }
+
+        if (newlyAdded.length > 0) {
+            try {
+                localStorage.setItem(INV_NOTIF_PHYS_SKUS_BASELINE_KEY, JSON.stringify(baselineArr));
+            } catch (eSaveBase) {}
+            const prevLog = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
+            const existingLogSkus = new Set(newlyAdded.map(x => x.sku));
+            const mergedLog = newlyAdded.concat(prevLog.filter(x => x && !existingLogSkus.has(cleanStr(x.sku).toUpperCase())));
+            writeNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY, mergedLog, 80);
+            refreshInvNotificationsBadgeUI();
+        }
+        return newlyAdded;
+    };
+
+    function recordLocalUploadedPhotoNotification(payloadObj, resObj) {
+        const p = payloadObj && typeof payloadObj === 'object' ? payloadObj : {};
+        const r = resObj && typeof resObj === 'object' ? resObj : {};
+        const sku = cleanStr(r.sku || p.sku).toUpperCase();
+        const fileId = cleanStr(r.fileId);
+        const email = String((activeAdvisorSession && activeAdvisorSession.correo) || p.advisorEmail || '').trim().toLowerCase();
+        const advName = cleanStr((activeAdvisorSession && activeAdvisorSession.nombre) || r.uploadedBy || p.advisorName);
+        const entry = {
+            id: (fileId || sku || 'foto') + '_' + Date.now(),
+            sku: sku,
+            productName: cleanStr(r.productName || p.productName) || sku || 'Producto',
+            fileId: fileId,
+            downloadUrl: cleanStr(r.downloadUrl),
+            category: cleanStr(r.categoryFolderName || p.categoryFolderName),
+            uploadedBy: advName,
+            email: email,
+            fecha: cleanStr(r.timestamp) || new Date().toLocaleString('es-MX'),
+            ts: Date.now()
+        };
+        const prev = readNotifJsonList(INV_NOTIF_MY_UPLOADED_PHOTOS_KEY);
+        const deduped = [entry].concat(prev.filter(x => {
+            if (!x) return false;
+            if (fileId && cleanStr(x.fileId) === fileId) return false;
+            return true;
+        }));
+        writeNotifJsonList(INV_NOTIF_MY_UPLOADED_PHOTOS_KEY, deduped, 60);
+        refreshInvNotificationsBadgeUI();
+    }
+
+    function readSeenRepliesMapForNotif() {
+        try {
+            const raw = localStorage.getItem(INV_CATALOG_SEEN_REPLIES_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            return (parsed && typeof parsed === 'object') ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function buildNotifCatalogClientKey(rec) {
+        if (!rec || typeof rec !== 'object') return 'sin_cliente';
+        const cid = cleanStr(rec.idCliente);
+        if (cid && cid !== '0') return 'id:' + cid;
+        const ph = String(rec.clientPhone || '').replace(/\D+/g, '').slice(-10);
+        if (ph.length === 10) return 'tel:' + ph;
+        const nm = cleanStr(rec.clientName).toLowerCase().replace(/\s+/g, ' ');
+        if (nm) return 'nom:' + nm;
+        return 'cat:' + cleanStr(rec.id || 'sin_id');
+    }
+
+    function getMergedNotifCatalogGroups() {
+        const localArr = readNotifJsonList(INV_CATALOG_LOCAL_HIST_KEY);
+        const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
+        const isAdmin = isEffectiveAdminSession();
+        const byId = new Map();
+
+        const ingest = function (rec) {
+            if (!rec || typeof rec !== 'object') return;
+            const id = cleanStr(rec.id || rec.catalogId);
+            if (!id) return;
+            const recEmail = String(rec.advisorEmail || '').trim().toLowerCase();
+            if (!isAdmin && sessEmail && recEmail && recEmail !== sessEmail) return;
+            const prev = byId.get(id);
+            if (!prev) {
+                byId.set(id, Object.assign({}, rec, { id: id }));
+                return;
+            }
+            const prevRep = Array.isArray(prev.replies) ? prev.replies : [];
+            const curRep = Array.isArray(rec.replies) ? rec.replies : [];
+            byId.set(id, Object.assign({}, prev, rec, {
+                id: id,
+                replies: curRep.length >= prevRep.length ? curRep : prevRep
+            }));
+        };
+
+        localArr.forEach(ingest);
+        (Array.isArray(_invNotifCatalogRecords) ? _invNotifCatalogRecords : []).forEach(ingest);
+
+        const seenMap = readSeenRepliesMapForNotif();
+        const groupsMap = new Map();
+        byId.forEach(function (rec) {
+            const key = buildNotifCatalogClientKey(rec);
+            let grp = groupsMap.get(key);
+            if (!grp) {
+                grp = {
+                    key: key,
+                    clientName: cleanStr(rec.clientName) || 'Cliente sin nombre',
+                    clientPhone: cleanStr(rec.clientPhone),
+                    catalogsCount: 0,
+                    repliesCount: 0,
+                    unseenCount: 0,
+                    selectedItemsCount: 0,
+                    similarReqCount: 0,
+                    latestDoubt: '',
+                    latestDate: '',
+                    latestTs: 0
+                };
+                groupsMap.set(key, grp);
+            }
+            grp.catalogsCount += 1;
+            if ((!grp.clientName || grp.clientName === 'Cliente sin nombre') && cleanStr(rec.clientName)) {
+                grp.clientName = cleanStr(rec.clientName);
+            }
+            const replies = Array.isArray(rec.replies) ? rec.replies : [];
+            const seenCnt = Number(seenMap[rec.id]) || 0;
+            if (replies.length > seenCnt) {
+                grp.unseenCount += (replies.length - seenCnt);
+            }
+            grp.repliesCount += replies.length;
+            const ts = Date.parse(rec.updatedAt || rec.createdAt || '') || 0;
+            if (ts >= grp.latestTs) {
+                grp.latestTs = ts;
+                grp.latestDate = cleanStr(rec.updatedAt || rec.createdAt);
+            }
+            for (let r = 0; r < replies.length; r++) {
+                const rep = replies[r] || {};
+                const items = Array.isArray(rep.selectedItems) ? rep.selectedItems : (Array.isArray(rep.items) ? rep.items : []);
+                const simReqs = Array.isArray(rep.similarRequests) ? rep.similarRequests : [];
+                grp.selectedItemsCount += items.length;
+                grp.similarReqCount += simReqs.length;
+                const cmt = cleanStr(rep.comments || rep.notes || rep.dudas);
+                if (cmt) grp.latestDoubt = cmt;
+                const rTs = Date.parse(rep.createdAt || rep.fecha || '') || 0;
+                if (rTs >= grp.latestTs) {
+                    grp.latestTs = rTs;
+                    grp.latestDate = cleanStr(rep.createdAt || rep.fecha);
+                }
+            }
+        });
+
+        return Array.from(groupsMap.values()).sort(function (a, b) {
+            if ((b.unseenCount > 0) !== (a.unseenCount > 0)) return b.unseenCount > 0 ? 1 : -1;
+            if ((b.repliesCount > 0) !== (a.repliesCount > 0)) return b.repliesCount > 0 ? 1 : -1;
+            return (b.latestTs || 0) - (a.latestTs || 0);
+        });
+    }
+
+    function getMyUploadedPhotosForNotif() {
+        const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
+        const sessName = cleanStr(activeAdvisorSession && activeAdvisorSession.nombre).toLowerCase();
+        const isAdmin = isEffectiveAdminSession();
+        const localPhotos = readNotifJsonList(INV_NOTIF_MY_UPLOADED_PHOTOS_KEY);
+        const combined = [];
+        const seenKeys = new Set();
+
+        const matchesOwner = function (emailStr, userStr) {
+            if (isAdmin) return true;
+            const e = String(emailStr || '').trim().toLowerCase();
+            const u = String(userStr || '').trim().toLowerCase();
+            if (sessEmail && (e === sessEmail || u.indexOf(sessEmail) >= 0)) return true;
+            if (sessName && sessName.length >= 3 && u.indexOf(sessName) >= 0) return true;
+            return false;
+        };
+
+        for (let i = 0; i < localPhotos.length; i++) {
+            const p = localPhotos[i];
+            if (!p || !matchesOwner(p.email, p.uploadedBy)) continue;
+            const k = cleanStr(p.fileId) || (cleanStr(p.sku) + '|' + cleanStr(p.fecha));
+            if (k && seenKeys.has(k)) continue;
+            if (k) seenKeys.add(k);
+            combined.push(p);
+        }
+        for (let j = 0; j < _invNotifRemotePhotos.length; j++) {
+            const rp = _invNotifRemotePhotos[j];
+            if (!rp || !matchesOwner(rp.email, rp.uploadedBy)) continue;
+            const rk = cleanStr(rp.fileId) || (cleanStr(rp.sku) + '|' + cleanStr(rp.fecha));
+            if (rk && seenKeys.has(rk)) continue;
+            if (rk) seenKeys.add(rk);
+            combined.push(rp);
+        }
+        return combined.slice(0, 50);
+    }
+
+    function computeInvNotificationsCounts() {
+        const groups = getMergedNotifCatalogGroups();
+        const groupsWithReplies = groups.filter(g => g.repliesCount > 0);
+        let unseenReplies = 0;
+        groups.forEach(g => { unseenReplies += (Number(g.unseenCount) || 0); });
+        if (_invNotifCatalogUnseenOverride !== null && Number.isFinite(_invNotifCatalogUnseenOverride)) {
+            unseenReplies = Math.max(unseenReplies, _invNotifCatalogUnseenOverride);
+        }
+        const quotesList = typeof filterAllowedGeneratedQuotesClient === 'function'
+            ? filterAllowedGeneratedQuotesClient(myRecentQuotesList)
+            : (Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
+        const photosList = getMyUploadedPhotosForNotif();
+        const skusLog = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
+        const unseenSkus = skusLog.filter(x => x && !x.seen).length;
+        const hasUpdate = (_invNotifUpdateState && _invNotifUpdateState.state === 'outdated') || Boolean(_invNotifUpdateState && _invNotifUpdateState.needsApkUpdate);
+        const attentionTotal = unseenReplies + unseenSkus + (hasUpdate ? 1 : 0);
+
+        return {
+            groups: groups,
+            groupsWithReplies: groupsWithReplies,
+            unseenReplies: unseenReplies,
+            quotesList: quotesList,
+            photosList: photosList,
+            skusLog: skusLog,
+            unseenSkus: unseenSkus,
+            hasUpdate: hasUpdate,
+            attentionTotal: attentionTotal
+        };
+    }
+
+    function refreshInvNotificationsBadgeUI() {
+        const counts = computeInvNotificationsCounts();
+        const topBtn = document.getElementById('headerNotificationsBtn');
+        const topBadge = document.getElementById('headerNotificationsBadge');
+        const fabPdfBadge = document.getElementById('fabPdfTrackingBadge');
+
+        if (topBtn) {
+            topBtn.classList.toggle('has-unread', counts.attentionTotal > 0);
+        }
+        if (topBadge) {
+            topBadge.textContent = String(counts.attentionTotal);
+            topBadge.classList.toggle('hidden', counts.attentionTotal <= 0);
+        }
+        if (fabPdfBadge) {
+            fabPdfBadge.textContent = String(counts.unseenReplies);
+            fabPdfBadge.classList.toggle('hidden', counts.unseenReplies <= 0);
+        }
+
+        const setTabCnt = function (id, n) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = n > 0 ? ('(' + n + ')') : '';
+        };
+        setTabCnt('notifTabCntReplies', counts.groupsWithReplies.length);
+        setTabCnt('notifTabCntQuotes', counts.quotesList.length);
+        setTabCnt('notifTabCntPhotos', counts.photosList.length);
+        setTabCnt('notifTabCntSkus', counts.skusLog.length);
+        setTabCnt('notifTabCntUpdates', counts.hasUpdate ? 1 : 0);
+    }
+
+    window.__creataRefreshCatalogBadge = function (unseenCount) {
+        const n = Number(unseenCount);
+        _invNotifCatalogUnseenOverride = Number.isFinite(n) ? Math.max(0, n) : null;
+        refreshInvNotificationsBadgeUI();
+    };
+
+    window.__creataOnUpdateStateChanged = function (effectiveState, publishedVer, meta) {
+        const m = (meta && typeof meta === 'object') ? meta : {};
+        _invNotifUpdateState = {
+            state: cleanStr(effectiveState) || 'unknown',
+            publishedVer: cleanStr(publishedVer),
+            installedVer: cleanStr(m.installedVer) || CREATA_APP_VERSION,
+            needsApkUpdate: Boolean(m.needsApkUpdate),
+            staleParts: Array.isArray(m.staleParts) ? m.staleParts : []
+        };
+        refreshInvNotificationsBadgeUI();
+        const modal = document.getElementById('invNotificationsModal');
+        if (modal && modal.classList.contains('open')) {
+            renderInvNotificationsModalBody();
+        }
+    };
+
+    async function fetchRemoteUploadedPhotosFromHistorialGviz() {
+        const sheetId = cleanStr(META && META.sheetId);
+        if (!sheetId || typeof fetch !== 'function') return [];
+        try {
+            const tq = "select A,D,F,G,H,I where D contains 'FOTO'";
+            const url = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) +
+                '/gviz/tq?tqx=out:json&sheet=' + encodeURIComponent('HISTORIAL') +
+                '&tq=' + encodeURIComponent(tq) + '&_=' + Date.now();
+            const resp = await fetch(url, { cache: 'no-store' });
+            if (!resp.ok) return [];
+            const txt = await resp.text();
+            const start = txt.indexOf('{');
+            const end = txt.lastIndexOf('}');
+            if (start < 0 || end <= start) return [];
+            const json = JSON.parse(txt.slice(start, end + 1));
+            const rows = (json && json.table && Array.isArray(json.table.rows)) ? json.table.rows : [];
+            const out = [];
+            for (let i = rows.length - 1; i >= 0 && out.length < 60; i--) {
+                const c = (rows[i] && Array.isArray(rows[i].c)) ? rows[i].c : [];
+                const cellVal = function (idx) {
+                    const cell = c[idx];
+                    if (!cell) return '';
+                    return cleanStr(cell.f !== undefined && cell.f !== null ? cell.f : cell.v);
+                };
+                const fecha = cellVal(0);
+                const evento = cellVal(1);
+                const usuario = cellVal(2);
+                const sucursal = cellVal(3);
+                const ref = cellVal(4);
+                const detalle = cellVal(5);
+                if (!/FOTO/i.test(evento)) continue;
+                const refParts = ref.split('·');
+                const skuGuess = cleanStr(refParts[0]).toUpperCase();
+                const nameGuess = cleanStr(refParts.slice(1).join('·')) || skuGuess || 'Foto subida';
+                const fidMatch = detalle.match(/(?:\/d\/|[?&]id=)([a-zA-Z0-9_-]{18,})/);
+                const fileId = fidMatch ? fidMatch[1] : '';
+                const emailMatch = usuario.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+                out.push({
+                    id: (fileId || skuGuess || 'h') + '_' + i,
+                    sku: skuGuess,
+                    productName: nameGuess,
+                    fileId: fileId,
+                    category: sucursal,
+                    uploadedBy: usuario,
+                    email: emailMatch ? emailMatch[1].toLowerCase() : '',
+                    fecha: fecha
+                });
+            }
+            return out;
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function scheduleQuietInvNotificationsRefresh() {
+        const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
+        if (!sessEmail || _invNotifQuietBootedEmail === sessEmail) return;
+        _invNotifQuietBootedEmail = sessEmail;
+        if (_invNotifQuietTimer) clearTimeout(_invNotifQuietTimer);
+        _invNotifQuietTimer = setTimeout(function () {
+            if (Array.isArray(allItems) && allItems.length > 0) {
+                window.seedBaselinePhysicalSkusForNotifications(allItems);
+            }
+            window.refreshInvNotificationsAll(false);
+        }, 1800);
+    }
+
+    function renderInvNotificationsModalBody() {
+        const bodyEl = document.getElementById('invNotificationsBody');
+        if (!bodyEl) return;
+
+        const tabs = document.querySelectorAll('#invNotificationsModal [data-notif-tab]');
+        for (let t = 0; t < tabs.length; t++) {
+            const btn = tabs[t];
+            btn.classList.toggle('is-active', btn.getAttribute('data-notif-tab') === _invNotifActiveTab);
+        }
+
+        refreshInvNotificationsBadgeUI();
+        const counts = computeInvNotificationsCounts();
+        const tab = _invNotifActiveTab || 'all';
+        const blocks = [];
+
+        // 1. Actualización de la aplicación
+        if (tab === 'all' || tab === 'updates') {
+            const up = _invNotifUpdateState || {};
+            const isOutdated = up.state === 'outdated' || up.needsApkUpdate;
+            if (tab === 'updates' || isOutdated) {
+                blocks.push(
+                    '<div>' +
+                        '<div class="inv-notif-sec-title">Actualización del sistema</div>' +
+                        '<div class="inv-notif-item">' +
+                            '<div style="min-width:0;flex:1;">' +
+                                '<div style="font-weight:800;color:#1A1816;">' +
+                                    (isOutdated ? 'Nueva actualización disponible' : 'Aplicación al día') +
+                                '</div>' +
+                                '<div style="color:#6F6860;margin-top:2px;">Instalada: <strong>' + escapeHtml(up.installedVer || CREATA_APP_VERSION) + '</strong>' +
+                                    (up.publishedVer ? (' · Publicada: <strong>' + escapeHtml(up.publishedVer) + '</strong>') : '') +
+                                '</div>' +
+                            '</div>' +
+                            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                                '<button type="button" class="inv-btn-primary" data-inv-act="notif-apply-update" style="padding:5px 10px;">Actualizar</button>' +
+                            '</div>' +
+                        '</div>' +
+                    '</div>'
+                );
+            }
+        }
+
+        // 2. Respuestas de clientes (1 espacio por cliente)
+        if (tab === 'all' || tab === 'replies') {
+            const listReplies = tab === 'replies' ? counts.groups : counts.groupsWithReplies.slice(0, 6);
+            let inner = '';
+            if (!listReplies.length) {
+                inner = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin respuestas pendientes de catálogos interactivos.</span>' +
+                    '<button type="button" class="inv-notif-pill" data-inv-act="notif-open-client-pdf" data-client-key="" style="border:1px solid #DFD4BF;cursor:pointer;">Seguimiento de pdf</button></div>';
+            } else {
+                inner = listReplies.map(function (grp) {
+                    const badges = [];
+                    if (grp.unseenCount > 0) badges.push('<span class="inv-notif-pill is-alert">' + grp.unseenCount + ' nueva' + (grp.unseenCount === 1 ? '' : 's') + '</span>');
+                    else if (grp.repliesCount > 0) badges.push('<span class="inv-notif-pill is-ok">' + grp.repliesCount + ' resp.</span>');
+                    else badges.push('<span class="inv-notif-pill">Enviado</span>');
+                    if (grp.selectedItemsCount > 0) badges.push('<span class="inv-notif-pill">🛒 ' + grp.selectedItemsCount + '</span>');
+                    if (grp.similarReqCount > 0) badges.push('<span class="inv-notif-pill is-warn">💬 ' + grp.similarReqCount + '</span>');
+
+                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-client-pdf" data-client-key="' + escapeHtml(grp.key) + '">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(grp.clientName) + '</div>' +
+                            (grp.latestDoubt ? ('<div style="color:#5C492C;margin-top:2px;">“' + escapeHtml(grp.latestDoubt) + '”</div>') : '') +
+                            (grp.latestDate ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(grp.latestDate) + '</div>') : '') +
+                        '</div>' +
+                        '<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex-shrink:0;">' + badges.join('') + '</div>' +
+                    '</div>';
+                }).join('');
+            }
+            blocks.push(
+                '<div>' +
+                    '<div class="inv-notif-sec-title">Respuestas del cliente</div>' +
+                    '<div style="display:flex;flex-direction:column;gap:6px;">' + inner + '</div>' +
+                '</div>'
+            );
+        }
+
+        // 3. Nuevos SKUs (únicamente 5 tiendas y CEDIS, excluyendo LPPT)
+        if (tab === 'all' || tab === 'skus') {
+            const skusSlice = tab === 'skus' ? counts.skusLog : counts.skusLog.slice(0, 6);
+            let innerSkus = '';
+            if (!skusSlice.length) {
+                innerSkus = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin nuevos SKUs detectados recientemente en las 5 tiendas o CEDIS.</span></div>';
+            } else {
+                innerSkus = skusSlice.map(function (row) {
+                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanStr(row.sku)) + ' · ' + escapeHtml(cleanStr(row.name)) + '</div>' +
+                            '<div style="color:#146342;font-weight:700;margin-top:2px;">' + escapeHtml(cleanStr(row.breakdownText) || ('Existencia física: ' + (row.total || 0))) + '</div>' +
+                            (row.fecha ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(cleanStr(row.fecha)) + '</div>') : '') +
+                        '</div>' +
+                        '<span class="inv-notif-pill is-ok">+' + (Number(row.total) || 0) + ' pza</span>' +
+                    '</div>';
+                }).join('');
+            }
+            blocks.push(
+                '<div>' +
+                    '<div class="inv-notif-sec-title">Nuevos SKUs (5 tiendas y CEDIS)</div>' +
+                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerSkus + '</div>' +
+                '</div>'
+            );
+        }
+
+        // 4. Productos subidos (fotos)
+        if (tab === 'all' || tab === 'photos') {
+            const phSlice = tab === 'photos' ? counts.photosList : counts.photosList.slice(0, 6);
+            let innerPh = '';
+            if (!phSlice.length) {
+                innerPh = '<div class="inv-notif-item"><span style="color:#6F6860;">Aún no hay fotos subidas registradas en tu cuenta.</span></div>';
+            } else {
+                innerPh = phSlice.map(function (p) {
+                    const skuUp = cleanStr(p.sku).toUpperCase();
+                    const liveIt = skuUp ? bySkuMap.get(skuUp) : null;
+                    const thumbHtml = liveIt ? buildThumbHtml(liveIt, { compact: true }) : '';
+                    return '<div class="inv-notif-item' + (skuUp ? ' is-clickable' : '') + '"' +
+                        (skuUp ? (' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(skuUp) + '"') : '') + '>' +
+                        '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
+                            thumbHtml +
+                            '<div style="min-width:0;flex:1;">' +
+                                '<div style="font-weight:800;color:#1A1816;">' +
+                                    (skuUp ? (escapeHtml(skuUp) + ' · ') : '') + escapeHtml(cleanStr(p.productName) || 'Foto subida') +
+                                '</div>' +
+                                '<div style="color:#6F6860;margin-top:2px;">' +
+                                    escapeHtml([cleanStr(p.category), cleanStr(p.fecha)].filter(Boolean).join(' · ')) +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+                        '<span class="inv-notif-pill is-ok">Foto</span>' +
+                    '</div>';
+                }).join('');
+            }
+            blocks.push(
+                '<div>' +
+                    '<div class="inv-notif-sec-title">Productos subidos (fotos)</div>' +
+                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerPh + '</div>' +
+                '</div>'
+            );
+        }
+
+        // 5. Historial de sus cotizaciones
+        if (tab === 'all' || tab === 'quotes') {
+            const qSlice = tab === 'quotes' ? counts.quotesList.slice(0, 30) : counts.quotesList.slice(0, 6);
+            let innerQ = '';
+            if (!qSlice.length) {
+                innerQ = '<div class="inv-notif-item"><span style="color:#6F6860;">Sin cotizaciones recientes registradas en esta tienda.</span></div>';
+            } else {
+                innerQ = qSlice.map(function (q) {
+                    const rawOrder = cleanStr(q.orderCode);
+                    const folioOfficial = cleanStr(q.folio) || ((rawOrder && !/^[A-Z]+-\d+$/i.test(rawOrder)) ? rawOrder : '');
+                    const qidVal = cleanStr(q.quoteId);
+                    const cleanFolio = folioOfficial || (qidVal ? ('ID-' + qidVal) : 'COTIZACIÓN');
+                    return '<div class="inv-notif-item is-clickable" data-inv-act="notif-open-quotes-modal">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanFolio) + ' · ' + escapeHtml(cleanStr(q.clientName) || 'Prospecto') + '</div>' +
+                            '<div style="color:#6F6860;margin-top:2px;">' +
+                                escapeHtml([cleanStr(q.erpStore || q.branchTab), cleanStr(q.createdAt)].filter(Boolean).join(' · ')) +
+                            '</div>' +
+                        '</div>' +
+                        '<span class="inv-notif-pill">' + escapeHtml(cleanStr(q.total) || 'Ver PDF') + '</span>' +
+                    '</div>';
+                }).join('');
+            }
+            blocks.push(
+                '<div>' +
+                    '<div class="inv-notif-sec-title">Historial de tus cotizaciones</div>' +
+                    '<div style="display:flex;flex-direction:column;gap:6px;">' + innerQ + '</div>' +
+                '</div>'
+            );
+        }
+
+        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;">Actualizando notificaciones…</div>' : '') + blocks.join('');
+    }
+
+    window.markNewPhysicalSkusSeen = function () {
+        const log = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
+        let changed = false;
+        for (let i = 0; i < log.length; i++) {
+            if (log[i] && !log[i].seen) {
+                log[i].seen = true;
+                changed = true;
+            }
+        }
+        if (changed) {
+            writeNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY, log, 80);
+            refreshInvNotificationsBadgeUI();
+        }
+    };
+
+    window.setInvNotificationsTab = function (tabName) {
+        _invNotifActiveTab = cleanStr(tabName) || 'all';
+        if (_invNotifActiveTab === 'skus' || _invNotifActiveTab === 'all') {
+            window.markNewPhysicalSkusSeen();
+        }
+        renderInvNotificationsModalBody();
+    };
+
+    window.refreshInvNotificationsAll = async function (forceManual) {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
+        _invNotifLoading = Boolean(forceManual);
+        const modal = document.getElementById('invNotificationsModal');
+        if (modal && modal.classList.contains('open')) {
+            renderInvNotificationsModalBody();
+        }
+        try {
+            const sessEmail = String(activeAdvisorSession.correo || '').trim().toLowerCase();
+            const isAdmin = isEffectiveAdminSession();
+            const tasks = [
+                callInvWebAppPost('inv_catalog_action', {
+                    subAction: 'list',
+                    mine: !isAdmin,
+                    advisorEmail: sessEmail,
+                    authToken: activeAdvisorSession.authToken || '',
+                    limit: 100
+                }, 12000, true).catch(function () { return null; }),
+                fetchRemoteUploadedPhotosFromHistorialGviz().catch(function () { return []; })
+            ];
+            if (typeof refreshMyLiveQuotesInfo === 'function') {
+                tasks.push(refreshMyLiveQuotesInfo(Boolean(forceManual)).catch(function () { return null; }));
+            }
+            if ((forceManual || _invNotifUpdateState.state === 'unknown') && typeof window.checkInventarioUpdate === 'function') {
+                tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
+            }
+            const results = await Promise.all(tasks);
+            const catRes = results[0];
+            if (catRes && catRes.ok && Array.isArray(catRes.catalogs)) {
+                _invNotifCatalogRecords = catRes.catalogs;
+                _invNotifCatalogUnseenOverride = null;
+            }
+            const remotePh = results[1];
+            if (Array.isArray(remotePh) && remotePh.length > 0) {
+                _invNotifRemotePhotos = remotePh;
+            }
+        } finally {
+            _invNotifLoading = false;
+            refreshInvNotificationsBadgeUI();
+            if (modal && modal.classList.contains('open')) {
+                renderInvNotificationsModalBody();
+            }
+        }
+    };
+
+    window.openInvNotificationsModal = function (tabOpt) {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
+        window.closeFabMenu();
+        if (tabOpt) _invNotifActiveTab = cleanStr(tabOpt) || 'all';
+        if (Array.isArray(allItems) && allItems.length > 0) {
+            window.seedBaselinePhysicalSkusForNotifications(allItems);
+        }
+        const modal = document.getElementById('invNotificationsModal');
+        if (!modal) return;
+        modal.classList.add('open');
+        notifyInvBackStatePush('inv_notifications_modal');
+        window.markNewPhysicalSkusSeen();
+        renderInvNotificationsModalBody();
+        window.refreshInvNotificationsAll(false);
+    };
+
+    window.closeInvNotificationsModal = function () {
+        const modal = document.getElementById('invNotificationsModal');
+        if (modal) modal.classList.remove('open');
+    };
+
 
     // ------------------------------------------------------------------------
     // SECCIÓN DE PDFs DE COTIZACIÓN GENERADOS · VISIBILIDAD ESTRICTA POR ROL Y BODEGA ACTIVA
@@ -16688,11 +17526,28 @@
         }
     }
 
+    function getAndroidPdfBridgeForInv() {
+        try {
+            if (typeof window === 'undefined') return null;
+            if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
+            if (window.parent && window.parent !== window && window.parent.AndroidPdfBridge) return window.parent.AndroidPdfBridge;
+            if (window.top && window.top !== window && window.top.AndroidPdfBridge) return window.top.AndroidPdfBridge;
+        } catch (e) {}
+        return null;
+    }
+
     let lastGeneratedPdfBlobState = null;
 
     window.openLastGeneratedPdfFallback = function () {
         if (!lastGeneratedPdfBlobState || !lastGeneratedPdfBlobState.blob) return false;
-        const { blob, url, name } = lastGeneratedPdfBlobState;
+        const { blob, url, name, base64 } = lastGeneratedPdfBlobState;
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.viewPdf === 'function' && base64) {
+            try {
+                androidBridge.viewPdf(base64, name);
+                return true;
+            } catch (eBrView) {}
+        }
         if (typeof File === 'function' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {
                 const pdfFile = new File([blob], name, { type: 'application/pdf' });
@@ -16726,7 +17581,8 @@
     }
 
     function triggerBase64PdfBrowserDownload(base64Str, fileName) {
-        const blob = base64ToPdfBlob(base64Str);
+        const cleanB64 = String(base64Str || '').replace(/\s+/g, '');
+        const blob = base64ToPdfBlob(cleanB64);
         const safeName = cleanStr(fileName) || 'CREATA-muebles-cotización.pdf';
         const finalName = /\.pdf$/i.test(safeName) ? safeName : (safeName + '.pdf');
 
@@ -16734,7 +17590,15 @@
             try { URL.revokeObjectURL(lastGeneratedPdfBlobState.url); } catch (eRev) {}
         }
         const blobUrl = URL.createObjectURL(blob);
-        lastGeneratedPdfBlobState = { blob: blob, url: blobUrl, name: finalName };
+        lastGeneratedPdfBlobState = { blob: blob, url: blobUrl, name: finalName, base64: cleanB64 };
+
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.savePdf === 'function' && cleanB64) {
+            try {
+                androidBridge.savePdf(cleanB64, finalName, false);
+                return blob;
+            } catch (eBrSave) {}
+        }
 
         // En iPhone/iPad (Safari y PWA standalone), <a download> sobre blob tras await suele ignorarse o bloquearse:
         // priorizar Hoja de Compartir nativa de iOS y ofrecer botón síncrono si el gesto expiró.
@@ -17417,6 +18281,17 @@
         const metaObj = snap.submittedMeta || lastSubmittedQuoteMeta || {};
         const folioTxt = cleanStr((metaObj && (metaObj.folio || metaObj.orderCode)) || (payload && payload.orderCode)) || 'En proceso';
         const cliName = cleanStr(payload && payload.clientName) || 'Cliente';
+        const androidBridge = getAndroidPdfBridgeForInv();
+        if (androidBridge && typeof androidBridge.savePdf === 'function' && snap.pdfBase64) {
+            const cleanB64 = String(snap.pdfBase64 || '').replace(/\s+/g, '');
+            if (cleanB64) {
+                try {
+                    const formalName = cleanStr(snap.pdfFileName) || buildFormalQuotePdfFileName(folioTxt, cliName);
+                    androidBridge.savePdf(cleanB64, formalName, true);
+                    return true;
+                } catch (eAndSh) {}
+            }
+        }
         const pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
         if (pdfFileObj && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
             try {
@@ -19442,10 +20317,16 @@
             lastLiveSignature = nextSig;
             // Guardar respaldo offline limpio (antes de overrides locales) para evitar arrastrar ediciones viejas
             const cleanLiveCacheSnapshot = liveItems.map(x => Object.assign({}, x, { st: Array.isArray(x.st) ? x.st.slice() : [] }));
+            if (typeof window.seedBaselinePhysicalSkusForNotifications === 'function' && Array.isArray(allItems) && allItems.length > 0) {
+                try { window.seedBaselinePhysicalSkusForNotifications(allItems); } catch (eSeedNotif) {}
+            }
             allItems = liveItems;
             window.CREATA_INV_DATA = liveItems;
             applyAllProductOverridesToCatalog();
             indexItemsAndGroups();
+            if (typeof window.ingestPhysicalSkusForNotifications === 'function') {
+                try { window.ingestPhysicalSkusForNotifications(allItems); } catch (eIngNotif) {}
+            }
             scheduleSaveLiveInventoryCache(cleanLiveCacheSnapshot);
 
             const inp = document.getElementById('invSearchInput');
@@ -21271,6 +22152,13 @@
                     undo: function () { window.closeInitialQuestionModal(); },
                     escapeAllowed: true
                 },
+                // Priority 2a-quater: Notifications Center Modal (z-index: 92)
+                {
+                    id: 'inv_notifications_modal',
+                    isActive: function () { return isModalOpenById('invNotificationsModal'); },
+                    undo: function () { window.closeInvNotificationsModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 2b: Settings Modal (z-index: 86)
                 {
                     id: 'settings_modal',
@@ -21697,6 +22585,20 @@
                     if (typeof window.revokeSingleSettingsSession === 'function') window.revokeSingleSettingsSession(el.getAttribute('data-dev-id') || '');
                 } else if (act === 'edit-settings-prod') {
                     if (typeof window.selectSettingsProductForEdit === 'function') window.selectSettingsProductForEdit(el.getAttribute('data-sku') || '');
+                } else if (act === 'notif-open-client-pdf') {
+                    const cliKey = el.getAttribute('data-client-key') || '';
+                    if (typeof window.openInAppPdfTracking === 'function') window.openInAppPdfTracking(cliKey);
+                } else if (act === 'notif-open-sku') {
+                    const targetSku = el.getAttribute('data-sku') || '';
+                    if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
+                    if (targetSku && typeof window.openProductDetail === 'function') window.openProductDetail(targetSku, false, true);
+                } else if (act === 'notif-open-quotes-modal') {
+                    if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
+                    if (typeof window.openQuoteGeneratedPdfsModal === 'function') window.openQuoteGeneratedPdfsModal();
+                } else if (act === 'notif-apply-update') {
+                    if (typeof window.applyInventarioUpdate === 'function') window.applyInventarioUpdate();
+                } else if (act === 'notif-check-update') {
+                    if (typeof window.checkInventarioUpdate === 'function') window.checkInventarioUpdate(true);
                 }
             });
             document.addEventListener('change', function (ev) {
@@ -22454,6 +23356,7 @@
 
     // ── Actualización: compara versión de app, motor Atrás y shell contra lo publicado ──
     let invUpdateTimer = null;
+    let invUpdateBusy = false;
     function getAndroidNativeBridge() {
         try {
             if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
@@ -22539,30 +23442,25 @@
         }
     }
     window.__creataOnApkUpdateProgress = function (pct, status, msg) {
-        const apkLink = document.getElementById('settingsApkUpdateLink');
+        const btn = document.getElementById('settingsUpdateBtn');
         const msgEl = document.getElementById('settingsUpdateMsg');
         const st = cleanStr(status);
         const text = cleanStr(msg);
         if (msgEl && text) msgEl.textContent = text;
-        if (apkLink) {
-            if (st === 'downloading') {
-                const p = Number(pct);
-                apkLink.textContent = (Number.isFinite(p) && p > 0) ? ('⏳ Descargando APK ' + p + '%…') : '⏳ Descargando APK…';
-                apkLink.style.pointerEvents = 'none';
-                apkLink.style.opacity = '0.85';
-            } else if (st === 'permission') {
-                apkLink.textContent = '⚙️ Activa permiso y regresa';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            } else if (st === 'installing') {
-                apkLink.textContent = '📲 Instalando actualización…';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            } else if (st === 'error') {
-                apkLink.textContent = '📲 Reintentar descarga APK';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            }
+        if (!btn) return;
+        if (st === 'downloading') {
+            const p = Number(pct);
+            btn.disabled = true;
+            btn.textContent = (Number.isFinite(p) && p > 0) ? ('Descargando ' + p + '%…') : 'Descargando…';
+        } else if (st === 'permission') {
+            btn.disabled = false;
+            btn.textContent = 'Activa el permiso y pulsa Actualizar';
+        } else if (st === 'installing') {
+            btn.disabled = true;
+            btn.textContent = 'Instalando…';
+        } else if (st === 'error') {
+            btn.disabled = false;
+            btn.textContent = 'Actualizar';
         }
     };
     window.openCreataApkDownload = function (ev) {
@@ -22626,26 +23524,23 @@
         if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
         const btn = document.getElementById('settingsUpdateBtn');
-        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
-        const simBtn = document.getElementById('settingsSimOldVerBtn');
-        const apkLink = document.getElementById('settingsApkUpdateLink');
         const simVer = getSimulatedOldVersion();
         if (state === 'checking') {
             set('settingsUpdateBadge', 'Revisando…');
             set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
         } else if (apkMode === 'inapp_apk_update') {
             set('settingsUpdateBadge', 'Nueva app Android');
-            set('settingsUpdateMsg', 'Hay una nueva versión de la app Android lista. Pulsa el botón rojo para descargarla e instalarla directo encima de la actual (sin desinstalar ni cerrar tu sesión).');
+            set('settingsUpdateMsg', 'Hay una nueva versión de la app Android. Pulsa Actualizar para instalarla encima de la actual (sin desinstalar ni cerrar tu sesión).');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
             const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
-            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar y reiniciar todo para limpiar caché, intentos previos y cargar la versión nueva.');
+            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar para cargarla.');
         } else if (state === 'ok') {
             set('settingsUpdateBadge', 'Al día');
-            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas caché o descargas trabadas, pulsa Reiniciar y actualizar para limpiar todo y reiniciar.');
+            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas algo trabado, pulsa Actualizar.');
         } else {
             set('settingsUpdateBadge', 'Sin verificar');
-            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o limpiar caché con Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Pulsa Actualizar para reintentar.');
         }
         const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
         const apkVerName = getAndroidApkVersionName();
@@ -22656,34 +23551,20 @@
         set('settingsUpdateVer', verParts.join(' · '));
         if (btn) {
             btn.style.display = '';
-            btn.disabled = (state === 'checking');
-            const demoteForApk = needsApkUpdate && state === 'ok';
-            if (btn.classList && typeof btn.classList.toggle === 'function') {
-                btn.classList.toggle('is-secondary', demoteForApk);
-            }
-            btn.textContent = demoteForApk
-                ? '↻ Limpiar caché y reiniciar'
-                : ((effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar');
-        }
-        if (chkBtn) {
-            chkBtn.disabled = (state === 'checking');
-            chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
-        }
-        if (simBtn) {
-            const showSim = isKevinUpdateTester();
-            if (simBtn.classList && typeof simBtn.classList.toggle === 'function') {
-                simBtn.classList.toggle('hidden', !showSim);
-            }
-            simBtn.disabled = (state === 'checking');
-        }
-        if (apkLink) {
-            apkLink.style.display = needsApkUpdate ? 'inline-flex' : 'none';
-            apkLink.style.pointerEvents = '';
-            apkLink.style.opacity = '';
-            apkLink.textContent = '📲 Actualizar APK ahora (1 botón)';
+            btn.disabled = (state === 'checking') || invUpdateBusy;
+            if (!invUpdateBusy) btn.textContent = 'Actualizar';
         }
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
+        if (typeof window.__creataOnUpdateStateChanged === 'function') {
+            try {
+                window.__creataOnUpdateStateChanged(effectiveState, publishedVer, {
+                    needsApkUpdate: needsApkUpdate,
+                    staleParts: meta.staleParts || [],
+                    installedVer: getEffectiveRunningVersion()
+                });
+            } catch (eUpNotif) {}
+        }
     }
     window.checkInventarioUpdate = async function (forceManual) {
         if (forceManual) {
@@ -22745,15 +23626,32 @@
         }
     };
     window.applyInventarioUpdate = async function () {
+        if (invUpdateBusy) return;
+        invUpdateBusy = true;
         const btn = document.getElementById('settingsUpdateBtn');
-        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
         const msgEl = document.getElementById('settingsUpdateMsg');
         const setStep = (btnTxt, msgTxt) => {
             if (btn) { btn.disabled = true; btn.textContent = btnTxt; }
-            if (chkBtn) chkBtn.disabled = true;
             if (msgEl && msgTxt) msgEl.textContent = msgTxt;
         };
         const topWin = getSameOriginTopWindow();
+
+        // 0. Revisión en vivo: si en Android hay APK nuevo, el mismo botón lo descarga e instala.
+        try {
+            const rv = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
+            if (rv && rv.ok) {
+                const tv = await rv.text();
+                const mm = tv.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+                const pubMin = mm ? Number(mm[1]) : 0;
+                if (getAndroidApkUpdateMode(pubMin) === 'inapp_apk_update' && canInstallApkInApp()) {
+                    setStep('Descargando…', 'Descargando actualización de CREATA Muebles…');
+                    getAndroidNativeBridge().downloadAndInstallApk(CREATA_APK_DOWNLOAD_URL);
+                    invUpdateBusy = false;
+                    return;
+                }
+            }
+        } catch (eLive) {}
+
         const wipeAllCaches = async () => {
             const targets = [];
             try { if (window.caches) targets.push(window.caches); } catch (e1) {}
@@ -22796,6 +23694,11 @@
                 './inventario.html?embed=1',
                 './inventario.html',
                 './inventario-app.js?v=130',
+                './crear-catalogo-app.js?v=22',
+                './seguimiento-app.js?v=17',
+                './historial-app.js?v=25',
+                './creata-modules.css?v=13',
+                './inventario-ui.css?v=40',
                 './fotos-productos.html?embed=1',
                 './fotos-productos.html'
             ]);

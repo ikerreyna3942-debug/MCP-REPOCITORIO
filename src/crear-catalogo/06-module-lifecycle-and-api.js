@@ -22,21 +22,23 @@
       loadSavedPrefs();
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
+      initCatalogDraftsSystem();
+
       const picked = (typeof _ctx.consumeCatalogPicks === 'function') ? _ctx.consumeCatalogPicks() : [];
       if (picked && picked.length) {
-        const pset = {};
-        picked.forEach(function (k) { pset[String(k).toUpperCase()] = true; });
         resetAllFiltersForPicks();
-        state.pickedSkus = pset;
+        picked.forEach(function (k) {
+          const sk = String(k || '').trim().toUpperCase();
+          if (sk) state.pickedSkus[sk] = true;
+        });
         state.allItems.forEach(function (it) {
           const sk = String(it.sku).toUpperCase();
-          if (pset[sk]) {
+          if (state.pickedSkus[sk]) {
             const prev = state.partidasMeta[it.id] || { qty: 1, note: '' };
             state.partidasMeta[it.id] = { qty: prev.qty || 1, note: prev.note || '', source: 'inventario' };
-          } else {
-            state.excludedIds[it.id] = true;
           }
         });
+        syncActiveCatalogDraft();
       }
       state.step = 'questions';
       state.histModal = null;
@@ -44,14 +46,43 @@
       state.duplicateConfirmModal = null;
       state.resultModal = null;
       state.zoomModal = null;
+      state.similarEditorModal = null;
+      state.clientItemsModalOpen = false;
       state.templatePreviewId = '';
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       refreshUnseenReplies();
       ensureJsPdfLoaded();
     },
+    openTrackingModal: function (groupHintOpt) {
+      if (!_mountedRoot) return;
+      openCatalogHistoryModal(groupHintOpt || '');
+    },
     loadExternalCatalogDraft: function (opts) {
       if (!opts || !_mountedRoot) return;
+      if (opts.mode === 'tracking') {
+        openCatalogHistoryModal(opts.groupKey || opts.catalogId || opts.clientName || '');
+        return;
+      }
+      if (opts.mode === 'open_reply_modal' && opts.entry) {
+        const entry = opts.entry;
+        const parsed = parseCatalogClientReply(entry.respuesta || '');
+        const comps = findComparableItemsForReply(parsed);
+        const defaultSel = {};
+        comps.slice(0, 3).forEach(function (c) {
+          const it = c.item || c;
+          if (it && it.sku) defaultSel[it.sku] = true;
+        });
+        state.replyModal = {
+          entry: entry,
+          parsed: parsed,
+          comparables: comps,
+          selectedCompareSkus: defaultSel,
+          draftMessage: buildReplyDraftMessage(entry, parsed, defaultSel)
+        };
+        render();
+        return;
+      }
       if (opts.mode === 'edit' && opts.catalogId) {
         editExistingCatalogById(opts.catalogId, opts.entry || { id: opts.catalogId, nombre: opts.docName || '', cliente: opts.clientName || '' });
         return;
@@ -66,6 +97,7 @@
       }
     },
     unmount: function () {
+      syncActiveCatalogDraft();
       if (_toastTimer) {
         clearTimeout(_toastTimer);
         _toastTimer = null;
@@ -88,13 +120,29 @@
     getBackDepthWeight: function () {
       if (!_mountedRoot) return 0;
       let w = 1;
-      if (state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
+      if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
+      if (state.histModal && state.histModal.selectedGroupKey) w += 1;
       return w;
     },
     handleBackAction: function () {
       if (!_mountedRoot) return { handled: false };
+      if (state.similarEditorModal) {
+        state.similarEditorModal = null;
+        render();
+        return { handled: true };
+      }
+      if (state.clientItemsModalOpen) {
+        state.clientItemsModalOpen = false;
+        render();
+        return { handled: true };
+      }
       if (state.replyModal) {
         state.replyModal = null;
+        render();
+        return { handled: true };
+      }
+      if (state.histModal && state.histModal.selectedGroupKey) {
+        state.histModal.selectedGroupKey = '';
         render();
         return { handled: true };
       }
@@ -107,6 +155,7 @@
         render();
         return { handled: true };
       }
+      syncActiveCatalogDraft();
       if (_ctx && typeof _ctx.onClose === 'function') {
         _ctx.onClose();
         return { handled: true, toast: 'Volviendo al inventario' };
@@ -126,9 +175,14 @@
       return {
         step: state.step,
         deliveryMode: state.deliveryMode,
-        templateId: state.templateId,
-        includeIntroLogoPages: state.includeIntroLogoPages,
-        docName: state.docName,
+        templateId: normalizeTemplateId(state.templateId),
+        includeIntroLogoPages: false,
+        docName: resolveActiveCatalogDocName(),
+        draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,
+        activeDraftId: state.activeDraftId,
+        showSimilar: Boolean(state.linkOpts && state.linkOpts.showSimilar),
+        similarCount: Number(state.similarCount) || 0,
+        clientSelectedCount: Array.isArray(state.clientSelectedItems) ? state.clientSelectedItems.length : 0,
         editingCatalogId: state.editingCatalogId,
         replyingMode: Boolean(state.replyingToEntry),
         matchedCount: getMatchedItems().length,

@@ -692,6 +692,7 @@
 
     // ── Actualización: compara versión de app, motor Atrás y shell contra lo publicado ──
     let invUpdateTimer = null;
+    let invUpdateBusy = false;
     function getAndroidNativeBridge() {
         try {
             if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
@@ -777,30 +778,25 @@
         }
     }
     window.__creataOnApkUpdateProgress = function (pct, status, msg) {
-        const apkLink = document.getElementById('settingsApkUpdateLink');
+        const btn = document.getElementById('settingsUpdateBtn');
         const msgEl = document.getElementById('settingsUpdateMsg');
         const st = cleanStr(status);
         const text = cleanStr(msg);
         if (msgEl && text) msgEl.textContent = text;
-        if (apkLink) {
-            if (st === 'downloading') {
-                const p = Number(pct);
-                apkLink.textContent = (Number.isFinite(p) && p > 0) ? ('⏳ Descargando APK ' + p + '%…') : '⏳ Descargando APK…';
-                apkLink.style.pointerEvents = 'none';
-                apkLink.style.opacity = '0.85';
-            } else if (st === 'permission') {
-                apkLink.textContent = '⚙️ Activa permiso y regresa';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            } else if (st === 'installing') {
-                apkLink.textContent = '📲 Instalando actualización…';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            } else if (st === 'error') {
-                apkLink.textContent = '📲 Reintentar descarga APK';
-                apkLink.style.pointerEvents = '';
-                apkLink.style.opacity = '';
-            }
+        if (!btn) return;
+        if (st === 'downloading') {
+            const p = Number(pct);
+            btn.disabled = true;
+            btn.textContent = (Number.isFinite(p) && p > 0) ? ('Descargando ' + p + '%…') : 'Descargando…';
+        } else if (st === 'permission') {
+            btn.disabled = false;
+            btn.textContent = 'Activa el permiso y pulsa Actualizar';
+        } else if (st === 'installing') {
+            btn.disabled = true;
+            btn.textContent = 'Instalando…';
+        } else if (st === 'error') {
+            btn.disabled = false;
+            btn.textContent = 'Actualizar';
         }
     };
     window.openCreataApkDownload = function (ev) {
@@ -864,26 +860,23 @@
         if (box) box.className = 'inv-settings-section inv-update-box is-' + effectiveState;
         const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
         const btn = document.getElementById('settingsUpdateBtn');
-        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
-        const simBtn = document.getElementById('settingsSimOldVerBtn');
-        const apkLink = document.getElementById('settingsApkUpdateLink');
         const simVer = getSimulatedOldVersion();
         if (state === 'checking') {
             set('settingsUpdateBadge', 'Revisando…');
             set('settingsUpdateMsg', 'Comprobando versión publicada en el servidor…');
         } else if (apkMode === 'inapp_apk_update') {
             set('settingsUpdateBadge', 'Nueva app Android');
-            set('settingsUpdateMsg', 'Hay una nueva versión de la app Android lista. Pulsa el botón rojo para descargarla e instalarla directo encima de la actual (sin desinstalar ni cerrar tu sesión).');
+            set('settingsUpdateMsg', 'Hay una nueva versión de la app Android. Pulsa Actualizar para instalarla encima de la actual (sin desinstalar ni cerrar tu sesión).');
         } else if (state === 'outdated') {
             set('settingsUpdateBadge', 'Desactualizada');
             const staleList = Array.isArray(meta.staleParts) && meta.staleParts.length ? (' (' + meta.staleParts.join(', ') + ')') : '';
-            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar y reiniciar todo para limpiar caché, intentos previos y cargar la versión nueva.');
+            set('settingsUpdateMsg', 'Hay una versión nueva publicada' + staleList + '. Pulsa Actualizar para cargarla.');
         } else if (state === 'ok') {
             set('settingsUpdateBadge', 'Al día');
-            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas caché o descargas trabadas, pulsa Reiniciar y actualizar para limpiar todo y reiniciar.');
+            set('settingsUpdateMsg', 'Estás en la última versión (' + getFriendlyPlatformLabel() + '). Si notas algo trabado, pulsa Actualizar.');
         } else {
             set('settingsUpdateBadge', 'Sin verificar');
-            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Puedes reintentar con Buscar o limpiar caché con Reiniciar y actualizar.');
+            set('settingsUpdateMsg', 'No se pudo comprobar (sin conexión). Pulsa Actualizar para reintentar.');
         }
         const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? window.CreataBackNav.build : '';
         const apkVerName = getAndroidApkVersionName();
@@ -894,34 +887,20 @@
         set('settingsUpdateVer', verParts.join(' · '));
         if (btn) {
             btn.style.display = '';
-            btn.disabled = (state === 'checking');
-            const demoteForApk = needsApkUpdate && state === 'ok';
-            if (btn.classList && typeof btn.classList.toggle === 'function') {
-                btn.classList.toggle('is-secondary', demoteForApk);
-            }
-            btn.textContent = demoteForApk
-                ? '↻ Limpiar caché y reiniciar'
-                : ((effectiveState === 'outdated') ? '↻ Actualizar y reiniciar todo' : '↻ Reiniciar y actualizar');
-        }
-        if (chkBtn) {
-            chkBtn.disabled = (state === 'checking');
-            chkBtn.textContent = (state === 'checking') ? 'Revisando…' : '🔍 Buscar';
-        }
-        if (simBtn) {
-            const showSim = isKevinUpdateTester();
-            if (simBtn.classList && typeof simBtn.classList.toggle === 'function') {
-                simBtn.classList.toggle('hidden', !showSim);
-            }
-            simBtn.disabled = (state === 'checking');
-        }
-        if (apkLink) {
-            apkLink.style.display = needsApkUpdate ? 'inline-flex' : 'none';
-            apkLink.style.pointerEvents = '';
-            apkLink.style.opacity = '';
-            apkLink.textContent = '📲 Actualizar APK ahora (1 botón)';
+            btn.disabled = (state === 'checking') || invUpdateBusy;
+            if (!invUpdateBusy) btn.textContent = 'Actualizar';
         }
         const fab = document.getElementById('fabSettingsBtn');
         if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
+        if (typeof window.__creataOnUpdateStateChanged === 'function') {
+            try {
+                window.__creataOnUpdateStateChanged(effectiveState, publishedVer, {
+                    needsApkUpdate: needsApkUpdate,
+                    staleParts: meta.staleParts || [],
+                    installedVer: getEffectiveRunningVersion()
+                });
+            } catch (eUpNotif) {}
+        }
     }
     window.checkInventarioUpdate = async function (forceManual) {
         if (forceManual) {
@@ -983,15 +962,32 @@
         }
     };
     window.applyInventarioUpdate = async function () {
+        if (invUpdateBusy) return;
+        invUpdateBusy = true;
         const btn = document.getElementById('settingsUpdateBtn');
-        const chkBtn = document.getElementById('settingsCheckUpdateBtn');
         const msgEl = document.getElementById('settingsUpdateMsg');
         const setStep = (btnTxt, msgTxt) => {
             if (btn) { btn.disabled = true; btn.textContent = btnTxt; }
-            if (chkBtn) chkBtn.disabled = true;
             if (msgEl && msgTxt) msgEl.textContent = msgTxt;
         };
         const topWin = getSameOriginTopWindow();
+
+        // 0. Revisión en vivo: si en Android hay APK nuevo, el mismo botón lo descarga e instala.
+        try {
+            const rv = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
+            if (rv && rv.ok) {
+                const tv = await rv.text();
+                const mm = tv.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+                const pubMin = mm ? Number(mm[1]) : 0;
+                if (getAndroidApkUpdateMode(pubMin) === 'inapp_apk_update' && canInstallApkInApp()) {
+                    setStep('Descargando…', 'Descargando actualización de CREATA Muebles…');
+                    getAndroidNativeBridge().downloadAndInstallApk(CREATA_APK_DOWNLOAD_URL);
+                    invUpdateBusy = false;
+                    return;
+                }
+            }
+        } catch (eLive) {}
+
         const wipeAllCaches = async () => {
             const targets = [];
             try { if (window.caches) targets.push(window.caches); } catch (e1) {}
@@ -1034,6 +1030,11 @@
                 './inventario.html?embed=1',
                 './inventario.html',
                 './inventario-app.js?v=130',
+                './crear-catalogo-app.js?v=22',
+                './seguimiento-app.js?v=17',
+                './historial-app.js?v=25',
+                './creata-modules.css?v=13',
+                './inventario-ui.css?v=40',
                 './fotos-productos.html?embed=1',
                 './fotos-productos.html'
             ]);

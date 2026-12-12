@@ -1,29 +1,9 @@
-  // Generación del documento PDF estrictamente NO interactivo: únicamente información del producto, logo y cantidad
+  // Generación del documento PDF estrictamente NO interactivo: únicamente logotipo CREATA en esquina superior derecha y los productos
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
     const logoSrc = getSafeLogoSrc();
-    const docTitle = state.docName || 'Catálogo de productos';
     const pdfFileTitle = buildCatalogPdfFileBase();
-    const totalPieces = included.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
     const catalogBodyHtml = renderCatalogItemsByTemplate(included);
-
-    const introPagesHtml = state.includeIntroLogoPages
-      ? [1, 2, 3].map(function (n) {
-          return `
-            <div class="pdf-intro-sheet">
-              <div class="pdf-intro-center">
-                ${logoSrc
-                  ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA MUEBLES" class="pdf-intro-logo">`
-                  : `<div style="font-size:12px;font-weight:800;letter-spacing:0.22em;">CREATA MUEBLES</div>`
-                }
-              </div>
-              ${state.fields.piePagina ? `<div class="pdf-sheet-foot">${escapeHtml(docTitle)} · Hoja ${n}</div>` : ''}
-            </div>
-          `;
-        }).join('')
-      : '';
-
-    const startPage = state.includeIntroLogoPages ? 4 : 1;
 
     return `<!DOCTYPE html>
 <html lang="es">
@@ -37,22 +17,9 @@
     * { box-sizing: border-box; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #1A1816; }
     body { margin: 0; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     h1, h2, h3, h4, .ccat-title-sz { font-size: 12px; }
-    .pdf-intro-sheet {
-      min-height: 248mm;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      page-break-after: always;
-      break-after: page;
-    }
-    .pdf-intro-center { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; }
-    .pdf-intro-logo { width: 340px; max-width: 80%; height: auto; object-fit: contain; }
-    .pdf-sheet-foot { width: 100%; text-align: right; color: #6F6860; font-weight: 700; padding-top: 6px; border-top: 1px solid #EFECE6; }
     .pdf-cat-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding-bottom: 8px; margin-bottom: 12px; border-bottom: 2px solid #252C32;
+      display: flex; align-items: center; justify-content: flex-end;
+      margin-bottom: 10px;
     }
     .ccat-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .ccat-item-card { border: 1px solid #E6E1D8; border-radius: 8px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
@@ -60,26 +27,26 @@
     .ccat-item-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .ccat-spec-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin-top: 5px; }
     .ccat-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 5px; padding: 3px 5px; }
-    .ccat-dossier-row { border: 1px solid #E6E1D8; border-radius: 8px; padding: 8px; margin-bottom: 7px; display: grid; grid-template-columns: 135px 1fr 140px; gap: 10px; align-items: center; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-dossier-row { border: 1px solid #E6E1D8; border-radius: 8px; padding: 8px; margin-bottom: 7px; display: grid; grid-template-columns: 135px 1fr 150px; gap: 10px; align-items: center; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-dossier-img { height: 110px; background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 7px; padding: 5px; display: flex; align-items: center; justify-content: center; }
+    .ccat-dossier-price { background: #252C32; color: #FFFFFF; border-radius: 8px; padding: 8px; text-align: center; }
+    .ccat-dossier-price * { color: #FFFFFF; }
     .ccat-editorial-row { border: 1px solid #E6E1D8; border-radius: 10px; overflow: hidden; margin-bottom: 10px; display: grid; grid-template-columns: 1fr 1fr; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-comp-table { width: 100%; border-collapse: collapse; }
-    .ccat-comp-table th { background: #252C32; color: #FFFFFF; text-align: left; padding: 6px; font-weight: 800; }
-    .ccat-comp-table td { padding: 6px; border-bottom: 1px solid #EFECE6; }
+    .ccat-editorial-img { min-height: 180px; background: #FFFFFF; padding: 10px; display: flex; align-items: center; justify-content: center; }
+    .ccat-editorial-info { padding: 12px; background: #FAF8F4; display: flex; flex-direction: column; justify-content: center; }
+    .ccat-editorial-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .ccat-vitrina-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .ccat-vitrina-card { border: 1px solid #E6E1D8; border-radius: 10px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; background: #FFFFFF; }
+    .ccat-vitrina-stage { height: 195px; padding: 10px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #EFECE6; background: #FFFFFF; }
+    .ccat-vitrina-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-vitrina-body { padding: 9px 11px; background: #FAF8F4; }
     .ccat-no-print, button, .ccat-btn, .ccat-link-actions, .ccat-qty-stepper { display: none !important; }
   </style>
 </head>
 <body>
-  ${introPagesHtml}
   <section class="pdf-catalog-start">
     <header class="pdf-cat-head">
-      <div>
-        <h1 style="margin:0;font-weight:800;text-transform:uppercase;">${escapeHtml(docTitle)}</h1>
-        ${state.clientTitle ? `<div style="font-weight:800;color:#A38251;">Cliente: ${escapeHtml(state.clientTitle)}</div>` : ''}
-      </div>
-      <div style="text-align:right;">
-        ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:54px;object-fit:contain;">` : '<strong>CREATA MUEBLES</strong>'}
-        <div style="color:#6F6860;font-weight:700;">${state.fields.piePagina ? ('Hoja ' + startPage + ' · ') : ''}${included.length} partidas · Cantidad total: ${totalPieces}</div>
-      </div>
+      ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:46px;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
     </header>
     ${catalogBodyHtml}
   </section>
@@ -290,30 +257,25 @@
     } catch (e) {}
   }
 
-  // Genera un archivo .pdf binario REAL (application/pdf) estrictamente SIN botones de Solicitar ni controles interactivos
+  // Genera un archivo .pdf binario REAL (application/pdf) con ÚNICAMENTE el logotipo CREATA en esquina superior derecha y los productos
   async function buildRealCatalogPdfBlob(includedOpt) {
     const JsPDFCtor = await ensureJsPdfLoaded();
     if (!JsPDFCtor) return null;
     const items = Array.isArray(includedOpt) ? includedOpt : getIncludedItems();
     const f = state.fields;
+    const normTpl = normalizeTemplateId(state.templateId);
     const logoSrc = getSafeLogoSrc();
-    const docTitle = pdfSafeText(state.docName || buildCatalogPdfFileBase().replace(/[-_]+/g, ' '));
     const fileName = buildCatalogPdfFileBase() + '.pdf';
-    const totalPieces = items.reduce(function (acc, it) { return acc + getPartidaQty(it.id); }, 0);
 
-    // Precarga paralela (lotes de 6) de logotipo + fotos de productos + muestras
+    // Precarga paralela (lotes de 6) de logotipo + fotos de productos
     const logoImg = logoSrc ? await loadLogoForPdf(logoSrc) : null;
     const imgMap = {};
-    const swatchMap = {};
     const batchSize = 6;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
       await Promise.all(slice.map(async function (it) {
         if (it.image && !imgMap[it.id]) {
-          imgMap[it.id] = await loadImageForPdf(it.image, 680);
-        }
-        if (f.muestra && it.swatchImage && !swatchMap[it.id]) {
-          swatchMap[it.id] = await loadImageForPdf(it.swatchImage, 160);
+          imgMap[it.id] = await loadImageForPdf(it.image, 760);
         }
       }));
     }
@@ -323,71 +285,35 @@
     const pageH = pdf.internal.pageSize.getHeight();  // 279.4 mm
     const margin = 12;
     const contentW = pageW - margin * 2;
-    const footerReserve = f.piePagina ? 10 : 4;
-    const maxY = pageH - margin - footerReserve;
+    const maxY = pageH - margin;
 
-    // 3 hojas iniciales con logotipo CREATA (si está habilitado)
-    let firstCatalogPage = true;
-    if (state.includeIntroLogoPages) {
-      for (let p = 0; p < 3; p++) {
-        if (p > 0) pdf.addPage();
-        if (logoImg) {
-          drawPdfImageContain(pdf, logoImg, (pageW - 92) / 2, (pageH - 42) / 2, 92, 42);
-        } else {
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(18);
-          pdf.setTextColor(37, 44, 50);
-          pdf.text('CREATA MUEBLES', pageW / 2, pageH / 2, { align: 'center' });
-        }
-      }
-      pdf.addPage();
-    }
-
-    function drawCatalogHeader(isFirst) {
-      let y = margin;
+    // Encabezado minimalista: únicamente el logotipo en la esquina derecha arriba
+    function drawTopRightLogoOnly() {
+      const y = margin;
       if (logoImg) {
-        drawPdfImageContain(pdf, logoImg, pageW - margin - 38, y, 38, 13);
-      }
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.setTextColor(37, 44, 50);
-      pdf.text(docTitle.toUpperCase().slice(0, 62), margin, y + 5.5);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.5);
-      if (state.clientTitle) {
-        pdf.setTextColor(163, 130, 81);
-        pdf.text('Cliente: ' + pdfSafeText(state.clientTitle).slice(0, 56), margin, y + 10);
-      } else if (isFirst) {
-        pdf.setTextColor(111, 104, 96);
-        pdf.text(items.length + ' partidas - Cantidad total: ' + totalPieces, margin, y + 10);
-      }
-      if (state.clientTitle && isFirst) {
-        pdf.setTextColor(111, 104, 96);
-        pdf.text(items.length + ' partidas - Cantidad total: ' + totalPieces, margin, y + 13.8);
-        y += 16;
+        drawPdfImageContain(pdf, logoImg, pageW - margin - 36, y, 36, 12);
       } else {
-        y += 14;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(11);
+        pdf.setTextColor(37, 44, 50);
+        pdf.text('CREATA', pageW - margin, y + 7, { align: 'right' });
       }
-      pdf.setDrawColor(37, 44, 50);
-      pdf.setLineWidth(0.5);
-      pdf.line(margin, y, pageW - margin, y);
-      return y + 4.5;
+      return y + 15.5;
     }
 
-    let cursorY = drawCatalogHeader(firstCatalogPage);
-    firstCatalogPage = false;
+    let cursorY = drawTopRightLogoOnly();
 
     function startNewCatalogPage() {
       pdf.addPage();
-      cursorY = drawCatalogHeader(false);
+      cursorY = drawTopRightLogoOnly();
     }
 
-    if (state.templateId === 'recuadro') {
+    if (normTpl === 'recuadro') {
       const cols = 3;
       const gap = 4;
       const cardW = (contentW - gap * (cols - 1)) / cols;
-      const cardH = 74;
-      const stageH = 34;
+      const cardH = 77;
+      const stageH = 38;
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + cardH > maxY) startNewCatalogPage();
@@ -395,9 +321,7 @@
           const it = items[i + c];
           const cx = margin + c * (cardW + gap);
           const cy = cursorY;
-          const pQty = getPartidaQty(it.id);
-          const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
-          const pairs = collectItemSpecPairs(it).slice(0, 6);
+          const pairs = collectItemSpecPairs(it).slice(0, 5);
 
           pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(230, 225, 216);
@@ -406,46 +330,25 @@
 
           // Foto
           drawPdfImageContain(pdf, imgMap[it.id], cx + 2.5, cy + 2.5, cardW - 5, stageH - 5);
-          // Separador foto
           pdf.setDrawColor(239, 236, 230);
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
-          // Insignia Cantidad
-          pdf.setFillColor(37, 44, 50);
-          pdf.roundedRect(cx + 2, cy + 2, 16, 4.6, 1.5, 1.5, 'F');
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(6.5);
-          pdf.setTextColor(255, 255, 255);
-          pdf.text('Cant: ' + pQty, cx + 10, cy + 5.2, { align: 'center' });
-
-          // Muestra visual
-          if (f.muestra && swatchMap[it.id]) {
-            drawPdfImageContain(pdf, swatchMap[it.id], cx + cardW - 9, cy + stageH - 8.5, 6.5, 6.5);
-          }
-
-          // Cuerpo de datos (sin botones)
+          // Cuerpo de datos
           let ty = cy + stageH + 4;
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(7.5);
           pdf.setTextColor(26, 24, 22);
           const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), cardW - 5).slice(0, 2);
           pdf.text(nameLines, cx + 2.5, ty);
-          ty += nameLines.length * 3.1 + 0.5;
-
-          if (pNote) {
-            pdf.setFont('helvetica', 'normal');
-            pdf.setFontSize(6.5);
-            pdf.setTextColor(111, 104, 96);
-            pdf.text(pdf.splitTextToSize(pNote, cardW - 5).slice(0, 1), cx + 2.5, ty);
-            ty += 3.1;
-          }
+          ty += nameLines.length * 3.1 + 0.6;
 
           if (f.precio && Number(it.priceNum) > 0) {
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(8);
+            pdf.setFontSize(7.2);
             pdf.setTextColor(163, 130, 81);
-            pdf.text(pdfSafeText(formatItemPrice(it)), cx + 2.5, ty);
-            ty += 3.6;
+            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), cardW - 5).slice(0, 2);
+            pdf.text(pLines, cx + 2.5, ty);
+            ty += pLines.length * 3.1 + 0.5;
           }
 
           pdf.setFont('helvetica', 'normal');
@@ -460,19 +363,17 @@
         }
         cursorY += cardH + gap;
       }
-    } else if (state.templateId === 'lista') {
-      const rowH = 34;
+    } else if (normTpl === 'lista') {
+      const rowH = 35;
       const gap = 3.5;
-      const imgColW = 36;
-      const priceColW = 36;
-      const infoColW = contentW - imgColW - priceColW - 12;
+      const imgColW = 38;
+      const priceColW = f.precio ? 46 : 0;
+      const infoColW = contentW - imgColW - priceColW - (priceColW ? 12 : 8);
 
       for (let i = 0; i < items.length; i++) {
         if (cursorY + rowH > maxY) startNewCatalogPage();
         const it = items[i];
         const ry = cursorY;
-        const pQty = getPartidaQty(it.id);
-        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
         const pairs = collectItemSpecPairs(it);
 
         pdf.setFillColor(255, 255, 255);
@@ -484,57 +385,45 @@
         pdf.setFillColor(250, 248, 244);
         pdf.roundedRect(margin + 2.5, ry + 2.5, imgColW, rowH - 5, 1.5, 1.5, 'F');
         drawPdfImageContain(pdf, imgMap[it.id], margin + 3.5, ry + 3.5, imgColW - 2, rowH - 7);
-        if (f.muestra && swatchMap[it.id]) {
-          drawPdfImageContain(pdf, swatchMap[it.id], margin + imgColW - 5, ry + rowH - 9, 6, 6);
-        }
 
         // Info central
         const ix = margin + imgColW + 5;
-        let ty = ry + 6;
+        let ty = ry + 6.5;
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.5);
+        pdf.setFontSize(8.8);
         pdf.setTextColor(37, 44, 50);
         const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
         pdf.text(nm, ix, ty);
-        ty += nm.length * 3.5 + 0.8;
-
-        if (pNote) {
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(7.2);
-          pdf.setTextColor(111, 104, 96);
-          pdf.text(pdf.splitTextToSize(pNote, infoColW).slice(0, 1), ix, ty);
-          ty += 3.3;
-        }
+        ty += nm.length * 3.6 + 1;
 
         const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
         if (specText) {
           pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(7);
+          pdf.setFontSize(7.1);
           pdf.setTextColor(74, 69, 63);
           const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, 4);
           pdf.text(spLines, ix, ty);
         }
 
-        // Caja oscura derecha (Precio y Cantidad)
-        const px = pageW - margin - priceColW - 2.5;
-        pdf.setFillColor(37, 44, 50);
-        pdf.roundedRect(px, ry + 4, priceColW, rowH - 8, 2, 2, 'F');
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.5);
-        pdf.setTextColor(255, 255, 255);
-        if (f.precio && Number(it.priceNum) > 0) {
-          pdf.text(pdfSafeText(formatItemPrice(it)), px + priceColW / 2, ry + rowH / 2 - 1.5, { align: 'center' });
+        // Caja oscura derecha (Precio)
+        if (priceColW > 0 && Number(it.priceNum) > 0) {
+          const px = pageW - margin - priceColW - 2.5;
+          pdf.setFillColor(37, 44, 50);
+          pdf.roundedRect(px, ry + 4, priceColW, rowH - 8, 2, 2, 'F');
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(7.5);
+          pdf.setTextColor(255, 255, 255);
+          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
+          const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1;
+          pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
         }
-        pdf.setFontSize(7.5);
-        pdf.setTextColor(225, 219, 197);
-        pdf.text('Cantidad: ' + pQty, px + priceColW / 2, ry + rowH / 2 + 4.5, { align: 'center' });
 
         cursorY += rowH + gap;
       }
-    } else if (state.templateId === 'editorial') {
-      const rowH = 54;
+    } else if (normTpl === 'editorial') {
+      const rowH = 56;
       const gap = 4.5;
-      const imgW = contentW * 0.44;
+      const imgW = contentW * 0.45;
       const infoW = contentW - imgW;
 
       for (let i = 0; i < items.length; i++) {
@@ -544,27 +433,19 @@
         const isOdd = (i % 2 === 1);
         const imgX = isOdd ? (margin + infoW) : margin;
         const infoX = isOdd ? margin : (margin + imgW);
-        const pQty = getPartidaQty(it.id);
-        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
-        const pairs = collectItemSpecPairs(it).slice(0, 8);
+        const pairs = collectItemSpecPairs(it).slice(0, 6);
 
-        // Panel info cálido
         pdf.setFillColor(250, 248, 244);
         pdf.rect(infoX, ry, infoW, rowH, 'F');
-        // Panel imagen blanco
         pdf.setFillColor(255, 255, 255);
         pdf.rect(imgX, ry, imgW, rowH, 'F');
-        // Borde exterior de tarjeta
         pdf.setDrawColor(230, 225, 216);
         pdf.setLineWidth(0.35);
         pdf.roundedRect(margin, ry, contentW, rowH, 2.5, 2.5, 'S');
 
         drawPdfImageContain(pdf, imgMap[it.id], imgX + 4, ry + 4, imgW - 8, rowH - 8);
-        if (f.muestra && swatchMap[it.id]) {
-          drawPdfImageContain(pdf, swatchMap[it.id], imgX + imgW - 10, ry + rowH - 10, 7, 7);
-        }
 
-        let ty = ry + 8;
+        let ty = ry + 9;
         const tx = infoX + 5;
         const tw = infoW - 10;
         pdf.setFont('helvetica', 'bold');
@@ -574,144 +455,102 @@
         pdf.text(nm, tx, ty);
         ty += nm.length * 4 + 1;
 
-        if (pNote) {
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(7.5);
-          pdf.setTextColor(111, 104, 96);
-          pdf.text(pdf.splitTextToSize(pNote, tw).slice(0, 1), tx, ty);
-          ty += 3.6;
-        }
-
         if (f.precio && Number(it.priceNum) > 0) {
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(9.5);
+          pdf.setFontSize(8.8);
           pdf.setTextColor(163, 130, 81);
-          pdf.text(pdfSafeText(formatItemPrice(it)), tx, ty);
-          ty += 4.8;
+          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
+          pdf.text(pLines, tx, ty);
+          ty += pLines.length * 3.8 + 1.5;
         }
 
-        // Especificaciones en 2 columnas limpias
         const colW2 = (tw - 3) / 2;
-        const allSpecs = pairs.concat([['Cantidad', String(pQty)]]);
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(7.2);
         pdf.setTextColor(74, 69, 63);
-        for (let s = 0; s < allSpecs.length; s += 2) {
+        for (let s = 0; s < pairs.length; s += 2) {
           if (ty > ry + rowH - 4) break;
-          const leftStr = pdfSafeText(allSpecs[s][0] + ': ' + allSpecs[s][1]);
+          const leftStr = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
           pdf.text(pdf.splitTextToSize(leftStr, colW2).slice(0, 1), tx, ty);
-          if (allSpecs[s + 1]) {
-            const rightStr = pdfSafeText(allSpecs[s + 1][0] + ': ' + allSpecs[s + 1][1]);
+          if (pairs[s + 1]) {
+            const rightStr = pdfSafeText(pairs[s + 1][0] + ': ' + pairs[s + 1][1]);
             pdf.text(pdf.splitTextToSize(rightStr, colW2).slice(0, 1), tx + colW2 + 3, ty);
           }
-          ty += 3.7;
+          ty += 3.8;
         }
 
         cursorY += rowH + gap;
       }
     } else {
-      // Plantilla 4: Tabla Comparativa (sin botones, con todas las columnas seleccionadas)
-      const showExtraPdfCol = Boolean(f.sku || f.categoria || f.subcategoria || f.rawType || f.variantLabel || f.materials || f.desgloseStock || f.stockSucursal);
-      const colsDef = [
-        { key: 'foto', label: 'FOTO', w: 16 },
-        { key: 'producto', label: 'PRODUCTO', w: 46 }
-      ];
-      if (f.modelo) colsDef.push({ key: 'modelo', label: 'MODELO', w: 20 });
-      if (f.medidas) colsDef.push({ key: 'medidas', label: 'MEDIDAS', w: 26 });
-      if (f.tela || f.colorTela) colsDef.push({ key: 'tela', label: 'TELA / COLOR', w: 28 });
-      if (f.madera || f.colorMadera) colsDef.push({ key: 'madera', label: 'MADERA', w: 20 });
-      if (showExtraPdfCol) colsDef.push({ key: 'extras', label: 'DETALLES', w: 30 });
-      colsDef.push({ key: 'cantidad', label: 'CANT.', w: 12 });
-      if (f.precio) colsDef.push({ key: 'precio', label: 'PRECIO', w: 22 });
+      // Plantilla 4: Galería Vitrina (2 columnas × 2 filas grandes por hoja Carta)
+      const cols = 2;
+      const gap = 5;
+      const cardW = (contentW - gap) / 2;
+      const cardH = 114;
+      const stageH = 66;
 
-      const rawSum = colsDef.reduce(function (a, c) { return a + c.w; }, 0);
-      const scaleW = contentW / rawSum;
-      colsDef.forEach(function (c) { c.w = c.w * scaleW; });
+      for (let i = 0; i < items.length; i += cols) {
+        if (cursorY + cardH > maxY) startNewCatalogPage();
+        for (let c = 0; c < cols && (i + c) < items.length; c++) {
+          const it = items[i + c];
+          const cx = margin + c * (cardW + gap);
+          const cy = cursorY;
+          const pairs = collectItemSpecPairs(it).slice(0, 6);
 
-      function drawTableHeader() {
-        const hh = 7;
-        pdf.setFillColor(37, 44, 50);
-        pdf.rect(margin, cursorY, contentW, hh, 'F');
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(6.6);
-        pdf.setTextColor(255, 255, 255);
-        let x = margin;
-        colsDef.forEach(function (c) {
-          pdf.text(c.label, x + 1.5, cursorY + 4.7);
-          x += c.w;
-        });
-        cursorY += hh;
-      }
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(230, 225, 216);
+          pdf.setLineWidth(0.35);
+          pdf.roundedRect(cx, cy, cardW, cardH, 2.8, 2.8, 'FD');
 
-      drawTableHeader();
-      const rowH = 16;
-      for (let i = 0; i < items.length; i++) {
-        if (cursorY + rowH > maxY) {
-          startNewCatalogPage();
-          drawTableHeader();
-        }
-        const it = items[i];
-        const pQty = getPartidaQty(it.id);
-        const pNote = f.notaPartida ? pdfSafeText(getPartidaNote(it.id)) : '';
-        const extraParts = [];
-        if (f.sku && hasVal(it.sku)) extraParts.push('SKU: ' + it.sku);
-        if (f.categoria && hasVal(it.mainCategory)) extraParts.push(it.mainCategory);
-        if (f.subcategoria && hasVal(it.subCategory)) extraParts.push(it.subCategory);
-        if (f.rawType && hasVal(it.rawType)) extraParts.push('Tipo: ' + it.rawType);
-        if (f.variantLabel && hasVal(it.variantLabel)) extraParts.push('Var: ' + it.variantLabel);
-        if (f.materials && hasVal(it.materials)) extraParts.push('Mat: ' + it.materials);
-        if (f.desgloseStock) extraParts.push('Bod ' + (it.bodegaQty || 0) + '/Piso ' + (it.pisoQty || 0) + '/LPPT ' + (it.lpptQty || 0));
-        if (f.stockSucursal && hasVal(it.branchStockText)) extraParts.push(it.branchStockText);
-        if (i % 2 === 1) {
+          // Escenario amplio de foto arriba
+          drawPdfImageContain(pdf, imgMap[it.id], cx + 4, cy + 4, cardW - 8, stageH - 8);
+
+          // Panel inferior cálido de información
           pdf.setFillColor(250, 248, 244);
-          pdf.rect(margin, cursorY, contentW, rowH, 'F');
-        }
-        pdf.setDrawColor(239, 236, 230);
-        pdf.setLineWidth(0.25);
-        pdf.line(margin, cursorY + rowH, pageW - margin, cursorY + rowH);
+          pdf.rect(cx + 0.4, cy + stageH, cardW - 0.8, cardH - stageH - 0.4, 'F');
+          pdf.setDrawColor(239, 236, 230);
+          pdf.setLineWidth(0.25);
+          pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
-        let x = margin;
-        colsDef.forEach(function (c) {
-          if (c.key === 'foto') {
-            drawPdfImageContain(pdf, imgMap[it.id], x + 1.2, cursorY + 1.2, c.w - 2.4, rowH - 2.4);
-          } else {
-            let txt = '';
-            if (c.key === 'producto') txt = pdfSafeText(it.name) + (pNote ? (' (' + pNote + ')') : '');
-            else if (c.key === 'modelo') txt = hasVal(it.model) ? pdfSafeText(it.model) : '-';
-            else if (c.key === 'medidas') txt = hasVal(it.measures) ? pdfSafeText(it.measures) : '-';
-            else if (c.key === 'tela') txt = pdfSafeText([f.tela ? it.fabric : '', f.colorTela ? it.fabricColor : ''].filter(hasVal).join(' - ') || '-');
-            else if (c.key === 'madera') txt = pdfSafeText([f.madera ? it.wood : '', f.colorMadera ? it.woodColor : ''].filter(hasVal).join(' - ') || '-');
-            else if (c.key === 'extras') txt = pdfSafeText(extraParts.join(' - ') || '-');
-            else if (c.key === 'cantidad') txt = String(pQty);
-            else if (c.key === 'precio') txt = Number(it.priceNum) > 0 ? pdfSafeText(formatItemPrice(it)) : '-';
+          let ty = cy + stageH + 5.5;
+          const tx = cx + 4;
+          const tw = cardW - 8;
 
-            pdf.setFont('helvetica', (c.key === 'producto' || c.key === 'precio' || c.key === 'cantidad') ? 'bold' : 'normal');
-            pdf.setFontSize(6.8);
-            pdf.setTextColor(37, 44, 50);
-            const lines = pdf.splitTextToSize(txt, c.w - 2.5).slice(0, 3);
-            pdf.text(lines, x + 1.5, cursorY + 5);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(9);
+          pdf.setTextColor(37, 44, 50);
+          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
+          pdf.text(nameLines, tx, ty);
+          ty += nameLines.length * 3.8 + 0.8;
+
+          if (f.precio && Number(it.priceNum) > 0) {
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8.4);
+            pdf.setTextColor(163, 130, 81);
+            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
+            pdf.text(pLines, tx, ty);
+            ty += pLines.length * 3.6 + 1.2;
           }
-          x += c.w;
-        });
-        cursorY += rowH;
+
+          const colW2 = (tw - 3) / 2;
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(6.9);
+          pdf.setTextColor(74, 69, 63);
+          for (let s = 0; s < pairs.length && ty < cy + cardH - 3; s += 2) {
+            const leftStr = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
+            pdf.text(pdf.splitTextToSize(leftStr, colW2).slice(0, 1), tx, ty);
+            if (pairs[s + 1]) {
+              const rightStr = pdfSafeText(pairs[s + 1][0] + ': ' + pairs[s + 1][1]);
+              pdf.text(pdf.splitTextToSize(rightStr, colW2).slice(0, 1), tx + colW2 + 3, ty);
+            }
+            ty += 3.5;
+          }
+        }
+        cursorY += cardH + gap;
       }
     }
 
-    // Pie de página con numeración (Hoja X / N) si está activado
     const totalPages = pdf.getNumberOfPages();
-    if (f.piePagina) {
-      for (let pg = 1; pg <= totalPages; pg++) {
-        pdf.setPage(pg);
-        pdf.setDrawColor(239, 236, 230);
-        pdf.setLineWidth(0.25);
-        pdf.line(margin, pageH - margin - 5.5, pageW - margin, pageH - margin - 5.5);
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(7.5);
-        pdf.setTextColor(111, 104, 96);
-        pdf.text(docTitle.slice(0, 50) + '  -  Hoja ' + pg + ' / ' + totalPages, pageW - margin, pageH - margin - 1.5, { align: 'right' });
-      }
-    }
-
     const outBlob = pdf.output('blob');
     const sizeKb = Math.max(1, Math.round((outBlob && outBlob.size ? outBlob.size : 0) / 1024));
     return { blob: outBlob, fileName: fileName, pageCount: totalPages, sizeKb: sizeKb };
@@ -755,30 +594,74 @@
     });
   }
 
+  function getCatalogAndroidPdfBridge() {
+    try {
+      if (typeof window === 'undefined') return null;
+      if (window.AndroidPdfBridge) return window.AndroidPdfBridge;
+      if (window.parent && window.parent !== window && window.parent.AndroidPdfBridge) return window.parent.AndroidPdfBridge;
+      if (window.top && window.top !== window && window.top.AndroidPdfBridge) return window.top.AndroidPdfBridge;
+    } catch (e) {}
+    return null;
+  }
+
+  function isCatalogIosDevice() {
+    try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+      const platform = (typeof navigator !== 'undefined' && navigator.platform) ? String(navigator.platform) : '';
+      const touchPts = (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints)) || 0;
+      if (typeof navigator !== 'undefined' && navigator.standalone === true) return true;
+      return /iPad|iPhone|iPod/i.test(ua) || (/MacIntel/i.test(platform) && touchPts > 1);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function triggerBlobPdfDownload(blob, fileName) {
     if (!blob) return false;
-    const safeName = fileName || 'Catalogo_CREATA.pdf';
-    // Puente nativo APK Android si está disponible
-    if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.savePdf === 'function') {
+    const safeName = /\.pdf$/i.test(String(fileName || '')) ? String(fileName) : (String(fileName || 'Catalogo_CREATA') + '.pdf');
+    // Puente nativo APK Android si está disponible (incluyendo cuando corre dentro de iframe de app-creata)
+    const androidBridge = getCatalogAndroidPdfBridge();
+    if (androidBridge && typeof androidBridge.savePdf === 'function') {
       blobToBase64(blob).then(function (b64) {
-        if (b64) window.AndroidPdfBridge.savePdf(b64, safeName, false);
+        if (b64) androidBridge.savePdf(b64, safeName, false);
       });
       return true;
     }
     if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
     try {
+      const isIos = isCatalogIosDevice();
+      if (isIos && typeof File === 'function' && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+        const pdfFile = new File([blob], safeName, { type: 'application/pdf' });
+        if (navigator.canShare({ files: [pdfFile] })) {
+          navigator.share({ files: [pdfFile], title: safeName }).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            try {
+              const fallbackUrl = URL.createObjectURL(blob);
+              if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(fallbackUrl, '_blank', 'noopener');
+              setTimeout(function () { try { URL.revokeObjectURL(fallbackUrl); } catch (e2) {} }, 60000);
+            } catch (eFb) {}
+          });
+          return true;
+        }
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = safeName;
+      if (isIos) {
+        a.target = '_blank';
+      } else {
+        a.download = safeName;
+      }
       a.rel = 'noopener';
       a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
       setTimeout(function () {
         try { a.remove(); } catch (e) {}
+      }, 400);
+      setTimeout(function () {
         try { URL.revokeObjectURL(url); } catch (e) {}
-      }, 10000);
+      }, 60000);
       return true;
     } catch (e) {
       return false;
@@ -788,10 +671,11 @@
   function viewReadyCatalogPdf() {
     const rm = state.resultModal;
     if (!rm || !rm.pdfBlob) return false;
-    if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.viewPdf === 'function') {
+    const androidBridge = getCatalogAndroidPdfBridge();
+    if (androidBridge && typeof androidBridge.viewPdf === 'function') {
       const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
       blobToBase64(rm.pdfBlob).then(function (b64) {
-        if (b64) window.AndroidPdfBridge.viewPdf(b64, fn);
+        if (b64) androidBridge.viewPdf(b64, fn);
       });
       return true;
     }
@@ -810,9 +694,10 @@
     const o = opts || {};
     if (o.shareWhatsApp) {
       // 1. Puente nativo Android APK (adjunta el archivo .pdf directo a WhatsApp)
-      if (typeof window !== 'undefined' && window.AndroidPdfBridge && typeof window.AndroidPdfBridge.savePdf === 'function') {
+      const androidBridge = getCatalogAndroidPdfBridge();
+      if (androidBridge && typeof androidBridge.savePdf === 'function') {
         blobToBase64(blob).then(function (b64) {
-          if (b64) window.AndroidPdfBridge.savePdf(b64, fileName, true);
+          if (b64) androidBridge.savePdf(b64, fileName, true);
         });
         showModuleToast('📄 Abriendo WhatsApp con el PDF adjunto...');
         return true;

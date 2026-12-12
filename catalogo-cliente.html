@@ -161,16 +161,17 @@
     .cc-editorial-info { padding: 14px; background: #FAF8F4; display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow-wrap: anywhere; }
     .cc-editorial-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 
-    /* Plantilla 4: Tabla Comparativa */
-    .cc-table-wrap { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .cc-table { width: 100%; border-collapse: collapse; }
-    .cc-table th { background: var(--cc-dark); color: #FFF; text-align: left; padding: 7px 8px; font-weight: 800; white-space: nowrap; }
-    .cc-table td { padding: 7px 8px; border-bottom: 1px solid #EFECE6; vertical-align: middle; }
-    .cc-table-thumb { width: 44px; height: 44px; object-fit: contain; display: block; }
+    /* Plantilla 4: Galería Vitrina (2 columnas amplias con foto protagonista) */
+    .cc-vitrina-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .cc-vitrina-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .cc-vitrina-stage { height: 235px; padding: 12px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
+    .cc-vitrina-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .cc-vitrina-body { padding: 10px 12px; background: #FAF8F4; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
 
     .cc-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--cc-border); }
     .cc-stepper { display: inline-flex; align-items: center; border: 1px solid var(--cc-border); border-radius: 7px; overflow: hidden; background: #FFF; }
     .cc-stepper button { width: 26px; height: 28px; border: none; background: var(--cc-subtle); font-weight: 800; cursor: pointer; touch-action: manipulation; }
+    .cc-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
     .cc-stepper span { min-width: 24px; text-align: center; font-weight: 800; }
 
     /* Adaptación responsiva Android y iOS: conserva el diseño exacto de cada una de las 4 plantillas */
@@ -183,30 +184,28 @@
       .cc-wrap { padding: 8px calc(8px + env(safe-area-inset-right, 0px)) 16px calc(8px + env(safe-area-inset-left, 0px)); }
       .cc-card { padding: 9px; }
 
-      /* Compactar tipografía y controles dentro de las tarjetas para que cada plantilla mantenga su estructura exacta en celular */
       .cc-wrap button, .cc-wrap span, .cc-wrap div, .cc-wrap p, .cc-wrap td, .cc-wrap th { font-size: 9px; line-height: 1.3; }
       .cc-wrap h3, .cc-wrap .cc-title-sz { font-size: 10px; line-height: 1.25; }
       .cc-extra { gap: 3px 6px; margin-top: 3px; }
-      .cc-extra img { width: 16px; height: 16px; }
       .cc-actions { gap: 4px; margin-top: 6px; padding-top: 5px; }
       .cc-actions .cc-btn { padding: 4px 6px; min-height: 25px; border-radius: 6px; font-size: 8.5px; gap: 3px; }
       .cc-stepper { border-radius: 6px; }
       .cc-stepper button { width: 21px; height: 23px; font-size: 9px; }
       .cc-stepper span { min-width: 18px; font-size: 9px; }
 
-      /* 1. Recuadro: mantiene 2 columnas limpias en celular */
+      /* 1. Recuadro */
       .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
       .cc-item-stage { height: 112px; padding: 6px; }
       .cc-item-body { padding: 6px 7px; }
       .cc-spec-cells { gap: 3px; margin-top: 4px; }
       .cc-spec-cell { padding: 3px 4px; border-radius: 5px; }
 
-      /* 2. Lista Ejecutiva (Dossier): mantiene las 3 columnas horizontales (Foto | Info | Precio) */
+      /* 2. Lista Ejecutiva */
       .cc-dossier-row { grid-template-columns: 78px minmax(0, 1fr) 78px; gap: 7px; padding: 7px; margin-bottom: 7px; }
       .cc-dossier-img { height: 78px; padding: 4px; }
-      .cc-dossier-price { padding: 6px 5px; border-radius: 7px; }
+      .cc-dossier-price { padding: 6px 5px; border-radius: 7px; overflow-wrap: anywhere; }
 
-      /* 3. Lookbook Editorial: mantiene el diseño alternado Foto-Izq/Info-Der e Info-Izq/Foto-Der igual que PC */
+      /* 3. Lookbook Editorial */
       .cc-editorial-row { margin-bottom: 8px; border-radius: 10px; }
       .cc-editorial-row.is-even { grid-template-columns: 39% 61%; }
       .cc-editorial-row.is-odd { grid-template-columns: 61% 39%; }
@@ -215,17 +214,16 @@
       .cc-editorial-info { padding: 8px 9px; }
       .cc-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; }
 
-      /* 4. Tabla Comparativa: mantiene estructura real de tabla compacta con scroll táctil fluido */
-      .cc-table-wrap { border-radius: 8px; }
-      .cc-table th { padding: 6px 6px; font-size: 8.5px; }
-      .cc-table td { padding: 5px 6px; font-size: 8.5px; }
-      .cc-table-thumb { width: 34px; height: 34px; }
+      /* 4. Galería Vitrina */
+      .cc-vitrina-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+      .cc-vitrina-stage { height: 136px; padding: 6px; }
+      .cc-vitrina-body { padding: 7px 8px; }
 
       .cc-overlay { padding: 8px; align-items: flex-end; }
       .cc-modal { max-height: 88dvh; border-radius: 14px 14px 10px 10px; }
     }
     @media (max-width: 360px) {
-      .cc-dossier-row { grid-template-columns: 66px minmax(0, 1fr) 68px; gap: 5px; padding: 6px; }
+      .cc-dossier-row { grid-template-columns: 66px minmax(0, 1fr) 74px; gap: 5px; padding: 6px; }
       .cc-dossier-img { height: 66px; }
       .cc-editorial-row.is-even { grid-template-columns: 36% 64%; }
       .cc-editorial-row.is-odd { grid-template-columns: 64% 36%; }
@@ -256,7 +254,7 @@
       width: 26px; height: 26px; border-radius: 999px; border: none;
       background: rgba(255,255,255,0.16); color: #FFF; font-size: var(--cc-fs-close); cursor: pointer;
     }
-    .cc-intro-sheet { display: none; }
+    .cc-print-top-logo { display: none; }
     .cc-toast {
       position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
       background: var(--cc-dark); color: #FFF; padding: 7px 14px; border-radius: 999px;
@@ -264,23 +262,24 @@
     }
     .cc-toast.on { opacity: 1; }
     @media print {
-      .cc-no-print, .cc-actions, .cc-bottom-bar, .cc-header, .cc-td-actions, .cc-stepper, .cc-btn, button { display: none !important; }
+      .cc-no-print, .cc-actions, .cc-bottom-bar, .cc-header, .cc-stepper, .cc-btn, button { display: none !important; }
       body { background: #FFF; padding: 0; }
-      .cc-intro-sheet.is-enabled {
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        min-height: 92vh; page-break-after: always; break-after: page;
-      }
-      .cc-item-card, .cc-dossier-row, .cc-editorial-row { break-inside: avoid; page-break-inside: avoid; }
+      .cc-print-top-logo { display: flex; justify-content: flex-end; align-items: center; padding: 0 0 10px; }
+      .cc-print-top-logo img { height: 42px; width: auto; object-fit: contain; }
+      .cc-item-card, .cc-dossier-row, .cc-editorial-row, .cc-vitrina-card { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>
 <body>
   <header class="cc-header cc-no-print">
     <img id="ccHeaderLogo" src="" alt="" class="cc-header-logo">
-    <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Solicitud</button>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <button type="button" id="ccTopSavedBtn" class="cc-btn cc-btn-ok" style="display:none;" onclick="CCApp.openSaved()">🛒 Seleccionados</button>
+      <button type="button" id="ccTopOrderBtn" class="cc-btn cc-btn-gold" onclick="CCApp.openOrder()">Solicitud</button>
+    </div>
   </header>
 
-  <div id="ccPrintIntroPages"></div>
+  <div id="ccPrintIntroPages" class="cc-print-top-logo"></div>
   <main id="ccMain" class="cc-wrap"></main>
   <div id="ccBottomWrap"></div>
   <div id="ccModalWrap"></div>
@@ -307,6 +306,10 @@
       var st = {
         cfg: null,
         items: [],
+        curatedSimByBase: {},
+        allSimBySku: {},
+        clientSavedItems: [],
+        savedModalOpen: false,
         catFilter: 'all',
         query: '',
         cart: {},
@@ -328,8 +331,11 @@
       function norm(s) {
         return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
       }
+      function fmtNum(n) {
+        return (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
       function fmtMxn(n) {
-        return '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return '$' + fmtNum(n);
       }
       function decodeB64Url(str) {
         var b64 = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -422,11 +428,12 @@
                 mainCategory: String(cols[6][k] || 'MUEBLES').toUpperCase(),
                 subCategory: String(cols[1][k] || cols[6][k] || 'MUEBLES').toUpperCase(),
                 model: String(cols[2][k] || '—'),
-                measures: String(cols[12][k] || 'Por confirmar'),
-                fabric: String(cols[7][k] || cols[11][k] || 'ESTÁNDAR'),
-                fabricColor: String(cols[8][k] || cols[10][k] || 'NATURAL'),
-                wood: String(cols[9][k] || cols[11][k] || 'ESTÁNDAR'),
+                measures: String(cols[12][k] || 'Medida estándar'),
+                fabric: String(cols[7][k] || cols[11][k] || ''),
+                fabricColor: String(cols[8][k] || cols[10][k] || ''),
+                wood: String(cols[9][k] || cols[11][k] || ''),
                 woodColor: String(cols[10][k] || ''),
+                materials: String(cols[11][k] || ''),
                 priceNum: parseFloat(prRaw) || 0,
                 qty: bod + pis + lp,
                 bodegaQty: bod,
@@ -440,30 +447,67 @@
         return map;
       }
 
+      function activeDiscountPct() {
+        if (!st.cfg) return 0;
+        var pct = Math.max(0, Math.min(95, Number(st.cfg.dp) || 0));
+        if (pct > 0 && (st.cfg.pf === 'descuento' || Number(st.cfg.dp) > 0)) return pct;
+        return 0;
+      }
       function unitPrice(it) {
-        var base = Number(it.priceNum) || 0;
-        if (st.cfg.pf === 'descuento') {
-          var pct = Math.max(0, Math.min(95, Number(st.cfg.dp) || 0));
-          return base * (1 - pct / 100);
+        var base = Number(it && it.priceNum) || 0;
+        var pct = activeDiscountPct();
+        if (pct > 0) {
+          return Math.round(base * (1 - pct / 100) * 100) / 100;
         }
         return base;
       }
       function fmtPrice(it) {
-        var base = Number(it.priceNum) || 0;
+        var base = Number(it && it.priceNum) || 0;
+        var pct = activeDiscountPct();
+        if (pct > 0) {
+          return 'PRECIO: ' + fmtNum(base) + ' PRECIO ACTUAL: ' + fmtNum(unitPrice(it));
+        }
         if (st.cfg.pf === 'exacto') return fmtMxn(base);
         if (st.cfg.pf === 'iva') return fmtMxn(base) + ' (IVA inc.)';
-        if (st.cfg.pf === 'descuento') {
-          var pct = Math.max(0, Math.min(95, Number(st.cfg.dp) || 0));
-          return pct > 0 ? (fmtMxn(unitPrice(it)) + ' (-' + pct + '%)') : fmtMxn(base);
-        }
         return 'Desde ' + fmtMxn(base);
       }
       function has(v) {
         var t = String(v == null ? '' : v).trim().toUpperCase();
         return !!t && ['—', '-', 'ESTÁNDAR', 'ESTANDAR', 'NATURAL', 'POR CONFIRMAR', 'N/A', 'UNDEFINED', 'NULL'].indexOf(t) === -1;
       }
-      function hasField(k) { return st.cfg.fieldsSet.has(k); }
-      function hasLinkOpt(k) { return st.cfg.loSet.has(k); }
+      function hasField(k) { return Boolean(st.cfg && st.cfg.fieldsSet && st.cfg.fieldsSet.has(k)); }
+      function hasLinkOpt(k) { return Boolean(st.cfg && st.cfg.loSet && st.cfg.loSet.has(k)); }
+
+      function fmtUniversalCat(it) {
+        if (!it) return 'MUEBLES';
+        if (has(it.subCategory)) return String(it.subCategory).trim();
+        if (has(it.mainCategory)) return String(it.mainCategory).trim();
+        return 'MUEBLES';
+      }
+      function fmtUniversalMeasures(it) {
+        if (it && has(it.measures)) return String(it.measures).trim();
+        return 'Medida estándar';
+      }
+      function fmtUniversalAcabados(it) {
+        if (!it) return 'Acabado de línea';
+        if (has(it.acabados)) return String(it.acabados).trim();
+        var parts = [];
+        var seen = {};
+        function addTok(v) {
+          if (!has(v)) return;
+          var c = String(v).trim();
+          var k = norm(c);
+          if (!k || seen[k]) return;
+          seen[k] = true;
+          parts.push(c);
+        }
+        addTok(it.fabric);
+        addTok(it.fabricColor);
+        addTok(it.wood);
+        addTok(it.woodColor);
+        addTok(it.materials);
+        return parts.length ? parts.slice(0, 3).join(' · ') : 'Acabado de línea';
+      }
       function fmtQty(qRaw) {
         if (!hasField('cantidad') || !hasLinkOpt('showStock') || st.cfg.qm === 'hide') return '';
         var q = Math.max(0, Math.floor(Number(qRaw) || 0));
@@ -474,6 +518,45 @@
         return q + (q === 1 ? ' PZA' : ' PZAS');
       }
 
+      function findKnownItem(skuRaw) {
+        var sk = String(skuRaw || '').trim().toUpperCase();
+        if (!sk) return null;
+        var hit = st.items.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+        if (hit) return hit;
+        if (st.allSimBySku && st.allSimBySku[sk]) return st.allSimBySku[sk];
+        var svHit = (st.clientSavedItems || []).find(function (x) { return String(x.sku).toUpperCase() === sk; });
+        return svHit || null;
+      }
+
+      function getMaxStockForSku(skuRaw) {
+        var it = findKnownItem(skuRaw);
+        if (!it) return 0;
+        return Math.max(0, Math.floor(Number(it.qty) || 0));
+      }
+
+      function getCuratedSimilarsForSku(skuRaw) {
+        var sk = String(skuRaw || '').trim().toUpperCase();
+        if (!sk) return [];
+        if (st.curatedSimByBase && Array.isArray(st.curatedSimByBase[sk]) && st.curatedSimByBase[sk].length) {
+          return st.curatedSimByBase[sk];
+        }
+        return [];
+      }
+
+      function collectSpecPairs(it) {
+        var pairs = [];
+        if (!it) return pairs;
+        if (hasField('sku') && has(it.sku)) pairs.push(['Código', it.sku]);
+        if (hasField('categoria') || hasField('subcategoria')) pairs.push(['Categoría', fmtUniversalCat(it)]);
+        if (hasField('medidas')) pairs.push(['Medidas', fmtUniversalMeasures(it)]);
+        if (hasField('acabados') || hasField('tela') || hasField('madera') || hasField('materials')) {
+          pairs.push(['Acabados', fmtUniversalAcabados(it)]);
+        }
+        var qt = fmtQty(it.qty);
+        if (qt) pairs.push(['Disponibilidad', qt]);
+        return pairs;
+      }
+
       function toast(msg) {
         var el = document.getElementById('ccToast');
         if (!el) return;
@@ -482,127 +565,128 @@
         setTimeout(function () { el.classList.remove('on'); }, 2200);
       }
 
-      function renderExtra(it, list) {
-        var parts = [];
-        if (hasField('sku') && has(it.sku)) parts.push('<span><strong>SKU:</strong> ' + esc(it.sku) + '</span>');
-        if (hasField('categoria') && has(it.mainCategory)) parts.push('<span><strong>Cat.:</strong> ' + esc(it.mainCategory) + '</span>');
-        if (hasField('subcategoria') && has(it.subCategory)) parts.push('<span><strong>Subcat.:</strong> ' + esc(it.subCategory) + '</span>');
-        if (hasField('rawType') && has(it.rawType)) parts.push('<span><strong>Tipo:</strong> ' + esc(it.rawType) + '</span>');
-        if (hasField('variantLabel') && has(it.variantLabel)) parts.push('<span><strong>Variante:</strong> ' + esc(it.variantLabel) + '</span>');
-        if (hasField('materials') && has(it.materials)) parts.push('<span><strong>Materiales:</strong> ' + esc(it.materials) + '</span>');
-        if (hasField('colorMadera') && has(it.woodColor)) parts.push('<span><strong>Tono madera:</strong> ' + esc(it.woodColor) + '</span>');
-        if (hasField('notaPartida') && it.note) parts.push('<span><strong>Espacio/Nota:</strong> ' + esc(it.note) + '</span>');
-        if (hasField('desgloseStock') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide') {
-          parts.push('<span>Bodega ' + (Number(it.bodegaQty) || 0) + ' · Piso ' + (Number(it.pisoQty) || 0) + ' · LPPT ' + (Number(it.lpptQty) || 0) + '</span>');
-        }
-        if (hasField('stockSucursal') && hasLinkOpt('showStock') && st.cfg.qm !== 'hide' && it.branchStock) {
-          parts.push('<span>' + esc(it.branchStock) + '</span>');
-        }
-        if (hasField('piePagina')) {
-          var ix = list.indexOf(it);
-          if (ix >= 0) parts.push('<span>' + (ix + 1) + ' / ' + list.length + '</span>');
-        }
-        if (hasField('muestra') && it.swatch) parts.push('<img src="' + esc(it.swatch) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">');
-        return parts.length ? ('<div class="cc-extra">' + parts.join('') + '</div>') : '';
-      }
-
       function renderItemActions(it) {
-        var q = Number(st.cart[it.sku]) || 0;
-        var sim = !!st.similar[it.sku];
+        var sku = String(it.sku || '').toUpperCase();
+        var q = Math.max(0, Math.floor(Number(st.cart[sku]) || 0)); // SIEMPRE inicia y se muestra en 0 por defecto
+        var maxStock = Math.max(0, Math.floor(Number(it.qty) || 0));
+        var simReq = !!st.similar[sku];
+        var curatedSims = getCuratedSimilarsForSku(sku);
         var out = [];
-        if (hasLinkOpt('requestSimilar')) {
-          out.push('<button type="button" class="cc-btn ' + (sim ? 'cc-btn-gold' : '') + '" onclick="CCApp.openSim(\'' + esc(it.sku) + '\')">' + (sim ? '✓ Iguales solicitado' : '✨ Productos iguales') + '</button>');
+
+        // 1) Botón para preguntar al asesor por productos similares ("💬 Solicitar similares")
+        if (hasLinkOpt('requestSimilar') || hasLinkOpt('requestEqual')) {
+          out.push(
+            '<button type="button" class="cc-btn ' + (simReq ? 'cc-btn-gold' : '') + '" onclick="CCApp.toggleSim(\'' + esc(sku) + '\')">' +
+              (simReq ? '✓ Similares solicitados' : '💬 Solicitar similares') +
+            '</button>'
+          );
         }
+
+        // 2) Botón "Ver prd. similares" (solo cuando el asesor lo activó y configuró 1..4 productos similares)
+        if (hasLinkOpt('showSimilar') && curatedSims.length > 0) {
+          out.push(
+            '<button type="button" class="cc-btn" onclick="CCApp.openSim(\'' + esc(sku) + '\')">' +
+              'Ver prd. similares' +
+            '</button>'
+          );
+        }
+
+        // 3) Selector de cantidad (SIEMPRE inicia en 0 y nunca supera el inventario real) + botón Agregar
         if (hasLinkOpt('allowQty')) {
-          out.push('<div class="cc-stepper"><button type="button" onclick="CCApp.dec(\'' + esc(it.sku) + '\')">−</button><span>' + (q || 1) + '</span><button type="button" onclick="CCApp.inc(\'' + esc(it.sku) + '\')">+</button></div>');
+          out.push(
+            '<div class="cc-stepper">' +
+              '<button type="button" onclick="CCApp.dec(\'' + esc(sku) + '\')"' + (q <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
+              '<span>' + q + '</span>' +
+              '<button type="button" onclick="CCApp.inc(\'' + esc(sku) + '\')"' + (q >= maxStock || maxStock <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
+            '</div>'
+          );
         }
         if (hasLinkOpt('allowBuy')) {
-          out.push('<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(it.sku) + '\')">' + (q > 0 ? ('✓ En solicitud (' + q + ')') : '🛒 Solicitar') + '</button>');
+          out.push(
+            '<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(sku) + '\')"' + ((maxStock <= 0 && q <= 0) || st.sent ? ' disabled' : '') + '>' +
+              (q > 0 ? ('✓ Agregado (' + q + ')') : (maxStock <= 0 ? 'Agotado' : 'Agregar')) +
+            '</button>'
+          );
         }
         return out.length ? ('<div class="cc-actions">' + out.join('') + '</div>') : '';
       }
 
+      function renderSpecCellsHtml(pairs) {
+        if (!pairs || !pairs.length) return '';
+        return '<div class="cc-spec-cells">' + pairs.map(function (p) {
+          return '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">' + esc(p[0]) + '</div><strong>' + esc(p[1]) + '</strong></div>';
+        }).join('') + '</div>';
+      }
+
       function renderItems(list) {
         if (!list.length) return '<div class="cc-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin productos disponibles.</div>';
-        var tp = st.cfg.tp || 'recuadro';
+        var rawTp = String((st.cfg && st.cfg.tp) || 'recuadro').toLowerCase();
+        var tp = rawTp === 'tabla' ? 'vitrina' : rawTp;
+
         if (tp === 'lista') {
           return list.map(function (it) {
-            var qt = fmtQty(it.qty);
+            var pairs = collectSpecPairs(it);
             return '<article class="cc-dossier-row">' +
               '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>' +
               '<div class="cc-dossier-info">' +
               '<h3 class="cc-title-sz" style="margin:3px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;font-weight:700;color:var(--cc-ink-2);">' +
-              (hasField('modelo') && has(it.model) ? '<span>Modelo: ' + esc(it.model) + '</span>' : '') +
-              (hasField('medidas') && has(it.measures) ? '<span>Medidas: ' + esc(it.measures) + '</span>' : '') +
-              (hasField('tela') && has(it.fabric) ? '<span>Tela: ' + esc(it.fabric) + '</span>' : '') +
-              (hasField('colorTela') && has(it.fabricColor) ? '<span>Color: ' + esc(it.fabricColor) + '</span>' : '') +
-              (hasField('madera') && has(it.wood) ? '<span>Madera: ' + esc(it.wood) + '</span>' : '') +
-              '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>' +
-              ((hasField('precio') && unitPrice(it) > 0) || qt ? (
+              pairs.map(function (p) { return '<span><strong>' + esc(p[0]) + ':</strong> ' + esc(p[1]) + '</span>'; }).join('') +
+              '</div>' + renderItemActions(it) + '</div>' +
+              (hasField('precio') && Number(it.priceNum) > 0 ? (
                 '<div class="cc-dossier-price">' +
-                (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
-                (qt ? '<div style="margin-top:4px;color:#E1DBC5;font-weight:800;">' + esc(qt) + '</div>' : '') +
+                  '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' +
                 '</div>'
               ) : '') +
               '</article>';
           }).join('');
         }
+
         if (tp === 'editorial') {
           return list.map(function (it, idx) {
-            var qt = fmtQty(it.qty);
+            var pairs = collectSpecPairs(it);
             var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>';
             var infB = '<div class="cc-editorial-info">' +
               '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
-              (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
+              (hasField('precio') && Number(it.priceNum) > 0 ? '<div class="cc-title-sz" style="font-weight:800;color:var(--cc-gold);margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
               '<div class="cc-editorial-specs">' +
-              (hasField('modelo') && has(it.model) ? '<div><strong>Modelo:</strong> ' + esc(it.model) + '</div>' : '') +
-              (hasField('medidas') && has(it.measures) ? '<div><strong>Medidas:</strong> ' + esc(it.measures) + '</div>' : '') +
-              (hasField('tela') && has(it.fabric) ? '<div><strong>Tela:</strong> ' + esc(it.fabric) + '</div>' : '') +
-              (hasField('colorTela') && has(it.fabricColor) ? '<div><strong>Color:</strong> ' + esc(it.fabricColor) + '</div>' : '') +
-              (hasField('madera') && has(it.wood) ? '<div><strong>Madera:</strong> ' + esc(it.wood) + '</div>' : '') +
-              (qt ? '<div><strong>Stock:</strong> ' + esc(qt) + '</div>' : '') +
-              '</div>' + renderExtra(it, list) + renderItemActions(it) + '</div>';
+              pairs.map(function (p) { return '<div><strong>' + esc(p[0]) + ':</strong> ' + esc(p[1]) + '</div>'; }).join('') +
+              '</div>' + renderItemActions(it) + '</div>';
             return '<article class="cc-editorial-row ' + (idx % 2 === 1 ? 'is-odd' : 'is-even') + '">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
           }).join('');
         }
-        if (tp === 'tabla') {
-          return '<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Foto</th>' +
-            '<th>Producto</th>' +
-            (hasField('medidas') ? '<th>Medidas</th>' : '') +
-            (hasField('tela') ? '<th>Tela / Color</th>' : '') +
-            (hasField('cantidad') && hasLinkOpt('showStock') ? '<th>Stock</th>' : '') +
-            (hasField('precio') ? '<th>Precio</th>' : '') +
-            '<th class="cc-no-print">Acciones</th></tr></thead><tbody>' +
-            list.map(function (it) {
-              return '<tr><td class="cc-td-img"><img src="' + esc(it.image) + '" alt="" class="cc-table-thumb" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></td>' +
-                '<td class="cc-td-name" style="font-weight:800;">' + esc(it.name) + renderExtra(it, list) + '</td>' +
-                (hasField('medidas') ? '<td data-label="Medidas">' + esc(has(it.measures) ? it.measures : '—') + '</td>' : '') +
-                (hasField('tela') ? '<td data-label="Tela / Color">' + esc([it.fabric, it.fabricColor].filter(has).join(' · ') || '—') + '</td>' : '') +
-                (hasField('cantidad') && hasLinkOpt('showStock') ? '<td data-label="Stock" style="font-weight:800;">' + esc(fmtQty(it.qty) || '—') + '</td>' : '') +
-                (hasField('precio') ? '<td data-label="Precio" style="font-weight:800;">' + esc(unitPrice(it) > 0 ? fmtPrice(it) : '—') + '</td>' : '') +
-                '<td class="cc-no-print cc-td-actions">' + renderItemActions(it) + '</td></tr>';
-            }).join('') + '</tbody></table></div>';
+
+        if (tp === 'vitrina') {
+          return '<div class="cc-vitrina-grid">' + list.map(function (it) {
+            var pairs = collectSpecPairs(it);
+            return '<article class="cc-vitrina-card">' +
+              '<div class="cc-vitrina-stage">' +
+                '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+              '</div>' +
+              '<div class="cc-vitrina-body">' +
+                '<div>' +
+                  '<h3 class="cc-title-sz" style="margin:0 0 4px;font-weight:800;">' + esc(it.name) + '</h3>' +
+                  (hasField('precio') && Number(it.priceNum) > 0 ? '<div class="cc-title-sz" style="font-weight:800;color:var(--cc-gold);">' + esc(fmtPrice(it)) + '</div>' : '') +
+                  renderSpecCellsHtml(pairs) +
+                '</div>' +
+                renderItemActions(it) +
+              '</div></article>';
+          }).join('') + '</div>';
         }
+
         return '<div class="cc-grid-recuadro">' + list.map(function (it) {
-          var qt = fmtQty(it.qty);
+          var pairs = collectSpecPairs(it);
           return '<article class="cc-item-card">' +
             '<div class="cc-item-stage">' +
               '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
-              (qt ? '<span style="position:absolute;top:7px;left:7px;padding:2px 7px;border-radius:999px;background:#252C32;color:#FFF;font-weight:800;">' + esc(qt) + '</span>' : '') +
             '</div>' +
             '<div class="cc-item-body">' +
               '<div>' +
                 '<h3 class="cc-title-sz" style="margin:3px 0 4px;font-weight:800;">' + esc(it.name) + '</h3>' +
-                (hasField('precio') && unitPrice(it) > 0 ? '<div class="cc-title-sz" style="font-weight:800;">' + esc(fmtPrice(it)) + '</div>' : '') +
-                '<div class="cc-spec-cells">' +
-                  (hasField('modelo') && has(it.model) ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Modelo</div><strong>' + esc(it.model) + '</strong></div>' : '') +
-                  (hasField('medidas') && has(it.measures) ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Medidas</div><strong>' + esc(it.measures) + '</strong></div>' : '') +
-                  (hasField('tela') && has(it.fabric) ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Tela</div><strong>' + esc(it.fabric) + '</strong></div>' : '') +
-                  (hasField('colorTela') && has(it.fabricColor) ? '<div class="cc-spec-cell"><div style="color:var(--cc-muted);">Color</div><strong>' + esc(it.fabricColor) + '</strong></div>' : '') +
-                '</div>' +
+                (hasField('precio') && Number(it.priceNum) > 0 ? '<div class="cc-title-sz" style="font-weight:800;color:var(--cc-gold);">' + esc(fmtPrice(it)) + '</div>' : '') +
+                renderSpecCellsHtml(pairs) +
               '</div>' +
-              renderExtra(it, list) + renderItemActions(it) +
+              renderItemActions(it) +
             '</div></article>';
         }).join('') + '</div>';
       }
@@ -618,25 +702,34 @@
           return;
         }
         var dnTxt = String(st.cfg.dn || '').trim();
-        document.title = dnTxt && !/^Cat[aá]logo de productos(\s+CREATA Muebles)?$/i.test(dnTxt) ? dnTxt : 'CREATA Muebles';
+        document.title = dnTxt || 'CREATA Muebles';
 
         var cartTotalQty = Object.keys(st.cart).reduce(function (a, k) { return a + (Number(st.cart[k]) || 0); }, 0);
         var simCount = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; }).length;
-        var reqCount = cartTotalQty + simCount;
+        var savedActiveCount = (st.clientSavedItems || []).filter(function (s) { return s.keep !== false && s.qty > 0; }).length;
+        var reqCount = cartTotalQty + simCount + savedActiveCount;
         var topBtn = document.getElementById('ccTopOrderBtn');
         if (topBtn) {
           topBtn.textContent = reqCount > 0 ? ('Solicitud (' + reqCount + ')') : 'Solicitud';
         }
 
-        // 3 hojas iniciales con logotipo CREATA para impresión PDF
+        // Botón separado para productos previamente seleccionados por el cliente (no se mezclan con las nuevas opciones)
+        var savedBtn = document.getElementById('ccTopSavedBtn');
+        if (savedBtn) {
+          if (st.clientSavedItems && st.clientSavedItems.length > 0) {
+            savedBtn.style.display = 'inline-flex';
+            savedBtn.textContent = '🛒 Mis seleccionados (' + savedActiveCount + ')';
+          } else {
+            savedBtn.style.display = 'none';
+          }
+        }
+
+        // Al imprimir, colocar únicamente el logotipo en la esquina derecha arriba y los productos
         var introWrap = document.getElementById('ccPrintIntroPages');
         if (introWrap) {
-          var enabled = st.cfg.bp !== 0;
-          introWrap.innerHTML = [1, 2, 3].map(function () {
-            return '<div class="cc-intro-sheet ' + (enabled ? 'is-enabled' : '') + '">' +
-              (window.CREATA_LOGO_B64 ? '<img src="' + esc(window.CREATA_LOGO_B64) + '" alt="" style="width:220px;height:auto;">' : '') +
-              '</div>';
-          }).join('');
+          introWrap.innerHTML = window.CREATA_LOGO_B64
+            ? '<img src="' + esc(window.CREATA_LOGO_B64) + '" alt="CREATA">'
+            : '<strong style="letter-spacing:0.18em;">CREATA</strong>';
         }
 
         main.innerHTML = renderItems(st.items);
@@ -649,61 +742,99 @@
 
       function renderModals() {
         var mw = document.getElementById('ccModalWrap');
-        if (st.zoom) {
-          var z = st.zoom;
-          var pct = Math.round(z.scale * 100);
-          mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
-            '<div class="cc-modal" style="max-width:860px;" onclick="event.stopPropagation()">' +
-              '<div class="cc-modal-head">' +
-                '<div><strong class="cc-title-sz">' + esc(z.it.name) + '</strong><div style="color:#E1DBC5;">' + esc(z.it.sku) + (hasField('precio') ? (' · ' + esc(fmtPrice(z.it))) : '') + '</div></div>' +
-                '<div style="display:flex;align-items:center;gap:5px;">' +
-                  '<button type="button" class="cc-btn" onclick="CCApp.zStep(-0.4)">−</button>' +
-                  '<span style="font-weight:800;min-width:42px;text-align:center;">' + pct + '%</span>' +
-                  '<button type="button" class="cc-btn" onclick="CCApp.zStep(0.4)">+</button>' +
-                  '<button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button>' +
-                '</div>' +
-              '</div>' +
-              '<div style="flex:1;overflow:auto;padding:12px;display:flex;align-items:center;justify-content:center;min-height:300px;background:#FFF;">' +
-                '<img src="' + esc(z.it.image) + '" alt="" style="max-width:' + pct + '%;max-height:' + (z.scale > 1 ? 'none' : '68vh') + ';object-fit:contain;">' +
-              '</div>' +
-              '<div style="padding:8px 12px;border-top:1px solid var(--cc-border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
-                '<span>' + esc(z.it.measures) + ' · ' + esc(z.it.fabric) + '</span>' +
-                '<div style="display:flex;gap:6px;">' +
-                  (hasLinkOpt('requestSimilar') ? '<button type="button" class="cc-btn" onclick="CCApp.openSim(\'' + esc(z.it.sku) + '\')">✨ Solicitar iguales</button>' : '') +
-                  (hasLinkOpt('allowBuy') ? '<button type="button" class="cc-btn cc-btn-dark" onclick="CCApp.buy(\'' + esc(z.it.sku) + '\')">🛒 Agregar</button>' : '') +
-                '</div>' +
-              '</div>' +
-            '</div></div>';
-          return;
-        }
         if (st.similarSku) {
-          var base = st.items.find(function (x) { return x.sku === st.similarSku; });
-          var rel = st.items.filter(function (x) { return base && x.sku !== base.sku && x.subCategory === base.subCategory; }).slice(0, 6);
-          var on = !!st.similar[st.similarSku];
+          var base = findKnownItem(st.similarSku);
+          var rel = getCuratedSimilarsForSku(st.similarSku);
           mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
-            '<div class="cc-modal" onclick="event.stopPropagation()">' +
-              '<div class="cc-modal-head"><strong class="cc-title-sz">✨ Productos iguales a ' + esc(base ? base.name : st.similarSku) + '</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
+            '<div class="cc-modal" style="max-width:680px;" onclick="event.stopPropagation()">' +
+              '<div class="cc-modal-head"><strong class="cc-title-sz">Productos similares · ' + esc(base ? base.name : st.similarSku) + '</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
               '<div style="padding:12px;overflow-y:auto;">' +
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#FAF8F4;border:1px solid var(--cc-border);border-radius:8px;margin-bottom:10px;">' +
-                  '<span>Solicita a tu asesor más opciones iguales en diseño, medida o acabado:</span>' +
-                  '<button type="button" class="cc-btn ' + (on ? 'cc-btn-ok' : 'cc-btn-gold') + '" onclick="CCApp.toggleSim(\'' + esc(st.similarSku) + '\')">' + (on ? '✓ Solicitud agregada' : '+ Solicitar opciones iguales') + '</button>' +
-                '</div>' +
-                (rel.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;">' + rel.map(function (r) {
-                  return '<div style="border:1px solid var(--cc-border);border-radius:8px;padding:7px;text-align:center;">' +
-                    '<img src="' + esc(r.image) + '" alt="" style="height:80px;max-width:100%;object-fit:contain;">' +
-                    '<div style="font-weight:800;margin-top:4px;">' + esc(r.name) + '</div>' +
-                    '<button type="button" class="cc-btn cc-btn-dark" style="width:100%;margin-top:5px;" onclick="CCApp.buy(\'' + esc(r.sku) + '\')">🛒 Agregar</button></div>';
-                }).join('') + '</div>' : '') +
+                (rel.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px;">' + rel.map(function (r) {
+                  var rSku = String(r.sku || '').toUpperCase();
+                  var rq = Math.max(0, Math.floor(Number(st.cart[rSku]) || 0));
+                  var rMax = Math.max(0, Math.floor(Number(r.qty) || 0));
+                  var rQt = fmtQty(r.qty);
+                  return '<div style="border:1px solid var(--cc-border);border-radius:10px;padding:8px;background:#FFF;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">' +
+                    '<div>' +
+                      '<div style="height:105px;display:flex;align-items:center;justify-content:center;background:#FAF8F4;border-radius:7px;padding:4px;">' +
+                        '<img src="' + esc(r.image) + '" alt="" style="max-height:100%;max-width:100%;object-fit:contain;" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                      '</div>' +
+                      '<div style="font-weight:800;margin-top:6px;">' + esc(r.name) + '</div>' +
+                      (hasField('precio') && Number(r.priceNum) > 0 ? '<div style="font-weight:800;color:var(--cc-gold);">' + esc(fmtPrice(r)) + '</div>' : '') +
+                      '<div style="color:var(--cc-muted);font-weight:700;margin-top:2px;">' + esc(fmtUniversalMeasures(r)) + (rQt ? (' · ' + esc(rQt)) : '') + '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;">' +
+                      (hasLinkOpt('allowQty') ? (
+                        '<div class="cc-stepper">' +
+                          '<button type="button" onclick="CCApp.dec(\'' + esc(rSku) + '\')"' + (rq <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
+                          '<span>' + rq + '</span>' +
+                          '<button type="button" onclick="CCApp.inc(\'' + esc(rSku) + '\')"' + (rq >= rMax || rMax <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
+                        '</div>'
+                      ) : '') +
+                      (hasLinkOpt('allowBuy') ? (
+                        '<button type="button" class="cc-btn ' + (rq > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" style="flex:1;" onclick="CCApp.buy(\'' + esc(rSku) + '\')"' + ((rMax <= 0 && rq <= 0) || st.sent ? ' disabled' : '') + '>' +
+                          (rq > 0 ? ('✓ Agregado (' + rq + ')') : (rMax <= 0 ? 'Agotado' : 'Agregar')) +
+                        '</button>'
+                      ) : '') +
+                    '</div>' +
+                  '</div>';
+                }).join('') + '</div>' : '<div style="color:var(--cc-muted);text-align:center;padding:16px;">Sin productos similares asignados.</div>') +
               '</div></div></div>';
           return;
         }
+
+        if (st.savedModalOpen) {
+          var savedRows = (st.clientSavedItems || []).map(function (sv, idx) {
+            var on = sv.keep !== false && sv.qty > 0;
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid ' + (on ? '#B5E4CC' : '#EFECE6') + ';border-radius:10px;background:' + (on ? '#FAFDFB' : '#FAF8F4') + ';margin-bottom:7px;">' +
+              '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                '<img src="' + esc(sv.image || PLACEHOLDER) + '" alt="" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#FFF;border:1px solid #EFECE6;" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                '<div style="min-width:0;">' +
+                  '<strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(sv.name || sv.sku) + '</strong>' +
+                  '<span style="color:var(--cc-muted);font-weight:700;">' + esc(sv.sku) + ' · Cantidad: ' + sv.qty + '</span>' +
+                '</div>' +
+              '</div>' +
+              (st.sent ? '' : (
+                '<button type="button" class="cc-btn ' + (on ? 'cc-btn-ok' : '') + '" onclick="CCApp.toggleSaved(' + idx + ')">' +
+                  (on ? '✓ Conservado' : 'Incluir') +
+                '</button>'
+              )) +
+            '</div>';
+          }).join('');
+          mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
+            '<div class="cc-modal" style="max-width:520px;" onclick="event.stopPropagation()">' +
+              '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Productos ya seleccionados anteriormente</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
+              '<div style="padding:12px;overflow-y:auto;">' +
+                (savedRows || '<div style="color:var(--cc-muted);text-align:center;padding:12px;">Sin productos previos.</div>') +
+                '<div style="display:flex;justify-content:flex-end;margin-top:8px;">' +
+                  '<button type="button" class="cc-btn cc-btn-dark" onclick="CCApp.closeModals()">Listo</button>' +
+                '</div>' +
+              '</div></div></div>';
+          return;
+        }
+
         if (st.orderOpen) {
           var skus = Object.keys(st.cart).filter(function (k) { return Number(st.cart[k]) > 0; });
           var sims = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; });
+          var keptSaved = (st.clientSavedItems || []).filter(function (s) { return s.keep !== false && s.qty > 0; });
           var tot = 0;
+
+          var savedSummaryHtml = keptSaved.length ? (
+            '<div style="margin-top:8px;padding:8px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">' +
+                '<strong style="color:#146342;">🛒 Seleccionados anteriormente (' + keptSaved.length + ')</strong>' +
+                '<button type="button" class="cc-btn" style="min-height:24px;padding:2px 8px;" onclick="CCApp.openSaved()">Ver</button>' +
+              '</div>' +
+              keptSaved.map(function (sv) {
+                tot += unitPrice(sv) * sv.qty;
+                return '<div style="display:flex;justify-content:space-between;color:#146342;font-weight:700;"><span>• ' + sv.qty + '× ' + esc(sv.name || sv.sku) + '</span>' + (hasField('precio') && sv.priceNum > 0 ? '<span>' + esc(fmtMxn(unitPrice(sv) * sv.qty)) + '</span>' : '') + '</div>';
+              }).join('') +
+            '</div>'
+          ) : '';
+
           var rows = skus.map(function (sku) {
-            var it = st.items.find(function (x) { return x.sku === sku; });
-            var q = Number(st.cart[sku]) || 1;
+            var it = findKnownItem(sku);
+            var q = Math.max(1, Math.floor(Number(st.cart[sku]) || 1));
             var sub = (it ? unitPrice(it) : 0) * q;
             tot += sub;
             return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #EFECE6;">' +
@@ -711,6 +842,7 @@
               '<div style="display:flex;align-items:center;gap:6px;">' + (hasField('precio') ? '<strong>' + esc(fmtMxn(sub)) + '</strong>' : '') +
               (st.sent ? '' : '<button type="button" class="cc-btn" onclick="CCApp.rm(\'' + esc(sku) + '\')">✕</button>') + '</div></div>';
           }).join('');
+
           mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +
             '<div class="cc-modal" style="max-width:540px;" onclick="event.stopPropagation()">' +
               '<div class="cc-modal-head"><strong class="cc-title-sz">🛒 Enviar solicitud</strong><button type="button" class="cc-close" onclick="CCApp.closeModals()">✕</button></div>' +
@@ -718,13 +850,14 @@
                 '<label style="display:block;font-weight:800;margin-bottom:4px;">Tu nombre</label>' +
                 '<input type="text" class="cc-input" placeholder="Escribe tu nombre" value="' + esc(st.clientName || st.cfg.ct || '') + '" oninput="CCApp.setClient(this.value)"' + (st.sent ? ' disabled' : '') + '>' +
                 '<label style="display:block;font-weight:800;margin:8px 0 4px;">Comentario o duda (opcional)</label>' +
-                '<textarea class="cc-input" rows="2" placeholder="Ej. Me interesan en color beige o medidas similares" oninput="CCApp.setMessage(this.value)"' + (st.sent ? ' disabled' : '') + '>' + esc(st.clientMessage || '') + '</textarea>' +
-                '<div style="margin-top:8px;">' + (rows || '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Solicitar.</div>') + '</div>' +
-                (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>✨ Solicito productos iguales a:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
-                (hasField('precio') ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
+                '<textarea class="cc-input" rows="2" placeholder="Escribe tu duda o comentario" oninput="CCApp.setMessage(this.value)"' + (st.sent ? ' disabled' : '') + '>' + esc(st.clientMessage || '') + '</textarea>' +
+                savedSummaryHtml +
+                '<div style="margin-top:8px;">' + (rows || (!keptSaved.length ? '<div style="color:var(--cc-muted);padding:8px 0;">Selecciona productos con el botón Agregar o Solicitar similares.</div>' : '')) + '</div>' +
+                (sims.length ? '<div style="margin-top:8px;padding:7px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);"><strong>💬 Similares solicitados:</strong> ' + esc(sims.join(', ')) + '</div>' : '') +
+                (hasField('precio') && tot > 0 ? '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:2px solid var(--cc-dark);font-weight:800;"><span>Total estimado:</span><span>' + esc(fmtMxn(tot)) + '</span></div>' : '') +
                 '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">' +
                   (st.sent
-                    ? '<div style="flex:1;color:var(--cc-muted);font-weight:700;">Tu solicitud ya fue enviada. Ya no se puede reenviar, pero puedes visualizarla.</div>'
+                    ? '<div style="flex:1;color:var(--cc-muted);font-weight:700;">Tu solicitud ya fue enviada.</div>'
                     : '<button type="button" class="cc-btn cc-btn-gold" onclick="CCApp.sendOrder()">Enviar solicitud</button>') +
                 '</div>' +
               '</div></div></div>';
@@ -734,17 +867,35 @@
       }
 
       function buildOrderText() {
-        var lines = ['Hola, envío mi solicitud del catálogo *' + (st.cfg.dn || 'catálogo') + '*:'];
+        var lines = ['Hola, envío mi solicitud del catálogo *' + (st.cfg.dn || 'CREATA Muebles') + '*:'];
         if (st.clientName || st.cfg.ct) lines.push('Cliente: ' + (st.clientName || st.cfg.ct));
         if (st.clientMessage && String(st.clientMessage).trim()) lines.push('Mensaje: ' + String(st.clientMessage).trim());
-        Object.keys(st.cart).forEach(function (sku) {
-          var q = Number(st.cart[sku]) || 0;
-          if (q <= 0) return;
-          var it = st.items.find(function (x) { return x.sku === sku; });
-          lines.push('• ' + q + 'x ' + (it ? it.name : sku) + ' (SKU: ' + sku + ')' + (hasField('precio') && it ? (' — ' + fmtPrice(it)) : ''));
+
+        var mergedQty = {};
+        var mergedNames = {};
+        (st.clientSavedItems || []).forEach(function (sv) {
+          if (sv.keep === false || !(sv.qty > 0)) return;
+          var sk = String(sv.sku || '').toUpperCase();
+          mergedQty[sk] = (mergedQty[sk] || 0) + sv.qty;
+          mergedNames[sk] = sv.name || sk;
         });
+        Object.keys(st.cart).forEach(function (skuRaw) {
+          var sk = String(skuRaw || '').toUpperCase();
+          var q = Math.max(0, Math.floor(Number(st.cart[skuRaw]) || 0));
+          if (q <= 0) return;
+          var it = findKnownItem(sk);
+          mergedQty[sk] = (mergedQty[sk] || 0) + q;
+          if (it && it.name) mergedNames[sk] = it.name;
+        });
+
+        Object.keys(mergedQty).forEach(function (sk) {
+          var q = mergedQty[sk];
+          var it = findKnownItem(sk);
+          lines.push('• ' + q + 'x ' + (mergedNames[sk] || (it && it.name) || sk) + ' (SKU: ' + sk + ')' + (hasField('precio') && it && Number(it.priceNum) > 0 ? (' — ' + fmtPrice(it)) : ''));
+        });
+
         var sims = Object.keys(st.similar).filter(function (k) { return !!st.similar[k]; });
-        if (sims.length) lines.push('✨ Solicito opciones iguales/similares a SKU: ' + sims.join(', '));
+        if (sims.length) lines.push('💬 Solicito opciones iguales/similares a SKU: ' + sims.join(', '));
         return lines.join('\n');
       }
 
@@ -755,7 +906,7 @@
           fetch(WEBAPP_URL, {
             method: 'POST', mode: 'no-cors', keepalive: true,
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'inv_catalog_action', subAction: 'reply', catalogId: cid, clientName: st.clientName || '', detail: String(detail || '').slice(0, 1500) })
+            body: JSON.stringify({ action: 'inv_catalog_action', subAction: 'reply', catalogId: cid, clientName: st.clientName || st.cfg.ct || '', detail: String(detail || '').slice(0, 1500) })
           });
         } catch (e) {}
       }
@@ -791,6 +942,12 @@
               escapeAllowed: true
             },
             {
+              id: 'saved_modal',
+              isActive: function () { return Boolean(st.savedModalOpen); },
+              undo: function () { st.savedModalOpen = false; renderModals(); },
+              escapeAllowed: true
+            },
+            {
               id: 'order_modal',
               isActive: function () { return Boolean(st.orderOpen); },
               undo: function () { st.orderOpen = false; renderModals(); },
@@ -810,33 +967,97 @@
 
       window.CCApp = {
         zoom: function (sku) {
-          var it = st.items.find(function (x) { return x.sku === sku; });
+          var it = findKnownItem(sku);
           if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); syncCatalogBackDepth('zoom'); }
         },
         zStep: function (d) {
           if (st.zoom) { st.zoom.scale = Math.max(1, Math.min(2.6, Number((st.zoom.scale + d).toFixed(2)))); renderModals(); }
         },
-        openSim: function (sku) { st.zoom = null; st.similarSku = sku; renderModals(); syncCatalogBackDepth('similar'); },
-        toggleSim: function (sku) {
-          if (st.similar[sku]) delete st.similar[sku]; else st.similar[sku] = true;
-          toast('✨ Actualizado en tu solicitud');
-          render();
+        openSim: function (sku) {
+          st.zoom = null;
+          st.similarSku = String(sku || '').toUpperCase();
+          renderModals();
+          syncCatalogBackDepth('similar');
         },
-        inc: function (sku) { st.cart[sku] = (Number(st.cart[sku]) || 1) + 1; render(); },
-        dec: function (sku) {
-          var c = Number(st.cart[sku]) || 1;
-          if (c <= 1) delete st.cart[sku]; else st.cart[sku] = c - 1;
-          render();
+        openSaved: function () {
+          st.orderOpen = false;
+          st.savedModalOpen = true;
+          renderModals();
+          syncCatalogBackDepth('saved');
         },
-        buy: function (sku) {
+        toggleSaved: function (idx) {
+          if (st.sent) return;
+          var sv = st.clientSavedItems && st.clientSavedItems[idx];
+          if (sv) {
+            sv.keep = sv.keep === false ? true : false;
+            render();
+          }
+        },
+        toggleSim: function (skuRaw) {
           if (st.sent) { toast('Tu solicitud ya fue enviada'); return; }
-          st.cart[sku] = (Number(st.cart[sku]) || 0) + 1;
-          toast('🛒 Agregado a tu solicitud');
+          var sku = String(skuRaw || '').toUpperCase();
+          if (st.similar[sku]) {
+            delete st.similar[sku];
+            toast('Solicitud de similares quitada');
+          } else {
+            st.similar[sku] = true;
+            toast('💬 Solicitud de similares agregada');
+          }
           render();
         },
-        rm: function (sku) { if (st.sent) return; delete st.cart[sku]; render(); },
-        openOrder: function () { st.orderOpen = true; renderModals(); syncCatalogBackDepth('order'); },
-        closeModals: function () { st.zoom = null; st.similarSku = ''; st.orderOpen = false; renderModals(); },
+        inc: function (skuRaw) {
+          if (st.sent) { toast('Tu solicitud ya fue enviada'); return; }
+          var sku = String(skuRaw || '').toUpperCase();
+          var maxStock = getMaxStockForSku(sku);
+          var cur = Math.max(0, Math.floor(Number(st.cart[sku]) || 0));
+          if (maxStock <= 0) {
+            toast('Sin existencia disponible');
+            return;
+          }
+          if (cur >= maxStock) {
+            st.cart[sku] = maxStock;
+            toast('Máximo disponible en inventario: ' + maxStock);
+            render();
+            return;
+          }
+          st.cart[sku] = cur + 1;
+          render();
+        },
+        dec: function (skuRaw) {
+          if (st.sent) return;
+          var sku = String(skuRaw || '').toUpperCase();
+          var cur = Math.max(0, Math.floor(Number(st.cart[sku]) || 0));
+          if (cur <= 1) delete st.cart[sku];
+          else st.cart[sku] = cur - 1;
+          render();
+        },
+        buy: function (skuRaw) {
+          if (st.sent) { toast('Tu solicitud ya fue enviada'); return; }
+          var sku = String(skuRaw || '').toUpperCase();
+          var maxStock = getMaxStockForSku(sku);
+          var cur = Math.max(0, Math.floor(Number(st.cart[sku]) || 0));
+          if (maxStock <= 0) {
+            toast('Sin existencia disponible');
+            return;
+          }
+          if (cur >= maxStock) {
+            st.cart[sku] = maxStock;
+            toast('Máximo disponible en inventario: ' + maxStock);
+            render();
+            return;
+          }
+          st.cart[sku] = cur + 1;
+          toast('🛒 Agregado (' + st.cart[sku] + ')');
+          render();
+        },
+        rm: function (skuRaw) {
+          if (st.sent) return;
+          var sku = String(skuRaw || '').toUpperCase();
+          delete st.cart[sku];
+          render();
+        },
+        openOrder: function () { st.savedModalOpen = false; st.orderOpen = true; renderModals(); syncCatalogBackDepth('order'); },
+        closeModals: function () { st.zoom = null; st.similarSku = ''; st.savedModalOpen = false; st.orderOpen = false; renderModals(); },
         setClient: function (v) { st.clientName = v; },
         setMessage: function (v) { st.clientMessage = v; },
         copyOrder: function () {
@@ -849,7 +1070,12 @@
           if (st.sent) return;
           var hasSims = Object.keys(st.similar).some(function (k) { return !!st.similar[k]; });
           var hasCart = Object.keys(st.cart).some(function (k) { return Number(st.cart[k]) > 0; });
-          if (!hasSims && !hasCart) { toast('Selecciona productos primero'); return; }
+          var hasKeptSaved = (st.clientSavedItems || []).some(function (s) { return s.keep !== false && s.qty > 0; });
+          var hasMsg = Boolean(st.clientMessage && String(st.clientMessage).trim());
+          if (!hasSims && !hasCart && !hasKeptSaved && !hasMsg) {
+            toast('Selecciona productos o solicita similares primero');
+            return;
+          }
           var txt = buildOrderText();
           reportReply(txt);
           st.sent = { text: txt, at: new Date().toISOString(), cart: st.cart, similar: st.similar, clientName: st.clientName || '', clientMessage: st.clientMessage || '' };
@@ -878,12 +1104,64 @@
           }
         }
         if (!p) { render(); return; }
-        p.fieldsSet = new Set(Array.isArray(p.f) ? p.f : ['precio', 'sku', 'subcategoria', 'modelo', 'medidas', 'tela', 'colorTela', 'cantidad']);
-        p.loSet = new Set(Array.isArray(p.lo) ? p.lo : ['zoomPhotos', 'requestSimilar', 'showStock', 'allowQty', 'allowBuy', 'clientFilters']);
+        p.fieldsSet = new Set(Array.isArray(p.f) ? p.f : ['precio', 'medidas', 'acabados', 'cantidad']);
+        p.loSet = new Set(Array.isArray(p.lo) ? p.lo : ['requestSimilar', 'showStock', 'allowQty', 'allowBuy']);
         st.cfg = p;
+
+        // Mapa de 1..4 productos similares curados por el asesor ("Ver prd. similares")
+        st.curatedSimByBase = {};
+        st.allSimBySku = {};
+        if (p.smMap && typeof p.smMap === 'object') {
+          Object.keys(p.smMap).forEach(function (baseKey) {
+            var arr = p.smMap[baseKey];
+            if (!Array.isArray(arr)) return;
+            var bSk = String(baseKey || '').toUpperCase();
+            st.curatedSimByBase[bSk] = arr.map(function (r) {
+              if (!Array.isArray(r) || !r[0]) return null;
+              var sSku = String(r[0]).toUpperCase();
+              var obj = {
+                sku: sSku,
+                name: String(r[1] || sSku),
+                subCategory: String(r[2] || 'MUEBLES'),
+                mainCategory: String(r[2] || 'MUEBLES'),
+                measures: String(r[3] || 'Medida estándar'),
+                acabados: String(r[4] || 'Acabado de línea'),
+                priceNum: Number(r[5]) || 0,
+                qty: Math.max(0, Math.floor(Number(r[6]) || 0)),
+                image: resolveImg(r[7])
+              };
+              st.allSimBySku[sSku] = obj;
+              return obj;
+            }).filter(Boolean);
+          });
+        }
+
+        // Productos previamente seleccionados por el cliente en ronda anterior (en botón separado)
+        st.clientSavedItems = [];
+        if (Array.isArray(p.cs)) {
+          p.cs.forEach(function (row) {
+            if (!Array.isArray(row) || !row[0]) return;
+            st.clientSavedItems.push({
+              sku: String(row[0]).toUpperCase(),
+              name: String(row[1] || row[0]),
+              qty: Math.max(1, Math.floor(Number(row[2]) || 1)),
+              priceNum: Number(row[3]) || 0,
+              image: resolveImg(row[4]),
+              maxQty: Math.max(1, Math.floor(Number(row[5]) || 1)),
+              keep: true
+            });
+          });
+        }
+
         try {
           var sv = JSON.parse(localStorage.getItem('cc_sent_' + String(p.cid || 'x')) || 'null');
-          if (sv && sv.text) { st.sent = sv; st.cart = sv.cart || {}; st.similar = sv.similar || {}; st.clientName = sv.clientName || ''; st.clientMessage = sv.clientMessage || ''; }
+          if (sv && sv.text) {
+            st.sent = sv;
+            st.cart = sv.cart || {};
+            st.similar = sv.similar || {};
+            st.clientName = sv.clientName || '';
+            st.clientMessage = sv.clientMessage || '';
+          }
         } catch (e) {}
 
         var inlineBySku = new Map();
@@ -897,13 +1175,13 @@
               mainCategory: arr[2] || 'MUEBLES',
               subCategory: arr[3] || 'MUEBLES',
               model: arr[4] || '—',
-              measures: arr[5] || 'Por confirmar',
-              fabric: arr[6] || 'ESTÁNDAR',
-              fabricColor: arr[7] || 'NATURAL',
-              wood: arr[8] || 'ESTÁNDAR',
+              measures: arr[5] || 'Medida estándar',
+              fabric: arr[6] || '',
+              fabricColor: arr[7] || '',
+              wood: arr[8] || '',
               woodColor: arr[9] || '',
               priceNum: Number(arr[10]) || 0,
-              qty: Number(arr[11]) || 0,
+              qty: Math.max(0, Math.floor(Number(arr[11]) || 0)),
               bodegaQty: Number(arr[12]) || 0,
               pisoQty: Number(arr[13]) || 0,
               lpptQty: Number(arr[14]) || 0,
@@ -913,6 +1191,7 @@
               note: arr[18] ? String(arr[18]) : '',
               rawType: arr[19] ? String(arr[19]) : '',
               variantLabel: arr[20] ? String(arr[20]) : '',
+              acabados: arr[21] ? String(arr[21]) : '',
               materials: arr[21] ? String(arr[21]) : '',
               branchStock: arr[22] ? String(arr[22]) : ''
             });
