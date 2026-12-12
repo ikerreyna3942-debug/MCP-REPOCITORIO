@@ -4333,8 +4333,8 @@
     body { margin: 0; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     h1, h2, h3, h4, .ccat-title-sz { font-size: 12px; }
     .pdf-cat-head {
-      display: flex; align-items: center; justify-content: flex-end;
-      margin-bottom: 10px;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 14px;
     }
     .ccat-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .ccat-item-card { border: 1px solid #E6E1D8; border-radius: 8px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
@@ -4361,7 +4361,7 @@
 <body>
   <section class="pdf-catalog-start">
     <header class="pdf-cat-head">
-      ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:46px;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
+      ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:84px;max-width:70%;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
     </header>
     ${catalogBodyHtml}
   </section>
@@ -4606,14 +4606,15 @@
     function drawTopRightLogoOnly() {
       const y = margin;
       if (logoImg) {
-        drawPdfImageContain(pdf, logoImg, pageW - margin - 36, y, 36, 12);
+        drawPdfImageContain(pdf, logoImg, (pageW - 70) / 2, y, 70, 24);
       } else {
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(11);
         pdf.setTextColor(37, 44, 50);
-        pdf.text('CREATA', pageW - margin, y + 7, { align: 'right' });
+        pdf.setFontSize(20);
+        pdf.text('CREATA', pageW / 2, y + 14, { align: 'center' });
       }
-      return y + 15.5;
+      return y + 28;
     }
 
     let cursorY = drawTopRightLogoOnly();
@@ -4638,10 +4639,10 @@
           const cy = cursorY;
           const pairs = collectItemSpecPairs(it).slice(0, 5);
 
-          pdf.setFillColor(255, 255, 255);
+          pdf.setFillColor(250, 247, 243);
           pdf.setDrawColor(230, 225, 216);
           pdf.setLineWidth(0.3);
-          pdf.roundedRect(cx, cy, cardW, cardH, 2.2, 2.2, 'FD');
+          pdf.roundedRect(cx, cy, cardW, cardH, 3, 3, 'FD');
 
           // Foto
           drawPdfImageContain(pdf, imgMap[it.id], cx + 2.5, cy + 2.5, cardW - 5, stageH - 5);
@@ -4691,10 +4692,10 @@
         const ry = cursorY;
         const pairs = collectItemSpecPairs(it);
 
-        pdf.setFillColor(255, 255, 255);
+        pdf.setFillColor(250, 247, 243);
         pdf.setDrawColor(230, 225, 216);
         pdf.setLineWidth(0.3);
-        pdf.roundedRect(margin, ry, contentW, rowH, 2.2, 2.2, 'FD');
+        pdf.roundedRect(margin, ry, contentW, rowH, 3, 3, 'FD');
 
         // Foto izquierda
         pdf.setFillColor(250, 248, 244);
@@ -4812,10 +4813,10 @@
           const cy = cursorY;
           const pairs = collectItemSpecPairs(it).slice(0, 6);
 
-          pdf.setFillColor(255, 255, 255);
+          pdf.setFillColor(250, 247, 243);
           pdf.setDrawColor(230, 225, 216);
           pdf.setLineWidth(0.35);
-          pdf.roundedRect(cx, cy, cardW, cardH, 2.8, 2.8, 'FD');
+          pdf.roundedRect(cx, cy, cardW, cardH, 3.5, 3.5, 'FD');
 
           // Escenario amplio de foto arriba
           drawPdfImageContain(pdf, imgMap[it.id], cx + 4, cy + 4, cardW - 8, stageH - 8);

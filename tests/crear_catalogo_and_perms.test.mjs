@@ -422,7 +422,7 @@ test('CreataCrearCatalogoModule V3: 0 selected by default, Section 2 removed, 6 
   const pdfDoc = mod.buildPrintablePdfHtml();
   assert.equal((pdfDoc.match(/class="pdf-intro-sheet"/g) || []).length, 0, 'PDF must NOT include 3 intro cover sheets');
   assert.match(pdfDoc, /class="pdf-cat-head"/, 'PDF must render minimalist top-right logo header');
-  assert.match(pdfDoc, /\.pdf-cat-head\s*\{[^}]*justify-content:\s*flex-end/, 'PDF logo header must align to top-right corner');
+  assert.match(pdfDoc, /\.pdf-cat-head\s*\{[^}]*justify-content:\s*center/, 'PDF logo header must align to top center');
   assert.ok(pdfDoc.includes(fakeLogoB64), 'PDF must embed official CREATA logo');
   assert.ok(!/<button|Solicitar similares|Ver prd\. similares|Similares \(|Catálogo Interactivo/.test(pdfDoc), 'PDF must be strictly non-interactive and contain only top-right logo + products');
 
@@ -642,7 +642,7 @@ test('Catálogo cliente: encabezado limpio solo logo + "Solicitud", sin leyenda 
   assert.match(cli, /id="ccTopOrderBtn"[^>]*>\s*Solicitud\s*<\/button>/, 'Header button must be renamed to Solicitud');
   assert.doesNotMatch(cli, /Ir a inicio|ccHeaderTitle|ccHeaderSub|Catálogo Interactivo/, 'Header must not include legends or Ir a inicio button');
   assert.doesNotMatch(cli, /id="ccSearchInp"|CCApp\.setCat\(|Preparado para:/, 'Client catalog must not show top Catálogo de productos banner or client filters');
-  assert.match(cli, /\.cc-header-logo \{\s*height: 56px;/);
+  assert.match(cli, /\.cc-header-logo \{\s*height: 84px;/);
   assert.match(cli, /\.cc-editorial-row\.is-even \{ grid-template-columns: 39% 61%; \}/, 'Editorial template must keep alternating 2-col layout on mobile like PC');
   assert.match(cli, /\.cc-editorial-row\.is-odd \{ grid-template-columns: 61% 39%; \}/, 'Editorial odd rows must keep alternating layout on mobile like PC');
   assert.match(cli, /\.cc-dossier-row \{ grid-template-columns: 78px minmax\(0, 1fr\) 78px;/, 'Lista/Dossier template must keep 3-col horizontal layout on mobile');

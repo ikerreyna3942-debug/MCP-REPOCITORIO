@@ -72,10 +72,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
     }
+    .cc-header > div { width: 100%; justify-content: flex-end; }
     .cc-header-logo {
-      height: 56px;
+      height: 84px;
+      margin: 0 auto;
       width: auto;
       object-fit: contain;
       filter: brightness(0) invert(1);
@@ -140,7 +142,7 @@
 
     /* Plantilla 1: Recuadro */
     .cc-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-    .cc-item-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .cc-item-card { background: #FAF7F3; border: 1px solid var(--cc-border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
     .cc-item-stage { height: 190px; padding: 10px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
     .cc-item-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .cc-item-body { padding: 9px 10px; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
@@ -148,7 +150,7 @@
     .cc-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 6px; padding: 4px 6px; min-width: 0; overflow-wrap: anywhere; }
 
     /* Plantilla 2: Lista Ejecutiva (Dossier) */
-    .cc-dossier-row { background: #FFF; border: 1px solid var(--cc-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 170px minmax(0, 1fr) 165px; gap: 12px; align-items: center; }
+    .cc-dossier-row { background: #FAF7F3; border: 1px solid var(--cc-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 170px minmax(0, 1fr) 165px; gap: 12px; align-items: center; }
     .cc-dossier-img { height: 132px; background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 8px; padding: 6px; display: flex; align-items: center; justify-content: center; }
     .cc-dossier-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .cc-dossier-info { min-width: 0; overflow-wrap: anywhere; }
@@ -163,7 +165,7 @@
 
     /* Plantilla 4: Galería Vitrina (2 columnas amplias con foto protagonista) */
     .cc-vitrina-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .cc-vitrina-card { background: #FFF; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .cc-vitrina-card { background: #FAF7F3; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
     .cc-vitrina-stage { height: 235px; padding: 12px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
     .cc-vitrina-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .cc-vitrina-body { padding: 10px 12px; background: #FAF8F4; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
@@ -180,7 +182,7 @@
     }
     @media (max-width: 760px) {
       .cc-header { padding: calc(7px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 7px calc(10px + env(safe-area-inset-left, 0px)); gap: 8px; }
-      .cc-header-logo { height: 34px; }
+      .cc-header-logo { height: 58px; }
       .cc-wrap { padding: 8px calc(8px + env(safe-area-inset-right, 0px)) 16px calc(8px + env(safe-area-inset-left, 0px)); }
       .cc-card { padding: 9px; }
 
@@ -264,8 +266,8 @@
     @media print {
       .cc-no-print, .cc-actions, .cc-bottom-bar, .cc-header, .cc-stepper, .cc-btn, button { display: none !important; }
       body { background: #FFF; padding: 0; }
-      .cc-print-top-logo { display: flex; justify-content: flex-end; align-items: center; padding: 0 0 10px; }
-      .cc-print-top-logo img { height: 42px; width: auto; object-fit: contain; }
+      .cc-print-top-logo { display: flex; justify-content: center; align-items: center; padding: 0 0 14px; }
+      .cc-print-top-logo img { height: 84px; width: auto; object-fit: contain; }
       .cc-item-card, .cc-dossier-row, .cc-editorial-row, .cc-vitrina-card { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
