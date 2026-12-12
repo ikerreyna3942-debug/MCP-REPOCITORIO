@@ -2,11 +2,11 @@
 /**
  * Deterministic zero-dependency bundle assembler & drift/syntax verifier.
  *
- * Source-of-truth modules live under `src/{fotos,apps-script,inventario}/`.
+ * Source-of-truth modules live under `src/{fotos,apps-script,inventario,seguimiento,historial,crear-catalogo}/`.
  * Root deployable files (`fotos-productos-app.js`, `AppsScript_Creata_Drive_Sheets.gs`,
- * `inventario-app.js`) are assembled deterministically from `src/` so GitHub Pages,
- * Service Workers, Apps Script manual copy-paste deployment, and all existing tests
- * keep working with 100% behavior & byte identity.
+ * `inventario-app.js`, `seguimiento-app.js`, `historial-app.js`, `crear-catalogo-app.js`)
+ * are assembled deterministically from `src/` so GitHub Pages, Service Workers, Apps Script
+ * manual/modular deployment, and all existing tests keep working with 100% behavior & byte identity.
  *
  * Usage:
  *   node scripts/build-bundles.mjs                     # Build all root bundles from src/
@@ -93,6 +93,63 @@ export const BUNDLES = [
       '10-split-dock-and-back-nav.js',
       '11-settings-visual-picker-demand-and-suggestions.js',
       '12-price-calculator-and-audit-exports.js',
+    ],
+  },
+  {
+    id: 'seguimiento',
+    outputFile: 'seguimiento-app.js',
+    srcDir: 'src/seguimiento',
+    moduleExtension: '.js',
+    syntaxMode: 'iife-body',
+    header:
+      "/*\n * CREATA Muebles — Módulo In-App de Seguimiento de Cotizaciones (seguimiento-app.js)\n * Expone exclusivamente window.CreataSeguimientoModule = { mount, unmount, saveCheckpoint, refresh, isMounted }.\n */\n(function (global) {\n  'use strict';\n\n",
+    separator: '\n',
+    footer: '})(window);\n',
+    modules: [
+      '01-config-state-utils-and-auth.js',
+      '02-inventory-stock-and-urgency.js',
+      '03-live-sync-erp-and-csv.js',
+      '04-shell-markup-filters-and-render.js',
+      '05-modals-whatsapp-closures-and-outbox.js',
+      '06-checkpoint-events-and-module-api.js',
+    ],
+  },
+  {
+    id: 'historial',
+    outputFile: 'historial-app.js',
+    srcDir: 'src/historial',
+    moduleExtension: '.js',
+    syntaxMode: 'iife-body',
+    header:
+      "/*\n * CREATA Muebles — Módulo In-App Unificado de Historial (historial-app.js)\n * Expone exclusivamente window.CreataHistorialModule = { mount, unmount, saveCheckpoint, refresh, isMounted }.\n */\n(function (global) {\n  'use strict';\n\n",
+    separator: '\n',
+    footer: '})(window);\n',
+    modules: [
+      '01-config-utils-auth-and-sheets.js',
+      '02-parsers-and-live-sync.js',
+      '03-shell-markup-filters-and-renderers.js',
+      '04-quote-pdf-and-photo-modals.js',
+      '05-kevin-archive-and-sales-analysis.js',
+      '06-tabs-csv-checkpoint-events-and-api.js',
+    ],
+  },
+  {
+    id: 'crear-catalogo',
+    outputFile: 'crear-catalogo-app.js',
+    srcDir: 'src/crear-catalogo',
+    moduleExtension: '.js',
+    syntaxMode: 'iife-body',
+    header:
+      "/* ==========================================================================\n   CREATA MUEBLES — Módulo In-App: Crear Catálogo Personalizado (V2)\n   - Sin logotipo duplicado en barra superior (usa encabezado principal)\n   - Filtros básicos divididos en 4 búsquedas (Libre, Telas, Maderas/Tonos, Stock)\n   - 1. Búsqueda por categoría (5 columnas completas + subcategorías dinámicas)\n   - 2. Descripción (atributos filtrables reales: formas, sets, orientación, materiales, tonos)\n   - 3. Configuración del catálogo (Nombre doc, Link interactivo vs PDF con 3 hojas\n        iniciales con logotipo CREATA + inicio en Hoja 4, personalización máxima y\n        4 plantillas con foto de referencia visual)\n   - 4. Seleccionar todas / Deseleccionar todas las fotos\n   - Generar Catálogo abajo con tipografía uniforme (Raleway 11px/12px)\n     compatible con teléfono, computadora, web, URL, PWA y programa de escritorio.\n   ========================================================================== */\n(function () {\n  'use strict';\n\n",
+    separator: '\n',
+    footer: '})();\n',
+    modules: [
+      '01-config-state-utils-and-filters.js',
+      '02-payload-history-clients-and-replies.js',
+      '03-styles-and-ui-renderers.js',
+      '04-pdf-generator-and-sharing.js',
+      '05-events-and-builder-actions.js',
+      '06-module-lifecycle-and-api.js',
     ],
   },
 ];

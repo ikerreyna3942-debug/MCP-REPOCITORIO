@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -56,15 +57,18 @@ function withIsolatedWorkspace(fn) {
   }
 }
 
-test('Modular manifest declares 31 cohesive modules (7 fotos, 11 apps-script, 13 inventario) with zero duplicates or orphans', () => {
+test('Modular manifest declares 49 cohesive modules (7 fotos, 11 apps-script, 13 inventario, 6 seguimiento, 6 historial, 6 crear-catalogo) with zero duplicates or orphans', () => {
   const byId = new Map(BUNDLES.map((b) => [b.id, b]));
-  assert.equal(BUNDLES.length, 3, 'Expected exactly 3 configured bundles');
+  assert.equal(BUNDLES.length, 6, 'Expected exactly 6 configured bundles');
   assert.equal(byId.get('fotos')?.modules.length, 7, 'Expected 7 src/fotos modules');
   assert.equal(byId.get('apps-script')?.modules.length, 11, 'Expected 11 src/apps-script modules');
   assert.equal(byId.get('inventario')?.modules.length, 13, 'Expected 13 src/inventario modules');
+  assert.equal(byId.get('seguimiento')?.modules.length, 6, 'Expected 6 src/seguimiento modules');
+  assert.equal(byId.get('historial')?.modules.length, 6, 'Expected 6 src/historial modules');
+  assert.equal(byId.get('crear-catalogo')?.modules.length, 6, 'Expected 6 src/crear-catalogo modules');
 
   const totalModules = BUNDLES.reduce((sum, b) => sum + b.modules.length, 0);
-  assert.equal(totalModules, 31, 'Expected 31 total source modules');
+  assert.equal(totalModules, 49, 'Expected 49 total source modules');
 
   for (const bundle of BUNDLES) {
     const unique = new Set(bundle.modules);
@@ -93,16 +97,19 @@ test('Modular manifest declares 31 cohesive modules (7 fotos, 11 apps-script, 13
   }
 });
 
-test('Zero-drift check: build-bundles.mjs --check exits 0 and matches all 3 root bundles byte-for-byte via SHA-256', () => {
+test('Zero-drift check: build-bundles.mjs --check exits 0 and matches all 6 root bundles byte-for-byte via SHA-256', () => {
   const cli = runBuildCli(['--check']);
   assert.equal(cli.status, 0, `Expected --check to exit 0, got ${cli.status}\n${cli.stderr}`);
   assert.match(cli.stdout, /CHECK OK: fotos-productos-app\.js/);
   assert.match(cli.stdout, /CHECK OK: AppsScript_Creata_Drive_Sheets\.gs/);
   assert.match(cli.stdout, /CHECK OK: inventario-app\.js/);
+  assert.match(cli.stdout, /CHECK OK: seguimiento-app\.js/);
+  assert.match(cli.stdout, /CHECK OK: historial-app\.js/);
+  assert.match(cli.stdout, /CHECK OK: crear-catalogo-app\.js/);
 
   const apiCheck = checkBundles({ rootDir: REPO_ROOT });
   assert.equal(apiCheck.ok, true, apiCheck.errors.join('\n'));
-  assert.equal(apiCheck.results.length, 3);
+  assert.equal(apiCheck.results.length, 6);
 
   for (const bundle of BUNDLES) {
     const assembled = assembleBundle(bundle, REPO_ROOT);
@@ -121,19 +128,19 @@ test('Zero-drift check: build-bundles.mjs --check exits 0 and matches all 3 root
   }
 });
 
-test('Per-module & bundle syntax validation: --verify-syntax exits 0 for all 31 modules and 3 assembled root bundles (no ESM)', () => {
+test('Per-module & bundle syntax validation: --verify-syntax exits 0 for all 49 modules and 6 assembled root bundles (no ESM)', () => {
   const cli = runBuildCli(['--verify-syntax']);
   assert.equal(
     cli.status,
     0,
     `Expected --verify-syntax to exit 0, got ${cli.status}\n${cli.stderr}`
   );
-  assert.match(cli.stdout, /SYNTAX SUMMARY: 31 modules \+ 3 bundles passed/);
+  assert.match(cli.stdout, /SYNTAX SUMMARY: 49 modules \+ 6 bundles passed/);
 
   const syn = verifySyntax({ rootDir: REPO_ROOT });
   assert.equal(syn.ok, true, syn.errors.join('\n'));
-  assert.equal(syn.moduleCount, 31);
-  assert.equal(syn.bundleCount, 3);
+  assert.equal(syn.moduleCount, 49);
+  assert.equal(syn.bundleCount, 6);
 
   for (const bundle of BUNDLES) {
     for (const relMod of bundle.modules) {
@@ -147,7 +154,7 @@ test('Per-module & bundle syntax validation: --verify-syntax exits 0 for all 31 
   }
 });
 
-test('Domain symbol placement: every one of the 31 source modules declares its designated domain entrypoints', () => {
+test('Domain symbol placement: every one of the 49 source modules declares its designated domain entrypoints', () => {
   const expectedSymbolsByModule = {
     // src/fotos (7)
     'src/fotos/01-core-state-live-poll-and-api.js': [
@@ -339,9 +346,122 @@ test('Domain symbol placement: every one of the 31 source modules declares its d
       'window.__creataPriceCalc =',
       'window.__CREATA_INV_AUDIT__ =',
     ],
+
+    // src/seguimiento (6)
+    'src/seguimiento/01-config-state-utils-and-auth.js': [
+      'const SHEET_SEG_ID =',
+      'const CANONICAL_WEBAPP_URL =',
+      'async function fetchUnifiedAdvisorsDirectory(',
+      'function hydrateDirectoryFromCacheSync(',
+    ],
+    'src/seguimiento/02-inventory-stock-and-urgency.js': [
+      'function parseInventoryRows(',
+      'function calculateStockForBranch(',
+      'function evaluateItemUrgency(',
+      'function groupQuotesByFolio(',
+    ],
+    'src/seguimiento/03-live-sync-erp-and-csv.js': [
+      'async function tryFetchAuthenticatedSegState(',
+      'function hydrateLiveInventoryFromHost(',
+      'async function fetchLiveState(',
+      'async function applyFullSheetsPayload(',
+    ],
+    'src/seguimiento/04-shell-markup-filters-and-render.js': [
+      'function buildModuleMarkup(',
+      'function renderUserHeaderAndRoleControls(',
+      'function populateAdvisorFilter(',
+      'function renderQuotes(',
+    ],
+    'src/seguimiento/05-modals-whatsapp-closures-and-outbox.js': [
+      'function openPreviewModal(',
+      'function closePreviewModal(',
+      'function exportKevinAuditReport(',
+      'function showToast(',
+    ],
+    'src/seguimiento/06-checkpoint-events-and-module-api.js': [
+      'function saveSegUiCheckpointNow(',
+      'function restoreSegUiCheckpointOnce(',
+      'function isMounted(',
+      'global.CreataSeguimientoModule =',
+    ],
+
+    // src/historial (6)
+    'src/historial/01-config-utils-auth-and-sheets.js': [
+      'const OWNER_EMAIL =',
+      'const SHEET_ID =',
+      'function creataClientMeta(',
+      'async function callWebAppPost(',
+    ],
+    'src/historial/02-parsers-and-live-sync.js': [
+      'function parseHistorialSheetRows(',
+      'function parseQuotesSheetRows(',
+      'function mergeCotizacionesCreataRows(',
+      'async function syncAllProjectHistory(',
+    ],
+    'src/historial/03-shell-markup-filters-and-renderers.js': [
+      'function buildPresencePanelMarkup(',
+      'function buildModuleMarkup(',
+      'function getFilteredHistorial(',
+      'function renderAll(',
+    ],
+    'src/historial/04-quote-pdf-and-photo-modals.js': [
+      'function isHistIosDevice(',
+      'async function downloadHistoryQuoteOriginalPdf(',
+      'function openPhotoLightbox(',
+      'function closeModal(',
+    ],
+    'src/historial/05-kevin-archive-and-sales-analysis.js': [
+      'const DEFAULT_BRANCH_MANAGERS =',
+      'function buildFallbackClientSideKevinAnalysis(',
+      'function renderKevinArchiveModalContent(',
+      'async function runKevinArchiveAndSalesAnalysis(',
+    ],
+    'src/historial/06-tabs-csv-checkpoint-events-and-api.js': [
+      'function switchHistoryTab(',
+      'function exportActiveHistoryCsv(',
+      'function saveHistCheckpointNow(',
+      'global.CreataHistorialModule =',
+    ],
+
+    // src/crear-catalogo (6)
+    'src/crear-catalogo/01-config-state-utils-and-filters.js': [
+      'const STORAGE_PREFS_KEY =',
+      'const CATEGORY_COLUMNS =',
+      'const DESCRIPTION_TRAITS =',
+      'function getIncludedItems(',
+    ],
+    'src/crear-catalogo/02-payload-history-clients-and-replies.js': [
+      'function getPartidaQty(',
+      'function buildClientCatalogPayload(',
+      'function renderHistModalHtml(',
+      'function showModuleToast(',
+    ],
+    'src/crear-catalogo/03-styles-and-ui-renderers.js': [
+      'function ensureStylesInjected(',
+      'function renderStep1Html(',
+      'function renderCatalogItemsByTemplate(',
+      'function renderModalsOverlayHtml(',
+    ],
+    'src/crear-catalogo/04-pdf-generator-and-sharing.js': [
+      'function buildPrintablePdfHtmlDocument(',
+      'function ensureJsPdfLoaded(',
+      'function copyCatalogHyperlinkSafe(',
+      'function fallbackPromptCopy(',
+    ],
+    'src/crear-catalogo/05-events-and-builder-actions.js': [
+      'function render(',
+      'function bindEvents(',
+      'function editExistingCatalogById(',
+      'function handleAction(',
+    ],
+    'src/crear-catalogo/06-module-lifecycle-and-api.js': [
+      'function resetAllFiltersForPicks(',
+      'const CreataCrearCatalogoModule =',
+      'window.CreataCrearCatalogoModule =',
+    ],
   };
 
-  assert.equal(Object.keys(expectedSymbolsByModule).length, 31);
+  assert.equal(Object.keys(expectedSymbolsByModule).length, 49);
   for (const [relPath, declarations] of Object.entries(expectedSymbolsByModule)) {
     const content = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
     for (const decl of declarations) {
@@ -390,12 +510,15 @@ test('Negative gates (isolated tmpdir): detects 1-byte drift, detects orphan fil
   });
 });
 
-test('Negative gates (vm.Script grammar): rejects bare top-level return; and new.target across all 3 bundle families', () => {
+test('Negative gates (vm.Script grammar): rejects bare top-level return; and new.target across all 6 bundle families', () => {
   withIsolatedWorkspace((tmpRoot) => {
     const targets = [
       'src/apps-script/01-config-auth-bootstrap-and-catalog-sync.gs',
       'src/fotos/01-core-state-live-poll-and-api.js',
       'src/inventario/01-core-config-and-utils.js',
+      'src/seguimiento/01-config-state-utils-and-auth.js',
+      'src/historial/01-config-utils-auth-and-sheets.js',
+      'src/crear-catalogo/01-config-state-utils-and-filters.js',
     ];
 
     for (const relMod of targets) {
@@ -511,7 +634,7 @@ test('Negative gates (CLI safety & atomic buildBundles): rejects --root --check,
     const combo = runBuildCli(['--root', tmpRoot, '--check', '--verify-syntax']);
     assert.equal(combo.status, 1, 'Expected exit 1 when --check detects drift');
     assert.match(combo.stderr, /CHECK FAIL: \[fotos\] Drift detected/);
-    assert.match(combo.stdout, /SYNTAX SUMMARY: 31 modules \+ 3 bundles passed/);
+    assert.match(combo.stdout, /SYNTAX SUMMARY: 49 modules \+ 6 bundles passed/);
   });
 });
 
@@ -537,4 +660,61 @@ test('CI workflow enforces build-bundles.mjs --check --verify-syntax and robots.
     /^Disallow:\s*\/scripts\/\s*$/m,
     'robots.txt must disallow /scripts/ under User-agent: *'
   );
+});
+
+test('Apps Script V8 multi-file load safety: all 11 src/apps-script/*.gs files load independently in forward (01..11) and reverse (11..01) order with zero collisions', () => {
+  const appsBundle = BUNDLES.find((b) => b.id === 'apps-script');
+  assert.ok(appsBundle, 'apps-script bundle must be registered');
+  assert.equal(appsBundle.modules.length, 11);
+
+  const expectedGlobalFns = [
+    'onOpen',
+    'doGet',
+    'doPost',
+    'handleInvLogin_',
+    'handleInvSubmitQuote_',
+    'handleInvSearchErpClients_',
+    'handleFotosSubirAssign_',
+    'handleSegGetState_',
+    'handleInvMySessions_',
+    'handleInvRegisterDemandRequest_',
+    'handleHistArchiveAndAnalyzeKevin_',
+  ];
+
+  const orders = [
+    { label: 'forward (01..11)', list: [...appsBundle.modules] },
+    { label: 'reverse (11..01)', list: [...appsBundle.modules].reverse() },
+  ];
+
+  for (const { label, list } of orders) {
+    const ctx = vm.createContext({});
+    for (const relMod of list) {
+      const modPath = path.join(REPO_ROOT, appsBundle.srcDir, relMod);
+      const code = fs.readFileSync(modPath, 'utf8');
+      assert.doesNotThrow(
+        () => vm.runInContext(code, ctx, { filename: `${appsBundle.srcDir}/${relMod}` }),
+        `Expected ${relMod} to load cleanly in Apps Script V8 global scope (${label})`
+      );
+    }
+
+    for (const fnName of expectedGlobalFns) {
+      assert.equal(
+        typeof ctx[fnName],
+        'function',
+        `Expected global function ${fnName} to exist after loading all 11 .gs files (${label})`
+      );
+    }
+  }
+
+  const archDoc = fs.readFileSync(path.join(REPO_ROOT, 'ARCHITECTURE.md'), 'utf8');
+  for (const bundle of BUNDLES) {
+    assert.ok(
+      archDoc.includes(bundle.srcDir),
+      `ARCHITECTURE.md must document ${bundle.srcDir}`
+    );
+    assert.ok(
+      archDoc.includes(bundle.outputFile),
+      `ARCHITECTURE.md must document ${bundle.outputFile}`
+    );
+  }
 });

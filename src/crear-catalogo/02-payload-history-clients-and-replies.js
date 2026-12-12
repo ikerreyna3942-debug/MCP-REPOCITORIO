@@ -1,0 +1,889 @@
+  // ---- Partidas (como Cotización): cantidad, nota y origen (Inventario / Catálogo / Cliente) ----
+  function getPartidaQty(itemId) {
+    const m = state.partidasMeta[itemId];
+    return (m && Number(m.qty) > 0) ? Math.floor(Number(m.qty)) : 1;
+  }
+  function setPartidaQty(itemId, qty) {
+    if (!itemId) return;
+    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
+    state.partidasMeta[itemId] = { qty: Math.max(1, Math.min(999, Math.floor(Number(qty) || 1))), note: prev.note || '', source: prev.source || '' };
+  }
+  function getPartidaNote(itemId) {
+    const m = state.partidasMeta[itemId];
+    return (m && m.note) ? String(m.note) : '';
+  }
+  function setPartidaNote(itemId, note) {
+    if (!itemId) return;
+    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
+    state.partidasMeta[itemId] = { qty: prev.qty || 1, note: String(note || '').slice(0, 80), source: prev.source || '' };
+  }
+  function getPartidaSource(it) {
+    if (!it) return 'Catálogo';
+    const m = state.partidasMeta[it.id];
+    if (m && m.source === 'cliente') return 'Cliente';
+    if ((m && m.source === 'inventario') || state.pickedSkus[String(it.sku).toUpperCase()]) return 'Inventario';
+    return 'Catálogo';
+  }
+
+  function getActiveMaxDiscountPct() {
+    if (_ctx && typeof _ctx.getMaxDiscountPct === 'function') {
+      const m = Number(_ctx.getMaxDiscountPct());
+      if (!isNaN(m) && m >= 0) return m;
+    }
+    return 24;
+  }
+
+  function reportCatalogError(eventName, detail, ref) {
+    const msg = String(detail || 'Error en módulo Catálogo');
+    if (_ctx && typeof _ctx.logCatalogError === 'function') {
+      try { _ctx.logCatalogError(eventName || 'CATALOGO_ERROR', msg, ref || state.catalogId || 'CREAR_CATALOGO'); } catch (e) {}
+    } else if (typeof window !== 'undefined' && window.CreataLiveAlerts && typeof window.CreataLiveAlerts.notifyFailure === 'function') {
+      try {
+        window.CreataLiveAlerts.notifyFailure({
+          classification: 'FALLO DE CÓDIGO',
+          module: 'CREAR_CATALOGO',
+          event: eventName || 'CATALOGO_ERROR',
+          status: '❌ ERROR',
+          ref: ref || state.catalogId || 'CREAR_CATALOGO',
+          detail: msg
+        });
+      } catch (e2) {}
+    }
+  }
+
+  function buildClientCatalogPayload(includedOpt, catalogIdOpt) {
+    const included = includedOpt || getIncludedItems();
+    const fieldKeysOn = FIELD_OPTIONS.filter(function (f) { return !!state.fields[f.key]; }).map(function (f) { return f.key; });
+    const linkKeysOn = state.deliveryMode === 'pdf'
+      ? []
+      : LINK_OPTION_META.filter(function (lo) { return !!state.linkOpts[lo.key]; }).map(function (lo) { return lo.key; });
+    const sess = (_ctx && _ctx.session) ? _ctx.session : {};
+    const maxDisc = getActiveMaxDiscountPct();
+    const safeDisc = Math.max(0, Math.min(maxDisc, Number(state.discountPct) || 0));
+    const compactItems = included.slice(0, 60).map(function (it) {
+      return [
+        it.sku,
+        it.name,
+        it.mainCategory,
+        it.subCategory,
+        it.model,
+        it.measures,
+        it.fabric,
+        it.fabricColor,
+        it.wood,
+        it.woodColor || '',
+        Math.round((Number(it.priceNum) || 0) * 100) / 100,
+        it.qty,
+        it.bodegaQty,
+        it.pisoQty,
+        it.lpptQty,
+        it.image === PLACEHOLDER_SVG ? '' : it.image,
+        (state.fields.muestra && it.swatchImage && !/^data:/i.test(String(it.swatchImage))) ? it.swatchImage : '',
+        getPartidaQty(it.id),
+        getPartidaNote(it.id),
+        it.rawType || '',
+        it.variantLabel || '',
+        it.materials || '',
+        it.branchStockText || ''
+      ];
+    });
+    return {
+      v: 3,
+      dn: resolveActiveCatalogDocName(),
+      ct: state.clientTitle || '',
+      cn: state.clientNote || '',
+      wa: state.advisorWhatsapp || String(sess.whatsapp || sess.celular || sess.telefono || '').replace(/\D+/g, ''),
+      cid: catalogIdOpt || state.catalogId || '',
+      an: String(sess.nombre || '').trim(),
+      st: String(sess.erpStore || sess.branchLabel || '').trim(),
+      tp: state.templateId,
+      sm: state.sortMode,
+      pf: state.priceFormat,
+      dp: safeDisc,
+      qm: state.qtyMode,
+      bp: state.includeIntroLogoPages ? 1 : 0,
+      f: fieldKeysOn,
+      lo: linkKeysOn,
+      s: included.map(function (it) { return it.sku; }),
+      d: compactItems
+    };
+  }
+
+  // ---- Nombre del PDF y del Link del catálogo (desde menú + → Configuración) ----
+  const CATALOG_PDF_NAME_KEY = 'creata_inv_pdf_catalog_name_v1';
+  const CATALOG_PDF_DEFAULT_PREFIX = 'Catalogo-de-productos-CREATA-muebles';
+  const CATALOG_LINK_NAME_KEY = 'creata_inv_link_catalog_name_v1';
+  const CATALOG_LINK_DEFAULT_NAME = 'CREATA Muebles';
+
+  function buildCatalogPdfFileBase() {
+    let prefix = CATALOG_PDF_DEFAULT_PREFIX;
+    let incClient = true;
+    try {
+      const raw = localStorage.getItem(CATALOG_PDF_NAME_KEY);
+      if (raw) {
+        const pr = JSON.parse(raw) || {};
+        const clean = String(pr.prefix || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, '-').replace(/\.pdf$/i, '').replace(/^-+|-+$/g, '').slice(0, 60);
+        if (clean) prefix = clean;
+        incClient = pr.includeClient !== false;
+      }
+    } catch (e) {}
+    const cli = String(state.clientTitle || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+    return (incClient && cli) ? (prefix + '_' + cli) : prefix;
+  }
+
+  function buildCatalogLinkDisplayName() {
+    let prefix = CATALOG_LINK_DEFAULT_NAME;
+    let incClient = true;
+    try {
+      const raw = localStorage.getItem(CATALOG_LINK_NAME_KEY);
+      if (raw) {
+        const pr = JSON.parse(raw) || {};
+        const clean = String(pr.prefix || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (clean) prefix = clean;
+        incClient = pr.includeClient !== false;
+      }
+    } catch (e) {}
+    const cli = String(state.clientTitle || '').trim();
+    return (incClient && cli) ? (prefix + ' · ' + cli) : prefix;
+  }
+
+  function resolveActiveCatalogDocName() {
+    if (state.deliveryMode === 'url') {
+      return buildCatalogLinkDisplayName();
+    }
+    return buildCatalogPdfFileBase().replace(/[-_]+/g, ' ');
+  }
+
+  // URL corta y limpia con el nombre asignado en Configuración (?n=<Nombre-Asignado>&id=CAT-YYYYMMDD-NNNN)
+  function buildShareableClientCatalogUrl(includedOpt, catalogIdOpt) {
+    const cid = catalogIdOpt || state.editingCatalogId || state.catalogId || genCatalogId();
+    if (!state.catalogId) state.catalogId = cid;
+    let baseUrl = PUBLIC_CANONICAL_CLIENT_URL;
+    try {
+      if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+        baseUrl = new URL('./catalogo-cliente.html', window.location.href).href.split('#')[0].split('?')[0];
+      }
+    } catch (e) {}
+    const slug = buildCatalogLinkDisplayName()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+    return baseUrl + '?n=' + encodeURIComponent(slug || 'CREATA-Muebles') + '&id=' + encodeURIComponent(cid);
+  }
+
+  const CATALOG_SHORT_URL_CACHE_KEY = 'creata_cat_short_urls_v1';
+  const _shortUrlMemCache = {};
+
+  function getCachedShortUrl(cacheKey) {
+    if (!cacheKey) return '';
+    if (_shortUrlMemCache[cacheKey]) return _shortUrlMemCache[cacheKey];
+    try {
+      const all = JSON.parse(localStorage.getItem(CATALOG_SHORT_URL_CACHE_KEY) || '{}') || {};
+      if (all[cacheKey] && /^https?:\/\//i.test(all[cacheKey])) {
+        _shortUrlMemCache[cacheKey] = all[cacheKey];
+        return all[cacheKey];
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  function saveCachedShortUrl(cacheKey, shortUrl) {
+    if (!cacheKey || !shortUrl || !/^https?:\/\//i.test(shortUrl)) return;
+    _shortUrlMemCache[cacheKey] = shortUrl;
+    try {
+      const all = JSON.parse(localStorage.getItem(CATALOG_SHORT_URL_CACHE_KEY) || '{}') || {};
+      all[cacheKey] = shortUrl;
+      const keys = Object.keys(all);
+      if (keys.length > 80) {
+        keys.slice(0, keys.length - 80).forEach(function (k) { delete all[k]; });
+      }
+      localStorage.setItem(CATALOG_SHORT_URL_CACHE_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  // Enmascara la URL larga de GitHub Pages en un enlace limpio y corto (is.gd) para WhatsApp
+  async function shortenCatalogUrlForWhatsApp(fullUrl, catalogId, displayName) {
+    const cleanFull = String(fullUrl || '').trim();
+    if (!cleanFull) return '';
+    if (/^https?:\/\/(is\.gd|tinyurl\.com|v\.gd)\//i.test(cleanFull)) return cleanFull;
+    const cacheKey = String(catalogId || cleanFull);
+    const cached = getCachedShortUrl(cacheKey);
+    if (cached) return cached;
+    if (typeof fetch !== 'function') return cleanFull;
+
+    const baseName = String(displayName || buildCatalogLinkDisplayName() || 'CREATA_Muebles')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 18) || 'CREATA';
+    const tail = String(catalogId || '').replace(/[^A-Za-z0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
+    const customAlias = (baseName + '_' + tail).slice(0, 26);
+
+    async function callIsGd(withAlias) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 3200) : null;
+      try {
+        let ep = 'https://is.gd/create.php?format=json&url=' + encodeURIComponent(cleanFull);
+        if (withAlias) ep += '&shorturl=' + encodeURIComponent(customAlias);
+        const res = await fetch(ep, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!res || !res.ok) return '';
+        const data = await res.json();
+        return (data && data.shorturl && /^https?:\/\//i.test(data.shorturl)) ? String(data.shorturl).trim() : '';
+      } catch (e) {
+        return '';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    let shortened = await callIsGd(true);
+    if (!shortened) shortened = await callIsGd(false);
+    if (shortened) {
+      saveCachedShortUrl(cacheKey, shortened);
+      return shortened;
+    }
+    return cleanFull;
+  }
+
+  // ---- Historial de catálogos + ventana de resultado + análisis de respuestas ----
+  const CATALOG_HIST_KEY = 'creata_catalogos_hist_v1';
+  (function purgeLegacyCatalogHistoryOnce() {
+    try {
+      const flag = 'creata_catalogos_hist_purged_v2';
+      if (!localStorage.getItem(flag)) {
+        localStorage.removeItem(CATALOG_HIST_KEY);
+        localStorage.setItem(flag, '1');
+      }
+    } catch (e) {}
+  })();
+  function catalogSignature(inc) {
+    const raw = JSON.stringify([
+      (inc || []).map(function (it) { return it.sku + ':' + getPartidaQty(it.id) + ':' + getPartidaNote(it.id); }).sort(),
+      state.templateId, state.deliveryMode, resolveActiveCatalogDocName(),
+      state.clientTitle, state.sortMode, state.priceFormat, state.discountPct, state.qtyMode,
+      Object.keys(state.fields).filter(function (k) { return state.fields[k]; }),
+      state.deliveryMode === 'url' ? Object.keys(state.linkOpts).filter(function (k) { return state.linkOpts[k]; }) : [],
+      state.includeIntroLogoPages
+    ]);
+    let h = 5381;
+    for (let i = 0; i < raw.length; i++) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
+    return String(h);
+  }
+  function fmtHistDate(v) {
+    const t = String(v || '');
+    if (!t) return '';
+    if (/GMT|T\d\d:\d\d/.test(t)) {
+      const d = new Date(t);
+      if (!isNaN(d.getTime())) return d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    return t.replace(/^(\d{1,2}\/\d{1,2})\/\d{4}/, '$1').replace(/:\d\d$/, '');
+  }
+  function readLocalCatalogHistory() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CATALOG_HIST_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function writeLocalCatalogHistory(list) {
+    const cut = list.slice(0, 40);
+    while (cut.length) {
+      try { localStorage.setItem(CATALOG_HIST_KEY, JSON.stringify(cut)); return; } catch (e) { cut.pop(); }
+    }
+  }
+  function genCatalogId() {
+    const d = new Date();
+    const ymd = String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return 'CAT-' + ymd + '-' + String(Math.floor(1000 + Math.random() * 9000));
+  }
+  function mergeCatalogHistory(serverItems) {
+    const byId = {};
+    readLocalCatalogHistory().forEach(function (h) { if (h && h.id) byId[h.id] = h; });
+    (serverItems || []).forEach(function (h) {
+      if (!h || !h.id) return;
+      const loc = byId[h.id] || {};
+      byId[h.id] = Object.assign({}, loc, {
+        id: h.id,
+        fecha: h.fecha || loc.fecha || '',
+        tipo: String(h.tipo || loc.tipo || 'URL').toUpperCase(),
+        nombre: h.nombre || loc.nombre || '',
+        cliente: h.cliente || loc.cliente || '',
+        asesor: h.asesor || loc.asesor || '',
+        productos: h.productos || loc.productos || 0,
+        estatus: h.estatus || loc.estatus || 'SIN RESPUESTA',
+        fechaRespuesta: h.fechaRespuesta || loc.fechaRespuesta || '',
+        respuesta: h.respuesta || loc.respuesta || '',
+        url: h.url || loc.url || '',
+        discountPct: (h.discountPct !== undefined ? h.discountPct : loc.discountPct) || 0
+      });
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; }).sort(function (a, b) {
+      return String(b.id).localeCompare(String(a.id));
+    });
+  }
+
+  // ---- Parseo de respuesta del cliente + búsqueda inteligente de comparables ----
+  function parseCatalogClientReply(replyText) {
+    const raw = String(replyText || '').trim();
+    const likedItems = [];
+    const seenSkus = {};
+    const lineRe = /[•*-]\s*(\d+)\s*x\s*([^\n(]+?)\s*\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
+    let m;
+    while ((m = lineRe.exec(raw)) !== null) {
+      const sku = String(m[3] || '').trim().toUpperCase();
+      if (!sku) continue;
+      if (seenSkus[sku]) {
+        seenSkus[sku].qty += Math.max(1, parseInt(m[1], 10) || 1);
+      } else {
+        const entry = { sku: sku, qty: Math.max(1, parseInt(m[1], 10) || 1), name: String(m[2] || '').trim() };
+        seenSkus[sku] = entry;
+        likedItems.push(entry);
+      }
+    }
+    const similarSkus = [];
+    const simMatch = raw.match(/iguales\/similares a SKU:\s*([^\n]+)/i);
+    if (simMatch && simMatch[1]) {
+      simMatch[1].split(/[,\s]+/).forEach(function (s) {
+        const k = String(s || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+        if (k && similarSkus.indexOf(k) === -1) similarSkus.push(k);
+      });
+    }
+    const msgMatch = raw.match(/Mensaje:\s*([^\n]+)/i);
+    const clientComment = msgMatch ? String(msgMatch[1] || '').trim() : '';
+    const cliMatch = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|iguales\/similares|$))/i);
+    const clientName = cliMatch ? String(cliMatch[1] || '').trim().replace(/[.:,\s]+$/, '') : '';
+    return {
+      rawText: raw,
+      clientName: clientName,
+      clientComment: clientComment,
+      likedItems: likedItems,
+      similarSkus: similarSkus
+    };
+  }
+
+  function findComparableItemsForReply(parsed) {
+    const p = parsed || { likedItems: [], similarSkus: [] };
+    const interestSkus = {};
+    const baseItems = [];
+    (p.likedItems || []).forEach(function (li) {
+      interestSkus[li.sku] = true;
+      const found = state.allItems.find(function (x) { return x.sku === li.sku; });
+      if (found) baseItems.push(found);
+    });
+    (p.similarSkus || []).forEach(function (sk) {
+      interestSkus[sk] = true;
+      const found = state.allItems.find(function (x) { return x.sku === sk; });
+      if (found && baseItems.indexOf(found) === -1) baseItems.push(found);
+    });
+    if (!baseItems.length) {
+      return state.allItems.slice(0, 8);
+    }
+    const scored = [];
+    state.allItems.forEach(function (cand) {
+      if (interestSkus[cand.sku]) return;
+      let bestScore = 0;
+      let reason = '';
+      for (let i = 0; i < baseItems.length; i++) {
+        const b = baseItems[i];
+        let sc = 0;
+        const reasons = [];
+        if (cand.subCategory && cand.subCategory === b.subCategory) { sc += 5; reasons.push(cand.subCategory); }
+        else if (cand.mainCategory && cand.mainCategory === b.mainCategory) { sc += 2; reasons.push(cand.mainCategory); }
+        if (cand.colorBucket && cand.colorBucket === b.colorBucket) { sc += 2; reasons.push('Tono ' + cand.colorBucket); }
+        if (cand.wood && b.wood && cand.wood === b.wood && hasVal(cand.wood)) { sc += 2; reasons.push('Madera ' + cand.wood); }
+        if (b.priceNum > 0 && cand.priceNum > 0) {
+          const ratio = Math.abs(cand.priceNum - b.priceNum) / b.priceNum;
+          if (ratio <= 0.25) { sc += 2; reasons.push('Precio similar'); }
+          else if (ratio <= 0.45) { sc += 1; }
+        }
+        if (sc > bestScore) {
+          bestScore = sc;
+          reason = reasons.slice(0, 2).join(' · ') || 'Alternativa recomendada';
+        }
+      }
+      if (bestScore >= 2) {
+        scored.push({ item: cand, score: bestScore, reason: reason });
+      }
+    });
+    scored.sort(function (a, b) { return (b.score - a.score) || (a.item.priceNum - b.item.priceNum); });
+    return scored.slice(0, 12);
+  }
+
+  function buildReplyDraftMessage(entry, parsed, selectedCompareSkus) {
+    const cli = (parsed && parsed.clientName) || (entry && entry.cliente) || '';
+    const lines = ['Hola' + (cli ? (' ' + cli) : '') + ', gracias por revisar el catálogo *' + ((entry && entry.nombre) || 'CREATA') + '*.'];
+    if (parsed && parsed.likedItems && parsed.likedItems.length) {
+      lines.push('');
+      lines.push('Recibí tu interés en:');
+      parsed.likedItems.forEach(function (li) {
+        lines.push('• ' + li.qty + 'x ' + (li.name || li.sku) + ' (' + li.sku + ')');
+      });
+    }
+    const selList = Object.keys(selectedCompareSkus || {}).filter(function (k) { return !!selectedCompareSkus[k]; });
+    if (selList.length) {
+      lines.push('');
+      lines.push('Te comparto estas opciones comparables disponibles en inventario:');
+      selList.forEach(function (sk) {
+        const it = state.allItems.find(function (x) { return x.sku === sk; });
+        if (!it) return;
+        const specs = [hasVal(it.measures) ? it.measures : '', hasVal(it.fabric) ? it.fabric : '', hasVal(it.fabricColor) ? it.fabricColor : ''].filter(Boolean).join(' · ');
+        lines.push('• ' + it.name + ' (' + it.sku + ')' + (specs ? (' — ' + specs) : '') + (it.priceNum > 0 ? (' · ' + formatCurrencyMXN(it.priceNum)) : ''));
+      });
+    }
+    lines.push('');
+    lines.push('¿Te gustaría que prepare tu cotización formal o te envíe fotos detalladas de alguna opción?');
+    return lines.join('\n');
+  }
+
+  // ---- Aviso "1": respuestas de clientes aún no vistas ----
+  const CAT_REPLIES_SEEN_KEY = 'creata_cat_replies_seen_v1';
+  function readSeenReplies() {
+    try { return JSON.parse(localStorage.getItem(CAT_REPLIES_SEEN_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function countUnseenReplies(list) {
+    const seen = readSeenReplies();
+    return (list || []).filter(function (h) {
+      return h && /RESPOND/i.test(String(h.estatus || '')) && seen[h.id] !== (h.fechaRespuesta || '1');
+    }).length;
+  }
+  function markRepliesSeen(list) {
+    const seen = readSeenReplies();
+    (list || []).forEach(function (h) {
+      if (h && /RESPOND/i.test(String(h.estatus || ''))) seen[h.id] = h.fechaRespuesta || '1';
+    });
+    try { localStorage.setItem(CAT_REPLIES_SEEN_KEY, JSON.stringify(seen)); } catch (e) {}
+    state.unseenReplies = 0;
+  }
+  function replyBadgeHtml() {
+    return state.unseenReplies > 0 ? ` <span class="ccat-mini-chip is-on">${state.unseenReplies}</span>` : '';
+  }
+  function refreshUnseenReplies() {
+    if (!_ctx || typeof _ctx.catalogApi !== 'function') return;
+    _ctx.catalogApi('list', { mine: true }).then(function (res) {
+      if (!_mountedRoot || !res || !res.ok) return;
+      state.catReplies = mergeCatalogHistory(res.items);
+      state.unseenReplies = countUnseenReplies(state.catReplies);
+      render();
+    }).catch(function () {});
+  }
+
+  function openResultModalForNewCatalog(forceRegenerate) {
+    try {
+      const inc = getIncludedItems();
+      const sess = (_ctx && _ctx.session) ? _ctx.session : {};
+      const sig = catalogSignature(inc);
+      const isEditing = Boolean(state.editingCatalogId);
+      const prev = !isEditing ? readLocalCatalogHistory().find(function (h) { return h && h.sig === sig; }) : null;
+      if (prev && !forceRegenerate) {
+        state.duplicateConfirmModal = { prev: prev, inc: inc };
+        return;
+      }
+      state.duplicateConfirmModal = null;
+      const newId = isEditing ? state.editingCatalogId : genCatalogId();
+      state.catalogId = newId;
+      state.lastGeneratedSig = sig;
+      const tipo = state.deliveryMode === 'url' ? 'URL' : 'PDF';
+      const resolvedDocName = resolveActiveCatalogDocName();
+      state.docName = resolvedDocName;
+      const shortUrl = tipo === 'URL' ? buildShareableClientCatalogUrl(inc, newId) : '';
+      const payloadObj = buildClientCatalogPayload(inc, newId);
+      const payloadJson = JSON.stringify(payloadObj);
+      const entry = {
+        id: newId,
+        fecha: new Date().toLocaleString('es-MX'),
+        tipo: tipo,
+        nombre: resolvedDocName,
+        cliente: state.clientTitle || '',
+        asesor: String(sess.nombre || ''),
+        productos: inc.length,
+        estatus: 'SIN RESPUESTA',
+        fechaRespuesta: '',
+        respuesta: '',
+        url: shortUrl,
+        sig: sig,
+        discountPct: payloadObj.dp || 0,
+        plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+        payload: payloadObj
+      };
+      const local = readLocalCatalogHistory();
+      const existIdx = local.findIndex(function (h) { return h && h.id === newId; });
+      if (existIdx >= 0) {
+        local[existIdx] = Object.assign({}, local[existIdx], entry, {
+          estatus: local[existIdx].estatus || 'SIN RESPUESTA',
+          fechaRespuesta: local[existIdx].fechaRespuesta || '',
+          respuesta: local[existIdx].respuesta || ''
+        });
+      } else {
+        local.unshift(entry);
+      }
+      writeLocalCatalogHistory(local);
+      const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(newId) : '';
+      state.resultModal = {
+        id: newId,
+        tipo: tipo,
+        docName: entry.nombre,
+        clientTitle: entry.cliente,
+        count: inc.length,
+        templateLabel: entry.plantilla || '',
+        currentUrl: shortUrl,
+        waUrl: cachedWaUrl || '',
+        pdfStatus: tipo === 'PDF' ? 'building' : '',
+        pdfBlob: null,
+        pdfFileName: tipo === 'PDF' ? (buildCatalogPdfFileBase() + '.pdf') : '',
+        pdfPages: 0,
+        pdfSizeKb: 0,
+        reused: false,
+        updated: isEditing
+      };
+      if (tipo === 'PDF') {
+        preparePdfForResultModal(newId, inc);
+      }
+      if (tipo === 'URL' && shortUrl && !cachedWaUrl) {
+        shortenCatalogUrlForWhatsApp(shortUrl, newId, entry.nombre).then(function (masked) {
+          if (masked && masked !== shortUrl) {
+            if (state.resultModal && state.resultModal.id === newId) {
+              state.resultModal.waUrl = masked;
+            }
+            const curLocal = readLocalCatalogHistory();
+            const idxL = curLocal.findIndex(function (h) { return h && h.id === newId; });
+            if (idxL >= 0) {
+              curLocal[idxL].waUrl = masked;
+              writeLocalCatalogHistory(curLocal);
+            }
+          }
+        }).catch(function () {});
+      }
+      if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
+        _ctx.notifyCatalogCreated({
+          catalogId: newId,
+          tipo: tipo,
+          docName: entry.nombre,
+          clientName: entry.cliente,
+          count: inc.length,
+          updated: isEditing
+        });
+      }
+      if (_ctx && typeof _ctx.catalogApi === 'function') {
+        _ctx.catalogApi('register', {
+          catalogId: newId,
+          tipo: tipo,
+          docName: entry.nombre,
+          clientTitle: entry.cliente,
+          whatsapp: state.advisorWhatsapp,
+          count: inc.length,
+          url: shortUrl,
+          payloadJson: payloadJson,
+          updateExisting: isEditing
+        }).then(function (res) {
+          if (!res || !res.ok) {
+            reportCatalogError('CATALOGO_REGISTER_ERROR', (res && res.error) || 'No se pudo registrar el catálogo en la nube', newId);
+          }
+        }).catch(function (err) {
+          reportCatalogError('CATALOGO_REGISTER_EXCEPTION', (err && err.message) || String(err), newId);
+        });
+      }
+    } catch (err) {
+      reportCatalogError('CATALOGO_GENERATE_ERROR', (err && err.message) || String(err), state.catalogId);
+      showModuleToast('Error al generar catálogo: ' + ((err && err.message) || 'Intenta de nuevo'));
+    }
+  }
+
+  function renderClientPanelHtml() {
+    const chosen = state.clientTitle
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:6px 9px;border:1px solid var(--cc-border);border-radius:8px;background:#FFFFFF;">
+           <span style="min-width:0;overflow-wrap:anywhere;"><strong>${escapeHtml(state.clientTitle)}</strong>${state.clientPhone ? ' · ' + escapeHtml(state.clientPhone) : ''}</span>
+           <button type="button" class="ccat-btn" data-ccat-action="cli-clear" aria-label="Quitar cliente">✕</button>
+         </div>` : '';
+    if (state.clientMode === 'search') {
+      const rows = (state.clientResults || []).map(function (c, i) {
+        const sub = [c.telefono || c.celular, c.correo].filter(Boolean).join(' · ');
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #EFECE6;">
+            <span style="min-width:0;overflow-wrap:anywhere;"><strong>${escapeHtml(c.nombre || '')}</strong>${sub ? '<br><span style="color:var(--cc-muted);">' + escapeHtml(sub) + '</span>' : ''}</span>
+            <button type="button" class="ccat-btn" data-ccat-action="cli-pick" data-idx="${i}">Elegir</button>
+          </div>`;
+      }).join('');
+      return `
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <input type="search" id="ccatClientSearchInput" class="ccat-input" maxlength="80" placeholder="Nombre, teléfono, correo o No." value="${escapeHtml(state.clientQuery)}">
+          <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="cli-search" ${state.clientBusy ? 'disabled' : ''}>${state.clientBusy ? 'Buscando...' : 'Buscar'}</button>
+        </div>
+        ${state.clientMsg ? `<div style="margin-top:4px;color:var(--cc-muted);">${escapeHtml(state.clientMsg)}</div>` : ''}
+        ${rows ? `<div style="margin-top:4px;max-height:180px;overflow-y:auto;">${rows}</div>` : ''}
+        ${chosen}`;
+    }
+    if (state.clientMode === 'create') {
+      const n = state.clientNew || {};
+      return `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:6px;">
+          <input type="text" id="ccatNewCliNombre" class="ccat-input" maxlength="90" placeholder="Nombre" value="${escapeHtml(n.nombre || '')}">
+          <input type="tel" id="ccatNewCliTelefono" class="ccat-input" maxlength="24" placeholder="Teléfono" value="${escapeHtml(n.telefono || '')}">
+          <input type="email" id="ccatNewCliCorreo" class="ccat-input" maxlength="90" placeholder="Correo" value="${escapeHtml(n.correo || '')}">
+          <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="cli-create" ${state.clientBusy ? 'disabled' : ''}>${state.clientBusy ? 'Guardando...' : 'Guardar cliente'}</button>
+        </div>
+        ${state.clientMsg ? `<div style="margin-top:4px;color:var(--cc-muted);">${escapeHtml(state.clientMsg)}</div>` : ''}
+        ${chosen}`;
+    }
+    return '';
+  }
+
+  function applyChosenClient(c) {
+    state.clientTitle = String((c && (c.nombre || c.nombreCompleto)) || '').trim();
+    state.clientPhone = String((c && (c.celular || c.telefono)) || '').trim();
+    state.clientNote = '';
+    state.clientResults = [];
+    state.clientMsg = '';
+  }
+
+  async function searchCatalogClients() {
+    const q = String(state.clientQuery || '').trim();
+    if (q.length < 2) { state.clientMsg = 'Escribe al menos 2 letras.'; render(); return; }
+    if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Búsqueda no disponible.'; render(); return; }
+    state.clientBusy = true; state.clientMsg = ''; render();
+    try {
+      const res = await _ctx.clientApi('inv_search_erp_clients', { query: q });
+      if (res && res.authRequired) { state.clientMsg = 'Confirma tu sesión para buscar clientes.'; state.clientResults = []; }
+      else if (!res || !res.ok) {
+        state.clientMsg = (res && res.error) || 'S Mueblería no respondió.';
+        state.clientResults = [];
+        reportCatalogError('CATALOGO_CLIENT_SEARCH_ERROR', state.clientMsg);
+      } else {
+        state.clientResults = Array.isArray(res.clients) ? res.clients.slice(0, 15) : [];
+        state.clientMsg = state.clientResults.length ? '' : 'Sin coincidencias.';
+      }
+    } catch (e) {
+      state.clientMsg = 'S Mueblería no respondió.';
+      state.clientResults = [];
+      reportCatalogError('CATALOGO_CLIENT_SEARCH_EXCEPTION', (e && e.message) || String(e));
+    }
+    state.clientBusy = false;
+    rerenderPreservingInput('ccatClientSearchInput');
+  }
+
+  async function createCatalogClient() {
+    const n = state.clientNew || {};
+    const nombre = String(n.nombre || '').trim();
+    const telefono = String(n.telefono || '').trim();
+    if (!nombre) { state.clientMsg = 'Ingresa el nombre.'; render(); return; }
+    if (!telefono) { state.clientMsg = 'Ingresa el teléfono.'; render(); return; }
+    if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Registro no disponible.'; render(); return; }
+    state.clientBusy = true; state.clientMsg = ''; render();
+    try {
+      const res = await _ctx.clientApi('inv_create_erp_client', {
+        nombre: nombre, paterno: '', materno: '', telefono: telefono, celular: telefono,
+        correo: String(n.correo || '').trim(), empresa: '', rfc: '', calle: '', colonia: '', cp: '', ciudad: '', estado: ''
+      });
+      if (res && res.ok && res.client) {
+        applyChosenClient(res.client);
+        state.clientNew = { nombre: '', telefono: '', correo: '' };
+      } else {
+        state.clientMsg = (res && res.error) || 'No fue posible registrar al cliente.';
+        reportCatalogError('CATALOGO_CLIENT_CREATE_ERROR', state.clientMsg);
+      }
+    } catch (e) {
+      state.clientMsg = 'No fue posible registrar al cliente.';
+      reportCatalogError('CATALOGO_CLIENT_CREATE_EXCEPTION', (e && e.message) || String(e));
+    }
+    state.clientBusy = false;
+    render();
+  }
+
+  function renderDuplicateConfirmModalHtml() {
+    const dc = state.duplicateConfirmModal;
+    if (!dc || !dc.prev) return '';
+    const prev = dc.prev;
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-dup-confirm">
+        <div class="ccat-modal" style="max-width:440px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head" style="background:#9A3412;">
+            <strong class="ccat-title-sz">⚠️ Aviso de seguridad · Archivo ya generado</strong>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-dup-confirm" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+            <div style="font-weight:700;color:var(--cc-dark);line-height:1.45;">
+              Ya generaste este mismo catálogo (${escapeHtml(prev.tipo || 'PDF')} · <strong>${escapeHtml(prev.id)}</strong>) anteriormente${prev.fecha ? (' el ' + escapeHtml(fmtHistDate(prev.fecha))) : ''}.
+            </div>
+            <div style="color:var(--cc-muted);line-height:1.4;">
+              Para evitar duplicados, puedes abrir el archivo que ya generaste o confirmar si deseas generarlo de nuevo.
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px;">
+              <button type="button" class="ccat-btn" data-ccat-action="close-dup-confirm">Cancelar</button>
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="confirm-dup-open">Abrir el existente</button>
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="confirm-dup-regen">Sí, generar de nuevo</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderResultModalHtml() {
+    const rm = state.resultModal;
+    const isUrl = (rm.tipo || (state.deliveryMode === 'url' ? 'URL' : 'PDF')) === 'URL';
+    const shortUrl = rm.currentUrl || (isUrl ? buildShareableClientCatalogUrl(null, rm.id) : '');
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-result">
+        <div class="ccat-modal" style="max-width:460px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <div>
+              <strong class="ccat-title-sz">${escapeHtml(rm.docName || state.docName)}</strong>
+              <div style="color:#E1DBC5;">${escapeHtml(rm.id || state.catalogId)} · ${isUrl ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'} · ${Number(rm.count) || 0} partidas</div>
+            </div>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-result" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;">
+            ${rm.updated ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
+            ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
+            ${isUrl ? `
+              <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
+                <a href="${escapeHtml(shortUrl)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</a>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
+                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
+              </div>
+            ` : `
+              <div style="padding:8px 10px;border-radius:8px;background:${rm.pdfStatus === 'ready' ? '#EDF8F2' : '#FAF8F4'};border:1px solid ${rm.pdfStatus === 'ready' ? '#B5E4CC' : 'var(--cc-border)'};color:${rm.pdfStatus === 'ready' ? '#146342' : 'var(--cc-ink-2)'};font-weight:700;">
+                ${rm.pdfStatus === 'building'
+                  ? ('⏳ Generando documento PDF real' + (rm.templateLabel ? (' (' + escapeHtml(rm.templateLabel) + ')') : '') + '...')
+                  : (rm.pdfStatus === 'ready'
+                    ? ('✅ PDF listo: ' + escapeHtml(rm.pdfFileName || 'Catalogo.pdf') + (rm.pdfPages ? (' · ' + rm.pdfPages + ' hojas') : '') + (rm.pdfSizeKb ? (' · ' + rm.pdfSizeKb + ' KB') : '') + (rm.templateLabel ? (' · ' + escapeHtml(rm.templateLabel)) : ''))
+                    : 'Documento PDF listo con logotipo CREATA, información de producto y cantidad (sin botones interactivos).')}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>⬇️ Descargar PDF</button>
+                <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>📲 Enviar PDF por WhatsApp</button>
+                ${rm.pdfStatus === 'ready' ? `<button type="button" class="ccat-btn" data-ccat-action="result-view-pdf" title="Abrir vista previa del PDF generado">👁️ Ver PDF</button>` : ''}
+              </div>
+            `}
+            <div>
+              <label style="display:block;font-weight:700;color:var(--cc-muted);margin-bottom:3px;">WhatsApp del cliente (opcional para enviar directo)</label>
+              <input type="tel" id="ccatResultPhone" class="ccat-input" maxlength="24" placeholder="Ej. 9841234567" value="${escapeHtml(String(state.clientPhone || '').replace(/\D+/g, ''))}">
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid #EFECE6;">
+              <button type="button" class="ccat-btn" data-ccat-action="go-home" title="Vacía la información actual y regresa al inicio">🏠 Regresar al inicio</button>
+              <button type="button" class="ccat-btn" data-ccat-action="close-result">Seguir editando</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderReplyModalHtml() {
+    const rep = state.replyModal;
+    if (!rep || !rep.entry) return '';
+    const entry = rep.entry;
+    const parsed = rep.parsed || { likedItems: [], similarSkus: [], rawText: '' };
+    const comps = rep.comparables || [];
+    const selectedCount = Object.keys(rep.selectedCompareSkus || {}).filter(function (k) { return !!rep.selectedCompareSkus[k]; }).length;
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-reply">
+        <div class="ccat-modal" style="max-width:640px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <div>
+              <strong class="ccat-title-sz">💬 Responder y enviar opciones · ${escapeHtml(entry.nombre || entry.id)}</strong>
+              <div style="color:#E1DBC5;">${escapeHtml(entry.cliente || parsed.clientName || 'Cliente')}</div>
+            </div>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-reply" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow-y:auto;">
+            <div style="padding:8px 10px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
+              <strong style="display:block;margin-bottom:3px;color:var(--cc-dark);">Lo que respondió el cliente:</strong>
+              <div style="white-space:pre-wrap;color:var(--cc-ink-2);line-height:1.4;">${escapeHtml(parsed.rawText || entry.respuesta || 'Sin detalle')}</div>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
+                <strong>Opciones comparables sugeridas (${comps.length})</strong>
+                <span style="color:var(--cc-muted);font-weight:700;">${selectedCount} seleccionadas</span>
+              </div>
+              ${comps.length ? `
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;max-height:220px;overflow-y:auto;padding-right:2px;">
+                  ${comps.map(function (c) {
+                    const it = c.item || c;
+                    const on = !!(rep.selectedCompareSkus && rep.selectedCompareSkus[it.sku]);
+                    return `
+                      <div class="ccat-photo-card ${on ? 'is-included' : ''}" style="cursor:pointer;padding:6px;" data-ccat-action="reply-toggle-cmp" data-sku="${escapeHtml(it.sku)}">
+                        <div style="display:flex;gap:6px;align-items:center;">
+                          <img src="${escapeHtml(it.image)}" alt="" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#FAF8F4;border:1px solid #EFECE6;flex-shrink:0;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                          <div style="min-width:0;flex:1;">
+                            <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${on ? '✓ ' : ''}${escapeHtml(it.name)}</div>
+                            <div style="color:var(--cc-gold);font-weight:800;">${escapeHtml(formatCurrencyMXN(it.priceNum))}</div>
+                            <div style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.reason || it.subCategory)}</div>
+                          </div>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>
+              ` : '<div style="color:var(--cc-muted);">No se encontraron alternativas adicionales en inventario.</div>'}
+            </div>
+            <div>
+              <label style="display:block;font-weight:800;margin-bottom:4px;">Mensaje de respuesta sugerido:</label>
+              <textarea id="ccatReplyDraftText" class="ccat-input" rows="5" style="resize:vertical;">${escapeHtml(rep.draftMessage || '')}</textarea>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              <button type="button" class="ccat-btn" data-ccat-action="reply-copy">📋 Copiar respuesta</button>
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="reply-make-catalog">📘 Cargar partidas + agregar nuevas (${(parsed.likedItems || []).length + selectedCount})</button>
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="reply-whatsapp">📲 Enviar por WhatsApp</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderHistModalHtml() {
+    const hm = state.histModal;
+    const list = (hm.history || []).slice(0, 60);
+    const maxDisc = getActiveMaxDiscountPct();
+    const rows = list.map(function (h) {
+      const replied = /RESPOND/i.test(String(h.estatus || ''));
+      const parsed = replied ? parseCatalogClientReply(h.respuesta) : null;
+      const hasLiked = Boolean(parsed && parsed.likedItems && parsed.likedItems.length);
+      const isUrl = h.tipo !== 'PDF';
+      return `
+        <div style="padding:8px 0;border-bottom:1px solid #EFECE6;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
+            <div style="min-width:0;flex:1;">
+              ${h.url && isUrl
+                ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="display:block;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
+                : `<strong style="display:block;overflow-wrap:anywhere;">${escapeHtml(h.nombre || h.id)}</strong>`}
+              <span style="color:var(--cc-muted);display:block;overflow-wrap:anywhere;">${escapeHtml([fmtHistDate(h.fecha), h.tipo, h.productos ? (h.productos + ' partidas') : '', h.plantilla, h.cliente ? ('Cliente: ' + h.cliente) : ''].filter(Boolean).join(' · '))}</span>
+            </div>
+            <span class="ccat-mini-chip ${replied ? 'is-on' : ''}">${replied ? 'Respondió' : 'Sin respuesta'}</span>
+          </div>
+          ${replied ? `
+            <div style="padding:7px 9px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);">
+              <div style="font-weight:800;color:var(--cc-dark);margin-bottom:2px;">Respuesta del cliente${h.fechaRespuesta ? (' · ' + escapeHtml(fmtHistDate(h.fechaRespuesta))) : ''}:</div>
+              <div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cc-ink-2);line-height:1.4;">${escapeHtml(h.respuesta || 'El cliente respondió el catálogo.')}</div>
+            </div>
+          ` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${replied ? `<button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="hist-reply-send" data-id="${escapeHtml(h.id)}" title="Mantiene los productos del cliente y te deja agregar nuevas partidas">💬 Responder y enviar</button>` : ''}
+            ${replied && hasLiked ? `<button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="hist-create-quote" data-id="${escapeHtml(h.id)}" title="Respeta candado de descuento máx. ${maxDisc}%">🧾 Hacer cotización (máx. ${maxDisc}%)</button>` : ''}
+            ${replied ? `<button type="button" class="ccat-btn" data-ccat-action="hist-open-reply" data-id="${escapeHtml(h.id)}">🔍 Comparables / WhatsApp</button>` : ''}
+            ${h.url && isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-copy" data-id="${escapeHtml(h.id)}">📋 Copiar URL</button>` : ''}
+            ${isUrl ? `<button type="button" class="ccat-btn" data-ccat-action="hist-edit-url" data-id="${escapeHtml(h.id)}">✏️ Editar URL</button>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="ccat-overlay ccat-no-print" data-ccat-action="close-hist">
+        <div class="ccat-modal" style="max-width:580px;" onclick="event.stopPropagation()">
+          <div class="ccat-modal-head">
+            <strong class="ccat-title-sz">Historial de catálogos y respuestas</strong>
+            <button type="button" class="ccat-modal-close" data-ccat-action="close-hist" aria-label="Cerrar">✕</button>
+          </div>
+          <div style="padding:10px 12px;max-height:74vh;overflow-y:auto;">${rows || '<div style="text-align:center;color:var(--cc-muted);padding:12px;">Sin catálogos.</div>'}</div>
+        </div>
+      </div>`;
+  }
+
+  function showModuleToast(msg) {
+    if (!_mountedRoot) return;
+    let t = _mountedRoot.querySelector ? _mountedRoot.querySelector('.ccat-toast') : null;
+    if (!t && typeof document !== 'undefined' && document.createElement) {
+      t = document.createElement('div');
+      t.className = 'ccat-toast';
+      _mountedRoot.appendChild(t);
+    }
+    if (!t) return;
+    t.textContent = msg;
+    if (t.classList && typeof t.classList.add === 'function') t.classList.add('is-visible');
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(function () {
+      if (t && t.classList && typeof t.classList.remove === 'function') t.classList.remove('is-visible');
+    }, 2600);
+  }
