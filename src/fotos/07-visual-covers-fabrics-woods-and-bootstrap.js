@@ -1038,6 +1038,118 @@
         return out;
     }
 
+    function getExplicitSwatchKeyForSkuInFotos(skuRaw, fieldKey) {
+        const skuKey = cleanStr(skuRaw).toUpperCase();
+        if (!skuKey) return '';
+        const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || null;
+        if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
+        const info = parseProductInfoOverrideNoteFotos(ovr.note);
+        if (!info || !info[fieldKey]) return '';
+        return cleanStr(info[fieldKey]).toUpperCase();
+    }
+
+    function doesProductAutoMatchSwatchInFotos(prod, mode, ovKeyRaw) {
+        if (!prod) return false;
+        const ovKey = cleanStr(ovKeyRaw).toUpperCase();
+        if (!ovKey) return false;
+
+        if (mode === 'FABRIC') {
+            const prevFk = prod._fabricSwatchKey;
+            let autoHit = null;
+            try {
+                prod._fabricSwatchKey = '';
+                autoHit = findMatchingUploadedFabricForProduct(prod);
+            } finally {
+                prod._fabricSwatchKey = prevFk;
+            }
+            if (autoHit && cleanStr(autoHit.overrideKey).toUpperCase() === ovKey) return true;
+            if (!getVisualOverridePhotoUrlInFotos(ovKey)) {
+                const tlRaw = cleanStr(prod.tl || prod.tela);
+                if (tlRaw && !isPureWoodDescriptorFotos(tlRaw)) {
+                    const fabNorm = cleanFabricVariationNameFotos(tlRaw);
+                    if (fabNorm && compactVisualOverrideKeyFotos('VFAB:', fabNorm) === ovKey) return true;
+                }
+            }
+            return false;
+        }
+
+        if (mode === 'WOOD') {
+            const prevWk = prod._woodSwatchKey;
+            let autoHit = null;
+            try {
+                prod._woodSwatchKey = '';
+                autoHit = findMatchingUploadedWoodForProduct(prod);
+            } finally {
+                prod._woodSwatchKey = prevWk;
+            }
+            if (autoHit && cleanStr(autoHit.overrideKey).toUpperCase() === ovKey) return true;
+            if (!getVisualOverridePhotoUrlInFotos(ovKey)) {
+                const mdClean = cleanStr(prod.md || prod.madera);
+                const cmClean = cleanStr(prod.cm || prod.colorMadera);
+                const provClean = cleanStr(prod.proveedor || prod.p);
+                const mdTok = plainVisToken(mdClean);
+                const cmTok = plainVisToken(cmClean);
+                let woodCand = '';
+                if (cmTok && !FOTOS_NON_WOOD_ONLY_RE.test(cmTok) && cmTok !== 'NATURAL' && cmTok !== 'TONO NATURAL') {
+                    woodCand = (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok) && cmTok.indexOf(mdTok) === -1 && mdTok !== 'MADERA')
+                        ? (mdTok + ' ' + cmTok)
+                        : cmTok;
+                } else if (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok)) {
+                    woodCand = provClean ? (mdTok + ' ' + plainVisToken(provClean)) : mdTok;
+                }
+                if (woodCand && compactVisualOverrideKeyFotos('VWOD:', plainVisToken(woodCand)) === ovKey) return true;
+            }
+            return false;
+        }
+
+        return false;
+    }
+
+    function getEffectiveVisualTargetSkusInFotos(targetItem, modeOpt) {
+        if (!targetItem || !targetItem.overrideKey) return [];
+        const mode = modeOpt || visualState.workMode;
+        if (mode === 'COVER') return getEffectiveCoverSkusInFotos(targetItem);
+        if (mode !== 'FABRIC' && mode !== 'WOOD') return [];
+
+        const ovKey = cleanStr(targetItem.overrideKey).toUpperCase();
+        const fieldKey = mode === 'FABRIC' ? 'fk' : 'wk';
+        const explicitSkus = [];
+        const autoSkus = [];
+        const seen = new Set();
+
+        const prods = Array.isArray(state.products) ? state.products : [];
+        for (let i = 0; i < prods.length; i++) {
+            const p = prods[i];
+            if (!p || !p.sku) continue;
+            const sk = cleanStr(p.sku).toUpperCase();
+            if (!sk || seen.has(sk)) continue;
+            seen.add(sk);
+
+            const explicitKey = getExplicitSwatchKeyForSkuInFotos(sk, fieldKey);
+            if (explicitKey === '__NONE__') continue;
+            if (explicitKey) {
+                if (explicitKey === ovKey) explicitSkus.push(sk);
+                continue;
+            }
+            if (doesProductAutoMatchSwatchInFotos(p, mode, ovKey)) {
+                autoSkus.push(sk);
+            }
+        }
+
+        const ovMap = (visualState && visualState.overridesMap) || {};
+        Object.keys(ovMap).forEach((rk) => {
+            const sk = cleanStr(rk).toUpperCase();
+            if (!sk || seen.has(sk) || /^(?:VCOV|VCOVP|VFAB|VWOD):/i.test(sk)) return;
+            const explicitKey = getExplicitSwatchKeyForSkuInFotos(sk, fieldKey);
+            if (explicitKey === ovKey) {
+                seen.add(sk);
+                explicitSkus.push(sk);
+            }
+        });
+
+        return explicitSkus.concat(autoSkus);
+    }
+
     function rebuildVisualTargetsCatalog() {
         let covers = [];
         let fabrics = [];
@@ -1401,9 +1513,9 @@
             const title = getVisualTargetDisplayNameInFotos(item, isSwatch);
             const provTxt = isWood ? getVisualWoodProvidersTextInFotos(item) : '';
             const sub = isWood
-                ? (provTxt ? ('Prov: ' + provTxt) : 'Todos los proveedores')
+                ? ((provTxt ? ('Prov: ' + provTxt) : 'Todos los proveedores') + (item.moduleCount ? (' · ' + item.moduleCount + (item.moduleCount === 1 ? ' pza' : ' pzas')) : ''))
                 : (isSwatch
-                    ? ((item.colorHint ? (item.colorHint + ' · ') : '') + (item.moduleCount ? (item.moduleCount + ' pzas') : '0 pzas'))
+                    ? ((item.colorHint ? (item.colorHint + ' · ') : '') + (item.moduleCount ? (item.moduleCount + (item.moduleCount === 1 ? ' pza' : ' pzas')) : '0 pzas'))
                     : ((item.subCat ? (item.subCat + ' · ') : '') + item.itemCount + ' pzas'));
 
             const thumbInner = thumbSrc
@@ -1501,9 +1613,11 @@
         const curUrl = getVisualOverridePhotoUrlInFotos(target.overrideKey);
         const curThumb = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 700) : '';
         const curFid = extractDriveFileId(curUrl);
-        const effCoverSkus = isCover ? getEffectiveCoverSkusInFotos(target) : [];
-        if (isCover && (effCoverSkus.length > 0 || target.isCustom || (Array.isArray(target.autoSkus) && target.autoSkus.length > 0))) {
-            target.itemCount = effCoverSkus.length;
+        const effTargetSkus = getEffectiveVisualTargetSkusInFotos(target, visualState.workMode);
+        if (isCover && (effTargetSkus.length > 0 || target.isCustom || (Array.isArray(target.autoSkus) && target.autoSkus.length > 0))) {
+            target.itemCount = effTargetSkus.length;
+        } else if (isSwatch) {
+            target.moduleCount = effTargetSkus.length;
         }
 
         if (eyebrow) {
@@ -1528,10 +1642,11 @@
         }
         if (subEl) {
             if (isWood) {
-                subEl.textContent = provTxt ? ('Proveedores asignados: ' + provTxt) : 'Aplica a todos los proveedores';
+                const provBase = provTxt ? ('Proveedores asignados: ' + provTxt) : 'Aplica a todos los proveedores';
+                subEl.textContent = provBase + ' · ' + effTargetSkus.length + (effTargetSkus.length === 1 ? ' pza' : ' pzas');
             } else if (isSwatch) {
-                subEl.textContent = target.moduleCount
-                    ? (target.moduleCount + ' pzas · ' + target.modelCount + (target.modelCount === 1 ? ' modelo' : ' modelos'))
+                subEl.textContent = effTargetSkus.length
+                    ? (effTargetSkus.length + (effTargetSkus.length === 1 ? ' pza' : ' pzas') + (target.modelCount ? (' · ' + target.modelCount + (target.modelCount === 1 ? ' modelo' : ' modelos')) : ''))
                     : '0 pzas';
             } else {
                 subEl.textContent = (target.subCat ? (target.subCat + ' · ') : '') + (Number(target.itemCount) || 0) + ' pzas';
@@ -1557,29 +1672,32 @@
         }
         if (delBtn) delBtn.classList.remove('hidden');
         if (urlInp) urlInp.value = curUrl || '';
-        renderVisualCoverPiecesSection(isCover ? target : null, effCoverSkus);
+        renderVisualCoverPiecesSection(target, effTargetSkus);
         if (!skipGallerySync) syncVisualStageSelectedGalleryPreview();
     }
 
-    function renderVisualCoverPiecesSection(coverTarget, effSkusOpt) {
+    function renderVisualCoverPiecesSection(visualTarget, effSkusOpt) {
         const sec = document.getElementById('visualCoverPiecesSection');
         const badge = document.getElementById('visualCoverPiecesCountBadge');
         const listEl = document.getElementById('visualCoverPiecesList');
         const resEl = document.getElementById('visualCoverPieceSearchResults');
         const inp = document.getElementById('visualCoverPieceSearchInput');
         if (!sec) return;
-        if (!coverTarget || visualState.workMode !== 'COVER') {
+        const mode = visualState.workMode;
+        const isSupportedMode = mode === 'COVER' || mode === 'FABRIC' || mode === 'WOOD';
+        if (!visualTarget || !isSupportedMode) {
             sec.classList.add('hidden');
             if (resEl) { resEl.classList.add('hidden'); resEl.innerHTML = ''; }
             if (listEl) listEl.innerHTML = '';
             return;
         }
         sec.classList.remove('hidden');
-        const skus = Array.isArray(effSkusOpt) ? effSkusOpt : getEffectiveCoverSkusInFotos(coverTarget);
+        const kindWord = mode === 'FABRIC' ? 'tela' : (mode === 'WOOD' ? 'madera' : 'portada');
+        const skus = Array.isArray(effSkusOpt) ? effSkusOpt : getEffectiveVisualTargetSkusInFotos(visualTarget, mode);
         if (badge) badge.textContent = skus.length + (skus.length === 1 ? ' pza' : ' pzas');
         if (listEl) {
             if (!skus.length) {
-                listEl.innerHTML = '<div class="empty-list-msg" style="padding:4px 0;font-size:10.5px;">Sin piezas asignadas. Busca un SKU arriba para agregar.</div>';
+                listEl.innerHTML = '<div class="empty-list-msg" style="padding:4px 0;font-size:10.5px;">Sin piezas asignadas a esta ' + kindWord + '. Busca un SKU arriba para agregar.</div>';
             } else {
                 listEl.innerHTML = skus.map((sk) => {
                     const p = state.productBySku && state.productBySku.get(sk);
@@ -1587,7 +1705,7 @@
                     const lbl = pName ? (sk + ' · ' + pName) : sk;
                     return '<span class="visual-cover-piece-chip" title="' + escapeHtml(lbl) + '">' +
                         '<span class="visual-cover-piece-chip-txt">' + escapeHtml(lbl) + '</span>' +
-                        '<button type="button" class="visual-cover-piece-rm" title="Quitar pieza de esta portada" aria-label="Quitar ' + escapeHtml(sk) + '" data-fotos-act="cover-rem-sku" data-sku="' + escapeHtml(sk) + '">✕</button>' +
+                        '<button type="button" class="visual-cover-piece-rm" title="Quitar pieza de esta ' + kindWord + '" aria-label="Quitar ' + escapeHtml(sk) + '" data-fotos-act="cover-rem-sku" data-sku="' + escapeHtml(sk) + '">✕</button>' +
                     '</span>';
                 }).join('');
             }
@@ -1604,13 +1722,15 @@
         const resEl = document.getElementById('visualCoverPieceSearchResults');
         if (!resEl) return;
         const target = getSelectedVisualTargetObj();
+        const mode = visualState.workMode;
+        const isSupportedMode = mode === 'COVER' || mode === 'FABRIC' || mode === 'WOOD';
         const q = normalizeSearchText(rawQuery || '');
-        if (!target || visualState.workMode !== 'COVER' || q.length < 2) {
+        if (!target || !isSupportedMode || q.length < 2) {
             resEl.classList.add('hidden');
             resEl.innerHTML = '';
             return;
         }
-        const assignedSet = new Set(getEffectiveCoverSkusInFotos(target));
+        const assignedSet = new Set(getEffectiveVisualTargetSkusInFotos(target, mode));
         const toks = q.split(/\s+/).filter(Boolean);
         const matches = [];
         const prods = Array.isArray(state.products) ? state.products : [];
@@ -1619,7 +1739,9 @@
             if (!p || !p.sku) continue;
             const sk = cleanStr(p.sku).toUpperCase();
             if (assignedSet.has(sk)) continue;
-            const hay = (p.searchSkuNorm || '') + ' ' + (p.searchNameNorm || '') + ' ' + normalizeSearchText((p.modelo || '') + ' ' + (p.categoria || ''));
+            const hay = (p.searchSkuNorm || '') + ' ' + (p.searchNameNorm || '') + ' ' + normalizeSearchText(
+                (p.modelo || '') + ' ' + (p.categoria || '') + ' ' + (p.proveedor || '') + ' ' + (p.tl || '') + ' ' + (p.md || '') + ' ' + (p.cm || '')
+            );
             let ok = true;
             for (let t = 0; t < toks.length; t++) {
                 if (hay.indexOf(toks[t]) === -1) { ok = false; break; }
@@ -1696,33 +1818,142 @@
         }
     }
 
+    async function persistSkuSwatchAssignmentFromVisualTab(skuRaw, fieldKey, nextSwatchKeyRaw, kindWord, isAssign) {
+        const skuKey = cleanStr(skuRaw).toUpperCase();
+        if (!skuKey) return;
+        const nextKey = cleanStr(nextSwatchKeyRaw).toUpperCase();
+        const prevOvr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || {};
+        const prevInfo = parseProductInfoOverrideNoteFotos(prevOvr.note) || {};
+        const nextInfo = Object.assign({}, prevInfo);
+        if (nextKey) {
+            nextInfo[fieldKey] = nextKey;
+        } else {
+            delete nextInfo[fieldKey];
+        }
+        const notePayload = Object.keys(nextInfo).length ? ('INFO_JSON:' + JSON.stringify(nextInfo)) : '';
+
+        const nextOverride = {
+            sku: skuKey,
+            status: prevOvr.status || 'VISIBLE',
+            name: prevOvr.name || '',
+            category: prevOvr.category || '',
+            price: prevOvr.price !== undefined ? prevOvr.price : null,
+            note: notePayload,
+            updatedBy: (state.ownerSession && state.ownerSession.correo) || OWNER_EMAIL,
+            updatedAt: new Date().toISOString()
+        };
+
+        if (!visualState.overridesMap) visualState.overridesMap = {};
+        visualState.overridesMap[skuKey] = nextOverride;
+        saveVisualOverridesToLocalStorage();
+
+        const prod = state.productBySku && state.productBySku.get(skuKey);
+        if (prod) applyProductInfoOverrideToProd(prod);
+
+        try {
+            const msg = { type: 'CREATA_PRODUCT_INFO_SAVED', sku: skuKey, override: nextOverride };
+            if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
+            if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
+        } catch (eMsg) {}
+
+        renderVisualTargetsList();
+        renderVisualTargetStage();
+        if (state.selectedSku && cleanStr(state.selectedSku).toUpperCase() === skuKey && typeof renderSelectedProductStage === 'function') {
+            renderSelectedProductStage();
+        }
+
+        const pendingMsg = isAssign
+            ? ('⏳ Asignando ' + skuKey + ' a esta ' + kindWord + '...')
+            : ('⏳ Quitando ' + skuKey + ' de esta ' + kindWord + '...');
+        showVisualStageFeedback(pendingMsg, true);
+
+        try {
+            const auth = buildOwnerAuthPayload();
+            const res = await callWebAppPost('inv_product_override_save', Object.assign({}, auth, {
+                sku: skuKey,
+                op: 'SAVE',
+                category: prevOvr.category || '',
+                note: notePayload
+            }), 18000);
+            if (res && res.ok) {
+                if (res.override) {
+                    visualState.overridesMap[skuKey] = res.override;
+                    saveVisualOverridesToLocalStorage();
+                    if (prod) applyProductInfoOverrideToProd(prod);
+                    try {
+                        const msgOk = { type: 'CREATA_PRODUCT_INFO_SAVED', sku: skuKey, override: res.override };
+                        if (window.parent && window.parent !== window) window.parent.postMessage(msgOk, '*');
+                        if (window.opener && !window.opener.closed) window.opener.postMessage(msgOk, '*');
+                    } catch (eMsg2) {}
+                }
+                const okMsg = isAssign
+                    ? ('✅ Pieza ' + skuKey + ' asignada a esta ' + kindWord + '.')
+                    : ('✅ Pieza ' + skuKey + ' quitada de esta ' + kindWord + '.');
+                showVisualStageFeedback(okMsg, true);
+            } else {
+                showVisualStageFeedback('⚠️ Guardado local (' + ((res && res.error) || 'sin conexión') + ').', true);
+            }
+        } catch (err) {
+            showVisualStageFeedback('⚠️ Guardado local.', true);
+        }
+    }
+
     window.assignSkuToSelectedVisualCover = async function (skuRaw) {
-        if (visualState.busy || visualState.workMode !== 'COVER') return;
+        if (visualState.busy) return;
+        const mode = visualState.workMode;
         const target = getSelectedVisualTargetObj();
         const sku = cleanStr(skuRaw).toUpperCase();
         if (!target || !target.overrideKey || !sku) return;
-        const spec = getCoverPiecesSpecInFotos(target.overrideKey);
-        const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
-        spec.remove = spec.remove.filter((x) => x !== sku);
-        if (!autoSet.has(sku) && spec.add.indexOf(sku) === -1) {
-            spec.add.push(sku);
+
+        if (mode === 'COVER') {
+            const spec = getCoverPiecesSpecInFotos(target.overrideKey);
+            const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
+            spec.remove = spec.remove.filter((x) => x !== sku);
+            if (!autoSet.has(sku) && spec.add.indexOf(sku) === -1) {
+                spec.add.push(sku);
+            }
+            await persistCoverPiecesSpecInFotos(target, spec);
+            return;
         }
-        await persistCoverPiecesSpecInFotos(target, spec);
+
+        if (mode === 'FABRIC' || mode === 'WOOD') {
+            const fieldKey = mode === 'FABRIC' ? 'fk' : 'wk';
+            const kindWord = mode === 'FABRIC' ? 'tela' : 'madera';
+            await persistSkuSwatchAssignmentFromVisualTab(sku, fieldKey, target.overrideKey, kindWord, true);
+        }
     };
 
     window.removeSkuFromSelectedVisualCover = async function (skuRaw) {
-        if (visualState.busy || visualState.workMode !== 'COVER') return;
+        if (visualState.busy) return;
+        const mode = visualState.workMode;
         const target = getSelectedVisualTargetObj();
         const sku = cleanStr(skuRaw).toUpperCase();
         if (!target || !target.overrideKey || !sku) return;
-        const spec = getCoverPiecesSpecInFotos(target.overrideKey);
-        const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
-        spec.add = spec.add.filter((x) => x !== sku);
-        if (autoSet.has(sku) && spec.remove.indexOf(sku) === -1) {
-            spec.remove.push(sku);
+
+        if (mode === 'COVER') {
+            const spec = getCoverPiecesSpecInFotos(target.overrideKey);
+            const autoSet = new Set((Array.isArray(target.autoSkus) ? target.autoSkus : []).map((x) => cleanStr(x).toUpperCase()));
+            spec.add = spec.add.filter((x) => x !== sku);
+            if (autoSet.has(sku) && spec.remove.indexOf(sku) === -1) {
+                spec.remove.push(sku);
+            }
+            await persistCoverPiecesSpecInFotos(target, spec);
+            return;
         }
-        await persistCoverPiecesSpecInFotos(target, spec);
+
+        if (mode === 'FABRIC' || mode === 'WOOD') {
+            const fieldKey = mode === 'FABRIC' ? 'fk' : 'wk';
+            const kindWord = mode === 'FABRIC' ? 'tela' : 'madera';
+            const ovKey = cleanStr(target.overrideKey).toUpperCase();
+            const prod = state.productBySku && state.productBySku.get(sku);
+            const wouldAutoMatch = prod ? doesProductAutoMatchSwatchInFotos(prod, mode, ovKey) : false;
+            const nextKey = wouldAutoMatch ? '__NONE__' : '';
+            await persistSkuSwatchAssignmentFromVisualTab(sku, fieldKey, nextKey, kindWord, false);
+        }
     };
+
+    window.assignSkuToSelectedVisualTarget = window.assignSkuToSelectedVisualCover;
+    window.removeSkuFromSelectedVisualTarget = window.removeSkuFromSelectedVisualCover;
 
     window.selectVisualTarget = function (overrideKey) {
         visualState.selectedOverrideKey = String(overrideKey || '').trim().toUpperCase();
@@ -2873,6 +3104,9 @@
         getVisualOverridePhotoUrlInFotos: getVisualOverridePhotoUrlInFotos,
         buildFallbackVisualTargetsFromProducts: buildFallbackVisualTargetsFromProducts,
         findMatchingUploadedFabricForProduct: findMatchingUploadedFabricForProduct,
+        findMatchingUploadedWoodForProduct: findMatchingUploadedWoodForProduct,
+        doesProductAutoMatchSwatchInFotos: doesProductAutoMatchSwatchInFotos,
+        getEffectiveVisualTargetSkusInFotos: getEffectiveVisualTargetSkusInFotos,
         rebuildVisualTargetsCatalog: rebuildVisualTargetsCatalog,
         recordRecentUploadedPhoto: recordRecentUploadedPhoto,
         getRecentUploadedPhotosList: getRecentUploadedPhotosList,

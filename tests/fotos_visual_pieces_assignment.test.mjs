@@ -1,0 +1,431 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const FOTOS_HTML_SRC = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
+const FOTOS_APP_SRC = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-app.js'), 'utf8');
+
+function createMockElement(id, tag = 'div') {
+  const classes = new Set();
+  const attrs = new Map();
+  if (id) attrs.set('id', id);
+  return {
+    id,
+    tagName: tag.toUpperCase(),
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    scrollTop: 0,
+    style: {},
+    dataset: {},
+    onclick: null,
+    classList: {
+      add(...c) { c.forEach((x) => classes.add(x)); },
+      remove(...c) { c.forEach((x) => classes.delete(x)); },
+      toggle(x, force) {
+        if (force === undefined) {
+          if (classes.has(x)) { classes.delete(x); return false; }
+          classes.add(x); return true;
+        }
+        if (force) classes.add(x); else classes.delete(x);
+        return !!force;
+      },
+      contains(x) { return classes.has(x); },
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    addEventListener() {},
+    removeEventListener() {},
+    focus() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+}
+
+function createFotosVisualHarness() {
+  const elements = new Map();
+  // Hydrate all IDs present in fotos-productos.html
+  for (const m of FOTOS_HTML_SRC.matchAll(/<([a-z0-9-]+)\b[^>]*\bid="([^"]+)"[^>]*>/gi)) {
+    const tag = m[1];
+    const id = m[2];
+    const el = createMockElement(id, tag);
+    if (/\bclass="[^"]*\bhidden\b/.test(m[0])) el.classList.add('hidden');
+    elements.set(id, el);
+  }
+
+  const storageMap = new Map();
+  const localStorage = {
+    getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+    setItem(k, v) { storageMap.set(k, String(v)); },
+    removeItem(k) { storageMap.delete(k); },
+    clear() { storageMap.clear(); },
+  };
+
+  // Seed owner session so buildOwnerAuthPayload() works
+  localStorage.setItem('creata_inv_advisor_session_v1', JSON.stringify({
+    correo: 'kevin.reyna@grupoanipa.com',
+    nombre: 'Kevin Reyna',
+    rol: 'ADMIN',
+    authToken: 'tok_test_kevin',
+  }));
+
+  // Seed pre-cached products + visual overrides in fast cache
+  const sampleProducts = [
+    {
+      sku: 'SALA-MOD-01',
+      displayName: 'SALA MODULAR ROMA BRAZO IZQ LINO BEIGE',
+      colBName: 'SALA MODULAR ROMA BRAZO IZQ LINO BEIGE',
+      categoria: 'SALAS',
+      tipo: 'SALA MODULAR',
+      modelo: 'ROMA',
+      proveedor: 'ARMONY',
+      tl: 'LINO BEIGE',
+      ct: 'BEIGE',
+      md: '',
+      cm: '',
+      searchSkuNorm: 'sala-mod-01',
+      searchNameNorm: 'sala modular roma brazo izq lino beige',
+    },
+    {
+      sku: 'SALA-MOD-01B',
+      displayName: 'SALA MODULAR ROMA BRAZO DER TERCIOPELO AZUL',
+      colBName: 'SALA MODULAR ROMA BRAZO DER TERCIOPELO AZUL',
+      categoria: 'SALAS',
+      tipo: 'SALA MODULAR',
+      modelo: 'ROMA',
+      proveedor: 'ARMONY',
+      tl: 'TERCIOPELO AZUL',
+      ct: 'AZUL',
+      md: '',
+      cm: '',
+      searchSkuNorm: 'sala-mod-01b',
+      searchNameNorm: 'sala modular roma brazo der terciopelo azul',
+    },
+    {
+      sku: 'SILLA-02',
+      displayName: 'SILLA COMEDOR MILAN TERCIOPELO GRIS',
+      colBName: 'SILLA COMEDOR MILAN TERCIOPELO GRIS',
+      categoria: 'COMEDORES',
+      tipo: 'SILLA',
+      modelo: 'MILAN',
+      proveedor: 'BARSA',
+      tl: 'TERCIOPELO GRIS',
+      ct: 'GRIS',
+      md: 'PAROTA',
+      cm: 'NATURAL',
+      searchSkuNorm: 'silla-02',
+      searchNameNorm: 'silla comedor milan terciopelo gris',
+    },
+    {
+      sku: 'MESA-03',
+      displayName: 'MESA COMEDOR TULUM PAROTA NATURAL',
+      colBName: 'MESA COMEDOR TULUM PAROTA NATURAL',
+      categoria: 'MESAS',
+      tipo: 'MESA COMEDOR',
+      modelo: 'TULUM',
+      proveedor: 'REVICA',
+      tl: '',
+      ct: '',
+      md: 'PAROTA',
+      cm: 'PAROTA NATURAL',
+      searchSkuNorm: 'mesa-03',
+      searchNameNorm: 'mesa comedor tulum parota natural',
+    },
+  ];
+
+  // Seed initial overrides (uploaded fabric photo + existing SKU info override on SILLA-02)
+  localStorage.setItem('creata_inv_product_overrides_v1', JSON.stringify({
+    'VFAB:LINO BEIGE': {
+      sku: 'VFAB:LINO BEIGE',
+      status: 'VISIBLE',
+      name: 'LINO BEIGE',
+      category: 'VISUAL_FABRIC',
+      note: 'https://lh3.googleusercontent.com/d/1FabricLinoBeigeTestId=w600',
+    },
+    'VFAB:BOUCLE SIN FOTO': {
+      sku: 'VFAB:BOUCLE SIN FOTO',
+      status: 'VISIBLE',
+      name: 'BOUCLE SIN FOTO',
+      category: 'VISUAL_FABRIC',
+      note: '',
+    },
+    'VWOD:PAROTA NATURAL': {
+      sku: 'VWOD:PAROTA NATURAL',
+      status: 'VISIBLE',
+      name: 'PAROTA NATURAL || REVICA',
+      category: 'VISUAL_WOOD',
+      note: 'https://lh3.googleusercontent.com/d/1WoodParotaTestId=w600',
+    },
+    'VCOV:TYPE_SALA MODULAR__MO_ROMA': {
+      sku: 'VCOV:TYPE_SALA MODULAR__MO_ROMA',
+      status: 'VISIBLE',
+      name: 'SALA MODULAR ROMA',
+      category: 'VISUAL_COVER',
+      note: 'https://lh3.googleusercontent.com/d/1CoverRomaTestId=w600',
+    },
+    'SILLA-02': {
+      sku: 'SILLA-02',
+      status: 'VISIBLE',
+      name: '',
+      category: 'COMEDORES',
+      note: 'INFO_JSON:{"m":"55x60x85 cm"}',
+    },
+  }));
+
+  const fetchCalls = [];
+  const postedToParent = [];
+
+  const doc = {
+    readyState: 'loading', // prevent auto-running initFotosApp on eval; we drive state deterministically
+    activeElement: null,
+    body: createMockElement('body', 'body'),
+    documentElement: createMockElement('html', 'html'),
+    getElementById(id) { return elements.get(id) || null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    createElement(tag) { return createMockElement('', tag); },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    Promise,
+    URL,
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    localStorage,
+    sessionStorage: localStorage,
+    navigator: { onLine: true, userAgent: 'Mozilla/5.0 Chrome/126.0.0.0' },
+    location: {
+      protocol: 'https:',
+      origin: 'https://ikerreyna3942-debug.github.io',
+      pathname: '/MCP-REPOCITORIO/fotos-productos.html',
+      search: '',
+      hash: '',
+      href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos.html',
+    },
+    document: doc,
+    confirm: () => true,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    removeEventListener() {},
+    fetch: async (url, init) => {
+      let body = null;
+      try { body = init && init.body ? JSON.parse(init.body) : null; } catch {}
+      fetchCalls.push({ url, body });
+      if (body && body.action === 'inv_product_override_save') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            ok: true,
+            override: {
+              sku: body.sku,
+              status: body.op === 'DELETE' ? 'ELIMINADO' : 'VISIBLE',
+              name: body.name || '',
+              category: body.category || '',
+              note: body.note || '',
+              updatedAt: '2026-12-12T05:00:00Z',
+            },
+          }),
+          json: async () => ({
+            ok: true,
+            override: {
+              sku: body.sku,
+              status: body.op === 'DELETE' ? 'ELIMINADO' : 'VISIBLE',
+              name: body.name || '',
+              category: body.category || '',
+              note: body.note || '',
+              updatedAt: '2026-12-12T05:00:00Z',
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true }),
+        json: async () => ({ ok: true }),
+      };
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.parent = {
+    postMessage(msg) {
+      postedToParent.push(structuredClone(msg));
+    },
+  };
+
+  // Expose internal state setter for test hydration via small wrapper appended inside the IIFE
+  const instrumentedSrc = FOTOS_APP_SRC.replace(
+    'window.__CREATA_FOTOS_VISUAL_TEST__ = {',
+    'window.__CREATA_FOTOS_VISUAL_TEST__ = { setProductsForTest: function (arr) { loadVisualOverridesFromLocalStorage(); state.products = arr; state.productBySku = new Map(arr.map(function (p) { return [String(p.sku || "").toUpperCase(), p]; })); }, '
+  );
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(instrumentedSrc, ctx, { filename: 'fotos-productos-app.js' });
+
+  // Hydrate catalog products and rebuild visual targets
+  sandbox.__CREATA_FOTOS_VISUAL_TEST__.setProductsForTest(sampleProducts);
+  sandbox.__CREATA_FOTOS_VISUAL_TEST__.rebuildVisualTargetsCatalog();
+
+  return { win: sandbox, elements, fetchCalls, postedToParent };
+}
+
+test('Gestor de Fotos: permite buscar, asignar y quitar piezas en Portadas (COVER), Telas (FABRIC) y Maderas (WOOD) con persistencia y broadcast en vivo', async () => {
+  const { win, elements, fetchCalls, postedToParent } = createFotosVisualHarness();
+  const api = win.__CREATA_FOTOS_VISUAL_TEST__;
+  const vs = api.getVisualState();
+
+  const piecesSec = elements.get('visualCoverPiecesSection');
+  const countBadge = elements.get('visualCoverPiecesCountBadge');
+  const piecesList = elements.get('visualCoverPiecesList');
+  const searchResults = elements.get('visualCoverPieceSearchResults');
+
+  // 1) PORTADAS (COVER): visible, busca, asigna y quita pieza via VCOVP:
+  win.setFotosWorkMode('COVER');
+  const coverItem = vs.covers.find((c) => c.title === 'SALA MODULAR ROMA');
+  assert.ok(coverItem, 'Expected SALA MODULAR ROMA cover in catalog');
+  win.selectVisualTarget(coverItem.overrideKey);
+  assert.equal(piecesSec.classList.contains('hidden'), false, 'Portadas debe mostrar #visualCoverPiecesSection');
+  assert.ok(piecesList.innerHTML.includes('SALA-MOD-01'), 'Portada debe mostrar su pieza automática SALA-MOD-01');
+
+  win.onVisualCoverPieceSearchInput('silla');
+  assert.equal(searchResults.classList.contains('hidden'), false);
+  assert.ok(searchResults.innerHTML.includes('SILLA-02'), 'Buscador en Portadas debe sugerir SILLA-02');
+  await win.assignSkuToSelectedVisualCover('SILLA-02');
+  assert.ok(piecesList.innerHTML.includes('SILLA-02'), 'SILLA-02 debe quedar asignada en Portada');
+  assert.equal(countBadge.textContent, '3 pzas');
+  const expectedCoverPiecesKey = 'VCOVP:' + coverItem.overrideKey.slice(5);
+  assert.ok(
+    fetchCalls.some((c) => c.body && c.body.action === 'inv_product_override_save' && c.body.sku === expectedCoverPiecesKey),
+    'Portadas debe persistir cambios en VCOVP:...'
+  );
+  await win.removeSkuFromSelectedVisualCover('SILLA-02');
+  assert.equal(countBadge.textContent, '2 pzas');
+
+  // 2) TELAS (FABRIC): visible, detecta auto-match, busca, asigna preservando INFO_JSON, y maneja retiro explícito vs auto-match
+  fetchCalls.length = 0;
+  postedToParent.length = 0;
+  win.setFotosWorkMode('FABRIC');
+  const fabItem = vs.fabrics.find((f) => f.overrideKey === 'VFAB:LINO BEIGE');
+  assert.ok(fabItem, 'Expected VFAB:LINO BEIGE fabric in catalog');
+  win.selectVisualTarget(fabItem.overrideKey);
+
+  assert.equal(piecesSec.classList.contains('hidden'), false, 'Telas debe mostrar #visualCoverPiecesSection');
+  assert.ok(piecesList.innerHTML.includes('SALA-MOD-01'), 'Tela LINO BEIGE debe mostrar pieza auto-detectada SALA-MOD-01');
+  assert.equal(countBadge.textContent, '1 pza');
+
+  // Search excludes already-assigned SALA-MOD-01 and suggests SILLA-02
+  win.onVisualCoverPieceSearchInput('silla');
+  assert.equal(searchResults.classList.contains('hidden'), false);
+  assert.ok(searchResults.innerHTML.includes('SILLA-02'), 'Buscador en Telas debe sugerir SILLA-02');
+  assert.ok(!searchResults.innerHTML.includes('SALA-MOD-01'), 'Buscador en Telas no debe repetir piezas ya asignadas');
+
+  // Assign SILLA-02 to VFAB:LINO BEIGE (must preserve existing INFO_JSON.m)
+  await win.assignSkuToSelectedVisualCover('SILLA-02');
+  assert.equal(countBadge.textContent, '2 pzas');
+  assert.ok(piecesList.innerHTML.includes('SILLA-02'), 'SILLA-02 debe aparecer asignada en Telas');
+
+  const fabSaveCall = fetchCalls.find((c) => c.body && c.body.action === 'inv_product_override_save' && c.body.sku === 'SILLA-02');
+  assert.ok(fabSaveCall, 'Asignar pieza en Telas debe invocar inv_product_override_save para SILLA-02');
+  assert.ok(fabSaveCall.body.note.startsWith('INFO_JSON:'));
+  const savedFabInfo = JSON.parse(fabSaveCall.body.note.slice('INFO_JSON:'.length));
+  assert.equal(savedFabInfo.fk, 'VFAB:LINO BEIGE');
+  assert.equal(savedFabInfo.m, '55x60x85 cm', 'Debe preservar campos previos de INFO_JSON');
+
+  assert.ok(
+    postedToParent.some((m) => m.type === 'CREATA_PRODUCT_INFO_SAVED' && m.sku === 'SILLA-02'),
+    'Asignar pieza en Telas debe notificar en vivo a Cotización (CREATA_PRODUCT_INFO_SAVED)'
+  );
+
+  // Remove explicitly assigned SILLA-02 -> clears fk back to auto (not __NONE__), preserving m
+  fetchCalls.length = 0;
+  await win.removeSkuFromSelectedVisualCover('SILLA-02');
+  assert.equal(countBadge.textContent, '1 pza');
+  assert.ok(!piecesList.innerHTML.includes('SILLA-02'));
+  const fabRemExplicit = fetchCalls.find((c) => c.body && c.body.sku === 'SILLA-02');
+  const remExplicitInfo = JSON.parse(fabRemExplicit.body.note.slice('INFO_JSON:'.length));
+  assert.equal(remExplicitInfo.fk, undefined, 'Quitar pieza explícita no auto-emparejada debe limpiar fk');
+  assert.equal(remExplicitInfo.m, '55x60x85 cm');
+
+  // Remove auto-matched SALA-MOD-01 -> MUST save fk: '__NONE__' so it stays removed
+  fetchCalls.length = 0;
+  await win.removeSkuFromSelectedVisualCover('SALA-MOD-01');
+  assert.equal(countBadge.textContent, '0 pzas');
+  assert.ok(!piecesList.innerHTML.includes('SALA-MOD-01'), 'Pieza auto-emparejada quitada no debe reaparecer');
+  const fabRemAuto = fetchCalls.find((c) => c.body && c.body.sku === 'SALA-MOD-01');
+  const remAutoInfo = JSON.parse(fabRemAuto.body.note.slice('INFO_JSON:'.length));
+  assert.equal(remAutoInfo.fk, '__NONE__', 'Quitar pieza auto-emparejada debe guardar fk="__NONE__"');
+
+  // Assigning to a custom fabric WITHOUT a photo yet also works
+  const noPhotoFab = vs.fabrics.find((f) => f.overrideKey === 'VFAB:BOUCLE SIN FOTO');
+  assert.ok(noPhotoFab, 'Expected custom fabric without photo');
+  win.selectVisualTarget(noPhotoFab.overrideKey);
+  await win.assignSkuToSelectedVisualCover('SILLA-02');
+  assert.equal(countBadge.textContent, '1 pza');
+  assert.ok(piecesList.innerHTML.includes('SILLA-02'));
+
+  // 3) MADERAS (WOOD): visible, auto-match, assign preserving fk, and remove auto-match with wk='__NONE__'
+  fetchCalls.length = 0;
+  postedToParent.length = 0;
+  win.setFotosWorkMode('WOOD');
+  const woodItem = vs.woods.find((w) => w.overrideKey === 'VWOD:PAROTA NATURAL');
+  assert.ok(woodItem, 'Expected VWOD:PAROTA NATURAL wood in catalog');
+  win.selectVisualTarget(woodItem.overrideKey);
+
+  assert.equal(piecesSec.classList.contains('hidden'), false, 'Maderas debe mostrar #visualCoverPiecesSection');
+  assert.ok(piecesList.innerHTML.includes('MESA-03'), 'Madera PAROTA NATURAL debe mostrar pieza auto-detectada MESA-03');
+
+  // Assign SALA-MOD-01 explicitly to wood VWOD:PAROTA NATURAL (must preserve existing fk='__NONE__')
+  await win.assignSkuToSelectedVisualCover('SALA-MOD-01');
+  assert.ok(piecesList.innerHTML.includes('SALA-MOD-01'), 'SALA-MOD-01 debe aparecer asignada en Maderas');
+  const woodSaveCall = fetchCalls.find((c) => c.body && c.body.sku === 'SALA-MOD-01');
+  assert.ok(woodSaveCall, 'Asignar pieza en Maderas debe invocar inv_product_override_save');
+  const savedWoodInfo = JSON.parse(woodSaveCall.body.note.slice('INFO_JSON:'.length));
+  assert.equal(savedWoodInfo.wk, 'VWOD:PAROTA NATURAL');
+  assert.equal(savedWoodInfo.fk, '__NONE__', 'Asignar madera debe conservar el campo fk existente');
+  assert.ok(
+    postedToParent.some((m) => m.type === 'CREATA_PRODUCT_INFO_SAVED' && m.sku === 'SALA-MOD-01'),
+    'Asignar pieza en Maderas debe notificar en vivo a Cotización'
+  );
+
+  // Remove auto-matched MESA-03 from wood -> saves wk: '__NONE__'
+  fetchCalls.length = 0;
+  await win.removeSkuFromSelectedVisualCover('MESA-03');
+  assert.ok(!piecesList.innerHTML.includes('MESA-03'), 'MESA-03 quitada de Madera no debe reaparecer');
+  const woodRemAuto = fetchCalls.find((c) => c.body && c.body.sku === 'MESA-03');
+  const woodRemInfo = JSON.parse(woodRemAuto.body.note.slice('INFO_JSON:'.length));
+  assert.equal(woodRemInfo.wk, '__NONE__', 'Quitar madera auto-emparejada debe guardar wk="__NONE__"');
+
+  // 4) Limpiar selección oculta #visualCoverPiecesSection y volver a SKU oculta #visualStageContentWrap
+  win.clearSelectedVisualTarget();
+  assert.equal(piecesSec.classList.contains('hidden'), true, 'Sin objetivo seleccionado debe ocultar #visualCoverPiecesSection');
+  win.setFotosWorkMode('SKU');
+  const visStage = elements.get('visualStageContentWrap');
+  assert.equal(visStage.classList.contains('hidden'), true, 'Modo SKU debe ocultar #visualStageContentWrap');
+});
