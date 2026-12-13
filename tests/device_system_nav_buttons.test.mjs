@@ -484,7 +484,7 @@ test('Runtime execution: checkInventarioUpdate detects stale Motor Atrás / App 
       els[id] = el;
       return el;
     };
-    ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsApkUpdateLink', 'fabSettingsBtn'].forEach(makeDomEl);
+    ['settingsUpdateSection', 'settingsUpdateBadge', 'settingsUpdateMsg', 'settingsUpdateVer', 'settingsUpdateBtn', 'settingsCheckUpdateBtn', 'settingsApkUpdateLink', 'fabSettingsBtn', 'invFabToggleBtn'].forEach(makeDomEl);
 
     const events = [];
     const localMap = new Map([['creata_inv_advisor_session_v1', '{"correo":"test@casacreata.com"}']]);
@@ -582,11 +582,14 @@ test('Runtime execution: checkInventarioUpdate detects stale Motor Atrás / App 
   assert.equal(rStale.els.settingsUpdateBadge.textContent, 'Desactualizada');
   assert.match(rStale.els.settingsUpdateMsg.textContent, /Motor Atrás/);
   assert.equal(rStale.els.fabSettingsBtn.classList.contains('inv-has-update'), true);
+  assert.equal(rStale.els.invFabToggleBtn.classList.contains('inv-has-update'), true);
 
   // Case 2: All 3 components match -> reports Al día + platform label
   const rOk = buildUpdateRuntime();
   await rOk.win.checkInventarioUpdate(true);
   assert.equal(rOk.els.settingsUpdateBadge.textContent, 'Al día');
+  assert.equal(rOk.els.fabSettingsBtn.classList.contains('inv-has-update'), false);
+  assert.equal(rOk.els.invFabToggleBtn.classList.contains('inv-has-update'), false);
   assert.match(rOk.els.settingsUpdateVer.textContent, /inv-2026-12-10\.5/);
   assert.match(rOk.els.settingsUpdateVer.textContent, /App Web/);
 

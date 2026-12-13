@@ -359,11 +359,24 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
 
   const notifBodyHtml = byId.get('invNotificationsBody').innerHTML;
   const renderedItems = notifBodyHtml.match(/class="inv-notif-item\b/g) || [];
-  assert.equal(renderedItems.length, 10, 'Notifications modal must display strictly at most 10 notifications in total and hide all remaining items');
+  assert.equal(renderedItems.length, 10, 'Notifications modal must display 10 notifications initially');
+  assert.match(notifBodyHtml, /data-inv-act="notif-show-more"[^>]*>Ver más \(8\)</, 'Must show "Ver más (8)" button below initial 10 notifications');
 
   // Badge must also be capped at 10 even though 18 unread items exist in total
   assert.equal(byId.get('headerNotificationsBadge').textContent, '10', 'Header notifications badge must reflect visible unread cap (<= 10)');
   assert.equal(byId.get('headerNotificationsBadge').classList.contains('hidden'), false);
+
+  // Clicking "Ver más" reveals the remaining 8 notifications (total 18) and hides the Ver más button
+  win.showMoreInvNotifications();
+  const expandedHtml = byId.get('invNotificationsBody').innerHTML;
+  const expandedItems = expandedHtml.match(/class="inv-notif-item\b/g) || [];
+  assert.equal(expandedItems.length, 18, 'Clicking Ver más must expand to all 18 notifications');
+  assert.doesNotMatch(expandedHtml, /data-inv-act="notif-show-more"/, 'Ver más button disappears once all notifications are visible');
+
+  // Re-opening modal resets back to 10 items + Ver más
+  win.openInvNotificationsModal();
+  const resetHtml = byId.get('invNotificationsBody').innerHTML;
+  assert.equal((resetHtml.match(/class="inv-notif-item\b/g) || []).length, 10, 'Re-opening notifications resets visible limit to 10');
 
   // Client catalog replies must be prioritized and clearly state "<Cliente> contestó su catálogo"
   assert.match(notifBodyHtml, /MARIANA CLIENTE 6 contestó su catálogo/, 'Client catalog reply title must appear in notifications');
@@ -377,7 +390,7 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
 
   const afterReadHtml = byId.get('invNotificationsBody').innerHTML;
   const afterItems = afterReadHtml.match(/class="inv-notif-item\b/g) || [];
-  assert.equal(afterItems.length, 10, 'After marking 1 item read, modal still shows max 10 items');
+  assert.equal(afterItems.length, 10, 'After marking 1 item read, modal still shows 10 items initially');
 
   // Now mark all remaining SKU, quote, and reply items read so the read catalog reply remains within top 10 and verify it is dimmed, not deleted
   win.markNewPhysicalSkusSeen();
@@ -392,6 +405,24 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
   assert.match(allReadHtml, /style="opacity:\.6;"[^>]*data-inv-act="notif-open-client-pdf"/, 'Read catalog reply notification must render dimmed with opacity:.6');
   assert.equal(byId.get('headerNotificationsBadge').textContent, '0');
   assert.equal(byId.get('headerNotificationsBadge').classList.contains('hidden'), true);
+
+  // Update notice inside Notificaciones: shows when outdated, unmarks when clicked, and updates badge
+  win.__creataOnUpdateStateChanged('outdated', 'inv-2026-12-14.0', { installedVer: 'inv-2026-12-13.3' });
+  const withUpdateHtml = byId.get('invNotificationsBody').innerHTML;
+  assert.match(withUpdateHtml, /Nueva actualización disponible/, 'Outdated app must render update notice inside Notificaciones');
+  assert.match(withUpdateHtml, /data-notif-key="u:app_update"[^>]*data-notif-unread="1"/, 'Unread update notice must be marked unread');
+  assert.equal(byId.get('headerNotificationsBadge').textContent, '1', 'Unread update notice increments badge to 1');
+  win.markNotifItemRead('u:app_update');
+  const afterUpdateReadHtml = byId.get('invNotificationsBody').innerHTML;
+  assert.match(afterUpdateReadHtml, /Nueva actualización disponible/, 'Unmarked update notice remains visible at top');
+  assert.doesNotMatch(afterUpdateReadHtml, /data-notif-key="u:app_update"[^>]*data-notif-unread="1"/, 'Selecting update notice unmarks it');
+  assert.equal(byId.get('headerNotificationsBadge').textContent, '0', 'Unmarking update notice clears badge back to 0');
+
+  // Manual refresh button removed from inventario.html & red update styles defined for + and Configuración
+  const invCssSrc = fs.readFileSync(path.join(REPO_ROOT, 'inventario-ui.css'), 'utf8');
+  assert.doesNotMatch(INV_HTML, /inv-notif-refresh-btn/, 'Manual refresh button must be removed from notifications modal header');
+  assert.match(invCssSrc, /#invFabRoot #invFabToggleBtn\.inv-fab-btn\.inv-has-update\{background-color:#D32F2F/, 'FAB + button must turn red when update is available');
+  assert.match(invCssSrc, /\.inv-fab-item\.inv-has-update\{background-color:#D32F2F/, 'Configuración button must turn red when update is available');
 });
 
 test('2) Live Alerts (creata-live-alerts.js): seeds baseline CATALOGO_RESPUESTA_CLIENTE silently and alerts Kevin on new client catalog replies', async () => {

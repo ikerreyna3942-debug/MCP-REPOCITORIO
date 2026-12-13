@@ -636,6 +636,8 @@
                 } else if (act === 'notif-open-quotes-modal') {
                     if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
                     if (typeof window.openQuoteGeneratedPdfsModal === 'function') window.openQuoteGeneratedPdfsModal();
+                } else if (act === 'notif-show-more') {
+                    if (typeof window.showMoreInvNotifications === 'function') window.showMoreInvNotifications();
                 } else if (act === 'notif-apply-update') {
                     if (typeof window.applyInventarioUpdate === 'function') window.applyInventarioUpdate();
                 } else if (act === 'notif-check-update') {

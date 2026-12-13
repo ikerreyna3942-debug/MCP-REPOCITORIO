@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.3'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -14626,12 +14626,14 @@
     const INV_NOTIF_MAX_VISIBLE = 10;
 
     let _invNotifActiveTab = 'all';
+    let _invNotifVisibleLimit = INV_NOTIF_MAX_VISIBLE;
     let _invNotifCatalogRecords = [];
     let _invNotifRemotePhotos = [];
     let _invNotifLoading = false;
     let _invNotifQuietTimer = null;
     let _invNotifPollInterval = null;
     let _invNotifPollInFlight = false;
+    let _invNotifAutoListenersBound = false;
     let _invNotifQuietBootedEmail = '';
     let _invNotifCatalogUnseenOverride = null;
     let _invNotifUpdateState = {
@@ -15111,20 +15113,42 @@
         return combined.slice(0, 50);
     }
 
-    // Solo novedades (no histórico): las notificaciones no se borran al cerrar, solo se desmarcan al tocarlas
-    // y el panel muestra estrictamente un máximo de 10 notificaciones en total (las demás se ocultan).
+    // Solo novedades (no histórico): las notificaciones no se borran al cerrar, solo se desmarcan al tocarlas,
+    // el panel muestra 10 inicialmente con botón "Ver más" abajo y llega todo en automático.
     const INV_NOTIF_SEEN_KEY = 'creata_notif_seen_v2';
     function readNotifSeen() {
         try {
             const o = JSON.parse(localStorage.getItem(INV_NOTIF_SEEN_KEY) || 'null');
             if (o && typeof o === 'object') {
-                return { baselined: Boolean(o.baselined), photos: Array.isArray(o.photos) ? o.photos : [], quotes: Array.isArray(o.quotes) ? o.quotes : [], readPhotos: Array.isArray(o.readPhotos) ? o.readPhotos : [], readQuotes: Array.isArray(o.readQuotes) ? o.readQuotes : [], readReplies: Array.isArray(o.readReplies) ? o.readReplies : [] };
+                return {
+                    baselined: Boolean(o.baselined),
+                    photos: Array.isArray(o.photos) ? o.photos : [],
+                    quotes: Array.isArray(o.quotes) ? o.quotes : [],
+                    readPhotos: Array.isArray(o.readPhotos) ? o.readPhotos : [],
+                    readQuotes: Array.isArray(o.readQuotes) ? o.readQuotes : [],
+                    readReplies: Array.isArray(o.readReplies) ? o.readReplies : [],
+                    readUpdateVer: cleanStr(o.readUpdateVer)
+                };
             }
         } catch (e) {}
-        return { baselined: false, photos: [], quotes: [], readPhotos: [], readQuotes: [], readReplies: [] };
+        return { baselined: false, photos: [], quotes: [], readPhotos: [], readQuotes: [], readReplies: [], readUpdateVer: '' };
     }
     function writeNotifSeen(o) {
-        try { localStorage.setItem(INV_NOTIF_SEEN_KEY, JSON.stringify({ baselined: Boolean(o.baselined), photos: o.photos.slice(-300), quotes: o.quotes.slice(-300), readPhotos: (o.readPhotos || []).slice(-300), readQuotes: (o.readQuotes || []).slice(-300), readReplies: (o.readReplies || []).slice(-300) })); } catch (e) {}
+        try {
+            localStorage.setItem(INV_NOTIF_SEEN_KEY, JSON.stringify({
+                baselined: Boolean(o.baselined),
+                photos: o.photos.slice(-300),
+                quotes: o.quotes.slice(-300),
+                readPhotos: (o.readPhotos || []).slice(-300),
+                readQuotes: (o.readQuotes || []).slice(-300),
+                readReplies: (o.readReplies || []).slice(-300),
+                readUpdateVer: cleanStr(o.readUpdateVer)
+            }));
+        } catch (e) {}
+    }
+    function getNotifUpdateReadVersionTag() {
+        const up = _invNotifUpdateState || {};
+        return cleanStr(up.publishedVer) || (up.needsApkUpdate ? 'apk_update' : (up.state === 'outdated' ? 'outdated' : ''));
     }
     function notifPhotoKey(p) { return cleanStr(p && p.fileId) || (cleanStr(p && p.sku) + '|' + cleanStr(p && p.fecha)); }
     function notifQuoteKey(q) { return cleanStr(q && q.quoteId) || cleanStr(q && q.folio) || cleanStr(q && q.orderCode); }
@@ -15139,7 +15163,7 @@
         writeNotifSeen(seen);
     }
 
-    // Marca visual: no leída = franja dorada; leída = tenue (sigue en las 10 visibles, no se borra)
+    // Marca visual: no leída = franja dorada; leída = tenue (al seleccionarla se desmarca, no se borra)
     function notifItemAttrs(key, unread) {
         return ' data-notif-key="' + escapeHtml(key) + '"' + (unread
             ? ' data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;"'
@@ -15150,26 +15174,34 @@
         const items = [];
         const seenStore = data.readStore;
 
-        // 1. Actualización disponible de la app
+        // 1. Aviso de actualización disponible de la app (siempre arriba si hay actualización; se desmarca al seleccionarlo)
         const up = _invNotifUpdateState || {};
         const isOutdated = up.state === 'outdated' || up.needsApkUpdate;
         if (isOutdated) {
+            const upVerTag = getNotifUpdateReadVersionTag();
+            const updateUnread = Boolean(!upVerTag || seenStore.readUpdateVer !== upVerTag);
+            const updateAttrs = ' data-notif-key="u:app_update"' + (updateUnread
+                ? ' data-notif-unread="1"'
+                : ' style="opacity:.72;"');
             items.push({
                 key: 'u:app_update',
                 kind: 'update',
-                unread: true,
+                unread: updateUnread,
                 priority: 300,
                 ts: Number.MAX_SAFE_INTEGER,
                 html:
-                    '<div class="inv-notif-item" data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;">' +
+                    '<div class="inv-notif-item inv-notif-update-item is-clickable"' + updateAttrs + ' data-inv-act="notif-mark-read">' +
                         '<div style="min-width:0;flex:1;">' +
-                            '<div style="font-weight:800;color:#1A1816;">Nueva actualización disponible</div>' +
+                            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                                '<span class="inv-notif-pill ' + (updateUnread ? 'is-alert' : 'is-ok') + '">Actualización</span>' +
+                                '<span style="font-weight:800;color:#991B1B;">Nueva actualización disponible</span>' +
+                            '</div>' +
                             '<div style="color:#6F6860;margin-top:2px;">Instalada: <strong>' + escapeHtml(up.installedVer || CREATA_APP_VERSION) + '</strong>' +
                                 (up.publishedVer ? (' · Publicada: <strong>' + escapeHtml(up.publishedVer) + '</strong>') : '') +
                             '</div>' +
                         '</div>' +
                         '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-                            '<button type="button" class="inv-btn-primary" data-inv-act="notif-apply-update" style="padding:5px 10px;">Actualizar</button>' +
+                            '<button type="button" class="inv-notif-update-btn" data-inv-act="notif-apply-update" data-notif-key="u:app_update">Actualizar</button>' +
                         '</div>' +
                     '</div>'
             });
@@ -15310,6 +15342,8 @@
         }
 
         items.sort(function (a, b) {
+            if (a.kind === 'update' && b.kind !== 'update') return -1;
+            if (b.kind === 'update' && a.kind !== 'update') return 1;
             if (a.unread !== b.unread) return a.unread ? -1 : 1;
             if (a.priority !== b.priority) return b.priority - a.priority;
             return (b.ts || 0) - (a.ts || 0);
@@ -15361,15 +15395,16 @@
         };
 
         const unifiedItems = buildUnifiedInvNotificationItems(baseData);
-        const visibleItems = unifiedItems.slice(0, INV_NOTIF_MAX_VISIBLE);
-        let visibleUnread = 0;
-        for (let i = 0; i < visibleItems.length; i++) {
-            if (visibleItems[i].unread) visibleUnread++;
+        const pageLimit = Math.max(INV_NOTIF_MAX_VISIBLE, Number(_invNotifVisibleLimit) || INV_NOTIF_MAX_VISIBLE);
+        const visibleItems = unifiedItems.slice(0, pageLimit);
+        let totalUnread = 0;
+        for (let i = 0; i < unifiedItems.length; i++) {
+            if (unifiedItems[i].unread) totalUnread++;
         }
-        const extraUnseenOverride = (unseenReplies > groupsWithReplies.length && visibleItems.length < INV_NOTIF_MAX_VISIBLE)
-            ? Math.min(INV_NOTIF_MAX_VISIBLE - visibleUnread, Math.max(0, unseenReplies - groupsWithReplies.length))
+        const extraUnseenOverride = (unseenReplies > groupsWithReplies.length)
+            ? Math.max(0, unseenReplies - groupsWithReplies.length)
             : 0;
-        const attentionTotal = Math.min(INV_NOTIF_MAX_VISIBLE, visibleUnread + extraUnseenOverride);
+        const attentionTotal = Math.min(INV_NOTIF_MAX_VISIBLE, totalUnread + extraUnseenOverride);
 
         baseData.unifiedItems = unifiedItems;
         baseData.visibleItems = visibleItems;
@@ -15491,27 +15526,7 @@
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         _invNotifPollInFlight = true;
         try {
-            const sessEmail = String(activeAdvisorSession.correo || '').trim().toLowerCase();
-            const isAdmin = isEffectiveAdminSession();
-            const catRes = await callInvWebAppPost('inv_catalog_action', {
-                subAction: 'list',
-                mine: !isAdmin,
-                advisorEmail: sessEmail,
-                authToken: activeAdvisorSession.authToken || '',
-                limit: 60
-            }, 10000, true).catch(function () { return null; });
-            const list = catRes && catRes.ok
-                ? (Array.isArray(catRes.items) ? catRes.items : (Array.isArray(catRes.catalogs) ? catRes.catalogs : null))
-                : null;
-            if (list) {
-                _invNotifCatalogRecords = list;
-                _invNotifCatalogUnseenOverride = null;
-                refreshInvNotificationsBadgeUI();
-                const modal = document.getElementById('invNotificationsModal');
-                if (modal && modal.classList.contains('open')) {
-                    renderInvNotificationsModalBody();
-                }
-            }
+            await window.refreshInvNotificationsAll(false);
         } finally {
             _invNotifPollInFlight = false;
         }
@@ -15529,7 +15544,22 @@
             window.refreshInvNotificationsAll(false);
         }, 1800);
         if (!_invNotifPollInterval && typeof setInterval === 'function') {
-            _invNotifPollInterval = setInterval(pollCatalogRepliesForNotificationsQuietly, 45000);
+            _invNotifPollInterval = setInterval(pollCatalogRepliesForNotificationsQuietly, 35000);
+        }
+        if (!_invNotifAutoListenersBound) {
+            _invNotifAutoListenersBound = true;
+            if (typeof document !== 'undefined' && document.addEventListener) {
+                document.addEventListener('visibilitychange', function () {
+                    if (document.visibilityState === 'visible') {
+                        pollCatalogRepliesForNotificationsQuietly();
+                    }
+                });
+            }
+            if (typeof window !== 'undefined' && window.addEventListener) {
+                window.addEventListener('online', function () {
+                    pollCatalogRepliesForNotificationsQuietly();
+                });
+            }
         }
     }
 
@@ -15538,7 +15568,14 @@
         if (!key) return;
         const kind = key.charAt(0);
         const id = key.slice(2);
-        if (kind === 's') {
+        if (kind === 'u') {
+            const st = readNotifSeen();
+            const verTag = getNotifUpdateReadVersionTag() || 'outdated';
+            if (st.readUpdateVer !== verTag) {
+                st.readUpdateVer = verTag;
+                writeNotifSeen(st);
+            }
+        } else if (kind === 's') {
             const log = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
             let ch = false;
             log.forEach(function (r) { if (r && !r.seen && cleanStr(r.sku).toUpperCase() === id) { r.seen = true; ch = true; } });
@@ -15605,13 +15642,23 @@
 
         const counts = computeInvNotificationsCounts();
         refreshInvNotificationsBadgeUI();
-        // Límite estricto: mostrar únicamente 10 notificaciones en total y ocultar todas las demás
-        const visible = counts.visibleItems.slice(0, INV_NOTIF_MAX_VISIBLE);
+        // Muestra 10 inicialmente y agrega botón "Ver más" abajo si existen más notificaciones
+        const visible = counts.visibleItems;
+        const moreBtnHtml = counts.hiddenCount > 0
+            ? ('<div class="inv-notif-show-more-wrap">' +
+                '<button type="button" class="inv-notif-show-more-btn" data-inv-act="notif-show-more">Ver más (' + counts.hiddenCount + ')</button>' +
+               '</div>')
+            : '';
         const feed = visible.length
-            ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + visible.map(function (it) { return it.html; }).join('') + '</div>')
+            ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + visible.map(function (it) { return it.html; }).join('') + '</div>' + moreBtnHtml)
             : '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>';
-        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;margin-bottom:6px;">Actualizando notificaciones…</div>' : '') + feed;
+        bodyEl.innerHTML = feed;
     }
+
+    window.showMoreInvNotifications = function () {
+        _invNotifVisibleLimit = Math.max(INV_NOTIF_MAX_VISIBLE, Number(_invNotifVisibleLimit) || INV_NOTIF_MAX_VISIBLE) + INV_NOTIF_MAX_VISIBLE;
+        renderInvNotificationsModalBody();
+    };
 
     window.markNewPhysicalSkusSeen = function () {
         const log = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
@@ -15638,9 +15685,6 @@
         _invNotifLoading = Boolean(forceManual);
         let refreshedOk = false;
         const modal = document.getElementById('invNotificationsModal');
-        if (modal && modal.classList.contains('open')) {
-            renderInvNotificationsModalBody();
-        }
         try {
             const sessEmail = String(activeAdvisorSession.correo || '').trim().toLowerCase();
             const isAdmin = isEffectiveAdminSession();
@@ -15657,7 +15701,7 @@
             if (typeof refreshMyLiveQuotesInfo === 'function') {
                 tasks.push(refreshMyLiveQuotesInfo(Boolean(forceManual)).catch(function () { return null; }));
             }
-            if ((forceManual || _invNotifUpdateState.state === 'unknown') && typeof window.checkInventarioUpdate === 'function') {
+            if (typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
             const results = await Promise.all(tasks);
@@ -15688,6 +15732,7 @@
     window.openInvNotificationsModal = function (tabOpt) {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         window.closeFabMenu();
+        _invNotifVisibleLimit = INV_NOTIF_MAX_VISIBLE;
         if (tabOpt) _invNotifActiveTab = cleanStr(tabOpt) || 'all';
         if (Array.isArray(allItems) && allItems.length > 0) {
             window.seedBaselinePhysicalSkusForNotifications(allItems);
@@ -22375,7 +22420,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-13-unificado-v17';
+            const CURRENT_RELEASE_TAG = '2026-12-13-notif-red-v18';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -23529,6 +23574,8 @@
                 } else if (act === 'notif-open-quotes-modal') {
                     if (typeof window.closeInvNotificationsModal === 'function') window.closeInvNotificationsModal();
                     if (typeof window.openQuoteGeneratedPdfsModal === 'function') window.openQuoteGeneratedPdfsModal();
+                } else if (act === 'notif-show-more') {
+                    if (typeof window.showMoreInvNotifications === 'function') window.showMoreInvNotifications();
                 } else if (act === 'notif-apply-update') {
                     if (typeof window.applyInventarioUpdate === 'function') window.applyInventarioUpdate();
                 } else if (act === 'notif-check-update') {
@@ -24561,8 +24608,11 @@
             btn.disabled = (state === 'checking') || invUpdateBusy;
             if (!invUpdateBusy) btn.textContent = 'Actualizar';
         }
+        const hasAnyUpdate = (effectiveState === 'outdated') || Boolean(needsApkUpdate);
         const fab = document.getElementById('fabSettingsBtn');
-        if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
+        if (fab) fab.classList.toggle('inv-has-update', hasAnyUpdate);
+        const fabToggle = document.getElementById('invFabToggleBtn');
+        if (fabToggle) fabToggle.classList.toggle('inv-has-update', hasAnyUpdate);
         if (typeof window.__creataOnUpdateStateChanged === 'function') {
             try {
                 window.__creataOnUpdateStateChanged(effectiveState, publishedVer, {
@@ -24768,12 +24818,12 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=132',
+                    './inventario-app.js?v=133',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=41',
+                    './inventario-ui.css?v=42',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);

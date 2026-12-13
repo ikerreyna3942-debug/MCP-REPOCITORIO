@@ -961,8 +961,11 @@
             btn.disabled = (state === 'checking') || invUpdateBusy;
             if (!invUpdateBusy) btn.textContent = 'Actualizar';
         }
+        const hasAnyUpdate = (effectiveState === 'outdated') || Boolean(needsApkUpdate);
         const fab = document.getElementById('fabSettingsBtn');
-        if (fab) fab.classList.toggle('inv-has-update', effectiveState === 'outdated');
+        if (fab) fab.classList.toggle('inv-has-update', hasAnyUpdate);
+        const fabToggle = document.getElementById('invFabToggleBtn');
+        if (fabToggle) fabToggle.classList.toggle('inv-has-update', hasAnyUpdate);
         if (typeof window.__creataOnUpdateStateChanged === 'function') {
             try {
                 window.__creataOnUpdateStateChanged(effectiveState, publishedVer, {
@@ -1168,12 +1171,12 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=132',
+                    './inventario-app.js?v=133',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=41',
+                    './inventario-ui.css?v=42',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);
