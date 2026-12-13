@@ -5656,4 +5656,209 @@ label {
     }
 }
 
+/* =========================================================
+   VIDEO DEL PRODUCTO (BOTÓN ▶ PEQUEÑO Y BARRA DE CARGA)
+   ========================================================= */
+.photo-stage-canvas {
+    position: relative;
+}
+
+.sku-photo-video-play-btn {
+    position: absolute;
+    right: 7px;
+    bottom: 7px;
+    z-index: 6;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 9999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.88);
+    background: rgba(37, 44, 50, 0.86);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
+    transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.sku-photo-video-play-btn:hover {
+    background: #A38251;
+    transform: scale(1.07);
+}
+
+.sku-photo-video-play-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+    margin-left: 1px;
+}
+
+.sku-video-bar {
+    margin-top: 7px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
+    background: var(--bg-subtle, rgba(255, 255, 255, 0.04));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sku-video-bar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.sku-video-bar-title {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--ink-primary, #f1f5f9);
+}
+
+.sku-video-status-badge {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    background: rgba(148, 163, 184, 0.16);
+    color: var(--ink-muted, #94a3b8);
+}
+
+.sku-video-status-badge.has-video {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+}
+
+.sku-video-bar-controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.sku-video-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(163, 130, 81, 0.55);
+    background: rgba(163, 130, 81, 0.16);
+    color: #e6cfa3;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.sku-video-upload-btn:hover {
+    background: rgba(163, 130, 81, 0.28);
+}
+
+.sku-video-link-input {
+    flex: 1 1 140px;
+    min-width: 110px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.14));
+    background: var(--bg-canvas, #14161a);
+    color: var(--ink-primary, #f1f5f9);
+    font-size: 10.5px !important;
+}
+
+.sku-video-feedback {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 6px;
+    border-radius: 6px;
+}
+
+.sku-video-feedback.is-info {
+    background: rgba(59, 130, 246, 0.15);
+    color: #93c5fd;
+}
+
+.sku-video-feedback.is-ok {
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+}
+
+.sku-video-feedback.is-err {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+}
+
+.fotos-video-modal-backdrop {
+    z-index: 1200;
+    padding: 14px;
+}
+
+.fotos-video-modal-card {
+    width: min(760px, 96vw);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #16191f;
+    border: 1px solid rgba(163, 130, 81, 0.5);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+}
+
+.fotos-video-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: #1d2129;
+}
+
+.fotos-video-modal-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fotos-video-modal-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.fotos-video-modal-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 75vh;
+    background: #000000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fotos-video-modal-iframe,
+.fotos-video-modal-video {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #000000;
+}
+
+
 

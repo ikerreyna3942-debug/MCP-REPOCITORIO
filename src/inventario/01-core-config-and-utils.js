@@ -203,8 +203,8 @@
             const k = String(rawKey || '').trim().toUpperCase();
             const ovr = rawMap[rawKey];
             if (!k || !ovr || typeof ovr !== 'object') continue;
-            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 ||
-                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH';
+            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VVID:') === 0 ||
+                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
             if (isVisual) {
                 const safeNote = sanitizeVisualOverrideUrl(ovr.note);
                 out[k] = Object.assign({}, ovr, { sku: k, note: safeNote });
@@ -230,6 +230,38 @@
         const key = String(skuRaw || '').trim().toUpperCase();
         if (!key || !invProductOverridesMap) return null;
         return invProductOverridesMap[key] || null;
+    }
+
+    function getProductVideoUrlForSku(skuRaw) {
+        const cleanSku = String(skuRaw || '').trim().toUpperCase().replace(/^VVID:/i, '');
+        if (!cleanSku || !invProductOverridesMap) return '';
+        const ovr = invProductOverridesMap['VVID:' + cleanSku];
+        if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
+        return sanitizeVisualOverrideUrl(ovr.note);
+    }
+
+    function firstVideoSkuInItems(items) {
+        if (!Array.isArray(items) || !items.length) return '';
+        for (let i = 0; i < items.length; i++) {
+            const sk = items[i] && items[i].s ? String(items[i].s).trim().toUpperCase() : '';
+            if (sk && getProductVideoUrlForSku(sk)) return sk;
+        }
+        return '';
+    }
+
+    function buildPlayableVideoSpec(rawUrl) {
+        const u = sanitizeVisualOverrideUrl(rawUrl);
+        if (!u) return null;
+        const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(u) : '') || '';
+        if (fid) {
+            return {
+                mode: 'iframe',
+                fileId: fid,
+                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview',
+                openUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/view'
+            };
+        }
+        return { mode: 'video', fileId: '', src: u, openUrl: u };
     }
 
     function parseProductInfoOverrideNote(noteRaw) {

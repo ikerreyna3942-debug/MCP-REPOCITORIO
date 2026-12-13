@@ -355,8 +355,8 @@ test('Static Contracts: Restored header logo/search sizing, compact unified Coti
   assert.match(INV_JS, /function applyIosNoAutoZoomViewportGuard\(/, 'iOS no-auto-zoom viewport guard must exist');
 
   // Cache versions
-  assert.ok(INV_HTML.includes('./inventario-ui.css?v=40'), 'inventario.html must load inventario-ui.css?v=40');
-  assert.ok(INV_HTML.includes('inventario-app.js?v=130'), 'inventario.html must load inventario-app.js?v=130');
+  assert.ok(INV_HTML.includes('./inventario-ui.css?v=41'), 'inventario.html must load inventario-ui.css?v=41');
+  assert.ok(INV_HTML.includes('inventario-app.js?v=131'), 'inventario.html must load inventario-app.js?v=131');
 });
 
 test('Runtime: universal zoom-lock viewport guard applies on both Apple iOS/iPadOS and Android, and renderCartItems renders compact responsive cards', async () => {

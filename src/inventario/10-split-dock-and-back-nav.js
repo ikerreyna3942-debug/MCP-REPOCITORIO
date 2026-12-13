@@ -104,6 +104,13 @@
                     undo: function () { return { handled: true, blocked: true, toast: '' }; },
                     escapeAllowed: true
                 },
+                // Priority 0a2: Product Video Modal (z-index: 96)
+                {
+                    id: 'product_video_modal',
+                    isActive: function () { return isModalOpenById('productVideoModal'); },
+                    undo: function () { if (typeof window.closeProductVideoModal === 'function') window.closeProductVideoModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 0b: Visual Photo Lightbox (z-index: 95)
                 {
                     id: 'visual_photo_lightbox',
@@ -565,6 +572,9 @@
             }
             saveLocalProductOverridesMap(nextMap);
             rerenderCatalogAfterOverrideChange();
+            if (typeof refreshDetailProductVideoButton === 'function' && typeof currentDetailItem !== 'undefined' && currentDetailItem) {
+                refreshDetailProductVideoButton(currentDetailItem);
+            }
             return;
         }
         if (d.type === 'CREATA_PRODUCT_INFO_SAVED' && d.sku && d.override) {
@@ -589,7 +599,14 @@
                 const act = el.getAttribute('data-inv-act');
                 const notifKey = el.getAttribute('data-notif-key');
                 if (notifKey && typeof window.markNotifItemRead === 'function') window.markNotifItemRead(notifKey);
-                if (act === 'upload-model-opt') {
+                if (act === 'play-product-video') {
+                    if (ev.stopPropagation) ev.stopPropagation();
+                    if (ev.preventDefault) ev.preventDefault();
+                    if (typeof window.openProductVideoModal === 'function') {
+                        window.openProductVideoModal(el.getAttribute('data-sku') || '');
+                    }
+                    return;
+                } else if (act === 'upload-model-opt') {
                     if (typeof window.selectUploadPhotoModelOption === 'function') window.selectUploadPhotoModelOption(el.getAttribute('data-sku') || '');
                 } else if (act === 'subir-pren-pick') {
                     if (typeof window.selectDriveSubirPrenPhotoInCotizador === 'function') window.selectDriveSubirPrenPhotoInCotizador(el.getAttribute('data-fid') || '');

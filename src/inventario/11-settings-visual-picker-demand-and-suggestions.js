@@ -402,6 +402,73 @@
         if (img) img.src = '';
     };
 
+    function refreshDetailProductVideoButton(it) {
+        const btn = document.getElementById('detPlayVideoBtn');
+        if (!btn) return;
+        const sku = it && it.s ? String(it.s).trim().toUpperCase() : '';
+        const vidUrl = sku ? getProductVideoUrlForSku(sku) : '';
+        if (vidUrl) {
+            if (typeof btn.setAttribute === 'function') btn.setAttribute('data-sku', sku);
+            if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
+        } else {
+            if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-sku');
+            if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('hidden');
+        }
+    }
+
+    window.openProductVideoModal = function (skuOrUrl, caption) {
+        const rawArg = cleanStr(skuOrUrl);
+        if (!rawArg) return;
+        let url = '';
+        let sku = '';
+        if (/^https?:\/\//i.test(rawArg)) {
+            url = sanitizeVisualOverrideUrl(rawArg);
+        } else {
+            sku = rawArg.toUpperCase().replace(/^VVID:/i, '');
+            url = getProductVideoUrlForSku(sku);
+        }
+        if (!url) return;
+        const spec = buildPlayableVideoSpec(url);
+        if (!spec) return;
+        const modal = document.getElementById('productVideoModal');
+        const stage = document.getElementById('productVideoModalStage');
+        const cap = document.getElementById('productVideoModalCaption');
+        const openLink = document.getElementById('productVideoModalOpenLink');
+        if (!modal || !stage) return;
+        let titleText = cleanStr(caption);
+        if (!titleText && sku) {
+            const found = (typeof findItemBySku === 'function') ? findItemBySku(sku) : null;
+            titleText = found ? (sku + ' · ' + cleanStr(found.n || '')) : ('Video · ' + sku);
+        }
+        if (cap) cap.textContent = titleText || 'Video del producto';
+        if (openLink) {
+            openLink.href = spec.openUrl || url;
+            openLink.classList.remove('hidden');
+        }
+        if (spec.mode === 'iframe') {
+            stage.innerHTML = '<iframe class="inv-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>';
+        } else {
+            stage.innerHTML = '<video class="inv-video-modal-video" src="' + escapeHtml(spec.src) + '" controls autoplay loop playsinline></video>';
+        }
+        modal.classList.add('open');
+        notifyInvBackStatePush('product_video_modal');
+    };
+
+    window.openCurrentDetailProductVideo = function () {
+        const btn = document.getElementById('detPlayVideoBtn');
+        const sku = (btn && btn.getAttribute('data-sku')) || (currentDetailItem && currentDetailItem.s) || '';
+        if (!sku) return;
+        const label = (currentDetailItem && currentDetailItem.n) ? (sku + ' · ' + currentDetailItem.n) : '';
+        window.openProductVideoModal(sku, label);
+    };
+
+    window.closeProductVideoModal = function () {
+        const modal = document.getElementById('productVideoModal');
+        const stage = document.getElementById('productVideoModalStage');
+        if (modal) modal.classList.remove('open');
+        if (stage) stage.innerHTML = '';
+    };
+
     async function fetchProductOverridesLiveGviz() {
         if (!META || !META.sheetId || typeof fetch !== 'function') return null;
         const urls = [
@@ -417,7 +484,7 @@
                 const rows = parseCsvText(txt);
                 if (!Array.isArray(rows) || rows.length < 2) continue;
                 const firstSkuCell = cleanStr(rows[0] && rows[0][0]).toUpperCase();
-                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0) continue;
+                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
                 const startIdx = firstSkuCell === 'SKU' ? 1 : 0;
                 const mapOut = {};
                 for (let i = startIdx; i < rows.length; i++) {
@@ -1101,12 +1168,12 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=130',
+                    './inventario-app.js?v=131',
                     './crear-catalogo-app.js?v=22',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=25',
                     './creata-modules.css?v=13',
-                    './inventario-ui.css?v=40',
+                    './inventario-ui.css?v=41',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);

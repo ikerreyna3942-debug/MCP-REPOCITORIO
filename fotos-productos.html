@@ -24,7 +24,7 @@
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <style id="fotosCriticalFailsafe">.hidden{display:none!important}body{background:#14161a;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;margin:0}svg{max-width:24px;max-height:24px}</style>
-    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=31">
+    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=32">
     <script src="./creata-guard.js?v=3"></script>
 </head>
 <body class="fotos-studio-v2">
@@ -305,6 +305,24 @@
 
                                 <div id="assignFeedbackBox" class="assign-feedback-banner hidden"></div>
 
+                                <!-- VIDEO DEL PRODUCTO (SUBIR ARCHIVO O PEGAR LINK DE DRIVE) -->
+                                <div id="skuVideoBar" class="sku-video-bar hidden">
+                                    <div class="sku-video-bar-head">
+                                        <span class="sku-video-bar-title">🎬 Video del producto</span>
+                                        <span id="skuVideoStatusBadge" class="sku-video-status-badge">Sin video</span>
+                                    </div>
+                                    <div class="sku-video-bar-controls">
+                                        <label id="btnUploadSkuVideoLabel" class="sku-video-upload-btn" title="Subir archivo de video (.mp4 / .webm / .mov) a Drive">
+                                            ⬆ Subir video
+                                            <input type="file" id="skuVideoFileInput" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="sr-only-file-input" onchange="uploadSelectedSkuVideoFile(this)">
+                                        </label>
+                                        <input type="url" id="skuVideoLinkInput" class="sku-video-link-input" placeholder="O pega el link de Google Drive del video..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSelectedSkuVideoLink();}">
+                                        <button type="button" id="btnSaveSkuVideoLink" class="hdr-btn is-gold stage-action-btn" onclick="saveSelectedSkuVideoLink()" title="Guardar link de video">Guardar</button>
+                                        <button type="button" id="btnRemoveSkuVideo" class="hdr-btn is-danger stage-action-btn hidden" onclick="removeSelectedSkuVideo()" title="Quitar video del producto">🗑</button>
+                                    </div>
+                                    <div id="skuVideoFeedback" class="sku-video-feedback hidden"></div>
+                                </div>
+
                                 <!-- FICHA, EDICIÓN INFORMATIVA Y STOCK -->
                                 <details id="skuDetailsAccordion" class="fotos-collapsible-box is-details-below">
                                     <summary class="fotos-collapsible-summary">
@@ -543,6 +561,19 @@
         <img id="photoLightboxImg" alt="Vista" width="800" height="600" fetchpriority="high" decoding="async" style="width:auto;height:auto;" referrerpolicy="no-referrer" draggable="false" data-drive-id="" onerror="if(window.handlePhotoImgError)handlePhotoImgError(this)" onclick="event.stopPropagation()">
     </div>
 
+    <div id="fotosVideoModal" class="lightbox-backdrop fotos-video-modal-backdrop hidden" onclick="closeProductVideoModalInFotos()">
+        <div class="fotos-video-modal-card" role="dialog" aria-modal="true" aria-labelledby="fotosVideoModalTitle" onclick="event.stopPropagation()">
+            <div class="fotos-video-modal-head">
+                <span id="fotosVideoModalTitle" class="fotos-video-modal-title">Video del producto</span>
+                <div class="fotos-video-modal-actions">
+                    <a id="fotosVideoModalOpenLink" href="#" target="_blank" rel="noopener noreferrer" class="hdr-btn is-neutral stage-action-btn hidden">Abrir ↗</a>
+                    <button type="button" id="btnCloseFotosVideoModal" class="hdr-btn is-neutral stage-action-btn" aria-label="Cerrar video" onclick="closeProductVideoModalInFotos()">✕</button>
+                </div>
+            </div>
+            <div id="fotosVideoModalStage" class="fotos-video-modal-stage"></div>
+        </div>
+    </div>
+
     <script src="./creata-logo.js?v=33"></script>
     <script src="./creata-cloud.js?v=34"></script>
     <script src="./inventario-data-1.js?v=45"></script>
@@ -550,7 +581,7 @@
     <script src="./inventario-data-3.js?v=45"></script>
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
-    <script src="./fotos-productos-app.js?v=41"></script>
+    <script src="./fotos-productos-app.js?v=42"></script>
     <script>
     (function () {
         function isMainCssLoaded() {
@@ -571,7 +602,7 @@
                 try {
                     const retryLink = document.createElement('link');
                     retryLink.rel = 'stylesheet';
-                    retryLink.href = './fotos-productos-styles.css?v=31&retry=' + Date.now();
+                    retryLink.href = './fotos-productos-styles.css?v=32&retry=' + Date.now();
                     document.head.appendChild(retryLink);
                 } catch (e) {}
             }

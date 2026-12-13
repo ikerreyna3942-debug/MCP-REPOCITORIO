@@ -578,7 +578,7 @@ test('Seguimiento Manual + CreataBackNav: slideHistory is bounded (<= 20) and Ba
 
 test('Static coverage check: fotos-productos.html and seguimiento-manual.html load ./creata-back-nav.js?v=2 before app logic', () => {
   const checks = [
-    { file: 'fotos-productos.html', appPattern: /fotos-productos-app\.js\?v=41/ },
+    { file: 'fotos-productos.html', appPattern: /fotos-productos-app\.js\?v=42/ },
     { file: 'seguimiento-manual.html', appPattern: /<script>\s*\r?\n\s*let isEditMode/ }
   ];
 

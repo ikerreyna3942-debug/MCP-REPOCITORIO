@@ -457,6 +457,9 @@
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
+            if (typeof renderSelectedSkuVideoControls === 'function') {
+                renderSelectedSkuVideoControls(null);
+            }
             renderNewPhotoStage();
             return;
         }
@@ -664,6 +667,13 @@
             curStageTitle.textContent = showBeforeVsLoaded ? 'Anterior' : 'Actual';
         }
 
+        const prodVideoUrl = (typeof getProductVideoUrlInFotos === 'function') ? getProductVideoUrlInFotos(prod.sku) : '';
+        const videoPlayOverlayHtml = prodVideoUrl
+            ? ('<button type="button" class="sku-photo-video-play-btn" data-fotos-act="play-sku-video" data-sku="' + escapeHtml(prod.sku) + '" title="Reproducir video" aria-label="Reproducir video de ' + escapeHtml(prod.sku) + '">' +
+                '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"></polygon></svg>' +
+              '</button>')
+            : '';
+
         if (leftUrl) {
             const fid = extractDriveFileId(leftUrl);
             const previewSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
@@ -683,7 +693,8 @@
                     '<img width="360" height="270" src="' + escapeHtml(previewSrc) + '" alt="' + escapeHtml(prod.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                     'data-drive-id="' + escapeHtml(fid) + '" ' +
                     'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(previewSrc) + '" ' +
-                    'onerror="handlePhotoImgError(this)">';
+                    'onerror="handlePhotoImgError(this)">' +
+                    videoPlayOverlayHtml;
             }
         } else {
             if (curOpenLink) curOpenLink.classList.add('hidden');
@@ -693,8 +704,12 @@
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) {
-                curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
+                curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>' + videoPlayOverlayHtml;
             }
+        }
+
+        if (typeof renderSelectedSkuVideoControls === 'function') {
+            renderSelectedSkuVideoControls(prod);
         }
 
         renderNewPhotoStage();

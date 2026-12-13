@@ -207,8 +207,8 @@
             const k = String(rawKey || '').trim().toUpperCase();
             const ovr = rawMap[rawKey];
             if (!k || !ovr || typeof ovr !== 'object') continue;
-            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 ||
-                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH';
+            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VVID:') === 0 ||
+                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
             if (isVisual) {
                 const safeNote = sanitizeVisualOverrideUrl(ovr.note);
                 out[k] = Object.assign({}, ovr, { sku: k, note: safeNote });
@@ -234,6 +234,38 @@
         const key = String(skuRaw || '').trim().toUpperCase();
         if (!key || !invProductOverridesMap) return null;
         return invProductOverridesMap[key] || null;
+    }
+
+    function getProductVideoUrlForSku(skuRaw) {
+        const cleanSku = String(skuRaw || '').trim().toUpperCase().replace(/^VVID:/i, '');
+        if (!cleanSku || !invProductOverridesMap) return '';
+        const ovr = invProductOverridesMap['VVID:' + cleanSku];
+        if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
+        return sanitizeVisualOverrideUrl(ovr.note);
+    }
+
+    function firstVideoSkuInItems(items) {
+        if (!Array.isArray(items) || !items.length) return '';
+        for (let i = 0; i < items.length; i++) {
+            const sk = items[i] && items[i].s ? String(items[i].s).trim().toUpperCase() : '';
+            if (sk && getProductVideoUrlForSku(sk)) return sk;
+        }
+        return '';
+    }
+
+    function buildPlayableVideoSpec(rawUrl) {
+        const u = sanitizeVisualOverrideUrl(rawUrl);
+        if (!u) return null;
+        const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(u) : '') || '';
+        if (fid) {
+            return {
+                mode: 'iframe',
+                fileId: fid,
+                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview',
+                openUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/view'
+            };
+        }
+        return { mode: 'video', fileId: '', src: u, openUrl: u };
     }
 
     function parseProductInfoOverrideNote(noteRaw) {
@@ -4686,13 +4718,25 @@
         }
     };
 
+    function buildThumbVideoPlayBtnHtml(videoSku) {
+        const sk = String(videoSku || '').trim().toUpperCase();
+        if (!sk || !getProductVideoUrlForSku(sk)) return '';
+        return '<button type="button" class="inv-video-play-btn inv-video-play-btn-card" data-inv-act="play-product-video" data-sku="' + escapeHtml(sk) + '" title="Reproducir video" aria-label="Reproducir video">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"></polygon></svg>' +
+        '</button>';
+    }
+
     function buildThumbHtml(it, opts) {
         const o = opts || {};
         const url = photoUrlForItem(it);
         const fid = it ? extractDriveFileId(it.f) : '';
         const rev = it ? extractDrivePhotoRev(it.f) : '';
+        const videoSku = (o.card && o.showVideoBadge !== false)
+            ? (o.videoSku !== undefined ? o.videoSku : (it && it.s ? it.s : ''))
+            : '';
+        const videoBtnHtml = videoSku ? buildThumbVideoPlayBtnHtml(videoSku) : '';
         if (!url || (fid && failedDrivePhotoIds.has(fid))) {
-            return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div></div>';
+            return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div>' + videoBtnHtml + '</div>';
         }
         let targetUrl = url;
         if (fid) {
@@ -4730,7 +4774,7 @@
             ' src="' + escapeHtml(targetUrl) + '"' +
             (enableOptFit ? ' onload="window.__invOnCardImgLoad&&window.__invOnCardImgLoad(this)"' : '') +
             ' onerror="window.__invHandleCardImgError&&window.__invHandleCardImgError(this)">' +
-            '</div></div>';
+            '</div>' + videoBtnHtml + '</div>';
     }
     window.__INV_THUMB_PH = THUMB_PLACEHOLDER_SVG;
 
@@ -7066,6 +7110,8 @@
         const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
         const frag = document.createDocumentFragment();
 
+        const isCardVideoPlayClick = (ev) => Boolean(ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-inv-act="play-product-video"]'));
+
         for (let i = renderedCount; i < nextEnd; i++) {
             const grp = filteredGroups[i];
             const row = document.createElement('div');
@@ -7075,14 +7121,16 @@
 
             if (grp.items.length > 1) {
                 const visualCoverUrl = getGroupVisualCoverPhotoUrl(grp.key);
-                row.onclick = function () {
+                const groupVideoSku = firstVideoSkuInItems(grp.items);
+                row.onclick = function (ev) {
+                    if (isCardVideoPlayClick(ev)) return;
                     openGroupModal(grp.key);
                 };
                 row.innerHTML =
                     '<div class="inv-card-top-right">' +
                         '<span class="inv-card-variant-badge" data-card-sub="1">' + escapeHtml(formatGroupBadgeLabel(grp)) + '</span>' +
                     '</div>' +
-                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items), { card: true, eager: i < eagerCount, boxRatio: 1 }) +
+                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items), { card: true, eager: i < eagerCount, boxRatio: 1, videoSku: groupVideoSku }) +
                     '<div class="inv-card-body">' +
                         '<div class="inv-card-title" data-card-title="1">' + escapeHtml(grp.displayTitle || grp.title) + '</div>' +
                         buildCardPriceHtml(grp.items) +
@@ -7094,12 +7142,13 @@
                 const visualCoverUrl = (!grp._isNarrowedSingle) ? getGroupVisualCoverPhotoUrl(grp.key) : '';
                 row.setAttribute('data-card-sku', skuKey);
                 row.setAttribute('data-sku', String(it.s || ''));
-                row.onclick = function () {
+                row.onclick = function (ev) {
+                    if (isCardVideoPlayClick(ev)) return;
                     openProductDetail(it.s, false);
                 };
                 row.innerHTML =
                     '<div class="inv-card-top-right">' + buildCardCartControlHtml(skuKey) + '</div>' +
-                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : it, { card: true, eager: i < eagerCount, boxRatio: 1 }) +
+                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : it, { card: true, eager: i < eagerCount, boxRatio: 1, videoSku: skuKey }) +
                     '<div class="inv-card-body">' +
                         '<div class="inv-card-title" data-card-title="1">' + escapeHtml(grp.displayTitle || stripDimensionsFromProductText(it.n) || grp.title || it.s) + '</div>' +
                         buildCardPriceHtml(grp.items) +
@@ -8245,7 +8294,8 @@
             });
             varList.querySelectorAll('.inv-row[data-var-sku]').forEach(rowEl => {
                 const sku = rowEl.getAttribute('data-var-sku');
-                rowEl.onclick = function () {
+                rowEl.onclick = function (ev) {
+                    if (ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-inv-act="play-product-video"]')) return;
                     openProductDetail(sku, true);
                 };
                 const ctrlWrap = rowEl.querySelector('[data-sku-ctrl]');
@@ -8806,6 +8856,9 @@
 
         const sameSkuRefresh = !!(relatedStockRefSku && relatedStockRefSku === key);
         refreshDetailManagerPhotoControls(it, sameSkuRefresh);
+        if (typeof refreshDetailProductVideoButton === 'function') {
+            refreshDetailProductVideoButton(it);
+        }
 
         // Stock Total (solo las 10 ubicaciones físicas Bodega/Piso) y Semáforo + LPPT
         const stocks = Array.isArray(it.st) ? it.st : emptyStocks();
@@ -22941,6 +22994,13 @@
                     undo: function () { return { handled: true, blocked: true, toast: '' }; },
                     escapeAllowed: true
                 },
+                // Priority 0a2: Product Video Modal (z-index: 96)
+                {
+                    id: 'product_video_modal',
+                    isActive: function () { return isModalOpenById('productVideoModal'); },
+                    undo: function () { if (typeof window.closeProductVideoModal === 'function') window.closeProductVideoModal(); },
+                    escapeAllowed: true
+                },
                 // Priority 0b: Visual Photo Lightbox (z-index: 95)
                 {
                     id: 'visual_photo_lightbox',
@@ -23402,6 +23462,9 @@
             }
             saveLocalProductOverridesMap(nextMap);
             rerenderCatalogAfterOverrideChange();
+            if (typeof refreshDetailProductVideoButton === 'function' && typeof currentDetailItem !== 'undefined' && currentDetailItem) {
+                refreshDetailProductVideoButton(currentDetailItem);
+            }
             return;
         }
         if (d.type === 'CREATA_PRODUCT_INFO_SAVED' && d.sku && d.override) {
@@ -23426,7 +23489,14 @@
                 const act = el.getAttribute('data-inv-act');
                 const notifKey = el.getAttribute('data-notif-key');
                 if (notifKey && typeof window.markNotifItemRead === 'function') window.markNotifItemRead(notifKey);
-                if (act === 'upload-model-opt') {
+                if (act === 'play-product-video') {
+                    if (ev.stopPropagation) ev.stopPropagation();
+                    if (ev.preventDefault) ev.preventDefault();
+                    if (typeof window.openProductVideoModal === 'function') {
+                        window.openProductVideoModal(el.getAttribute('data-sku') || '');
+                    }
+                    return;
+                } else if (act === 'upload-model-opt') {
                     if (typeof window.selectUploadPhotoModelOption === 'function') window.selectUploadPhotoModelOption(el.getAttribute('data-sku') || '');
                 } else if (act === 'subir-pren-pick') {
                     if (typeof window.selectDriveSubirPrenPhotoInCotizador === 'function') window.selectDriveSubirPrenPhotoInCotizador(el.getAttribute('data-fid') || '');
@@ -23929,6 +23999,73 @@
         if (img) img.src = '';
     };
 
+    function refreshDetailProductVideoButton(it) {
+        const btn = document.getElementById('detPlayVideoBtn');
+        if (!btn) return;
+        const sku = it && it.s ? String(it.s).trim().toUpperCase() : '';
+        const vidUrl = sku ? getProductVideoUrlForSku(sku) : '';
+        if (vidUrl) {
+            if (typeof btn.setAttribute === 'function') btn.setAttribute('data-sku', sku);
+            if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
+        } else {
+            if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-sku');
+            if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('hidden');
+        }
+    }
+
+    window.openProductVideoModal = function (skuOrUrl, caption) {
+        const rawArg = cleanStr(skuOrUrl);
+        if (!rawArg) return;
+        let url = '';
+        let sku = '';
+        if (/^https?:\/\//i.test(rawArg)) {
+            url = sanitizeVisualOverrideUrl(rawArg);
+        } else {
+            sku = rawArg.toUpperCase().replace(/^VVID:/i, '');
+            url = getProductVideoUrlForSku(sku);
+        }
+        if (!url) return;
+        const spec = buildPlayableVideoSpec(url);
+        if (!spec) return;
+        const modal = document.getElementById('productVideoModal');
+        const stage = document.getElementById('productVideoModalStage');
+        const cap = document.getElementById('productVideoModalCaption');
+        const openLink = document.getElementById('productVideoModalOpenLink');
+        if (!modal || !stage) return;
+        let titleText = cleanStr(caption);
+        if (!titleText && sku) {
+            const found = (typeof findItemBySku === 'function') ? findItemBySku(sku) : null;
+            titleText = found ? (sku + ' · ' + cleanStr(found.n || '')) : ('Video · ' + sku);
+        }
+        if (cap) cap.textContent = titleText || 'Video del producto';
+        if (openLink) {
+            openLink.href = spec.openUrl || url;
+            openLink.classList.remove('hidden');
+        }
+        if (spec.mode === 'iframe') {
+            stage.innerHTML = '<iframe class="inv-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>';
+        } else {
+            stage.innerHTML = '<video class="inv-video-modal-video" src="' + escapeHtml(spec.src) + '" controls autoplay loop playsinline></video>';
+        }
+        modal.classList.add('open');
+        notifyInvBackStatePush('product_video_modal');
+    };
+
+    window.openCurrentDetailProductVideo = function () {
+        const btn = document.getElementById('detPlayVideoBtn');
+        const sku = (btn && btn.getAttribute('data-sku')) || (currentDetailItem && currentDetailItem.s) || '';
+        if (!sku) return;
+        const label = (currentDetailItem && currentDetailItem.n) ? (sku + ' · ' + currentDetailItem.n) : '';
+        window.openProductVideoModal(sku, label);
+    };
+
+    window.closeProductVideoModal = function () {
+        const modal = document.getElementById('productVideoModal');
+        const stage = document.getElementById('productVideoModalStage');
+        if (modal) modal.classList.remove('open');
+        if (stage) stage.innerHTML = '';
+    };
+
     async function fetchProductOverridesLiveGviz() {
         if (!META || !META.sheetId || typeof fetch !== 'function') return null;
         const urls = [
@@ -23944,7 +24081,7 @@
                 const rows = parseCsvText(txt);
                 if (!Array.isArray(rows) || rows.length < 2) continue;
                 const firstSkuCell = cleanStr(rows[0] && rows[0][0]).toUpperCase();
-                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0) continue;
+                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
                 const startIdx = firstSkuCell === 'SKU' ? 1 : 0;
                 const mapOut = {};
                 for (let i = startIdx; i < rows.length; i++) {
@@ -24628,12 +24765,12 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=130',
+                    './inventario-app.js?v=131',
                     './crear-catalogo-app.js?v=22',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=25',
                     './creata-modules.css?v=13',
-                    './inventario-ui.css?v=40',
+                    './inventario-ui.css?v=41',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);

@@ -561,6 +561,7 @@ function doPost(e) {
       action === 'fotos_subir_assign' ||
       action === 'fotos_direct_upload_assign' ||
       action === 'fotos_upload_visual_override' ||
+      action === 'fotos_save_product_video' ||
       action === 'fotos_reorganize_from_sheets' ||
       action === 'fotos_photo_action' ||
       action === 'fotos_delete' ||
@@ -603,6 +604,7 @@ function doPost(e) {
       else if (action === 'fotos_subir_assign') fotosRes = handleFotosSubirAssign_(body);
       else if (action === 'fotos_direct_upload_assign') fotosRes = handleFotosDirectUploadAssign_(body);
       else if (action === 'fotos_upload_visual_override') fotosRes = handleFotosUploadVisualOverride_(body);
+      else if (action === 'fotos_save_product_video') fotosRes = handleFotosSaveProductVideo_(body);
       else if (action === 'fotos_reorganize_from_sheets') fotosRes = handleFotosReorganizeFromSheets_(body);
       else if (action === 'fotos_sync_skus') fotosRes = handleFotosSyncSkus_(body);
       else if (action === 'fotos_photo_action') fotosRes = handleFotosPhotoAction_(body);
@@ -2671,6 +2673,294 @@ function handleFotosUploadVisualOverride_(body) {
   }
 }
 
+function getProjectAVideosFolderIdFast_() {
+  const propKey = 'PROJECT_A_VIDEOS_FOLDER_ID_V1';
+  try {
+    const cached = CacheService.getScriptCache().get(propKey);
+    if (cached && !isForbiddenProjectBFolderId_(cached)) return String(cached).trim();
+  } catch (eC) {}
+  try {
+    const prop = PropertiesService.getScriptProperties().getProperty(propKey);
+    if (prop && !isForbiddenProjectBFolderId_(prop)) {
+      const cleanProp = String(prop).trim();
+      try { CacheService.getScriptCache().put(propKey, cleanProp, 600); } catch (eC2) {}
+      return cleanProp;
+    }
+  } catch (eP) {}
+  return '';
+}
+
+function resolveOrCreateProjectAVideosFolder_(createIfMissing) {
+  const folderName = 'VIDEOS PRODUCTOS';
+  const propKey = 'PROJECT_A_VIDEOS_FOLDER_ID_V1';
+  const persistVidId = function (fid) {
+    const clean = String(fid || '').trim();
+    if (!clean) return;
+    try { PropertiesService.getScriptProperties().setProperty(propKey, clean); } catch (eP) {}
+    try { CacheService.getScriptCache().put(propKey, clean, 600); } catch (eC) {}
+  };
+
+  const knownId = getProjectAVideosFolderIdFast_();
+  if (knownId) {
+    try {
+      const fKnown = DriveApp.getFolderById(knownId);
+      if (fKnown && (!fKnown.isTrashed || !fKnown.isTrashed()) && !isForbiddenProjectBFolderId_(knownId)) {
+        let hasCatRootParent = false;
+        const pIt = fKnown.getParents();
+        while (pIt && pIt.hasNext()) {
+          const pf = pIt.next();
+          if (pf && String(pf.getId() || '').trim() === CATEGORIAS_DEST_ROOT_FOLDER_ID_) {
+            hasCatRootParent = true;
+            break;
+          }
+        }
+        if (hasCatRootParent) {
+          return { id: knownId, name: folderName, folder: fKnown };
+        }
+      }
+    } catch (eKnown) {}
+  }
+
+  try {
+    const rootFld = DriveApp.getFolderById(CATEGORIAS_DEST_ROOT_FOLDER_ID_);
+    if (!rootFld || (rootFld.isTrashed && rootFld.isTrashed())) return null;
+    const subIt = rootFld.getFolders();
+    while (subIt && subIt.hasNext()) {
+      const sub = subIt.next();
+      if (!sub || (sub.isTrashed && sub.isTrashed())) continue;
+      const subId = String(sub.getId() || '').trim();
+      if (!subId || isForbiddenProjectBFolderId_(subId)) continue;
+      const subNameUpper = String(sub.getName() || '').trim().toUpperCase();
+      if (subNameUpper === folderName) {
+        ensurePublicSharingItem_(sub);
+        persistVidId(subId);
+        return { id: subId, name: folderName, folder: sub };
+      }
+    }
+    if (createIfMissing !== false && typeof rootFld.createFolder === 'function') {
+      const created = rootFld.createFolder(folderName);
+      if (created) {
+        ensurePublicSharingItem_(created);
+        const createdId = String(created.getId() || '').trim();
+        persistVidId(createdId);
+        return { id: createdId, name: folderName, folder: created };
+      }
+    }
+  } catch (eVidFld) {}
+  return null;
+}
+
+function parseUploadVideoDataUrl_(dataUrl, rawNameInput, fallbackStem) {
+  const s = String(dataUrl || '').trim();
+  const m = s.match(/^data:(video\/(?:mp4|webm|quicktime|x-m4v|ogg));base64,(.+)$/i);
+  if (!m) {
+    return { ok: false, error: 'Formato de video inválido. Usa MP4, WebM o MOV.' };
+  }
+  const mime = String(m[1] || 'video/mp4').toLowerCase();
+  const base64Body = m[2];
+  if (base64Body.length > 48000000) {
+    return { ok: false, error: 'El video supera el límite de subida directa (35 MB). Súbelo a Google Drive y pega el link aquí.' };
+  }
+  const ext = mime.indexOf('webm') !== -1
+    ? 'webm'
+    : (mime.indexOf('quicktime') !== -1 ? 'mov' : (mime.indexOf('ogg') !== -1 ? 'ogv' : 'mp4'));
+  const cleanRaw = String(rawNameInput || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const baseName = cleanRaw || ((fallbackStem || ('video-' + Date.now())) + '.' + ext);
+  const finalName = /\.[a-z0-9]{2,5}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
+  const bytes = Utilities.base64Decode(base64Body);
+  return {
+    ok: true,
+    mime: mime,
+    ext: ext,
+    fileName: finalName,
+    blob: Utilities.newBlob(bytes, mime, finalName)
+  };
+}
+
+function handleFotosSaveProductVideo_(body) {
+  try {
+    const b = body || {};
+    const ss = getSpreadsheet_();
+    let auth = verifyExclusiveKevinOwner_(ss, b);
+    if (!auth.ok) {
+      const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+      const advAuth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+      if (advAuth && advAuth.ok && advAuth.advisor && advAuth.advisor.isAdmin && userHasAdminPerm_(advAuth.advisor, 'gestionProductos')) {
+        auth = { ok: true, advisor: advAuth.advisor };
+      } else {
+        return auth;
+      }
+    } else if (auth.advisor && auth.advisor.adminPermissions && auth.advisor.adminPermissions.gestionProductos === false) {
+      return {
+        ok: false,
+        forbidden: true,
+        error: 'Tu cuenta tiene desactivado VER_GESTION_PRODUCTOS en CUENTAS ADMINISTRATIVAS.'
+      };
+    }
+    const actorEmail = String((auth.advisor && auth.advisor.correo) || OWNER_FOTOS_EMAIL_).trim();
+
+    const rawSku = String(b.sku || '').trim().toUpperCase().replace(/^VVID:/i, '');
+    if (!rawSku || rawSku.length > 70) {
+      return { ok: false, error: 'SKU inválido para video de producto.' };
+    }
+    const ovKey = 'VVID:' + rawSku;
+    const op = String(b.op || 'SAVE').trim().toUpperCase();
+    const productName = String(b.productName || b.name || rawSku).trim().slice(0, 140);
+
+    if (op === 'DELETE') {
+      const delRes = handleInvProductOverrideSave_({
+        authToken: b.authToken || '',
+        advisorEmail: b.advisorEmail || actorEmail,
+        accessKey: b.accessKey || '',
+        sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+        sku: ovKey,
+        op: 'DELETE',
+        name: productName,
+        category: 'PRODUCT_VIDEO',
+        price: '',
+        note: ''
+      });
+      if (!delRes || !delRes.ok) {
+        return { ok: false, error: (delRes && delRes.error) || 'No se pudo quitar el video del producto.' };
+      }
+      const nextRevDel = bumpFotosInboxRev_();
+      return {
+        ok: true,
+        deleted: true,
+        rev: nextRevDel,
+        sku: rawSku,
+        overrideKey: ovKey,
+        videoUrl: '',
+        override: delRes.override,
+        timestamp: formatCancunNow_()
+      };
+    }
+
+    const rawLink = String(b.videoUrl || b.driveUrl || b.link || '').trim();
+    const hasDataUpload = Boolean(b.dataUrl && String(b.dataUrl).trim());
+    if (!rawLink && !hasDataUpload) {
+      return { ok: false, error: 'Selecciona un archivo de video o pega un link de Google Drive.' };
+    }
+
+    let finalFileId = '';
+    let finalFileName = '';
+    let finalVideoUrl = '';
+    let createdUploadFile = null;
+
+    if (hasDataUpload) {
+      const parsedVid = parseUploadVideoDataUrl_(b.dataUrl, b.fileName, rawSku.replace(/[^a-zA-Z0-9_-]+/g, '_') + '_video');
+      if (!parsedVid.ok) return parsedVid;
+
+      const vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
+      if (!vidFolderInfo || !vidFolderInfo.folder) {
+        return { ok: false, error: 'No se pudo acceder a la carpeta VIDEOS PRODUCTOS dentro de Proyecto A.' };
+      }
+      const targetFolder = vidFolderInfo.folder;
+      ensurePublicSharingItem_(targetFolder);
+      createdUploadFile = targetFolder.createFile(parsedVid.blob);
+      ensurePublicSharingItem_(createdUploadFile);
+      try {
+        createdUploadFile.setDescription(
+          'Video producto SKU: ' + rawSku +
+          ' | Producto: ' + productName +
+          ' | Subido por: ' + actorEmail +
+          ' | Fecha: ' + formatCancunNow_()
+        );
+      } catch (eDesc) {}
+      finalFileId = String(createdUploadFile.getId() || '').trim();
+      finalFileName = String(createdUploadFile.getName() || parsedVid.fileName).trim();
+      finalVideoUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
+    } else {
+      if (/^(?:blob|data|javascript|vbscript|file):/i.test(rawLink)) {
+        return { ok: false, error: 'Enlace de video no permitido.' };
+      }
+      const extractedId = extractDriveFileIdFromCell_(rawLink) || (/^[A-Za-z0-9_-]{20,}$/.test(rawLink) ? rawLink : '');
+      if (extractedId) {
+        if (isForbiddenProjectBFolderId_(extractedId)) {
+          return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: archivo no permitido.' };
+        }
+        try {
+          if (typeof DriveApp !== 'undefined' && DriveApp && typeof DriveApp.getFileById === 'function') {
+            const drvFile = DriveApp.getFileById(extractedId);
+            if (drvFile) {
+              if (isFileInForbiddenProjectBFolder_(drvFile)) {
+                return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: el archivo pertenece a una carpeta restringida.' };
+              }
+              finalFileName = String(drvFile.getName() || '').trim();
+              ensurePublicSharingItem_(drvFile);
+            }
+          }
+        } catch (eDrvLink) {}
+        finalFileId = extractedId;
+        finalVideoUrl = 'https://drive.google.com/file/d/' + extractedId + '/view?usp=sharing';
+      } else if (/^https?:\/\/[^\s"'<>]+$/i.test(rawLink)) {
+        finalVideoUrl = rawLink;
+      } else {
+        return { ok: false, error: 'Pega un link válido de Google Drive o una URL https:// del video.' };
+      }
+    }
+
+    const lockState = acquireScriptLockSafe_(15000);
+    if (!lockState.ok) {
+      if (createdUploadFile) {
+        try { createdUploadFile.setTrashed(true); } catch (eRollback) {}
+      }
+      return {
+        ok: false,
+        retryable: true,
+        error: 'Otro guardado está en curso, reintentando...'
+      };
+    }
+    const lock = lockState.lock;
+    try {
+      const saveRes = handleInvProductOverrideSave_({
+        authToken: b.authToken || '',
+        advisorEmail: b.advisorEmail || actorEmail,
+        accessKey: b.accessKey || '',
+        sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+        sku: ovKey,
+        op: 'RESTORE',
+        name: productName,
+        category: 'PRODUCT_VIDEO',
+        price: '',
+        note: finalVideoUrl
+      }, { skipLock: true });
+
+      if (!saveRes || !saveRes.ok) {
+        if (createdUploadFile) {
+          try { createdUploadFile.setTrashed(true); } catch (eRollback2) {}
+        }
+        return {
+          ok: false,
+          fileId: finalFileId,
+          videoUrl: finalVideoUrl,
+          error: (saveRes && saveRes.error) || 'No se pudo guardar el vínculo del video.'
+        };
+      }
+
+      const nextRev = bumpFotosInboxRev_();
+      return {
+        ok: true,
+        rev: nextRev,
+        sku: rawSku,
+        overrideKey: ovKey,
+        fileId: finalFileId,
+        fileName: finalFileName,
+        videoUrl: finalVideoUrl,
+        override: saveRes.override,
+        timestamp: formatCancunNow_()
+      };
+    } finally {
+      try { lock.releaseLock(); } catch (eRel) {}
+    }
+  } catch (errVid) {
+    return {
+      ok: false,
+      error: (errVid && errVid.message) ? errVid.message : String(errVid)
+    };
+  }
+}
+
 function reubicarFotosSegunSheets_(opts) {
   const cfg = opts || {};
   const startMs = Date.now();
@@ -3723,11 +4013,12 @@ function handleInvProductOverrideSave_(body, optsInternal) {
   }
 
   const isVisualOverrideKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+  const isProductVideoKey = /^VVID:/i.test(sku);
   const isCoverPiecesKey = /^VCOVP:/i.test(sku);
-  if (isVisualOverrideKey && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
+  if ((isVisualOverrideKey || isProductVideoKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
     const rawNoteCheck = String(b.note || '').trim();
     if (/^blob:/i.test(rawNoteCheck) || /^data:/i.test(rawNoteCheck)) {
-      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera o portada.' };
+      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera, portada o video.' };
     }
   }
 
@@ -3778,8 +4069,8 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     if (op === 'ARCHIVE') nextStatus = 'ARCHIVADO';
     else if (op === 'DELETE') nextStatus = 'ELIMINADO';
     else if (op === 'RESTORE') nextStatus = 'VISIBLE';
-    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
-    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
 
     const nextName = (b.name !== undefined)
       ? sanitizeOverrideTextCell_(b.name, 140)

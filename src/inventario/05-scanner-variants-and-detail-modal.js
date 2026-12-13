@@ -1101,7 +1101,8 @@
             });
             varList.querySelectorAll('.inv-row[data-var-sku]').forEach(rowEl => {
                 const sku = rowEl.getAttribute('data-var-sku');
-                rowEl.onclick = function () {
+                rowEl.onclick = function (ev) {
+                    if (ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-inv-act="play-product-video"]')) return;
                     openProductDetail(sku, true);
                 };
                 const ctrlWrap = rowEl.querySelector('[data-sku-ctrl]');
@@ -1662,6 +1663,9 @@
 
         const sameSkuRefresh = !!(relatedStockRefSku && relatedStockRefSku === key);
         refreshDetailManagerPhotoControls(it, sameSkuRefresh);
+        if (typeof refreshDetailProductVideoButton === 'function') {
+            refreshDetailProductVideoButton(it);
+        }
 
         // Stock Total (solo las 10 ubicaciones físicas Bodega/Piso) y Semáforo + LPPT
         const stocks = Array.isArray(it.st) ? it.st : emptyStocks();

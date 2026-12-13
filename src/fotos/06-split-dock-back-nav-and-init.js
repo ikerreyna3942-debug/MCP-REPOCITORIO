@@ -203,6 +203,11 @@
         if (act === 'load-more-gallery') {
             ev.stopPropagation();
             if (typeof window.loadMoreGalleryItems === 'function') window.loadMoreGalleryItems();
+        } else if (act === 'play-sku-video') {
+            ev.stopPropagation();
+            if (typeof window.openProductVideoModalInFotos === 'function') {
+                window.openProductVideoModalInFotos(el.getAttribute('data-sku') || '');
+            }
         } else if (act === 'photo-op') {
             ev.stopPropagation();
             if (typeof window.runFotosLifecycleAction === 'function') {

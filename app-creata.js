@@ -1166,12 +1166,12 @@
                 './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
-                './inventario-app.js?v=130',
+                './inventario-app.js?v=131',
                 './crear-catalogo-app.js?v=22',
                 './seguimiento-app.js?v=17',
                 './historial-app.js?v=25',
                 './creata-modules.css?v=13',
-                './inventario-ui.css?v=40'
+                './inventario-ui.css?v=41'
             ]);
             const collectFromDoc = (d) => {
                 if (!d || typeof d.querySelectorAll !== 'function') return;

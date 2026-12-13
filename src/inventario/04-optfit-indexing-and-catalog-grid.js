@@ -504,13 +504,25 @@
         }
     };
 
+    function buildThumbVideoPlayBtnHtml(videoSku) {
+        const sk = String(videoSku || '').trim().toUpperCase();
+        if (!sk || !getProductVideoUrlForSku(sk)) return '';
+        return '<button type="button" class="inv-video-play-btn inv-video-play-btn-card" data-inv-act="play-product-video" data-sku="' + escapeHtml(sk) + '" title="Reproducir video" aria-label="Reproducir video">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"></polygon></svg>' +
+        '</button>';
+    }
+
     function buildThumbHtml(it, opts) {
         const o = opts || {};
         const url = photoUrlForItem(it);
         const fid = it ? extractDriveFileId(it.f) : '';
         const rev = it ? extractDrivePhotoRev(it.f) : '';
+        const videoSku = (o.card && o.showVideoBadge !== false)
+            ? (o.videoSku !== undefined ? o.videoSku : (it && it.s ? it.s : ''))
+            : '';
+        const videoBtnHtml = videoSku ? buildThumbVideoPlayBtnHtml(videoSku) : '';
         if (!url || (fid && failedDrivePhotoIds.has(fid))) {
-            return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div></div>';
+            return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div>' + videoBtnHtml + '</div>';
         }
         let targetUrl = url;
         if (fid) {
@@ -548,7 +560,7 @@
             ' src="' + escapeHtml(targetUrl) + '"' +
             (enableOptFit ? ' onload="window.__invOnCardImgLoad&&window.__invOnCardImgLoad(this)"' : '') +
             ' onerror="window.__invHandleCardImgError&&window.__invHandleCardImgError(this)">' +
-            '</div></div>';
+            '</div>' + videoBtnHtml + '</div>';
     }
     window.__INV_THUMB_PH = THUMB_PLACEHOLDER_SVG;
 
@@ -2884,6 +2896,8 @@
         const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
         const frag = document.createDocumentFragment();
 
+        const isCardVideoPlayClick = (ev) => Boolean(ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-inv-act="play-product-video"]'));
+
         for (let i = renderedCount; i < nextEnd; i++) {
             const grp = filteredGroups[i];
             const row = document.createElement('div');
@@ -2893,14 +2907,16 @@
 
             if (grp.items.length > 1) {
                 const visualCoverUrl = getGroupVisualCoverPhotoUrl(grp.key);
-                row.onclick = function () {
+                const groupVideoSku = firstVideoSkuInItems(grp.items);
+                row.onclick = function (ev) {
+                    if (isCardVideoPlayClick(ev)) return;
                     openGroupModal(grp.key);
                 };
                 row.innerHTML =
                     '<div class="inv-card-top-right">' +
                         '<span class="inv-card-variant-badge" data-card-sub="1">' + escapeHtml(formatGroupBadgeLabel(grp)) + '</span>' +
                     '</div>' +
-                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items), { card: true, eager: i < eagerCount, boxRatio: 1 }) +
+                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items), { card: true, eager: i < eagerCount, boxRatio: 1, videoSku: groupVideoSku }) +
                     '<div class="inv-card-body">' +
                         '<div class="inv-card-title" data-card-title="1">' + escapeHtml(grp.displayTitle || grp.title) + '</div>' +
                         buildCardPriceHtml(grp.items) +
@@ -2912,12 +2928,13 @@
                 const visualCoverUrl = (!grp._isNarrowedSingle) ? getGroupVisualCoverPhotoUrl(grp.key) : '';
                 row.setAttribute('data-card-sku', skuKey);
                 row.setAttribute('data-sku', String(it.s || ''));
-                row.onclick = function () {
+                row.onclick = function (ev) {
+                    if (isCardVideoPlayClick(ev)) return;
                     openProductDetail(it.s, false);
                 };
                 row.innerHTML =
                     '<div class="inv-card-top-right">' + buildCardCartControlHtml(skuKey) + '</div>' +
-                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : it, { card: true, eager: i < eagerCount, boxRatio: 1 }) +
+                    buildThumbHtml(visualCoverUrl ? { f: visualCoverUrl } : it, { card: true, eager: i < eagerCount, boxRatio: 1, videoSku: skuKey }) +
                     '<div class="inv-card-body">' +
                         '<div class="inv-card-title" data-card-title="1">' + escapeHtml(grp.displayTitle || stripDimensionsFromProductText(it.n) || grp.title || it.s) + '</div>' +
                         buildCardPriceHtml(grp.items) +

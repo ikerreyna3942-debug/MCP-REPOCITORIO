@@ -936,7 +936,7 @@ function readProductOverridesMap_(ss) {
       ? Number(priceRaw)
       : null;
     const noteStr = String(vals[i][5] || '').trim();
-    if (/^V(?:FAB|COV|WOD):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
+    if (/^V(?:FAB|COV|WOD|VID):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
     out[sku] = {
       sku: sku,
       status: (status === 'ARCHIVADO' || status === 'ELIMINADO') ? status : 'VISIBLE',
@@ -1018,10 +1018,11 @@ function handleInvProductOverrideSave_(body, optsInternal) {
   }
 
   const isVisualOverrideKey = /^V(?:COV|FAB|WOD):/i.test(sku);
-  if (isVisualOverrideKey && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
+  const isProductVideoKey = /^VVID:/i.test(sku);
+  if ((isVisualOverrideKey || isProductVideoKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
     const rawNoteCheck = String(b.note || '').trim();
     if (/^blob:/i.test(rawNoteCheck) || /^data:/i.test(rawNoteCheck)) {
-      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera o portada.' };
+      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera, portada o video.' };
     }
   }
 
@@ -1057,8 +1058,8 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     if (op === 'ARCHIVE') nextStatus = 'ARCHIVADO';
     else if (op === 'DELETE') nextStatus = 'ELIMINADO';
     else if (op === 'RESTORE') nextStatus = 'VISIBLE';
-    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
-    else if (op === 'SAVE' && (isVisualOverrideKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
 
     const nextName = (b.name !== undefined)
       ? sanitizeOverrideTextCell_(b.name, 140)

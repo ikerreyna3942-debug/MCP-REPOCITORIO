@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createMockGasEnvironment } from './gas_mock_env.mjs';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const CREATA_GS = path.join(REPO_ROOT, 'AppsScript_Creata_Drive_Sheets.gs');
+const PARCHE_GS = path.join(REPO_ROOT, 'AppsScript_Parche_Fotos_V2.gs');
+
+const IDS = {
+  SHEET_CONTROL: '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8',
+  PARENT_FOTOS: '1MJ90Y9Jsjd5jezwLnSUekuR15rcWFYxi',
+  SUBIR_PREN: '11_rR-qhgM02Sfx9zw7uHU5AwXvTpKD4p',
+  SUBIR_PROPT: '1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX',
+  CATEGORIAS_ROOT: '1KZh-AzOejRbz9TdHYF52yaiuejPtT-sN',
+  FOTOS_COMEDORES: '1iaZaA1TXcGVL9WABWi656Xouzviiog6K',
+  EXTERNAL_GIF: '17qvvHEJ2iTC6DGVMaM20J-rk0Z-f1rCO'
+};
+
+const KEVIN_AUTH = {
+  advisorEmail: 'kevin.reyna@grupoanipa.com',
+  accessKey: 'KEVIN2026'
+};
+
+function setupVideoGasEnv(scriptPaths = [CREATA_GS]) {
+  const env = createMockGasEnvironment({
+    activeSpreadsheetId: IDS.SHEET_CONTROL
+  });
+
+  env.makeFolder(IDS.PARENT_FOTOS, 'Fotos de del proyeto');
+  env.makeFolder(IDS.SUBIR_PREN, 'SUBIR PREN', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.SUBIR_PROPT, 'SUBIR PROPT', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.CATEGORIAS_ROOT, 'CATEGORIAS MUEBLES Y ACCESORIOS', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.FOTOS_COMEDORES, 'FOTOS COMEDORES', { parentId: IDS.CATEGORIAS_ROOT });
+  env.makeFolder(IDS.EXTERNAL_GIF, 'GIF');
+
+  env.makeFile('19pjwxVdijGJvWjdmFRrCDuIWhPN43oHB', 'Generated video 1.mp4', {
+    parentId: IDS.EXTERNAL_GIF,
+    mimeType: 'video/mp4'
+  });
+  env.makeFile('file_propt_video_999', 'secreto.mp4', {
+    parentId: IDS.SUBIR_PROPT,
+    mimeType: 'video/mp4'
+  });
+
+  env.makeSpreadsheet(IDS.SHEET_CONTROL, 'Control de Productos', {
+    '1': [
+      ['SKU', 'NOMBRE', 'FOTO APP', 'LINK FOTO APP', 'A COLOCAR', 'FOTO'],
+      ['', '=ARRAYFORMULA()', '=MAP()', '', '=ARRAYFORMULA()', '=MAP()'],
+      ['BUF-BEJUCO-01', 'BUFETERA BEJUCO NUEZ', '', '', '', '']
+    ],
+    'INVENTARIO_EN_VIVO': [
+      ['CREATA'],
+      ['SKU', 'NOMBRE', 'CAT', 'TIPO', 'DESC', 'FOTO'],
+      ['BUF-BEJUCO-01', 'BUFETERA BEJUCO NUEZ', 'COMEDORES', 'BUFETERA', '', '']
+    ],
+    'CUENTAS ADMINISTRATIVAS': [
+      [''],
+      ['', 'ADMINISTRACIÓN GENERAL', 'Nombre', 'Puesto', 'Correo', 'Contraseña Temporal', 'Contraseña', '', 'Descuento'],
+      ['', 'ADMINISTRACIÓN GENERAL', 'Kevin Reyna', 'ADMINISTRADOR', 'kevin.reyna@grupoanipa.com', '', 'KEVIN2026', '', '15%']
+    ],
+    HISTORIAL: [['CENTRO DE ANALISIS'], ['KPI'], ['KPI'], ['KPI']]
+  });
+
+  for (const sp of scriptPaths) {
+    env.loadScript(sp);
+  }
+  return env;
+}
+
+function callPost(env, payload) {
+  const out = env.context.doPost({
+    postData: { contents: JSON.stringify(payload) },
+    parameter: {}
+  });
+  return JSON.parse(out.getContent());
+}
+
+for (const [label, scripts] of [
+  ['Creata', [CREATA_GS]],
+  ['Creata + Parche', [CREATA_GS, PARCHE_GS]]
+]) {
+  test(`Product video backend (${label}): links Drive video, uploads MP4 into VIDEOS PRODUCTOS, rejects Project B, and deletes cleanly`, () => {
+    const env = setupVideoGasEnv(scripts);
+
+    // 1) Link an existing Drive video
+    const linkRes = callPost(env, {
+      ...KEVIN_AUTH,
+      action: 'fotos_save_product_video',
+      sku: 'BUF-BEJUCO-01',
+      productName: 'BUFETERA BEJUCO NUEZ',
+      videoUrl: 'https://drive.google.com/file/d/19pjwxVdijGJvWjdmFRrCDuIWhPN43oHB/view?usp=drivesdk'
+    });
+    assert.equal(linkRes.ok, true, `Expected link save ok: ${JSON.stringify(linkRes)}`);
+    assert.equal(linkRes.overrideKey, 'VVID:BUF-BEJUCO-01');
+    assert.equal(linkRes.fileId, '19pjwxVdijGJvWjdmFRrCDuIWhPN43oHB');
+    assert.match(linkRes.videoUrl, /drive\.google\.com\/file\/d\/19pjwxVdijGJvWjdmFRrCDuIWhPN43oHB\/view/);
+
+    const authToken = linkRes.renewedAuthToken;
+    assert.ok(authToken, 'Expected minted renewedAuthToken');
+
+    const ovMapAfterLink = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'inv_product_overrides_get'
+    });
+    assert.equal(ovMapAfterLink.ok, true);
+    assert.equal(ovMapAfterLink.overrides['VVID:BUF-BEJUCO-01']?.status, 'VISIBLE');
+    assert.equal(ovMapAfterLink.overrides['VVID:BUF-BEJUCO-01']?.note, linkRes.videoUrl);
+
+    // 2) Reject forbidden Project B Drive file
+    const forbiddenRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'fotos_save_product_video',
+      sku: 'BUF-BEJUCO-01',
+      videoUrl: 'https://drive.google.com/file/d/file_propt_video_999/view'
+    });
+    assert.equal(forbiddenRes.ok, false);
+    assert.equal(forbiddenRes.forbiddenFolder, true);
+
+    // 3) Upload direct MP4 file into Project A / VIDEOS PRODUCTOS
+    const fakeMp4Base64 = Buffer.from('00000018667479706d703432', 'hex').toString('base64');
+    const upRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'fotos_save_product_video',
+      sku: 'BUF-BEJUCO-01',
+      productName: 'BUFETERA BEJUCO NUEZ',
+      fileName: 'bufetera_360.mp4',
+      dataUrl: 'data:video/mp4;base64,' + fakeMp4Base64
+    });
+    assert.equal(upRes.ok, true, `Expected MP4 upload ok: ${JSON.stringify(upRes)}`);
+    assert.ok(upRes.fileId, 'Expected created Drive fileId');
+    assert.equal(upRes.fileName, 'bufetera_360.mp4');
+
+    // Verify file landed inside VIDEOS PRODUCTOS under CATEGORIAS_ROOT (Project A)
+    const rootFolder = env.foldersById.get(IDS.CATEGORIAS_ROOT);
+    assert.ok(rootFolder, 'CATEGORIAS_ROOT exists');
+    const vidFolder = Array.from(env.foldersById.values()).find(
+      (f) => f.getName() === 'VIDEOS PRODUCTOS' && f._state.parentIds.has(IDS.CATEGORIAS_ROOT)
+    );
+    assert.ok(vidFolder, 'VIDEOS PRODUCTOS folder must be created inside CATEGORIAS_ROOT');
+    const uploadedFile = env.filesById.get(upRes.fileId);
+    assert.ok(uploadedFile && uploadedFile._state.parentIds.has(vidFolder.getId()), 'Uploaded MP4 must live in VIDEOS PRODUCTOS');
+
+    // 4) Delete/unlink video cleanly
+    const delRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'fotos_save_product_video',
+      sku: 'BUF-BEJUCO-01',
+      op: 'DELETE'
+    });
+    assert.equal(delRes.ok, true);
+    assert.equal(delRes.deleted, true);
+
+    const ovMapAfterDel = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'inv_product_overrides_get'
+    });
+    assert.equal(ovMapAfterDel.overrides['VVID:BUF-BEJUCO-01']?.status, 'ELIMINADO');
+  });
+}
+
+test('Frontend wiring: discreet bottom-right Play button only when SKU has video, plus upload/link bar in fotos-productos', () => {
+  const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
+  const invCss = fs.readFileSync(path.join(REPO_ROOT, 'inventario-ui.css'), 'utf8');
+  const invJs = fs.readFileSync(path.join(REPO_ROOT, 'inventario-app.js'), 'utf8');
+  const fotosHtml = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
+  const fotosCss = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-styles.css'), 'utf8');
+  const fotosJs = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-app.js'), 'utf8');
+
+  // inventario.html: detail photo corner wrapper + hidden Play button + video modal
+  assert.match(invHtml, /class="inv-det-photo-corner-br"/);
+  assert.match(invHtml, /id="detPlayVideoBtn"[^>]*class="inv-video-play-btn inv-video-play-btn-det hidden"/);
+  assert.match(invHtml, /id="productVideoModal"/);
+  assert.match(invCss, /\.inv-video-play-btn-card[\s\S]*right:\s*6px;[\s\S]*bottom:\s*6px;/);
+  assert.match(invCss, /\.inv-det-photo-corner-br[\s\S]*right:\s*6px;[\s\S]*bottom:\s*6px;/);
+
+  // inventario-app.js: conditional play button rendering + video modal + Back-Nav + click isolation
+  assert.match(invJs, /function getProductVideoUrlForSku\(/);
+  assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(/);
+  assert.match(invJs, /function refreshDetailProductVideoButton\(/);
+  assert.match(invJs, /window\.openProductVideoModal\s*=/);
+  assert.match(invJs, /id:\s*'product_video_modal'/);
+  assert.match(invJs, /act === 'play-product-video'/);
+
+  // fotos-productos.html: upload file input + Drive link input + remove button + video modal
+  assert.match(fotosHtml, /id="skuVideoBar"/);
+  assert.match(fotosHtml, /id="skuVideoFileInput"/);
+  assert.match(fotosHtml, /id="skuVideoLinkInput"/);
+  assert.match(fotosHtml, /id="btnRemoveSkuVideo"/);
+  assert.match(fotosHtml, /id="fotosVideoModal"/);
+  assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*right:\s*7px;[\s\S]*bottom:\s*7px;/);
+
+  // fotos-productos-app.js: video save/upload/delete + bottom-right play button + live broadcast
+  assert.match(fotosJs, /function getProductVideoUrlInFotos\(/);
+  assert.match(fotosJs, /window\.uploadSelectedSkuVideoFile\s*=/);
+  assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
+  assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
+  assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
+  assert.match(fotosJs, /data-fotos-act="play-sku-video"/);
+});
