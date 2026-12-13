@@ -438,6 +438,13 @@
       return (m2 && m2[1]) ? m2[1] : '';
     }
 
+    function extractDriveRevGuard(rawUrl) {
+      var s = String(rawUrl || '');
+      var m = s.match(/[?&]v=([^&#]+)/i);
+      if (!m || !m[1]) return '';
+      try { return decodeURIComponent(m[1]).trim(); } catch (_) { return String(m[1]).trim(); }
+    }
+
     function applyFallback(err) {
       if (containerEl.__creataCanvasToken !== token) return;
       containerEl.textContent = '';
@@ -446,6 +453,7 @@
       fallbackImg.draggable = false;
       fallbackImg.setAttribute('draggable', 'false');
       fallbackImg.setAttribute('referrerpolicy', 'no-referrer');
+      fallbackImg.setAttribute('data-creata-fallback-img', '1');
       fallbackImg.style.maxWidth = '100%';
       fallbackImg.style.maxHeight = '100%';
       fallbackImg.style.width = '100%';
@@ -453,10 +461,27 @@
       fallbackImg.style.objectFit = 'contain';
       fallbackImg.style.display = 'block';
       fallbackImg.style.margin = 'auto';
+      fallbackImg.style.opacity = '0';
+      fallbackImg.style.transition = 'opacity .12s ease';
 
       var errMsg = (err && err.message) ? String(err.message) : String(err || '');
       var driveId = extractDriveIdGuard(url);
+      var driveRev = extractDriveRevGuard(url);
+      var revQ = driveRev ? ('?v=' + encodeURIComponent(driveRev)) : '';
+      var revAmp = driveRev ? ('&v=' + encodeURIComponent(driveRev)) : '';
       var retryStep = 0;
+      var loadedNotified = false;
+
+      var markFallbackLoaded = function () {
+        if (containerEl.__creataCanvasToken !== token || loadedNotified) return;
+        loadedNotified = true;
+        fallbackImg.style.opacity = '1';
+        fallbackImg.setAttribute('data-creata-loaded', '1');
+        if (errMsg === 'image_load_error' && typeof onFallback === 'function') {
+          try { onFallback({ message: 'fallback_rendered', rendered: true }); } catch (_) {}
+        }
+      };
+      fallbackImg.onload = markFallbackLoaded;
 
       if (errMsg === 'image_load_error') {
         fallbackImg.onerror = function () {
@@ -464,12 +489,12 @@
           if (driveId) {
             if (retryStep === 0) {
               retryStep = 1;
-              fallbackImg.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000';
+              fallbackImg.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(driveId) + '&sz=w1000' + revAmp;
               return;
             }
             if (retryStep === 1) {
               retryStep = 2;
-              fallbackImg.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(driveId);
+              fallbackImg.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(driveId) + revAmp;
               return;
             }
           }
@@ -479,16 +504,18 @@
           }
         };
         fallbackImg.src = driveId
-          ? ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(driveId) + '=w1000')
+          ? ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(driveId) + '=w1000' + revQ)
           : url;
         containerEl.appendChild(fallbackImg);
         protectImages(containerEl);
+        if (fallbackImg.complete && fallbackImg.naturalWidth > 0) markFallbackLoaded();
         return;
       }
 
       fallbackImg.src = url;
       containerEl.appendChild(fallbackImg);
       protectImages(containerEl);
+      if (fallbackImg.complete && fallbackImg.naturalWidth > 0) markFallbackLoaded();
       if (typeof onFallback === 'function') {
         try { onFallback(err); } catch (_) {}
       }

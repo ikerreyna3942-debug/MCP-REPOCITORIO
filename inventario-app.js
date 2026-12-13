@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-11.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -4568,6 +4568,25 @@
         scheduleOptFitDrain();
     };
 
+    function invalidateOptFitCacheForPhoto(fid, rev) {
+        if (!fid) return;
+        const map = loadOptFitMap();
+        let changed = false;
+        const exactKey = buildOptFitKey(fid, rev);
+        if (exactKey && Object.prototype.hasOwnProperty.call(map, exactKey)) {
+            delete map[exactKey];
+            changed = true;
+        }
+        const prefix = String(fid) + ':';
+        Object.keys(map).forEach(function (k) {
+            if (k === fid || k.indexOf(prefix) === 0) {
+                delete map[k];
+                changed = true;
+            }
+        });
+        if (changed) scheduleSaveOptFitMap();
+    }
+
     window.__invHandleCardImgError = function (imgEl) {
         if (!imgEl) return;
         const fid = imgEl.getAttribute('data-fid') || '';
@@ -4575,17 +4594,20 @@
         const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+            const firstSz = isMobileViewport ? '=w400' : '=w600';
+            const secondSz = isMobileViewport ? '=w600' : '=w400';
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
             imgEl.crossOrigin = null;
             imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w600', rev);
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), firstSz, rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w400', rev);
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), secondSz, rev);
                 return;
             }
             if (step === 2) {
@@ -4608,14 +4630,28 @@
         if (fid) failedDrivePhotoIds.add(fid);
         const stage = imgEl.parentElement;
         if (stage) {
-            stage.classList.add('is-empty');
-            stage.innerHTML = '<div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div>';
+            if (stage.classList && stage.classList.contains('inv-bed-size-stage')) {
+                try { imgEl.remove(); } catch (eRm) { imgEl.style.display = 'none'; }
+                stage.classList.add('is-empty');
+                if (!stage.querySelector('.inv-thumb-placeholder')) {
+                    const ph = document.createElement('div');
+                    ph.className = 'inv-thumb-placeholder';
+                    ph.innerHTML = THUMB_PLACEHOLDER_SVG;
+                    stage.appendChild(ph);
+                }
+            } else {
+                stage.classList.add('is-empty');
+                stage.innerHTML = '<div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div>';
+            }
         }
     };
 
     window.__invHandleSwatchImgError = function (imgEl) {
         if (!imgEl) return;
         const fid = imgEl.getAttribute('data-fid') || '';
+        const rev = imgEl.getAttribute('data-rev') || '';
+        const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
+        const prefW = parseInt(imgEl.getAttribute('data-fallback-w') || '0', 10) || 320;
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
@@ -4623,17 +4659,17 @@
             imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320';
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w' + prefW, rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w' + Math.max(600, prefW) + revAmp;
                 return;
             }
             if (step === 2) {
                 imgEl.setAttribute('data-fb-step', '3');
-                imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid);
+                imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
         }
@@ -6509,7 +6545,7 @@
         const targetInitial = preserveCount ? Math.max(minWanted, renderedCount) : minWanted;
         const container = document.getElementById('invListContainer');
 
-        // Actualización in-place sin recargar fotos cuando la lista filtrada conserva los mismos SKUs
+        // Actualización in-place sin recargar fotos sin cambios, refrescando .inv-thumb cuando cambia o llega una foto nueva
         if (preserveCount && container && filteredGroups.length > 0) {
             const nextCount = Math.min(filteredGroups.length, targetInitial);
             if (nextCount === lastRenderedCardKeys.length && nextCount > 0) {
@@ -6523,6 +6559,8 @@
                 if (sameKeys) {
                     const cards = container.children;
                     if (cards && cards.length === nextCount) {
+                        const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
+                        let patchedAnyThumb = false;
                         for (let i = 0; i < nextCount; i++) {
                             const grp = filteredGroups[i];
                             const cardEl = cards[i];
@@ -6555,6 +6593,43 @@
                                 if (subEl && subEl.textContent !== nextSub) subEl.textContent = nextSub;
                                 if (stockEl) stockEl.remove();
                             }
+                            // Sincronizar miniatura .inv-thumb si la foto del grupo cambió, llegó en vivo o se recuperó de error
+                            const thumbEl = cardEl.querySelector('.inv-thumb');
+                            if (thumbEl) {
+                                const thumbItem = resolveGroupThumbItem(grp);
+                                const nextUrl = photoUrlForItem(thumbItem);
+                                const nextFid = thumbItem ? extractDriveFileId(thumbItem.f) : '';
+                                const nextRev = thumbItem ? extractDrivePhotoRev(thumbItem.f) : '';
+                                const shouldBeEmpty = !nextUrl || (nextFid && failedDrivePhotoIds.has(nextFid));
+                                const curStage = thumbEl.querySelector('.inv-thumb-stage');
+                                const curImg = thumbEl.querySelector('img');
+                                const curIsEmpty = !curImg || !!(curStage && curStage.classList && curStage.classList.contains('is-empty'));
+                                let thumbNeedsUpdate = false;
+                                if (shouldBeEmpty !== curIsEmpty) {
+                                    thumbNeedsUpdate = true;
+                                } else if (!shouldBeEmpty && curImg) {
+                                    const curFid = curImg.getAttribute('data-fid') || '';
+                                    const curRev = curImg.getAttribute('data-rev') || '';
+                                    if (nextFid) {
+                                        if (curFid !== nextFid || curRev !== nextRev) thumbNeedsUpdate = true;
+                                    } else {
+                                        const curSrc = curImg.getAttribute('src') || '';
+                                        if (curFid || curSrc !== nextUrl) thumbNeedsUpdate = true;
+                                    }
+                                }
+                                if (thumbNeedsUpdate) {
+                                    const tmp = document.createElement('div');
+                                    tmp.innerHTML = buildThumbHtml(thumbItem, { card: true, eager: i < eagerCount, boxRatio: 1 });
+                                    const nextThumb = tmp.firstElementChild;
+                                    if (nextThumb && thumbEl.parentNode) {
+                                        thumbEl.parentNode.replaceChild(nextThumb, thumbEl);
+                                        patchedAnyThumb = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (patchedAnyThumb && window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
+                            window.CreataGuard.protectImages(container);
                         }
                         const moreWrap = document.getElementById('invLoadMoreWrap');
                         if (moreWrap) moreWrap.classList.toggle('hidden', renderedCount >= filteredGroups.length);
@@ -6568,6 +6643,25 @@
         lastRenderedCardKeys = [];
         if (container) container.innerHTML = '';
         renderMoreItems(targetInitial);
+    }
+
+    function resolveGroupThumbItem(grp) {
+        if (!grp || !Array.isArray(grp.items) || grp.items.length === 0) return null;
+        if (grp.items.length > 1) {
+            const visualCoverUrl = getGroupVisualCoverPhotoUrl(grp.key);
+            return visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items);
+        }
+        const it = grp.items[0];
+        const visualCoverUrl = (!grp._isNarrowedSingle) ? getGroupVisualCoverPhotoUrl(grp.key) : '';
+        return visualCoverUrl ? { f: visualCoverUrl } : it;
+    }
+
+    function retryVisibleFailedPhotosNow() {
+        failedDrivePhotoIds.clear();
+        const inp = document.getElementById('invSearchInput');
+        if (typeof applyFilter === 'function') {
+            applyFilter(inp ? inp.value : '', true);
+        }
     }
 
     let lastRenderedMainCat = null;
@@ -8276,8 +8370,6 @@
             currentGroupBedSizeKey = '';
         }
 
-        renderDetailModal(it, !!fromGroupList);
-
         const varStep = document.getElementById('detVariantsStep');
         const singleStep = document.getElementById('detSingleStep');
         if (varStep) varStep.classList.add('hidden');
@@ -8285,6 +8377,8 @@
 
         const modal = document.getElementById('productDetailModal');
         if (modal) modal.classList.add('open');
+
+        renderDetailModal(it, !!fromGroupList);
         try {
             const activeEl = document.activeElement;
             if (activeEl && activeEl.id === 'invSearchInput') {
@@ -8523,10 +8617,12 @@
             setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
             const fitKey = driveId ? buildOptFitKey(driveId, driveRev) : '';
             const cachedBbox = fitKey ? loadOptFitMap()[fitKey] : null;
-            const attachResilientDetailImg = function (startStep, initialUrlOverride) {
+            const attachResilientDetailImg = function (startStep, initialUrlOverride, fastPreviewOnly) {
                 if (!imgEl) {
-                    setDetailPhotoEnlargeHandler('', '');
-                    if (emptyEl) emptyEl.classList.remove('hidden');
+                    if (!fastPreviewOnly) {
+                        setDetailPhotoEnlargeHandler('', '');
+                        if (emptyEl) emptyEl.classList.remove('hidden');
+                    }
                     return;
                 }
                 if (!initialUrlOverride && stageEl) {
@@ -8558,6 +8654,12 @@
                     if (typeof window.__invOnCardImgLoad === 'function') window.__invOnCardImgLoad(imgEl);
                 };
                 imgEl.onerror = function () {
+                    if (fastPreviewOnly) {
+                        // Vista rápida únicamente: CreataGuard controla los reintentos y el estado final para evitar peticiones duplicadas o falsos "Sin foto".
+                        imgEl.onerror = null;
+                        imgEl.classList.add('hidden');
+                        return;
+                    }
                     const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
                     const revAmp = driveRev ? ('&v=' + encodeURIComponent(driveRev)) : '';
                     imgEl.referrerPolicy = 'no-referrer';
@@ -8589,9 +8691,12 @@
                     setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
-                imgEl.src = initialUrlOverride || ((startStep > 0 && driveId)
-                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
-                    : photoUrl);
+                const stepInitUrl = (startStep >= 2 && driveId)
+                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w600', driveRev)
+                    : ((startStep > 0 && driveId)
+                        ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
+                        : photoUrl);
+                imgEl.src = initialUrlOverride || stepInitUrl;
                 imgEl.classList.remove('hidden');
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
                     window.CreataGuard.protectImages(photoWrapEl);
@@ -8601,53 +8706,93 @@
             if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
                 stageEl.innerHTML = '';
                 stageEl.classList.remove('hidden');
+                const hidePreviewWhenStageReady = function () {
+                    if (!stageEl || !stageEl.querySelector) return false;
+                    const readyNode = stageEl.querySelector('canvas, img[data-creata-loaded="1"]');
+                    if (!readyNode) return false;
+                    if (imgEl) {
+                        imgEl.onerror = null;
+                        imgEl.classList.add('hidden');
+                    }
+                    if (emptyEl) emptyEl.classList.add('hidden');
+                    if (_detailStageObserver) {
+                        try { _detailStageObserver.disconnect(); } catch (eD) {}
+                        _detailStageObserver = null;
+                    }
+                    return true;
+                };
                 // Mostrar al instante la miniatura ya cacheada de la tarjeta mientras carga el canvas de alta definición
                 if (imgEl && fastPreviewUrl) {
-                    attachResilientDetailImg(0, fastPreviewUrl);
+                    attachResilientDetailImg(0, fastPreviewUrl, true);
                     if (typeof MutationObserver !== 'undefined') {
-                        _detailStageObserver = new MutationObserver(function () {
-                            if (stageEl.querySelector && stageEl.querySelector('canvas')) {
-                                imgEl.classList.add('hidden');
-                                if (_detailStageObserver) {
-                                    try { _detailStageObserver.disconnect(); } catch (eD) {}
-                                    _detailStageObserver = null;
-                                }
-                            }
-                        });
-                        try { _detailStageObserver.observe(stageEl, { childList: true }); } catch (eMo) {}
+                        _detailStageObserver = new MutationObserver(hidePreviewWhenStageReady);
+                        try {
+                            _detailStageObserver.observe(stageEl, {
+                                childList: true,
+                                subtree: true,
+                                attributes: true,
+                                attributeFilter: ['data-creata-loaded']
+                            });
+                        } catch (eMo) {}
                     }
                 }
                 window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
-                    if (_detailStageObserver) {
-                        try { _detailStageObserver.disconnect(); } catch (eD2) {}
-                        _detailStageObserver = null;
-                    }
                     const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
                     if (reasonMsg === 'image_load_error') {
+                        if (_detailStageObserver) {
+                            try { _detailStageObserver.disconnect(); } catch (eD2) {}
+                            _detailStageObserver = null;
+                        }
                         stageEl.innerHTML = '';
                         stageEl.classList.add('hidden');
                         if (imgEl) {
-                            attachResilientDetailImg(1);
+                            attachResilientDetailImg(2, '', false);
                         } else {
                             if (driveId) failedDrivePhotoIds.add(driveId);
                             setDetailPhotoEnlargeHandler('', '');
                             if (emptyEl) emptyEl.classList.remove('hidden');
                         }
+                        return;
+                    }
+                    // Respaldo img dentro de stageEl (CORS/taint o fallback_rendered): ocultar preview para evitar doble foto encimada
+                    if ((reason && reason.rendered) || hidePreviewWhenStageReady()) {
+                        if (imgEl) {
+                            imgEl.onerror = null;
+                            imgEl.classList.add('hidden');
+                        }
+                        if (emptyEl) emptyEl.classList.add('hidden');
+                        if (_detailStageObserver) {
+                            try { _detailStageObserver.disconnect(); } catch (eD3) {}
+                            _detailStageObserver = null;
+                        }
+                    } else if (stageEl && stageEl.querySelector) {
+                        const fbImg = stageEl.querySelector('img[data-creata-fallback-img]');
+                        if (fbImg && typeof fbImg.addEventListener === 'function') {
+                            fbImg.addEventListener('load', function () {
+                                if (imgEl) {
+                                    imgEl.onerror = null;
+                                    imgEl.classList.add('hidden');
+                                }
+                                if (emptyEl) emptyEl.classList.add('hidden');
+                            }, { once: true });
+                        }
                     }
                 }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
             } else if (imgEl) {
                 if (fastPreviewUrl && fastPreviewUrl !== photoUrl && typeof Image !== 'undefined') {
-                    attachResilientDetailImg(0, fastPreviewUrl);
+                    attachResilientDetailImg(0, fastPreviewUrl, false);
                     const hiImg = new Image();
+                    hiImg.crossOrigin = 'anonymous';
                     hiImg.referrerPolicy = 'no-referrer';
                     hiImg.onload = function () {
                         if (currentDetailItem === it && imgEl && !imgEl.classList.contains('hidden')) {
                             imgEl.src = photoUrl;
                         }
                     };
+                    hiImg.onerror = function () {};
                     hiImg.src = photoUrl;
                 } else {
-                    attachResilientDetailImg(0);
+                    attachResilientDetailImg(0, '', false);
                 }
             }
         } else {
@@ -22083,6 +22228,11 @@
             moreObs.observe(loadMoreSentinel);
         }
         refreshLiveSheetNow(true);
+        if (typeof startInvUpdateWatcher === 'function') {
+            setTimeout(function () {
+                try { startInvUpdateWatcher(); } catch (eUpW) {}
+            }, 1500);
+        }
         function runSmartLivePollTick() {
             if (document.visibilityState === 'visible') {
                 if (activeInAppModule !== 'seguimiento') {
@@ -22111,6 +22261,12 @@
             flushInvOfflineOutbox().catch(() => {});
             refreshLiveSheetNow(true);
             refreshMyLiveQuotesThrottled(true);
+            if (typeof retryVisibleFailedPhotosNow === 'function') {
+                try { retryVisibleFailedPhotosNow(); } catch (eRp) {}
+            }
+            if (typeof window.checkInventarioUpdate === 'function') {
+                try { window.checkInventarioUpdate(false); } catch (eCu) {}
+            }
         });
         window.addEventListener('offline', function () {
             if (typeof window.saveQuoteDraftMeta === 'function' && !isActiveQuoteCompleted()) {
@@ -22163,7 +22319,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-10-cat-v15';
+            const CURRENT_RELEASE_TAG = '2026-12-13-fotos-upd-v16';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -23182,9 +23338,16 @@
         // milisegundos después llega data:image/ o https://drive.google.com/... permanente.
         if (cleanNewUrl.indexOf('blob:') === 0) return false;
 
+        const prevFid = extractDriveFileId(it.f);
+        const prevRev = extractDrivePhotoRev(it.f);
         const newFid = cleanStr(rawFileId) || extractDriveFileId(cleanNewUrl);
+        const newRev = extractDrivePhotoRev(cleanNewUrl);
         if (newFid) {
             failedDrivePhotoIds.delete(newFid);
+        }
+        if (typeof invalidateOptFitCacheForPhoto === 'function') {
+            if (prevFid) invalidateOptFitCacheForPhoto(prevFid, prevRev);
+            if (newFid) invalidateOptFitCacheForPhoto(newFid, newRev);
         }
 
         it.f = cleanNewUrl;
@@ -23733,13 +23896,17 @@
         const src = resolveVisualImgSrc(rawUrl, 1200) || (typeof resolveDriveOrImgUrl === 'function' ? resolveDriveOrImgUrl(rawUrl) : '');
         if (!src) return;
         const fid = extractDriveFileId(rawUrl);
+        const rev = extractDrivePhotoRev(rawUrl);
         const modal = document.getElementById('visualPhotoLightboxModal');
         const img = document.getElementById('visualPhotoLightboxImg');
         const cap = document.getElementById('visualPhotoLightboxCaption');
         if (img) {
             img.setAttribute('data-fb-step', '0');
+            img.setAttribute('data-fallback-w', '1200');
             if (fid) img.setAttribute('data-fid', fid);
             else img.removeAttribute('data-fid');
+            if (rev) img.setAttribute('data-rev', rev);
+            else img.removeAttribute('data-rev');
             img.onerror = function () {
                 if (typeof window.__invHandleSwatchImgError === 'function') {
                     window.__invHandleSwatchImgError(img);
@@ -24266,20 +24433,57 @@
             } catch (eUpNotif) {}
         }
     }
+    let lastAutoUpdateCheckTs = 0;
+    function pruneUpdateCheckCacheEntries() {
+        try {
+            if (typeof caches === 'undefined' || !caches || typeof caches.keys !== 'function') return;
+            caches.keys().then((keys) => {
+                (keys || []).forEach((k) => {
+                    if (k.indexOf('creata-inventario-offline-') !== 0) return;
+                    caches.open(k).then((c) => c.keys().then((reqs) => {
+                        (reqs || []).forEach((rq) => {
+                            const u = String((rq && rq.url) || '');
+                            if (u.indexOf('?chk=') !== -1 || u.indexOf('&chk=') !== -1) {
+                                c.delete(rq).catch(() => false);
+                            }
+                        });
+                    })).catch(() => {});
+                });
+            }).catch(() => {});
+        } catch (ePr) {}
+    }
     window.checkInventarioUpdate = async function (forceManual) {
         if (forceManual) {
             paintInvUpdateBox('checking', '');
+        } else {
+            const nowTs = Date.now();
+            if (lastAutoUpdateCheckTs && (nowTs - lastAutoUpdateCheckTs) < 15000) return;
         }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            paintInvUpdateBox('unknown', '');
+            return;
+        }
+        lastAutoUpdateCheckTs = Date.now();
+        let abortTimer = null;
         try {
             const ts = Date.now();
             const topWin = getSameOriginTopWindow();
             const isInsideShell = Boolean(topWin && /app-creata\.html/i.test(String(topWin.location.pathname || '')));
+            // Timeout < 9000ms (NETWORK_TIMEOUT_MS de inventario-sw.js) para no recibir una copia vieja en caché como falso "Al día"
+            const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            if (ctrl) {
+                abortTimer = setTimeout(() => { try { ctrl.abort(); } catch (eAb) {} }, 7500);
+                if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
+            }
+            const fetchOpts = ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' };
             const reqs = [
-                fetch('inventario-app.js?chk=' + ts, { cache: 'no-store' }),
-                fetch('creata-back-nav.js?chk=' + ts, { cache: 'no-store' }).catch(() => null),
-                isInsideShell ? fetch('app-creata.js?chk=' + ts, { cache: 'no-store' }).catch(() => null) : Promise.resolve(null)
+                fetch('inventario-app.js?chk=' + ts, fetchOpts),
+                fetch('creata-back-nav.js?chk=' + ts, fetchOpts).catch(() => null),
+                isInsideShell ? fetch('app-creata.js?chk=' + ts, fetchOpts).catch(() => null) : Promise.resolve(null)
             ];
             const [rInv, rBack, rShell] = await Promise.all(reqs);
+            if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
+            pruneUpdateCheckCacheEntries();
             if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
             const invTxt = await rInv.text();
             const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
@@ -24322,168 +24526,219 @@
                 pubMinApkCode: pubMinApkCode
             });
         } catch (e) {
+            if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
             paintInvUpdateBox('unknown', '');
         }
     };
     window.applyInventarioUpdate = async function () {
         if (invUpdateBusy) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            paintInvUpdateBox('unknown', '');
+            if (typeof showToast === 'function') {
+                showToast('Sin conexión a internet. Reconecta para actualizar sin perder tu respaldo offline.');
+            }
+            return;
+        }
         invUpdateBusy = true;
         const btn = document.getElementById('settingsUpdateBtn');
         const msgEl = document.getElementById('settingsUpdateMsg');
+        const syncNotifUpdateBtns = (disabled, label) => {
+            try {
+                if (typeof document.querySelectorAll !== 'function') return;
+                const nodes = document.querySelectorAll('[data-inv-act="notif-apply-update"]');
+                for (let i = 0; i < nodes.length; i++) {
+                    const b = nodes[i];
+                    if (!b || typeof b.getAttribute !== 'function' || b.getAttribute('data-inv-act') !== 'notif-apply-update') continue;
+                    b.disabled = !!disabled;
+                    if (label) b.textContent = label;
+                }
+            } catch (eNb) {}
+        };
+        const resetUpdateUi = (errMsg) => {
+            invUpdateBusy = false;
+            if (btn) { btn.disabled = false; btn.textContent = 'Actualizar'; }
+            syncNotifUpdateBtns(false, 'Actualizar');
+            if (msgEl && errMsg) msgEl.textContent = errMsg;
+        };
         const setStep = (btnTxt, msgTxt) => {
             if (btn) { btn.disabled = true; btn.textContent = btnTxt; }
+            syncNotifUpdateBtns(true, btnTxt);
             if (msgEl && msgTxt) msgEl.textContent = msgTxt;
         };
         const topWin = getSameOriginTopWindow();
 
-        // 0. Revisión en vivo: si en Android hay APK nuevo, el mismo botón lo descarga e instala.
         try {
-            const rv = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
-            if (rv && rv.ok) {
-                const tv = await rv.text();
-                const mm = tv.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
-                const pubMin = mm ? Number(mm[1]) : 0;
-                if (getAndroidApkUpdateMode(pubMin) === 'inapp_apk_update' && canInstallApkInApp()) {
-                    setStep('Descargando…', 'Descargando actualización de CREATA Muebles…');
-                    getAndroidNativeBridge().downloadAndInstallApk(CREATA_APK_DOWNLOAD_URL);
-                    invUpdateBusy = false;
+            // 0. Revisión en vivo: si en Android hay APK nuevo, el mismo botón lo descarga e instala.
+            try {
+                const rv = await fetch('inventario-app.js?chk=' + Date.now(), { cache: 'no-store' });
+                if (rv && rv.ok) {
+                    const tv = await rv.text();
+                    const mm = tv.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+                    const pubMin = mm ? Number(mm[1]) : 0;
+                    if (getAndroidApkUpdateMode(pubMin) === 'inapp_apk_update' && canInstallApkInApp()) {
+                        setStep('Descargando…', 'Descargando actualización de CREATA Muebles…');
+                        getAndroidNativeBridge().downloadAndInstallApk(CREATA_APK_DOWNLOAD_URL);
+                        resetUpdateUi('');
+                        return;
+                    }
+                }
+            } catch (eLive) {}
+
+            const wipeAllCaches = async () => {
+                const targets = [];
+                try { if (window.caches) targets.push(window.caches); } catch (e1) {}
+                try { if (topWin && topWin.caches && topWin.caches !== window.caches) targets.push(topWin.caches); } catch (e2) {}
+                for (let i = 0; i < targets.length; i++) {
+                    try {
+                        const ks = await targets[i].keys();
+                        await Promise.all(ks.map(k => targets[i].delete(k).catch(() => false)));
+                    } catch (eW) {}
+                }
+            };
+
+            // 1. Limpiar intentos previos de descarga/actualización y borrar CacheStorage (pasada 1)
+            setStep('1/4 Limpiando caché…', 'Paso 1/4: Eliminando intentos previos de descarga y cachés…');
+            try {
+                const staleUpdateKeys = [
+                    KEVIN_SIM_OLD_VER_KEY,
+                    'creata_just_updated_ts',
+                    'creata_app4_code_hash_v1',
+                    'creata_app4_release_tag_v1',
+                    'creata_inv_app_release_v1',
+                    'creata_app4_code_check_ts'
+                ];
+                staleUpdateKeys.forEach(k => {
+                    try { localStorage.removeItem(k); } catch (eLk) {}
+                    try { if (topWin && topWin.localStorage) topWin.localStorage.removeItem(k); } catch (eTk) {}
+                });
+            } catch (eKeys) {}
+            await wipeAllCaches();
+
+            // 2. Recolectar dinámicamente scripts/estilos de código (iframe + shell), descargar cuerpo completo y reescribir caché HTTP
+            setStep('2/4 Descargando nueva versión…', 'Paso 2/4: Descargando archivos nuevos del servidor…');
+            try {
+                const urlSet = new Set([
+                    './app-creata.html',
+                    './app-creata.js?v=18',
+                    './app-creata-styles.css?v=5',
+                    './creata-back-nav.js?v=9',
+                    './creata-back-nav.js?v=2',
+                    './creata-guard.js?v=3',
+                    './creata-live-alerts.js?v=3',
+                    './creata-img.js?v=33',
+                    './inventario.html?embed=1',
+                    './inventario.html',
+                    './inventario-app.js?v=130',
+                    './crear-catalogo-app.js?v=22',
+                    './seguimiento-app.js?v=17',
+                    './historial-app.js?v=25',
+                    './creata-modules.css?v=13',
+                    './inventario-ui.css?v=40',
+                    './fotos-productos.html?embed=1',
+                    './fotos-productos.html'
+                ]);
+                const collectFromDoc = (d) => {
+                    if (!d || typeof d.querySelectorAll !== 'function') return;
+                    d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                        const raw = el.getAttribute('src') || el.getAttribute('href') || '';
+                        if (!raw) return;
+                        try {
+                            const u = new URL(raw, location.href);
+                            if (u.origin === location.origin && !/\/inventario-data-\d+\.js$/i.test(u.pathname)) {
+                                urlSet.add(u.href);
+                            }
+                        } catch (eU) {}
+                    });
+                };
+                collectFromDoc(document);
+                try { if (topWin && topWin.document) collectFromDoc(topWin.document); } catch (eTd) {}
+                const reloadAndConsume = async (u) => {
+                    try {
+                        const res = await fetch(u, { cache: 'reload' });
+                        if (res) {
+                            if (typeof res.arrayBuffer === 'function') await res.arrayBuffer().catch(() => null);
+                            else if (typeof res.text === 'function') await res.text().catch(() => null);
+                        }
+                    } catch (eOne) {}
+                };
+                await Promise.race([
+                    Promise.all(Array.from(urlSet).map(reloadAndConsume)),
+                    new Promise(resolve => setTimeout(resolve, 9000))
+                ]);
+            } catch (eFetch) {}
+
+            // 3. Segunda limpieza de CacheStorage + desregistro total de Service Workers (iframe y shell)
+            setStep('3/4 Reiniciando Service Workers…', 'Paso 3/4: Desregistrando Service Workers anteriores…');
+            await wipeAllCaches();
+            try {
+                const swTargets = [];
+                if (navigator.serviceWorker) swTargets.push(navigator.serviceWorker);
+                try {
+                    if (topWin && topWin.navigator && topWin.navigator.serviceWorker && topWin.navigator.serviceWorker !== navigator.serviceWorker) {
+                        swTargets.push(topWin.navigator.serviceWorker);
+                    }
+                } catch (eTopSw) {}
+                for (let i = 0; i < swTargets.length; i++) {
+                    const swc = swTargets[i];
+                    if (!swc || typeof swc.getRegistrations !== 'function') continue;
+                    const rs = await swc.getRegistrations().catch(() => []);
+                    await Promise.all(rs.map(r => r.unregister().catch(() => false)));
+                }
+            } catch (eSw) {}
+
+            // Limpiar solo estado transitorio de sesión (preservando la sesión de usuario en localStorage)
+            const stamp = Date.now();
+            try { if (typeof sessionStorage !== 'undefined') sessionStorage.clear(); } catch (eSs) {}
+            try { if (topWin && topWin.sessionStorage) topWin.sessionStorage.clear(); } catch (eTs) {}
+            try { localStorage.setItem('creata_just_updated_ts', JSON.stringify({ ts: stamp, from: CREATA_APP_VERSION })); } catch (eFlag) {}
+
+            // 4. Recarga completa (limpiando descargas/caché nativas en APK Android / Programa PC Electron, o recarga limpia del shell)
+            setStep('4/4 Reiniciando app…', 'Paso 4/4: Reiniciando aplicación limpia…');
+            const unlockTimer = setTimeout(() => {
+                if (invUpdateBusy) {
+                    resetUpdateUi('La recarga tardó demasiado. Pulsa Actualizar nuevamente para reintentar.');
+                }
+            }, 9000);
+            if (unlockTimer && typeof unlockTimer.unref === 'function') unlockTimer.unref();
+            let targetUrl = '';
+            try {
+                if (topWin) {
+                    targetUrl = topWin.location.href.split('#')[0].split('?')[0] + '?r=' + stamp;
+                }
+            } catch (eTopUrl) {}
+            if (!targetUrl) {
+                const base = location.href.split('#')[0].split('?')[0];
+                const isEmb = /(?:^|[?&])embed=1(?:&|$)/.test(location.search || '');
+                targetUrl = base + (isEmb ? '?embed=1&r=' : '?r=') + stamp;
+            }
+            try {
+                const br = getAndroidNativeBridge();
+                if (br && typeof br.clearAllDownloadsCacheAndRestart === 'function') {
+                    br.clearAllDownloadsCacheAndRestart(targetUrl);
                     return;
                 }
-            }
-        } catch (eLive) {}
-
-        const wipeAllCaches = async () => {
-            const targets = [];
-            try { if (window.caches) targets.push(window.caches); } catch (e1) {}
-            try { if (topWin && topWin.caches && topWin.caches !== window.caches) targets.push(topWin.caches); } catch (e2) {}
-            for (let i = 0; i < targets.length; i++) {
-                try {
-                    const ks = await targets[i].keys();
-                    await Promise.all(ks.map(k => targets[i].delete(k).catch(() => false)));
-                } catch (eW) {}
-            }
-        };
-
-        // 1. Limpiar intentos previos de descarga/actualización y borrar CacheStorage (pasada 1)
-        setStep('1/4 Limpiando caché y descargas…', 'Paso 1/4: Eliminando intentos previos de descarga y cachés…');
-        try {
-            const staleUpdateKeys = [
-                KEVIN_SIM_OLD_VER_KEY,
-                'creata_just_updated_ts',
-                'creata_app4_code_hash_v1',
-                'creata_app4_release_tag_v1',
-                'creata_inv_app_release_v1',
-                'creata_app4_code_check_ts'
-            ];
-            staleUpdateKeys.forEach(k => {
-                try { localStorage.removeItem(k); } catch (eLk) {}
-                try { if (topWin && topWin.localStorage) topWin.localStorage.removeItem(k); } catch (eTk) {}
-            });
-        } catch (eKeys) {}
-        await wipeAllCaches();
-
-        // 2. Recolectar dinámicamente TODOS los scripts/estilos cargados (iframe + shell) y reescribir caché HTTP
-        setStep('2/4 Descargando nueva versión…', 'Paso 2/4: Descargando archivos nuevos del servidor…');
-        try {
-            const urlSet = new Set([
-                './app-creata.html',
-                './app-creata.js?v=18',
-                './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=9',
-                './creata-back-nav.js?v=2',
-                './inventario.html?embed=1',
-                './inventario.html',
-                './inventario-app.js?v=130',
-                './crear-catalogo-app.js?v=22',
-                './seguimiento-app.js?v=17',
-                './historial-app.js?v=25',
-                './creata-modules.css?v=13',
-                './inventario-ui.css?v=40',
-                './fotos-productos.html?embed=1',
-                './fotos-productos.html'
-            ]);
-            const collectFromDoc = (d) => {
-                if (!d || typeof d.querySelectorAll !== 'function') return;
-                d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
-                    const raw = el.getAttribute('src') || el.getAttribute('href') || '';
-                    if (!raw) return;
-                    try {
-                        const u = new URL(raw, location.href);
-                        if (u.origin === location.origin) urlSet.add(u.href);
-                    } catch (eU) {}
-                });
-            };
-            collectFromDoc(document);
-            try { if (topWin && topWin.document) collectFromDoc(topWin.document); } catch (eTd) {}
-            await Promise.race([
-                Promise.all(Array.from(urlSet).map(u => fetch(u, { cache: 'reload' }).catch(() => null))),
-                new Promise(resolve => setTimeout(resolve, 6000))
-            ]);
-        } catch (eFetch) {}
-
-        // 3. Segunda limpieza de CacheStorage + desregistro total de Service Workers (iframe y shell)
-        setStep('3/4 Reiniciando Service Workers…', 'Paso 3/4: Desregistrando Service Workers anteriores…');
-        await wipeAllCaches();
-        try {
-            const swTargets = [];
-            if (navigator.serviceWorker) swTargets.push(navigator.serviceWorker);
-            try {
-                if (topWin && topWin.navigator && topWin.navigator.serviceWorker && topWin.navigator.serviceWorker !== navigator.serviceWorker) {
-                    swTargets.push(topWin.navigator.serviceWorker);
+                if (br && typeof br.clearCacheAndReload === 'function') {
+                    br.clearCacheAndReload(targetUrl);
+                    return;
                 }
-            } catch (eTopSw) {}
-            for (let i = 0; i < swTargets.length; i++) {
-                const swc = swTargets[i];
-                if (!swc || typeof swc.getRegistrations !== 'function') continue;
-                const rs = await swc.getRegistrations().catch(() => []);
-                await Promise.all(rs.map(r => r.unregister().catch(() => false)));
-            }
-        } catch (eSw) {}
-
-        // Limpiar solo estado transitorio de sesión (preservando la sesión de usuario en localStorage)
-        const stamp = Date.now();
-        try { if (typeof sessionStorage !== 'undefined') sessionStorage.clear(); } catch (eSs) {}
-        try { if (topWin && topWin.sessionStorage) topWin.sessionStorage.clear(); } catch (eTs) {}
-        try { localStorage.setItem('creata_just_updated_ts', JSON.stringify({ ts: stamp, from: CREATA_APP_VERSION })); } catch (eFlag) {}
-
-        // 4. Recarga completa (limpiando descargas/caché nativas en APK Android / Programa PC Electron, o recarga limpia del shell)
-        setStep('4/4 Reiniciando app…', 'Paso 4/4: Reiniciando aplicación limpia…');
-        let targetUrl = '';
-        try {
-            if (topWin) {
-                targetUrl = topWin.location.href.split('#')[0].split('?')[0] + '?r=' + stamp;
-            }
-        } catch (eTopUrl) {}
-        if (!targetUrl) {
-            const base = location.href.split('#')[0].split('?')[0];
-            const isEmb = /(?:^|[?&])embed=1(?:&|$)/.test(location.search || '');
-            targetUrl = base + (isEmb ? '?embed=1&r=' : '?r=') + stamp;
+            } catch (eNativeReload) {}
+            try {
+                const elBr = getElectronNativeBridge();
+                if (elBr && typeof elBr.clearCacheAndReload === 'function') {
+                    await elBr.clearCacheAndReload(targetUrl);
+                    return;
+                }
+            } catch (eElecReload) {}
+            try {
+                if (topWin) {
+                    topWin.location.replace(targetUrl);
+                    return;
+                }
+            } catch (eTop) {}
+            location.replace(targetUrl);
+        } catch (eFatalUpdate) {
+            resetUpdateUi('No se pudo completar la actualización. Pulsa Actualizar para reintentar.');
         }
-        try {
-            const br = getAndroidNativeBridge();
-            if (br && typeof br.clearAllDownloadsCacheAndRestart === 'function') {
-                br.clearAllDownloadsCacheAndRestart(targetUrl);
-                return;
-            }
-            if (br && typeof br.clearCacheAndReload === 'function') {
-                br.clearCacheAndReload(targetUrl);
-                return;
-            }
-        } catch (eNativeReload) {}
-        try {
-            const elBr = getElectronNativeBridge();
-            if (elBr && typeof elBr.clearCacheAndReload === 'function') {
-                await elBr.clearCacheAndReload(targetUrl);
-                return;
-            }
-        } catch (eElecReload) {}
-        try {
-            if (topWin) {
-                topWin.location.replace(targetUrl);
-                return;
-            }
-        } catch (eTop) {}
-        location.replace(targetUrl);
     };
     function startInvUpdateWatcher() {
         if (invUpdateTimer) return;
@@ -24502,8 +24757,8 @@
             }
         } catch (eFlag) {}
         window.checkInventarioUpdate();
-        invUpdateTimer = setInterval(window.checkInventarioUpdate, 5 * 60 * 1000);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) window.checkInventarioUpdate(); });
+        invUpdateTimer = setInterval(() => window.checkInventarioUpdate(false), 5 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) window.checkInventarioUpdate(false); });
     }
 
     window.openSettingsModal = function (focusSection) {

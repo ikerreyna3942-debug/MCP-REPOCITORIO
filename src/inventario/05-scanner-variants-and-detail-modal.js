@@ -1226,8 +1226,6 @@
             currentGroupBedSizeKey = '';
         }
 
-        renderDetailModal(it, !!fromGroupList);
-
         const varStep = document.getElementById('detVariantsStep');
         const singleStep = document.getElementById('detSingleStep');
         if (varStep) varStep.classList.add('hidden');
@@ -1235,6 +1233,8 @@
 
         const modal = document.getElementById('productDetailModal');
         if (modal) modal.classList.add('open');
+
+        renderDetailModal(it, !!fromGroupList);
         try {
             const activeEl = document.activeElement;
             if (activeEl && activeEl.id === 'invSearchInput') {
@@ -1473,10 +1473,12 @@
             setDetailPhotoEnlargeHandler(it.f || photoUrl, baseTitle);
             const fitKey = driveId ? buildOptFitKey(driveId, driveRev) : '';
             const cachedBbox = fitKey ? loadOptFitMap()[fitKey] : null;
-            const attachResilientDetailImg = function (startStep, initialUrlOverride) {
+            const attachResilientDetailImg = function (startStep, initialUrlOverride, fastPreviewOnly) {
                 if (!imgEl) {
-                    setDetailPhotoEnlargeHandler('', '');
-                    if (emptyEl) emptyEl.classList.remove('hidden');
+                    if (!fastPreviewOnly) {
+                        setDetailPhotoEnlargeHandler('', '');
+                        if (emptyEl) emptyEl.classList.remove('hidden');
+                    }
                     return;
                 }
                 if (!initialUrlOverride && stageEl) {
@@ -1508,6 +1510,12 @@
                     if (typeof window.__invOnCardImgLoad === 'function') window.__invOnCardImgLoad(imgEl);
                 };
                 imgEl.onerror = function () {
+                    if (fastPreviewOnly) {
+                        // Vista rápida únicamente: CreataGuard controla los reintentos y el estado final para evitar peticiones duplicadas o falsos "Sin foto".
+                        imgEl.onerror = null;
+                        imgEl.classList.add('hidden');
+                        return;
+                    }
                     const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
                     const revAmp = driveRev ? ('&v=' + encodeURIComponent(driveRev)) : '';
                     imgEl.referrerPolicy = 'no-referrer';
@@ -1539,9 +1547,12 @@
                     setDetailPhotoEnlargeHandler('', '');
                     if (emptyEl) emptyEl.classList.remove('hidden');
                 };
-                imgEl.src = initialUrlOverride || ((startStep > 0 && driveId)
-                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
-                    : photoUrl);
+                const stepInitUrl = (startStep >= 2 && driveId)
+                    ? buildDriveLh3Url(encodeURIComponent(driveId), '=w600', driveRev)
+                    : ((startStep > 0 && driveId)
+                        ? buildDriveLh3Url(encodeURIComponent(driveId), '=w1000', driveRev)
+                        : photoUrl);
+                imgEl.src = initialUrlOverride || stepInitUrl;
                 imgEl.classList.remove('hidden');
                 if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
                     window.CreataGuard.protectImages(photoWrapEl);
@@ -1551,53 +1562,93 @@
             if (stageEl && window.CreataGuard && typeof window.CreataGuard.renderCanvasImage === 'function') {
                 stageEl.innerHTML = '';
                 stageEl.classList.remove('hidden');
+                const hidePreviewWhenStageReady = function () {
+                    if (!stageEl || !stageEl.querySelector) return false;
+                    const readyNode = stageEl.querySelector('canvas, img[data-creata-loaded="1"]');
+                    if (!readyNode) return false;
+                    if (imgEl) {
+                        imgEl.onerror = null;
+                        imgEl.classList.add('hidden');
+                    }
+                    if (emptyEl) emptyEl.classList.add('hidden');
+                    if (_detailStageObserver) {
+                        try { _detailStageObserver.disconnect(); } catch (eD) {}
+                        _detailStageObserver = null;
+                    }
+                    return true;
+                };
                 // Mostrar al instante la miniatura ya cacheada de la tarjeta mientras carga el canvas de alta definición
                 if (imgEl && fastPreviewUrl) {
-                    attachResilientDetailImg(0, fastPreviewUrl);
+                    attachResilientDetailImg(0, fastPreviewUrl, true);
                     if (typeof MutationObserver !== 'undefined') {
-                        _detailStageObserver = new MutationObserver(function () {
-                            if (stageEl.querySelector && stageEl.querySelector('canvas')) {
-                                imgEl.classList.add('hidden');
-                                if (_detailStageObserver) {
-                                    try { _detailStageObserver.disconnect(); } catch (eD) {}
-                                    _detailStageObserver = null;
-                                }
-                            }
-                        });
-                        try { _detailStageObserver.observe(stageEl, { childList: true }); } catch (eMo) {}
+                        _detailStageObserver = new MutationObserver(hidePreviewWhenStageReady);
+                        try {
+                            _detailStageObserver.observe(stageEl, {
+                                childList: true,
+                                subtree: true,
+                                attributes: true,
+                                attributeFilter: ['data-creata-loaded']
+                            });
+                        } catch (eMo) {}
                     }
                 }
                 window.CreataGuard.renderCanvasImage(stageEl, photoUrl, baseTitle, function (reason) {
-                    if (_detailStageObserver) {
-                        try { _detailStageObserver.disconnect(); } catch (eD2) {}
-                        _detailStageObserver = null;
-                    }
                     const reasonMsg = typeof reason === 'string' ? reason : (reason && reason.message ? String(reason.message) : '');
                     if (reasonMsg === 'image_load_error') {
+                        if (_detailStageObserver) {
+                            try { _detailStageObserver.disconnect(); } catch (eD2) {}
+                            _detailStageObserver = null;
+                        }
                         stageEl.innerHTML = '';
                         stageEl.classList.add('hidden');
                         if (imgEl) {
-                            attachResilientDetailImg(1);
+                            attachResilientDetailImg(2, '', false);
                         } else {
                             if (driveId) failedDrivePhotoIds.add(driveId);
                             setDetailPhotoEnlargeHandler('', '');
                             if (emptyEl) emptyEl.classList.remove('hidden');
                         }
+                        return;
+                    }
+                    // Respaldo img dentro de stageEl (CORS/taint o fallback_rendered): ocultar preview para evitar doble foto encimada
+                    if ((reason && reason.rendered) || hidePreviewWhenStageReady()) {
+                        if (imgEl) {
+                            imgEl.onerror = null;
+                            imgEl.classList.add('hidden');
+                        }
+                        if (emptyEl) emptyEl.classList.add('hidden');
+                        if (_detailStageObserver) {
+                            try { _detailStageObserver.disconnect(); } catch (eD3) {}
+                            _detailStageObserver = null;
+                        }
+                    } else if (stageEl && stageEl.querySelector) {
+                        const fbImg = stageEl.querySelector('img[data-creata-fallback-img]');
+                        if (fbImg && typeof fbImg.addEventListener === 'function') {
+                            fbImg.addEventListener('load', function () {
+                                if (imgEl) {
+                                    imgEl.onerror = null;
+                                    imgEl.classList.add('hidden');
+                                }
+                                if (emptyEl) emptyEl.classList.add('hidden');
+                            }, { once: true });
+                        }
                     }
                 }, { autoFrame: true, targetFill: OPTFIT_TARGET_FILL });
             } else if (imgEl) {
                 if (fastPreviewUrl && fastPreviewUrl !== photoUrl && typeof Image !== 'undefined') {
-                    attachResilientDetailImg(0, fastPreviewUrl);
+                    attachResilientDetailImg(0, fastPreviewUrl, false);
                     const hiImg = new Image();
+                    hiImg.crossOrigin = 'anonymous';
                     hiImg.referrerPolicy = 'no-referrer';
                     hiImg.onload = function () {
                         if (currentDetailItem === it && imgEl && !imgEl.classList.contains('hidden')) {
                             imgEl.src = photoUrl;
                         }
                     };
+                    hiImg.onerror = function () {};
                     hiImg.src = photoUrl;
                 } else {
-                    attachResilientDetailImg(0);
+                    attachResilientDetailImg(0, '', false);
                 }
             }
         } else {

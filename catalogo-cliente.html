@@ -357,20 +357,60 @@
         return JSON.parse(decodeURIComponent(pct));
       }
       var OPTIMAL_IMG_SZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? '=w600' : '=w800';
+      function extractDriveId(raw) {
+        var s = String(raw || '').trim();
+        if (!s) return '';
+        var m1 = s.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
+        if (m1 && m1[1]) return m1[1];
+        var m2 = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+        if (m2 && m2[1]) return m2[1];
+        if (!/^https?:\/\//i.test(s) && /^[a-zA-Z0-9_-]{25,}$/.test(s)) return s;
+        return '';
+      }
+      function extractDriveRev(raw) {
+        var m = String(raw || '').match(/[?&]v=([^&#]+)/i);
+        if (!m || !m[1]) return '';
+        try { return decodeURIComponent(m[1]).trim(); } catch (e) { return String(m[1]).trim(); }
+      }
       function resolveImg(raw) {
         var s = String(raw || '').trim();
         if (!s) return PLACEHOLDER;
         if (/^data:image\//i.test(s)) return s;
+        var rev = extractDriveRev(s);
+        var revQ = rev ? ('?v=' + encodeURIComponent(rev)) : '';
         if (/^https?:\/\/lh3\.googleusercontent\.com\/d\//i.test(s)) {
-          return s.replace(/=w\d+\b/, OPTIMAL_IMG_SZ);
+          var base = s.split('?')[0].split('#')[0];
+          var sized = /=w\d+\b/.test(base) ? base.replace(/=w\d+\b/, OPTIMAL_IMG_SZ) : (base + OPTIMAL_IMG_SZ);
+          return sized + revQ;
         }
         if (/^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
-        var m = s.match(/[-\w]{25,}/);
-        if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
-          return 'https://lh3.googleusercontent.com/d/' + m[0] + OPTIMAL_IMG_SZ;
+        var fid = extractDriveId(s);
+        if (fid && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
+          return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + OPTIMAL_IMG_SZ + revQ;
         }
         return s;
       }
+      window.__ccHandleImgError = function (imgEl) {
+        if (!imgEl) return;
+        var src = String(imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '');
+        var fid = extractDriveId(src);
+        var rev = extractDriveRev(src);
+        var revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
+        var step = parseInt(imgEl.getAttribute('data-cc-fb') || '0', 10);
+        imgEl.referrerPolicy = 'no-referrer';
+        if (fid && step === 0) {
+          imgEl.setAttribute('data-cc-fb', '1');
+          imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w800' + revAmp;
+          return;
+        }
+        if (fid && step === 1) {
+          imgEl.setAttribute('data-cc-fb', '2');
+          imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
+          return;
+        }
+        imgEl.onerror = null;
+        imgEl.src = PLACEHOLDER;
+      };
 
       function extractShortCatalogIdFromUrl() {
         var sp = new URLSearchParams(window.location.search || '');
@@ -682,7 +722,7 @@
           return list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
             return '<article class="cc-dossier-row">' +
-              '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" alt="" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>' +
+              '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)"></div>' +
               '<div class="cc-dossier-info">' +
               '<h3 class="cc-title-sz" style="margin:3px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;font-weight:700;color:var(--cc-ink-2);">' +
@@ -700,7 +740,7 @@
         if (tp === 'editorial') {
           return list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
-            var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" alt="" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>';
+            var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)"></div>';
             var infB = '<div class="cc-editorial-info">' +
               '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               (hasField('precio') && Number(it.priceNum) > 0 ? '<div class="cc-title-sz" style="font-weight:800;color:var(--cc-gold);margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
@@ -716,7 +756,7 @@
             var pairs = collectSpecPairs(it);
             return '<article class="cc-vitrina-card">' +
               '<div class="cc-vitrina-stage">' +
-                '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                '<img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="' + esc(it.name) + '" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)">' +
               '</div>' +
               '<div class="cc-vitrina-body">' +
                 '<div>' +
@@ -733,7 +773,7 @@
           var pairs = collectSpecPairs(it);
           return '<article class="cc-item-card">' +
             '<div class="cc-item-stage">' +
-              '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+              '<img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="' + esc(it.name) + '" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)">' +
             '</div>' +
             '<div class="cc-item-body">' +
               '<div>' +
@@ -812,7 +852,7 @@
                   return '<div style="border:1px solid var(--cc-border);border-radius:10px;padding:8px;background:#FFF;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">' +
                     '<div>' +
                       '<div style="height:105px;display:flex;align-items:center;justify-content:center;background:#FAF8F4;border-radius:7px;padding:4px;">' +
-                        '<img src="' + esc(r.image) + '" alt="" style="max-height:100%;max-width:100%;object-fit:contain;" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                        '<img src="' + esc(r.image) + '" data-orig-src="' + esc(r.image) + '" alt="" referrerpolicy="no-referrer" style="max-height:100%;max-width:100%;object-fit:contain;" onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)">' +
                       '</div>' +
                       '<div style="font-weight:800;margin-top:6px;">' + esc(r.name) + '</div>' +
                       (hasField('precio') && Number(r.priceNum) > 0 ? '<div style="font-weight:800;color:var(--cc-gold);">' + esc(fmtPrice(r)) + '</div>' : '') +
@@ -843,7 +883,7 @@
             var on = sv.keep !== false && sv.qty > 0;
             return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid ' + (on ? '#B5E4CC' : '#EFECE6') + ';border-radius:10px;background:' + (on ? '#FAFDFB' : '#FAF8F4') + ';margin-bottom:7px;">' +
               '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
-                '<img src="' + esc(sv.image || PLACEHOLDER) + '" alt="" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#FFF;border:1px solid #EFECE6;" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                '<img src="' + esc(sv.image || PLACEHOLDER) + '" data-orig-src="' + esc(sv.image || '') + '" alt="" referrerpolicy="no-referrer" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#FFF;border:1px solid #EFECE6;" onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)">' +
                 '<div style="min-width:0;">' +
                   '<strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(sv.name || sv.sku) + '</strong>' +
                   '<span style="color:var(--cc-muted);font-weight:700;">' + esc(sv.sku) + ' · Cantidad: ' + sv.qty + '</span>' +

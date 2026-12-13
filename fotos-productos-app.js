@@ -3588,7 +3588,7 @@
             const isSel = p.sku === selSku;
             const fid = p.photoFileId || '';
             const safeDriveFid = isLocalTempPhotoId(fid) ? '' : fid;
-            const thumb = p.photoUrl ? buildPhotoThumbUrl(safeDriveFid || p.photoUrl, 160) : '';
+            const thumb = p.photoUrl ? buildPhotoThumbUrl(p.photoUrl || safeDriveFid, 160) : '';
             const destMeta = DEST_FOLDER_BY_ID.get(p.destFolderId);
             const catShort = destMeta ? (destMeta.short || destMeta.name.replace(/^FOTOS\s+(DE\s+)?/i, '')) : (p.destFolderName || '').replace(/^FOTOS\s+(DE\s+)?/i, '');
             const bodPiso = Number(p.totalBodegaPiso) || 0;
@@ -3978,7 +3978,7 @@
             const fid = extractDriveFileId(leftUrl);
             const previewSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
                 ? savedSession.localDataUrl
-                : buildPhotoThumbUrl(fid || leftUrl, 900);
+                : buildPhotoThumbUrl(leftUrl || fid, 900);
             if (curOpenLink) {
                 curOpenLink.href = leftUrl;
                 curOpenLink.classList.remove('hidden');
@@ -4037,7 +4037,7 @@
             if (clearBtn) clearBtn.classList.remove('hidden');
             if (delBtn) delBtn.classList.remove('hidden');
             const safeSelFid = isLocalTempPhotoId(selPhoto.id) ? '' : cleanStr(selPhoto.id);
-            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(safeSelFid || selPhoto.viewUrl, 900);
+            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 900);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(previewUrl) + '" alt="' + escapeHtml(selPhoto.name) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSelFid) + '" ' +
@@ -4055,7 +4055,7 @@
             if (delBtn) delBtn.classList.remove('hidden');
             const rawSavedFid = cleanStr(savedSession.fileId);
             const safeSavedFid = isLocalTempPhotoId(rawSavedFid) ? '' : (rawSavedFid || extractDriveFileId(savedSession.newUrl));
-            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(safeSavedFid || savedSession.newUrl, 900);
+            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 900);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(savedPreview) + '" alt="' + escapeHtml(savedSession.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSavedFid) + '" ' +

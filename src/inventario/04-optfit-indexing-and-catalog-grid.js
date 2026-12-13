@@ -386,6 +386,25 @@
         scheduleOptFitDrain();
     };
 
+    function invalidateOptFitCacheForPhoto(fid, rev) {
+        if (!fid) return;
+        const map = loadOptFitMap();
+        let changed = false;
+        const exactKey = buildOptFitKey(fid, rev);
+        if (exactKey && Object.prototype.hasOwnProperty.call(map, exactKey)) {
+            delete map[exactKey];
+            changed = true;
+        }
+        const prefix = String(fid) + ':';
+        Object.keys(map).forEach(function (k) {
+            if (k === fid || k.indexOf(prefix) === 0) {
+                delete map[k];
+                changed = true;
+            }
+        });
+        if (changed) scheduleSaveOptFitMap();
+    }
+
     window.__invHandleCardImgError = function (imgEl) {
         if (!imgEl) return;
         const fid = imgEl.getAttribute('data-fid') || '';
@@ -393,17 +412,20 @@
         const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+            const firstSz = isMobileViewport ? '=w400' : '=w600';
+            const secondSz = isMobileViewport ? '=w600' : '=w400';
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
             imgEl.crossOrigin = null;
             imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w600', rev);
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), firstSz, rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w400', rev);
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), secondSz, rev);
                 return;
             }
             if (step === 2) {
@@ -426,14 +448,28 @@
         if (fid) failedDrivePhotoIds.add(fid);
         const stage = imgEl.parentElement;
         if (stage) {
-            stage.classList.add('is-empty');
-            stage.innerHTML = '<div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div>';
+            if (stage.classList && stage.classList.contains('inv-bed-size-stage')) {
+                try { imgEl.remove(); } catch (eRm) { imgEl.style.display = 'none'; }
+                stage.classList.add('is-empty');
+                if (!stage.querySelector('.inv-thumb-placeholder')) {
+                    const ph = document.createElement('div');
+                    ph.className = 'inv-thumb-placeholder';
+                    ph.innerHTML = THUMB_PLACEHOLDER_SVG;
+                    stage.appendChild(ph);
+                }
+            } else {
+                stage.classList.add('is-empty');
+                stage.innerHTML = '<div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div>';
+            }
         }
     };
 
     window.__invHandleSwatchImgError = function (imgEl) {
         if (!imgEl) return;
         const fid = imgEl.getAttribute('data-fid') || '';
+        const rev = imgEl.getAttribute('data-rev') || '';
+        const revAmp = rev ? ('&v=' + encodeURIComponent(rev)) : '';
+        const prefW = parseInt(imgEl.getAttribute('data-fallback-w') || '0', 10) || 320;
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
@@ -441,17 +477,17 @@
             imgEl.referrerPolicy = 'no-referrer';
             if (step === 0) {
                 imgEl.setAttribute('data-fb-step', '1');
-                imgEl.src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w320';
+                imgEl.src = buildDriveLh3Url(encodeURIComponent(fid), '=w' + prefW, rev);
                 return;
             }
             if (step === 1) {
                 imgEl.setAttribute('data-fb-step', '2');
-                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w600';
+                imgEl.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fid) + '&sz=w' + Math.max(600, prefW) + revAmp;
                 return;
             }
             if (step === 2) {
                 imgEl.setAttribute('data-fb-step', '3');
-                imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid);
+                imgEl.src = 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fid) + revAmp;
                 return;
             }
         }
@@ -2327,7 +2363,7 @@
         const targetInitial = preserveCount ? Math.max(minWanted, renderedCount) : minWanted;
         const container = document.getElementById('invListContainer');
 
-        // Actualización in-place sin recargar fotos cuando la lista filtrada conserva los mismos SKUs
+        // Actualización in-place sin recargar fotos sin cambios, refrescando .inv-thumb cuando cambia o llega una foto nueva
         if (preserveCount && container && filteredGroups.length > 0) {
             const nextCount = Math.min(filteredGroups.length, targetInitial);
             if (nextCount === lastRenderedCardKeys.length && nextCount > 0) {
@@ -2341,6 +2377,8 @@
                 if (sameKeys) {
                     const cards = container.children;
                     if (cards && cards.length === nextCount) {
+                        const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
+                        let patchedAnyThumb = false;
                         for (let i = 0; i < nextCount; i++) {
                             const grp = filteredGroups[i];
                             const cardEl = cards[i];
@@ -2373,6 +2411,43 @@
                                 if (subEl && subEl.textContent !== nextSub) subEl.textContent = nextSub;
                                 if (stockEl) stockEl.remove();
                             }
+                            // Sincronizar miniatura .inv-thumb si la foto del grupo cambió, llegó en vivo o se recuperó de error
+                            const thumbEl = cardEl.querySelector('.inv-thumb');
+                            if (thumbEl) {
+                                const thumbItem = resolveGroupThumbItem(grp);
+                                const nextUrl = photoUrlForItem(thumbItem);
+                                const nextFid = thumbItem ? extractDriveFileId(thumbItem.f) : '';
+                                const nextRev = thumbItem ? extractDrivePhotoRev(thumbItem.f) : '';
+                                const shouldBeEmpty = !nextUrl || (nextFid && failedDrivePhotoIds.has(nextFid));
+                                const curStage = thumbEl.querySelector('.inv-thumb-stage');
+                                const curImg = thumbEl.querySelector('img');
+                                const curIsEmpty = !curImg || !!(curStage && curStage.classList && curStage.classList.contains('is-empty'));
+                                let thumbNeedsUpdate = false;
+                                if (shouldBeEmpty !== curIsEmpty) {
+                                    thumbNeedsUpdate = true;
+                                } else if (!shouldBeEmpty && curImg) {
+                                    const curFid = curImg.getAttribute('data-fid') || '';
+                                    const curRev = curImg.getAttribute('data-rev') || '';
+                                    if (nextFid) {
+                                        if (curFid !== nextFid || curRev !== nextRev) thumbNeedsUpdate = true;
+                                    } else {
+                                        const curSrc = curImg.getAttribute('src') || '';
+                                        if (curFid || curSrc !== nextUrl) thumbNeedsUpdate = true;
+                                    }
+                                }
+                                if (thumbNeedsUpdate) {
+                                    const tmp = document.createElement('div');
+                                    tmp.innerHTML = buildThumbHtml(thumbItem, { card: true, eager: i < eagerCount, boxRatio: 1 });
+                                    const nextThumb = tmp.firstElementChild;
+                                    if (nextThumb && thumbEl.parentNode) {
+                                        thumbEl.parentNode.replaceChild(nextThumb, thumbEl);
+                                        patchedAnyThumb = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (patchedAnyThumb && window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
+                            window.CreataGuard.protectImages(container);
                         }
                         const moreWrap = document.getElementById('invLoadMoreWrap');
                         if (moreWrap) moreWrap.classList.toggle('hidden', renderedCount >= filteredGroups.length);
@@ -2386,6 +2461,25 @@
         lastRenderedCardKeys = [];
         if (container) container.innerHTML = '';
         renderMoreItems(targetInitial);
+    }
+
+    function resolveGroupThumbItem(grp) {
+        if (!grp || !Array.isArray(grp.items) || grp.items.length === 0) return null;
+        if (grp.items.length > 1) {
+            const visualCoverUrl = getGroupVisualCoverPhotoUrl(grp.key);
+            return visualCoverUrl ? { f: visualCoverUrl } : firstPhotoItem(grp.items);
+        }
+        const it = grp.items[0];
+        const visualCoverUrl = (!grp._isNarrowedSingle) ? getGroupVisualCoverPhotoUrl(grp.key) : '';
+        return visualCoverUrl ? { f: visualCoverUrl } : it;
+    }
+
+    function retryVisibleFailedPhotosNow() {
+        failedDrivePhotoIds.clear();
+        const inp = document.getElementById('invSearchInput');
+        if (typeof applyFilter === 'function') {
+            applyFilter(inp ? inp.value : '', true);
+        }
     }
 
     let lastRenderedMainCat = null;

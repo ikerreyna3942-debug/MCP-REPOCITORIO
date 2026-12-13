@@ -501,9 +501,16 @@
         // milisegundos después llega data:image/ o https://drive.google.com/... permanente.
         if (cleanNewUrl.indexOf('blob:') === 0) return false;
 
+        const prevFid = extractDriveFileId(it.f);
+        const prevRev = extractDrivePhotoRev(it.f);
         const newFid = cleanStr(rawFileId) || extractDriveFileId(cleanNewUrl);
+        const newRev = extractDrivePhotoRev(cleanNewUrl);
         if (newFid) {
             failedDrivePhotoIds.delete(newFid);
+        }
+        if (typeof invalidateOptFitCacheForPhoto === 'function') {
+            if (prevFid) invalidateOptFitCacheForPhoto(prevFid, prevRev);
+            if (newFid) invalidateOptFitCacheForPhoto(newFid, newRev);
         }
 
         it.f = cleanNewUrl;

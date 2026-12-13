@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-11.1';
+    const CREATA_APP_VERSION = 'shell-2026-12-13.1';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1129,6 +1129,9 @@
     };
 
     window.forceRefreshCreataApp = async function () {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return false;
+        }
         const stamp = Date.now();
         const base = window.location.href.split('#')[0].split('?')[0];
         const targetUrl = base + '?r=' + stamp;
@@ -1150,7 +1153,7 @@
         } catch (eKeys) {}
         await wipeCaches();
 
-        // 2. Recolectar dinámicamente scripts/estilos activos + archivos base y forzar recarga de caché HTTP
+        // 2. Recolectar dinámicamente scripts/estilos de código + archivos base, descargar cuerpo completo y forzar recarga de caché HTTP
         try {
             const urlSet = new Set([
                 './app-creata.html',
@@ -1158,9 +1161,17 @@
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=9',
                 './creata-back-nav.js?v=2',
+                './creata-guard.js?v=3',
+                './creata-live-alerts.js?v=3',
+                './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
-                './inventario-app.js?v=130'
+                './inventario-app.js?v=130',
+                './crear-catalogo-app.js?v=22',
+                './seguimiento-app.js?v=17',
+                './historial-app.js?v=25',
+                './creata-modules.css?v=13',
+                './inventario-ui.css?v=40'
             ]);
             const collectFromDoc = (d) => {
                 if (!d || typeof d.querySelectorAll !== 'function') return;
@@ -1169,16 +1180,27 @@
                     if (!raw) return;
                     try {
                         const u = new URL(raw, window.location.href);
-                        if (u.origin === window.location.origin) urlSet.add(u.href);
+                        if (u.origin === window.location.origin && !/\/inventario-data-\d+\.js$/i.test(u.pathname)) {
+                            urlSet.add(u.href);
+                        }
                     } catch (eU) {}
                 });
             };
             collectFromDoc(document);
             const activeFr = framesByModule[activeModuleId];
             try { if (activeFr && activeFr.contentDocument) collectFromDoc(activeFr.contentDocument); } catch (eFr) {}
+            const reloadAndConsume = async (u) => {
+                try {
+                    const res = await fetch(u, { cache: 'reload' });
+                    if (res) {
+                        if (typeof res.arrayBuffer === 'function') await res.arrayBuffer().catch(() => null);
+                        else if (typeof res.text === 'function') await res.text().catch(() => null);
+                    }
+                } catch (eOne) {}
+            };
             await Promise.race([
-                Promise.all(Array.from(urlSet).map((u) => fetch(u, { cache: 'reload' }).catch(() => null))),
-                new Promise((resolve) => setTimeout(resolve, 5000))
+                Promise.all(Array.from(urlSet).map(reloadAndConsume)),
+                new Promise((resolve) => setTimeout(resolve, 8500))
             ]);
         } catch (eRef) {}
 

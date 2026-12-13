@@ -2027,6 +2027,11 @@
             moreObs.observe(loadMoreSentinel);
         }
         refreshLiveSheetNow(true);
+        if (typeof startInvUpdateWatcher === 'function') {
+            setTimeout(function () {
+                try { startInvUpdateWatcher(); } catch (eUpW) {}
+            }, 1500);
+        }
         function runSmartLivePollTick() {
             if (document.visibilityState === 'visible') {
                 if (activeInAppModule !== 'seguimiento') {
@@ -2055,6 +2060,12 @@
             flushInvOfflineOutbox().catch(() => {});
             refreshLiveSheetNow(true);
             refreshMyLiveQuotesThrottled(true);
+            if (typeof retryVisibleFailedPhotosNow === 'function') {
+                try { retryVisibleFailedPhotosNow(); } catch (eRp) {}
+            }
+            if (typeof window.checkInventarioUpdate === 'function') {
+                try { window.checkInventarioUpdate(false); } catch (eCu) {}
+            }
         });
         window.addEventListener('offline', function () {
             if (typeof window.saveQuoteDraftMeta === 'function' && !isActiveQuoteCompleted()) {
@@ -2107,7 +2118,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-10-cat-v15';
+            const CURRENT_RELEASE_TAG = '2026-12-13-fotos-upd-v16';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;

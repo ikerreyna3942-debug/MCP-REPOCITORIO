@@ -1,4 +1,4 @@
-const CACHE_NAME = 'creata-app4-shell-v24';
+const CACHE_NAME = 'creata-app4-shell-v25';
 const SHELL_ASSETS = [
   './app-creata.html',
   './app-creata-styles.css',
@@ -45,10 +45,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.includes('app-creata') && !url.pathname.includes('creata-logo') && !url.pathname.includes('creata-back-nav')) return;
 
-  // Las peticiones de comprobación o recarga forzada (?r=, ?_r=, ?chk=) van directo a red sin caché
-  if (url.searchParams.has('r') || url.searchParams.has('_r') || url.searchParams.has('chk')) {
+  // Las peticiones de comprobación o recarga forzada (?r=, ?_r=, ?chk=, reload/no-store) van directo a red sin caché
+  if (url.searchParams.has('r') || url.searchParams.has('_r') || url.searchParams.has('chk') || req.cache === 'reload' || req.cache === 'no-store') {
     event.respondWith(
-      fetch(new Request(req, { cache: 'no-store' })).catch(() => fetch(req))
+      fetch(new Request(req, { cache: req.cache === 'reload' ? 'reload' : 'no-store' })).catch(() => fetch(req))
     );
     return;
   }
