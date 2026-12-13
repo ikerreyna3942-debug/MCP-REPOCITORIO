@@ -389,8 +389,11 @@
                 ? (cleanStr(quoteDraftMeta.erpAdvisorId) || cleanStr(sess.erpAdvisorId))
                 : cleanStr(sess.erpAdvisorId);
 
+            const recoveredTok = (typeof recoverStoredInvAuthToken === 'function')
+                ? recoverStoredInvAuthToken(sess)
+                : (sess.authToken || '');
             const createClientPayload = {
-                authToken: sess.authToken || '',
+                authToken: recoveredTok || sess.authToken || '',
                 sheetTab: sess.sheetTab || '',
                 advisorEmail: sess.correo || '',
                 erpStore: cleanStr(quoteDraftMeta.erpStore) || cleanStr(sess.erpStore),
@@ -409,11 +412,11 @@
                 ciudad: ciudad,
                 estado: estado
             };
-            let res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 30000);
+            let res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 45000, true);
             if (res && !res.ok && res.retryable === true) {
                 showNewErpClientMsg('Servidor ocupado · Reintentando guardar cliente...', 'warn');
                 await new Promise(r => setTimeout(r, 2500));
-                res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 30000);
+                res = await callInvWebAppPost('inv_create_erp_client', createClientPayload, 45000, true);
             }
 
             const isSilentAuthReject = Boolean(res && !res.ok && !res.unavailable && !res.needsRedeploy && !res.forbidden && !cleanStr(res.error));

@@ -1580,7 +1580,12 @@ function doPost(e) {
         }
         return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para buscar clientes.' });
       }
-      return jsonResponse_(handleInvSearchErpClients_(body));
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleInvSearchErpClients_(body));
+      } catch (errCliSearch) {
+        return jsonResponse_({ ok: false, error: (errCliSearch && errCliSearch.message) ? errCliSearch.message : 'Error al buscar clientes en S Mueblería.' });
+      }
     }
     if (action === 'inv_create_erp_client') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_cli_c', maxHits: 20, windowSec: 60 });
@@ -1592,7 +1597,12 @@ function doPost(e) {
         }
         return jsonResponse_({ ok: false, forbidden: true, error: 'Tu cuenta no tiene permisos activos para registrar clientes.' });
       }
-      return jsonResponse_(handleInvCreateErpClient_(body));
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleInvCreateErpClient_(body));
+      } catch (errCliCreate) {
+        return jsonResponse_({ ok: false, error: (errCliCreate && errCliCreate.message) ? errCliCreate.message : 'Error al registrar cliente en S Mueblería.' });
+      }
     }
     if (action === 'inv_upload_product_photo') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_photo', maxHits: 40, windowSec: 60 });

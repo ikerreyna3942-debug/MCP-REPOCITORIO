@@ -2157,16 +2157,27 @@
     if (!nombre) { state.clientMsg = 'Ingresa el nombre.'; render(); return; }
     if (!telefono) { state.clientMsg = 'Ingresa el teléfono.'; render(); return; }
     if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Registro no disponible.'; render(); return; }
-    state.clientBusy = true; state.clientMsg = ''; render();
+    state.clientBusy = true; state.clientMsg = 'Registrando cliente...'; render();
     try {
-      const res = await _ctx.clientApi('inv_create_erp_client', {
+      const cliPayload = {
         nombre: nombre, paterno: '', materno: '', telefono: telefono, celular: telefono,
         correo: String(n.correo || '').trim(), empresa: '', rfc: '', calle: '', colonia: '', cp: '', ciudad: '', estado: ''
-      });
+      };
+      let res = await _ctx.clientApi('inv_create_erp_client', cliPayload);
+      if (res && !res.ok && res.retryable === true) {
+        state.clientMsg = 'Servidor ocupado · Reintentando guardar cliente...';
+        render();
+        await new Promise(function (r) { setTimeout(r, 2500); });
+        res = await _ctx.clientApi('inv_create_erp_client', cliPayload);
+      }
       if (res && res.ok && res.client) {
         _ccatClientSearchCache.clear();
         applyChosenClient(res.client);
         state.clientNew = { nombre: '', telefono: '', correo: '' };
+      } else if (res && res.authRequired) {
+        state.clientMsg = (res && res.error) || 'Confirma tu sesión para registrar clientes.';
+      } else if (res && res.needsRedeploy) {
+        state.clientMsg = 'Actualiza la implementación de Apps Script para habilitar el registro de clientes.';
       } else {
         state.clientMsg = (res && res.error) || 'No fue posible registrar al cliente.';
         reportCatalogError('CATALOGO_CLIENT_CREATE_ERROR', state.clientMsg);

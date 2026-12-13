@@ -554,3 +554,25 @@ test('Frontend Historial + Crear Catálogo: SWR instant hydration, lazy viewport
   assert.equal(afterSnap.templateId, beforeSnap.templateId, 'Builder templateId must remain untouched after generating saved PDF');
   assert.equal(afterSnap.deliveryMode, beforeSnap.deliveryMode, 'Builder deliveryMode must remain untouched');
 });
+
+test('Client Creation Connections (C1-C3): Cotizador recovers token with 45s timeout, Crear Catálogo retries retryable & handles authRequired, and GAS doPost/Parche normalize authToken with try/catch', () => {
+  const inv08b = readRepo('src/inventario/08b-clients-cart-pdf-and-submit.js');
+  const cat02 = readRepo('src/crear-catalogo/02-payload-history-clients-and-replies.js');
+  const gas02 = readRepo('src/apps-script/02-web-entrypoints-and-catalog-crud.gs');
+  const parche = readRepo('AppsScript_Parche_Fotos_V2.gs');
+
+  // C1: Cotizador recovers authToken & uses 45s timeout with skipOfflineQueue=true
+  assert.match(inv08b, /recoverStoredInvAuthToken\(sess\)[\s\S]{0,900}callInvWebAppPost\('inv_create_erp_client',\s*createClientPayload,\s*45000,\s*true\)/);
+
+  // C2: Crear Catálogo retries on retryable and checks authRequired & needsRedeploy
+  assert.match(cat02, /_ctx\.clientApi\('inv_create_erp_client',\s*cliPayload\)[\s\S]{0,700}res\.retryable === true[\s\S]{0,700}res\.authRequired[\s\S]{0,400}res\.needsRedeploy/);
+
+  // C3: Both GAS 02-web and Parche normalize body.authToken and wrap client handlers in try/catch
+  for (const [label, src] of [['02-web', gas02], ['Parche', parche]]) {
+    const mSearch = src.match(/if \(action === 'inv_search_erp_clients'\)[\s\S]{0,900}handleInvSearchErpClients_\(body\)/);
+    assert.ok(mSearch && /extractAuthTokenFromRequest_\(e, body\)[\s\S]{0,200}handleInvSearchErpClients_/.test(mSearch[0]), `${label} inv_search_erp_clients must normalize authToken`);
+    const mCreate = src.match(/if \(action === 'inv_create_erp_client'\)[\s\S]{0,900}handleInvCreateErpClient_\(body\)/);
+    assert.ok(mCreate && /extractAuthTokenFromRequest_\(e, body\)[\s\S]{0,200}handleInvCreateErpClient_/.test(mCreate[0]), `${label} inv_create_erp_client must normalize authToken`);
+  }
+});
+
