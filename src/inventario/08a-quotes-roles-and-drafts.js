@@ -79,6 +79,12 @@
             notifyInvBackStatePush('quote_generated_pdfs_modal');
         }
         refreshMyLiveQuotesInfo(true);
+        setTimeout(function () {
+            const m = document.getElementById('quoteGeneratedPdfsModal');
+            if (m && m.classList.contains('open') && typeof window.prewarmRecentQuotesForEdit === 'function') {
+                window.prewarmRecentQuotesForEdit(2);
+            }
+        }, 350);
     };
 
     window.closeQuoteGeneratedPdfsModal = function () {

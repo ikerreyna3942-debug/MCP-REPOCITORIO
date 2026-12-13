@@ -35,6 +35,22 @@
     }
   }
 
+  let _ccatSearchRerenderTimer = null;
+  function scheduleDebouncedCatalogInputRerender(focusId, isImmediate) {
+    if (_ccatSearchRerenderTimer) {
+      clearTimeout(_ccatSearchRerenderTimer);
+      _ccatSearchRerenderTimer = null;
+    }
+    if (isImmediate) {
+      rerenderPreservingInput(focusId);
+      return;
+    }
+    _ccatSearchRerenderTimer = setTimeout(function () {
+      _ccatSearchRerenderTimer = null;
+      rerenderPreservingInput(focusId);
+    }, 85);
+  }
+
   function bindEvents() {
     if (!_mountedRoot) return;
 
@@ -44,11 +60,15 @@
       if (freeInp && freeInp.addEventListener) {
         freeInp.addEventListener('input', function (ev) {
           state.liveSearchDraft = ev.target.value || '';
-          rerenderPreservingInput('ccatFreeSearchInput');
+          scheduleDebouncedCatalogInputRerender('ccatFreeSearchInput', !state.liveSearchDraft.trim());
         });
         freeInp.addEventListener('keydown', function (ev) {
           if (ev.key === 'Enter') {
             ev.preventDefault();
+            if (_ccatSearchRerenderTimer) {
+              clearTimeout(_ccatSearchRerenderTimer);
+              _ccatSearchRerenderTimer = null;
+            }
             const val = String(state.liveSearchDraft || '').trim();
             if (val && state.searchTerms.indexOf(val) === -1) state.searchTerms.push(val);
             state.liveSearchDraft = '';
@@ -59,7 +79,7 @@
 
       bindInputPreserveFocus('ccatDescSearchInput', function (val) {
         state.descQuery = val || '';
-        rerenderPreservingInput('ccatDescSearchInput');
+        scheduleDebouncedCatalogInputRerender('ccatDescSearchInput', !state.descQuery.trim());
       });
       bindInputPreserveFocus('ccatDocNameInput', function (val) {
         state.docName = val;
@@ -97,7 +117,7 @@
       bindInputPreserveFocus('ccatSimEditorSearchInput', function (val) {
         if (state.similarEditorModal) {
           state.similarEditorModal.query = val || '';
-          rerenderPreservingInput('ccatSimEditorSearchInput');
+          scheduleDebouncedCatalogInputRerender('ccatSimEditorSearchInput', !state.similarEditorModal.query.trim());
         }
       });
 
@@ -225,7 +245,7 @@
   }
 
   function openZoomForSku(sku) {
-    const it = state.allItems.find(function (x) { return x.sku === sku; });
+    const it = getCatalogItemBySkuFast(sku);
     if (!it) return;
     state.zoomModal = {
       sku: it.sku,
@@ -796,7 +816,7 @@
     if (act === 'toggle-item') {
       const id = el.getAttribute('data-id');
       if (!id) return;
-      const found = state.allItems.find(function (x) { return x.id === id; });
+      const found = getCatalogItemByIdFast(id);
       const skuU = found ? String(found.sku || '').toUpperCase() : String(id).toUpperCase();
       if (state.selectedIds[id] || state.pickedSkus[skuU]) {
         delete state.selectedIds[id];

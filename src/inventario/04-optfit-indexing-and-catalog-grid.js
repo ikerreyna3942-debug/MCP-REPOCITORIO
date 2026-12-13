@@ -40,7 +40,11 @@
         if (optFitMap) return optFitMap;
         optFitMap = {};
         try {
-            const raw = sessionStorage.getItem(OPTFIT_STORAGE_KEY);
+            let raw = null;
+            try { raw = localStorage.getItem(OPTFIT_STORAGE_KEY); } catch (eLs) {}
+            if (!raw) {
+                try { raw = sessionStorage.getItem(OPTFIT_STORAGE_KEY); } catch (eSs) {}
+            }
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') optFitMap = parsed;
@@ -62,7 +66,9 @@
                     const excess = keys.length - OPTFIT_MAX_ENTRIES;
                     for (let i = 0; i < excess; i++) delete map[keys[i]];
                 }
-                sessionStorage.setItem(OPTFIT_STORAGE_KEY, JSON.stringify(map));
+                const serialized = JSON.stringify(map);
+                try { localStorage.setItem(OPTFIT_STORAGE_KEY, serialized); } catch (eLs) {}
+                try { sessionStorage.setItem(OPTFIT_STORAGE_KEY, serialized); } catch (eSs) {}
             } catch (e) {}
         }, 500);
     }
@@ -2491,22 +2497,13 @@
         }, { passive: true });
     }
 
-    function renderCategoryBar() {
-        const bar = document.getElementById('invCategoryBar');
-        if (!bar) return;
-        const subBar = document.getElementById('invSubCategoryBar');
-        bindCategoryStripScrollListeners(bar, subBar);
+    let _catBarStatsCache = null;
 
-        const prevMainScroll = bar.scrollLeft || 0;
-        const prevSubScroll = subBar ? (subBar.scrollLeft || 0) : 0;
-        const mainCatChanged = activeCategory !== lastRenderedMainCat;
-        const animateMain = mainCatChanged && lastRenderedMainCat !== null;
-        const subCatKey = activeCategory + '::' + activeSubCategory;
-        const subCatChanged = subCatKey !== lastRenderedSubCat;
-        const animateSub = subCatChanged && !mainCatChanged && lastRenderedSubCat !== null;
-        lastRenderedMainCat = activeCategory;
-        lastRenderedSubCat = subCatKey;
-
+    function getCategoryBarStats() {
+        const sigKey = String(lastLiveSignature || '') + '|' + allGroups.length;
+        if (_catBarStatsCache && _catBarStatsCache.groupsRef === allGroups && _catBarStatsCache.sigKey === sigKey) {
+            return _catBarStatsCache;
+        }
         const mainCounts = new Map();
         const subCounts = new Map();
         const availCounts = new Map();
@@ -2539,7 +2536,7 @@
                         if (it._main && !isRecMain) {
                             mainCounts.set(it._main, (mainCounts.get(it._main) || 0) + 1);
                         }
-                        if (SUBCATEGORIES_BY_MAIN[activeCategory] && it._cat && MAIN_OF_SUB[it._cat] === activeCategory) {
+                        if (it._cat && MAIN_OF_SUB[it._cat]) {
                             subCounts.set(it._cat, (subCounts.get(it._cat) || 0) + 1);
                         }
                     }
@@ -2562,8 +2559,8 @@
                             countedMains.add(mCat);
                             mainCounts.set(mCat, (mainCounts.get(mCat) || 0) + 1);
                         }
-                        if (SUBCATEGORIES_BY_MAIN[activeCategory] && mCat === activeCategory) {
-                            if (activeCategory === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
+                        if (mCat && SUBCATEGORIES_BY_MAIN[mCat]) {
+                            if (mCat === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
                                 const colKeys = new Set();
                                 for (let j2 = 0; j2 < g.items.length; j2++) {
                                     const it2 = g.items[j2];
@@ -2580,7 +2577,7 @@
                     });
                 }
             }
-            if (activeCategory === 'LPPT' && g.lpptBuckets) {
+            if (g.lpptBuckets) {
                 g.lpptBuckets.forEach(b => {
                     if (b) lpptRangeCounts.set(b, (lpptRangeCounts.get(b) || 0) + 1);
                 });
@@ -2588,6 +2585,43 @@
         }
         availCounts.set('STOCK', stockPieceCount);
         availCounts.set('LPPT', lpptGroupCount);
+
+        _catBarStatsCache = {
+            groupsRef: allGroups,
+            sigKey: sigKey,
+            mainCounts: mainCounts,
+            subCounts: subCounts,
+            availCounts: availCounts,
+            lpptRangeCounts: lpptRangeCounts,
+            stockMainCounts: stockMainCounts,
+            stockPieceCount: stockPieceCount
+        };
+        return _catBarStatsCache;
+    }
+
+    function renderCategoryBar() {
+        const bar = document.getElementById('invCategoryBar');
+        if (!bar) return;
+        const subBar = document.getElementById('invSubCategoryBar');
+        bindCategoryStripScrollListeners(bar, subBar);
+
+        const prevMainScroll = bar.scrollLeft || 0;
+        const prevSubScroll = subBar ? (subBar.scrollLeft || 0) : 0;
+        const mainCatChanged = activeCategory !== lastRenderedMainCat;
+        const animateMain = mainCatChanged && lastRenderedMainCat !== null;
+        const subCatKey = activeCategory + '::' + activeSubCategory;
+        const subCatChanged = subCatKey !== lastRenderedSubCat;
+        const animateSub = subCatChanged && !mainCatChanged && lastRenderedSubCat !== null;
+        lastRenderedMainCat = activeCategory;
+        lastRenderedSubCat = subCatKey;
+
+        const stats = getCategoryBarStats();
+        const mainCounts = stats.mainCounts;
+        const subCounts = stats.subCounts;
+        const availCounts = stats.availCounts;
+        const lpptRangeCounts = stats.lpptRangeCounts;
+        const stockMainCounts = stats.stockMainCounts;
+        const stockPieceCount = stats.stockPieceCount;
 
         const pill = (cls, attr, val, label, isActive) =>
             '<button type="button" class="' + cls + (isActive ? ' active' : '') + '" ' + attr + '="' + escapeHtml(val) + '">' + escapeHtml(label) + '</button>';

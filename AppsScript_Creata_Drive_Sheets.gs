@@ -18862,21 +18862,33 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'list') {
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
+    const maxItems = Math.max(10, Math.min(120, Number(b.limit) || 60));
     if (sh && sh.getLastRow() >= 3) {
       const readCols = Math.min(sh.getLastColumn ? Math.max(14, sh.getLastColumn()) : n, n);
       const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
-      for (let i = rows.length - 1; i >= 0 && out.length < 60; i--) {
+      for (let i = rows.length - 1; i >= 0 && out.length < maxItems; i--) {
         const r = rows[i];
-        if ((!advisor.isAdmin || b.mine === true) && String(r[6] || '').toLowerCase() !== advisorEmail) continue;
+        const rowEmail = String(r[6] || '').trim().toLowerCase();
+        if ((!advisor.isAdmin || b.mine === true) && rowEmail !== advisorEmail) continue;
         out.push({
-          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''), id: String(r[1] || ''), tipo: String(r[2] || ''), nombre: String(r[3] || ''),
-          cliente: String(r[4] || ''), asesor: String(r[5] || ''), productos: Number(r[9]) || 0,
-          estatus: String(r[10] || ''), fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''), respuesta: String(r[12] || ''),
+          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
+          id: String(r[1] || ''),
+          tipo: String(r[2] || ''),
+          nombre: String(r[3] || ''),
+          cliente: String(r[4] || ''),
+          asesor: String(r[5] || ''),
+          correo: rowEmail,
+          advisorEmail: rowEmail,
+          sucursal: String(r[7] || ''),
+          productos: Number(r[9]) || 0,
+          estatus: String(r[10] || ''),
+          fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
+          respuesta: String(r[12] || ''),
           url: String(r[13] || '')
         });
       }
     }
-    return { ok: true, items: out };
+    return { ok: true, items: out, catalogs: out };
   }
 
   if (sub === 'register') {

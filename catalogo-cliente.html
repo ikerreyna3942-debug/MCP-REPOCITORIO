@@ -17,6 +17,10 @@
   <meta name="twitter:title" content="CREATA Muebles">
   <meta name="twitter:description" content="Selección exclusiva de muebles CREATA.">
   <meta name="twitter:image" content="https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario-icon-512.png">
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+  <link rel="dns-prefetch" href="https://script.google.com">
+  <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
+  <link rel="dns-prefetch" href="https://lh3.googleusercontent.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
@@ -176,6 +180,12 @@
     .cc-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
     .cc-stepper span { min-width: 24px; text-align: center; font-weight: 800; }
 
+    @media screen {
+      .cc-item-card, .cc-dossier-row, .cc-editorial-row, .cc-vitrina-card {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 250px;
+      }
+    }
     /* Adaptación responsiva Android y iOS: conserva el diseño exacto de cada una de las 4 plantillas */
     @media (max-width: 900px) {
       .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -287,9 +297,6 @@
   <div id="ccModalWrap"></div>
   <div id="ccToast" class="cc-toast"></div>
 
-  <script src="./inventario-data-1.js?v=45"></script>
-  <script src="./inventario-data-2.js?v=45"></script>
-  <script src="./inventario-data-3.js?v=45"></script>
   <script>
     (function () {
       'use strict';
@@ -349,13 +356,18 @@
         }
         return JSON.parse(decodeURIComponent(pct));
       }
+      var OPTIMAL_IMG_SZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? '=w600' : '=w800';
       function resolveImg(raw) {
         var s = String(raw || '').trim();
         if (!s) return PLACEHOLDER;
-        if (/^data:image\//i.test(s) || /^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
+        if (/^data:image\//i.test(s)) return s;
+        if (/^https?:\/\/lh3\.googleusercontent\.com\/d\//i.test(s)) {
+          return s.replace(/=w\d+\b/, OPTIMAL_IMG_SZ);
+        }
+        if (/^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
         var m = s.match(/[-\w]{25,}/);
         if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
-          return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w800';
+          return 'https://lh3.googleusercontent.com/d/' + m[0] + OPTIMAL_IMG_SZ;
         }
         return s;
       }
@@ -383,11 +395,24 @@
       }
 
       async function fetchPayloadById(catId) {
+        var cacheKey = 'cc_payload_v1_' + String(catId || '');
+        try {
+          var cachedRaw = sessionStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            var cachedObj = JSON.parse(cachedRaw);
+            if (cachedObj && (Date.now() - (Number(cachedObj.ts) || 0)) < 45000 && cachedObj.payload) {
+              return cachedObj.payload;
+            }
+          }
+        } catch (eCache) {}
         try {
           var resp = await fetch(WEBAPP_URL + '?action=inv_catalog_get&id=' + encodeURIComponent(catId), { cache: 'no-store' });
           if (resp && resp.ok) {
             var data = await resp.json();
-            if (data && data.ok && data.payload) return data.payload;
+            if (data && data.ok && data.payload) {
+              try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), payload: data.payload })); } catch (eS1) {}
+              return data.payload;
+            }
           }
         } catch (eGet) {}
         try {
@@ -398,14 +423,39 @@
           });
           if (resp2 && resp2.ok) {
             var data2 = await resp2.json();
-            if (data2 && data2.ok && data2.payload) return data2.payload;
+            if (data2 && data2.ok && data2.payload) {
+              try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), payload: data2.payload })); } catch (eS2) {}
+              return data2.payload;
+            }
           }
         } catch (ePost) {}
         return null;
       }
 
+      var _staticScriptsPromise = null;
+      function ensureLegacyStaticInventoryLoaded() {
+        if (window.CREATA_INV_GZ) return Promise.resolve(true);
+        if (_staticScriptsPromise) return _staticScriptsPromise;
+        var files = ['./inventario-data-1.js?v=45', './inventario-data-2.js?v=45', './inventario-data-3.js?v=45'];
+        _staticScriptsPromise = new Promise(function (resolve) {
+          var i = 0;
+          function next() {
+            if (i >= files.length) return resolve(Boolean(window.CREATA_INV_GZ));
+            var s = document.createElement('script');
+            s.src = files[i++];
+            s.async = false;
+            s.onload = next;
+            s.onerror = next;
+            (document.head || document.documentElement).appendChild(s);
+          }
+          next();
+        });
+        return _staticScriptsPromise;
+      }
+
       async function unpackStaticDbMap() {
         var map = new Map();
+        await ensureLegacyStaticInventoryLoaded();
         var gz = Array.isArray(window.CREATA_INV_GZ) ? window.CREATA_INV_GZ.join('') : String(window.CREATA_INV_GZ || '');
         if (!gz || typeof DecompressionStream === 'undefined') return map;
         try {
@@ -624,12 +674,15 @@
         if (!list.length) return '<div class="cc-card" style="text-align:center;padding:24px;color:var(--cc-muted);font-weight:700;">Sin productos disponibles.</div>';
         var rawTp = String((st.cfg && st.cfg.tp) || 'recuadro').toLowerCase();
         var tp = rawTp === 'tabla' ? 'vitrina' : rawTp;
+        function imgLoadAttrs(idx) {
+          return idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+        }
 
         if (tp === 'lista') {
-          return list.map(function (it) {
+          return list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
             return '<article class="cc-dossier-row">' +
-              '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>' +
+              '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" alt="" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>' +
               '<div class="cc-dossier-info">' +
               '<h3 class="cc-title-sz" style="margin:3px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;font-weight:700;color:var(--cc-ink-2);">' +
@@ -647,7 +700,7 @@
         if (tp === 'editorial') {
           return list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
-            var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>';
+            var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" alt="" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'"></div>';
             var infB = '<div class="cc-editorial-info">' +
               '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
               (hasField('precio') && Number(it.priceNum) > 0 ? '<div class="cc-title-sz" style="font-weight:800;color:var(--cc-gold);margin-bottom:6px;">' + esc(fmtPrice(it)) + '</div>' : '') +
@@ -659,11 +712,11 @@
         }
 
         if (tp === 'vitrina') {
-          return '<div class="cc-vitrina-grid">' + list.map(function (it) {
+          return '<div class="cc-vitrina-grid">' + list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
             return '<article class="cc-vitrina-card">' +
               '<div class="cc-vitrina-stage">' +
-                '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+                '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
               '</div>' +
               '<div class="cc-vitrina-body">' +
                 '<div>' +
@@ -676,11 +729,11 @@
           }).join('') + '</div>';
         }
 
-        return '<div class="cc-grid-recuadro">' + list.map(function (it) {
+        return '<div class="cc-grid-recuadro">' + list.map(function (it, idx) {
           var pairs = collectSpecPairs(it);
           return '<article class="cc-item-card">' +
             '<div class="cc-item-stage">' +
-              '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
+              '<img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" ' + imgLoadAttrs(idx) + ' onerror="this.onerror=null;this.src=\'' + PLACEHOLDER + '\'">' +
             '</div>' +
             '<div class="cc-item-body">' +
               '<div>' +

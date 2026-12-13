@@ -1715,6 +1715,28 @@
         } catch (e) {}
     };
 
+    function mountInAppModuleWhenReady(modKey, globalProp, rootEl, loadingLabel, onMountedCb) {
+        let attempts = 0;
+        const tryMount = function () {
+            if (activeInAppModule !== modKey || !rootEl) return;
+            const modApi = window[globalProp];
+            if (modApi && typeof modApi.mount === 'function') {
+                modApi.mount(rootEl, buildInAppModuleContext());
+                if (typeof onMountedCb === 'function') {
+                    try { onMountedCb(modApi); } catch (eCb) {}
+                }
+                return;
+            }
+            if (attempts === 0) {
+                rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
+            }
+            if (++attempts <= 40) {
+                setTimeout(tryMount, 50);
+            }
+        };
+        tryMount();
+    }
+
     window.openInAppSeguimiento = function () {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
             pendingPostAuthModuleIntent = 'seguimiento';
@@ -1753,11 +1775,7 @@
         document.body.classList.add('inv-module-open');
         activeInAppModule = 'seguimiento';
 
-        if (window.CreataSeguimientoModule && typeof window.CreataSeguimientoModule.mount === 'function') {
-            window.CreataSeguimientoModule.mount(segRoot, buildInAppModuleContext());
-        } else {
-            segRoot.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">Cargando Seguimiento...</div>';
-        }
+        mountInAppModuleWhenReady('seguimiento', 'CreataSeguimientoModule', segRoot, 'Cargando Seguimiento...');
         if (!invWorkspaceRestoring) notifyInvBackStatePush('seguimiento_module');
         window.scrollTo({ top: 0, behavior: 'auto' });
         sendInvPresenceHeartbeat(activeAdvisorSession, false);
@@ -1802,18 +1820,14 @@
         document.body.classList.add('inv-module-open');
         activeInAppModule = 'historial';
 
-        if (window.CreataHistorialModule && typeof window.CreataHistorialModule.mount === 'function') {
-            window.CreataHistorialModule.mount(histRoot, buildInAppModuleContext());
-        } else {
-            histRoot.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">Cargando Historial...</div>';
-        }
+        mountInAppModuleWhenReady('historial', 'CreataHistorialModule', histRoot, 'Cargando Historial...');
         if (!invWorkspaceRestoring) notifyInvBackStatePush('historial_module');
         window.scrollTo({ top: 0, behavior: 'auto' });
         sendInvPresenceHeartbeat(activeAdvisorSession, false);
         if (typeof scheduleSaveInvWorkspaceCheckpoint === 'function') scheduleSaveInvWorkspaceCheckpoint();
     };
 
-    window.openInAppCrearCatalogo = function () {
+    window.openInAppCrearCatalogo = function (onMountedOpt) {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
             pendingPostAuthModuleIntent = 'crear_catalogo';
             openAuthModalForStartup();
@@ -1855,11 +1869,7 @@
         document.body.classList.add('inv-module-open');
         activeInAppModule = 'crear_catalogo';
 
-        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.mount === 'function') {
-            window.CreataCrearCatalogoModule.mount(catRoot, buildInAppModuleContext());
-        } else {
-            catRoot.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">Cargando Crear catálogo...</div>';
-        }
+        mountInAppModuleWhenReady('crear_catalogo', 'CreataCrearCatalogoModule', catRoot, 'Cargando Crear catálogo...', onMountedOpt);
         if (!invWorkspaceRestoring) notifyInvBackStatePush('crear_catalogo_module');
         window.scrollTo({ top: 0, behavior: 'auto' });
         sendInvPresenceHeartbeat(activeAdvisorSession, false);
@@ -1892,10 +1902,12 @@
         if (typeof window.closeInvNotificationsModal === 'function') {
             window.closeInvNotificationsModal();
         }
-        window.openInAppCrearCatalogo();
-        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.openTrackingModal === 'function') {
-            window.CreataCrearCatalogoModule.openTrackingModal(groupHintOpt || '');
-        }
+        const hint = groupHintOpt || '';
+        window.openInAppCrearCatalogo(function (modApi) {
+            if (modApi && typeof modApi.openTrackingModal === 'function') {
+                modApi.openTrackingModal(hint);
+            }
+        });
     };
 
     window.openInAppModule = function (moduleName) {
@@ -3602,12 +3614,16 @@
     const INV_NOTIF_MY_UPLOADED_PHOTOS_KEY = 'creata_inv_my_uploaded_photos_v1';
     const INV_CATALOG_LOCAL_HIST_KEY = 'creata_catalogos_hist_v1';
     const INV_CATALOG_SEEN_REPLIES_KEY = 'creata_catalogos_seen_replies_v1';
+    const INV_CATALOG_SHARED_SEEN_REPLIES_KEY = 'creata_cat_replies_seen_v1';
+    const INV_NOTIF_MAX_VISIBLE = 10;
 
     let _invNotifActiveTab = 'all';
     let _invNotifCatalogRecords = [];
     let _invNotifRemotePhotos = [];
     let _invNotifLoading = false;
     let _invNotifQuietTimer = null;
+    let _invNotifPollInterval = null;
+    let _invNotifPollInFlight = false;
     let _invNotifQuietBootedEmail = '';
     let _invNotifCatalogUnseenOverride = null;
     let _invNotifUpdateState = {
@@ -3784,55 +3800,203 @@
         }
     }
 
+    function readSharedSeenRepliesMapForNotif() {
+        try {
+            const raw = localStorage.getItem(INV_CATALOG_SHARED_SEEN_REPLIES_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            return (parsed && typeof parsed === 'object') ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function parseFlexibleNotifTimestampMs(rawVal) {
+        if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal > 0) return rawVal;
+        const s = cleanStr(rawVal);
+        if (!s) return 0;
+        // Formato DD/MM/YYYY HH:mm(:ss) usado en Google Sheets / es-MX
+        const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?)?/i);
+        if (dmy) {
+            const dd = parseInt(dmy[1], 10);
+            const mm = parseInt(dmy[2], 10) - 1;
+            let yy = parseInt(dmy[3], 10);
+            if (yy < 100) yy += 2000;
+            let hh = dmy[4] ? parseInt(dmy[4], 10) : 0;
+            const mi = dmy[5] ? parseInt(dmy[5], 10) : 0;
+            const ss = dmy[6] ? parseInt(dmy[6], 10) : 0;
+            const ampm = cleanStr(dmy[7]).toLowerCase();
+            if (ampm) {
+                if (ampm.indexOf('p') === 0 && hh < 12) hh += 12;
+                if (ampm.indexOf('a') === 0 && hh === 12) hh = 0;
+            }
+            const dt = new Date(yy, mm, dd, hh, mi, ss);
+            if (!isNaN(dt.getTime())) return dt.getTime();
+        }
+        const iso = Date.parse(s);
+        return (!isNaN(iso) && iso > 0) ? iso : 0;
+    }
+
+    function parseCatalogReplySummaryForNotif(rawReplyText) {
+        const raw = cleanStr(rawReplyText);
+        if (!raw) return { clientName: '', comment: '', selectedItemsCount: 0, similarReqCount: 0 };
+        let selectedCount = 0;
+        const seenSkus = new Set();
+        const lineRe = /[•*-]\s*(\d+)\s*x\s*([^\n(]+?)\s*\(\s*SKU:\s*([A-Za-z0-9._-]+)\s*\)/gi;
+        let m;
+        while ((m = lineRe.exec(raw)) !== null) {
+            const sku = cleanStr(m[3]).toUpperCase();
+            if (sku && !seenSkus.has(sku)) {
+                seenSkus.add(sku);
+                selectedCount += 1;
+            }
+        }
+        let simCount = 0;
+        const simMatch = raw.match(/(?:iguales\/similares|similares)\s+a\s+SKU:\s*([^\n]+)/i);
+        if (simMatch && simMatch[1]) {
+            const simSet = new Set();
+            simMatch[1].split(/[,\s]+/).forEach(function (tok) {
+                const cleanTok = cleanStr(tok).toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+                if (cleanTok) simSet.add(cleanTok);
+            });
+            simCount = simSet.size;
+        }
+        const msgMatch = raw.match(/(?:Mensaje|Duda|Comentario):\s*([^\n•*💬]+)/i);
+        const comment = msgMatch ? cleanStr(msgMatch[1]) : '';
+        const cliMatch = raw.match(/Cliente:\s*([^\n•*]+?)(?=\s*(?:[•*]\s*\d+\s*x|Mensaje:|Duda:|Comentario:|✨|💬|iguales\/similares|Solicito|$))/i);
+        let clientName = cliMatch ? cleanStr(cliMatch[1]).replace(/[.:,\s]+$/, '') : '';
+        if (!clientName) {
+            const leadParts = raw.split(' · Hola,');
+            if (leadParts.length > 1 && cleanStr(leadParts[0]).length <= 80) {
+                clientName = cleanStr(leadParts[0]);
+            }
+        }
+        return {
+            clientName: clientName,
+            comment: comment,
+            selectedItemsCount: selectedCount,
+            similarReqCount: simCount
+        };
+    }
+
+    function normalizeNotifCatalogRecord(rec) {
+        if (!rec || typeof rec !== 'object') return null;
+        const id = cleanStr(rec.id || rec.catalogId);
+        if (!id) return null;
+        const rawStatus = cleanStr(rec.estatus || rec.status);
+        const rawReplyText = cleanStr(rec.respuesta || rec.replyText);
+        const replyDate = cleanStr(rec.fechaRespuesta || rec.repliedAt);
+        const createdDate = cleanStr(rec.fecha || rec.createdAt);
+        const docName = cleanStr(rec.nombre || rec.docName);
+        const legacyReplies = Array.isArray(rec.replies) ? rec.replies : [];
+        const hasFlatReply = /RESPOND/i.test(rawStatus) || Boolean(rawReplyText);
+        const parsedFlat = hasFlatReply ? parseCatalogReplySummaryForNotif(rawReplyText) : null;
+        const resolvedClient = cleanStr(rec.clientName || rec.cliente || (parsedFlat && parsedFlat.clientName));
+        const normalizedReplies = legacyReplies.length
+            ? legacyReplies
+            : (hasFlatReply
+                ? [{
+                    catalogId: id,
+                    stamp: replyDate || '1',
+                    fecha: replyDate || createdDate,
+                    createdAt: replyDate || createdDate,
+                    comments: parsedFlat ? parsedFlat.comment : '',
+                    selectedCount: parsedFlat ? parsedFlat.selectedItemsCount : 0,
+                    similarCount: parsedFlat ? parsedFlat.similarReqCount : 0,
+                    rawText: rawReplyText
+                }]
+                : []);
+        return {
+            id: id,
+            tipo: cleanStr(rec.tipo || 'URL').toUpperCase(),
+            docName: docName,
+            clientName: resolvedClient,
+            clientPhone: cleanStr(rec.clientPhone),
+            idCliente: cleanStr(rec.idCliente),
+            advisorName: cleanStr(rec.asesor || rec.advisorName),
+            advisorEmail: String(rec.advisorEmail || rec.correo || '').trim().toLowerCase(),
+            createdAt: createdDate,
+            updatedAt: replyDate || cleanStr(rec.updatedAt) || createdDate,
+            fechaRespuesta: replyDate,
+            estatus: rawStatus,
+            respuesta: rawReplyText,
+            replies: normalizedReplies
+        };
+    }
+
     function buildNotifCatalogClientKey(rec) {
         if (!rec || typeof rec !== 'object') return 'sin_cliente';
         const cid = cleanStr(rec.idCliente);
         if (cid && cid !== '0') return 'id:' + cid;
         const ph = String(rec.clientPhone || '').replace(/\D+/g, '').slice(-10);
         if (ph.length === 10) return 'tel:' + ph;
-        const nm = cleanStr(rec.clientName).toLowerCase().replace(/\s+/g, ' ');
+        const nm = cleanStr(rec.clientName || rec.cliente).toLowerCase().replace(/\s+/g, ' ');
         if (nm) return 'nom:' + nm;
         return 'cat:' + cleanStr(rec.id || 'sin_id');
     }
 
-    function getMergedNotifCatalogGroups() {
+    function buildCatalogReplyReadToken(catId, stampOpt) {
+        return cleanStr(catId) + '@' + (cleanStr(stampOpt) || '1');
+    }
+
+    function getMergedNotifCatalogGroups(seenStoreOpt) {
         const localArr = readNotifJsonList(INV_CATALOG_LOCAL_HIST_KEY);
         const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
+        const sessNameNorm = cleanStr(activeAdvisorSession && activeAdvisorSession.nombre).toLowerCase();
         const isAdmin = isEffectiveAdminSession();
         const byId = new Map();
 
-        const ingest = function (rec) {
-            if (!rec || typeof rec !== 'object') return;
-            const id = cleanStr(rec.id || rec.catalogId);
-            if (!id) return;
-            const recEmail = String(rec.advisorEmail || '').trim().toLowerCase();
-            if (!isAdmin && sessEmail && recEmail && recEmail !== sessEmail) return;
-            const prev = byId.get(id);
+        const ingest = function (rawRec) {
+            const rec = normalizeNotifCatalogRecord(rawRec);
+            if (!rec) return;
+            if (!isAdmin) {
+                if (sessEmail && rec.advisorEmail && rec.advisorEmail !== sessEmail) return;
+                if (!rec.advisorEmail && sessNameNorm && rec.advisorName && rec.advisorName.toLowerCase().indexOf(sessNameNorm) < 0 && sessNameNorm.indexOf(rec.advisorName.toLowerCase()) < 0) {
+                    return;
+                }
+            }
+            const prev = byId.get(rec.id);
             if (!prev) {
-                byId.set(id, Object.assign({}, rec, { id: id }));
+                byId.set(rec.id, rec);
                 return;
             }
             const prevRep = Array.isArray(prev.replies) ? prev.replies : [];
             const curRep = Array.isArray(rec.replies) ? rec.replies : [];
-            byId.set(id, Object.assign({}, prev, rec, {
-                id: id,
-                replies: curRep.length >= prevRep.length ? curRep : prevRep
+            const useCurRep = curRep.length > prevRep.length ||
+                (curRep.length === prevRep.length && cleanStr(rec.fechaRespuesta).length >= cleanStr(prev.fechaRespuesta).length && curRep.length > 0);
+            byId.set(rec.id, Object.assign({}, prev, rec, {
+                clientName: rec.clientName || prev.clientName,
+                docName: rec.docName || prev.docName,
+                advisorEmail: rec.advisorEmail || prev.advisorEmail,
+                fechaRespuesta: rec.fechaRespuesta || prev.fechaRespuesta,
+                respuesta: rec.respuesta || prev.respuesta,
+                replies: useCurRep ? curRep : prevRep
             }));
         };
 
         localArr.forEach(ingest);
         (Array.isArray(_invNotifCatalogRecords) ? _invNotifCatalogRecords : []).forEach(ingest);
 
-        const seenMap = readSeenRepliesMapForNotif();
+        const legacySeenMap = readSeenRepliesMapForNotif();
+        const sharedSeenMap = readSharedSeenRepliesMapForNotif();
+        const seenStore = seenStoreOpt || readNotifSeen();
+        const readRepliesList = Array.isArray(seenStore.readReplies) ? seenStore.readReplies : [];
         const groupsMap = new Map();
+
         byId.forEach(function (rec) {
             const key = buildNotifCatalogClientKey(rec);
             let grp = groupsMap.get(key);
             if (!grp) {
                 grp = {
                     key: key,
-                    clientName: cleanStr(rec.clientName) || 'Cliente sin nombre',
+                    clientName: cleanStr(rec.clientName) || '',
+                    displayClientName: cleanStr(rec.clientName) || cleanStr(rec.docName) || rec.id,
+                    hasNamedClient: Boolean(cleanStr(rec.clientName)),
                     clientPhone: cleanStr(rec.clientPhone),
+                    latestCatalogId: rec.id,
+                    latestRepliedCatalogId: '',
+                    latestCatalogName: cleanStr(rec.docName) || rec.id,
+                    trackingHint: cleanStr(rec.clientName) || rec.id,
+                    replyEntries: [],
                     catalogsCount: 0,
                     repliesCount: 0,
                     unseenCount: 0,
@@ -3845,34 +4009,55 @@
                 groupsMap.set(key, grp);
             }
             grp.catalogsCount += 1;
-            if ((!grp.clientName || grp.clientName === 'Cliente sin nombre') && cleanStr(rec.clientName)) {
+            if (!grp.hasNamedClient && cleanStr(rec.clientName)) {
                 grp.clientName = cleanStr(rec.clientName);
+                grp.displayClientName = grp.clientName;
+                grp.hasNamedClient = true;
             }
             const replies = Array.isArray(rec.replies) ? rec.replies : [];
-            const seenCnt = Number(seenMap[rec.id]) || 0;
-            if (replies.length > seenCnt) {
-                grp.unseenCount += (replies.length - seenCnt);
+            if (replies.length > 0) {
+                const replyStamp = cleanStr(rec.fechaRespuesta || (replies[replies.length - 1] && (replies[replies.length - 1].stamp || replies[replies.length - 1].fecha || replies[replies.length - 1].createdAt))) || String(replies.length);
+                const readTok = buildCatalogReplyReadToken(rec.id, replyStamp);
+                const isSeenShared = cleanStr(sharedSeenMap[rec.id]) !== '' && cleanStr(sharedSeenMap[rec.id]) === (cleanStr(rec.fechaRespuesta) || '1');
+                const isSeenLegacy = (Number(legacySeenMap[rec.id]) || 0) >= replies.length;
+                const isSeenNotif = readRepliesList.indexOf(readTok) >= 0 || readRepliesList.indexOf(key + '|' + replyStamp) >= 0;
+                const recUnseen = (isSeenShared || isSeenLegacy || isSeenNotif) ? 0 : replies.length;
+                grp.unseenCount += recUnseen;
+                grp.repliesCount += replies.length;
+                grp.replyEntries.push({ id: rec.id, fechaRespuesta: cleanStr(rec.fechaRespuesta) || '1', count: replies.length, readTok: readTok });
             }
-            grp.repliesCount += replies.length;
-            const ts = Date.parse(rec.updatedAt || rec.createdAt || '') || 0;
-            if (ts >= grp.latestTs) {
-                grp.latestTs = ts;
+
+            const baseTs = parseFlexibleNotifTimestampMs(rec.updatedAt || rec.createdAt);
+            if (baseTs >= grp.latestTs) {
+                grp.latestTs = baseTs;
                 grp.latestDate = cleanStr(rec.updatedAt || rec.createdAt);
+                grp.latestCatalogId = rec.id;
+                if (cleanStr(rec.docName)) grp.latestCatalogName = cleanStr(rec.docName);
             }
             for (let r = 0; r < replies.length; r++) {
                 const rep = replies[r] || {};
-                const items = Array.isArray(rep.selectedItems) ? rep.selectedItems : (Array.isArray(rep.items) ? rep.items : []);
-                const simReqs = Array.isArray(rep.similarRequests) ? rep.similarRequests : [];
-                grp.selectedItemsCount += items.length;
-                grp.similarReqCount += simReqs.length;
+                const selCnt = typeof rep.selectedCount === 'number'
+                    ? rep.selectedCount
+                    : (Array.isArray(rep.selectedItems) ? rep.selectedItems.length : (Array.isArray(rep.items) ? rep.items.length : 0));
+                const simCnt = typeof rep.similarCount === 'number'
+                    ? rep.similarCount
+                    : (Array.isArray(rep.similarRequests) ? rep.similarRequests.length : 0);
+                grp.selectedItemsCount += selCnt;
+                grp.similarReqCount += simCnt;
                 const cmt = cleanStr(rep.comments || rep.notes || rep.dudas);
-                if (cmt) grp.latestDoubt = cmt;
-                const rTs = Date.parse(rep.createdAt || rep.fecha || '') || 0;
-                if (rTs >= grp.latestTs) {
-                    grp.latestTs = rTs;
-                    grp.latestDate = cleanStr(rep.createdAt || rep.fecha);
+                const rDateStr = cleanStr(rep.createdAt || rep.fecha || rec.fechaRespuesta);
+                const rTs = parseFlexibleNotifTimestampMs(rDateStr) || (baseTs + 1);
+                if (rTs >= grp.latestTs || !grp.latestRepliedCatalogId) {
+                    grp.latestTs = Math.max(grp.latestTs, rTs);
+                    if (rDateStr) grp.latestDate = rDateStr;
+                    grp.latestRepliedCatalogId = rec.id;
+                    if (cleanStr(rec.docName)) grp.latestCatalogName = cleanStr(rec.docName);
+                    if (cmt) grp.latestDoubt = cmt;
+                } else if (cmt && !grp.latestDoubt) {
+                    grp.latestDoubt = cmt;
                 }
             }
+            grp.trackingHint = grp.latestRepliedCatalogId || grp.clientName || grp.latestCatalogId;
         });
 
         return Array.from(groupsMap.values()).sort(function (a, b) {
@@ -3918,7 +4103,8 @@
         return combined.slice(0, 50);
     }
 
-    // Solo novedades (no histórico): fotos y cotizaciones se muestran una vez y luego desaparecen
+    // Solo novedades (no histórico): las notificaciones no se borran al cerrar, solo se desmarcan al tocarlas
+    // y el panel muestra estrictamente un máximo de 10 notificaciones en total (las demás se ocultan).
     const INV_NOTIF_SEEN_KEY = 'creata_notif_seen_v2';
     function readNotifSeen() {
         try {
@@ -3945,8 +4131,188 @@
         writeNotifSeen(seen);
     }
 
+    // Marca visual: no leída = franja dorada; leída = tenue (sigue en las 10 visibles, no se borra)
+    function notifItemAttrs(key, unread) {
+        return ' data-notif-key="' + escapeHtml(key) + '"' + (unread
+            ? ' data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;"'
+            : ' style="opacity:.6;"');
+    }
+
+    function buildUnifiedInvNotificationItems(data) {
+        const items = [];
+        const seenStore = data.readStore;
+
+        // 1. Actualización disponible de la app
+        const up = _invNotifUpdateState || {};
+        const isOutdated = up.state === 'outdated' || up.needsApkUpdate;
+        if (isOutdated) {
+            items.push({
+                key: 'u:app_update',
+                kind: 'update',
+                unread: true,
+                priority: 300,
+                ts: Number.MAX_SAFE_INTEGER,
+                html:
+                    '<div class="inv-notif-item" data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">Nueva actualización disponible</div>' +
+                            '<div style="color:#6F6860;margin-top:2px;">Instalada: <strong>' + escapeHtml(up.installedVer || CREATA_APP_VERSION) + '</strong>' +
+                                (up.publishedVer ? (' · Publicada: <strong>' + escapeHtml(up.publishedVer) + '</strong>') : '') +
+                            '</div>' +
+                        '</div>' +
+                        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                            '<button type="button" class="inv-btn-primary" data-inv-act="notif-apply-update" style="padding:5px 10px;">Actualizar</button>' +
+                        '</div>' +
+                    '</div>'
+            });
+        }
+
+        // 2. Cuando el cliente contestó su catálogo (1 espacio agrupado por cliente)
+        for (let i = 0; i < data.repliesAll.length; i++) {
+            const grp = data.repliesAll[i];
+            const unread = (Number(grp.unseenCount) || 0) > 0;
+            const badges = [];
+            if (unread) {
+                badges.push('<span class="inv-notif-pill is-alert">' + (grp.unseenCount > 1 ? (grp.unseenCount + ' respuestas') : 'Contestó') + '</span>');
+            } else {
+                badges.push('<span class="inv-notif-pill is-ok">Contestó</span>');
+            }
+            if (grp.selectedItemsCount > 0) badges.push('<span class="inv-notif-pill">🛒 ' + grp.selectedItemsCount + '</span>');
+            if (grp.similarReqCount > 0) badges.push('<span class="inv-notif-pill is-warn">💬 ' + grp.similarReqCount + '</span>');
+
+            const titleText = grp.hasNamedClient
+                ? (grp.clientName + ' contestó su catálogo')
+                : ('Cliente contestó catálogo · ' + grp.displayClientName);
+            const metaLine = [
+                grp.latestCatalogName && grp.latestCatalogName !== grp.clientName ? grp.latestCatalogName : grp.latestCatalogId,
+                grp.latestDate
+            ].filter(Boolean).join(' · ');
+
+            items.push({
+                key: 'r:' + grp.key,
+                kind: 'reply',
+                unread: unread,
+                priority: 200,
+                ts: grp.latestTs || 0,
+                html:
+                    '<div class="inv-notif-item is-clickable"' + notifItemAttrs('r:' + grp.key, unread) +
+                        ' data-inv-act="notif-open-client-pdf" data-client-key="' + escapeHtml(grp.trackingHint || grp.key) + '">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">💬 ' + escapeHtml(titleText) + '</div>' +
+                            (grp.latestDoubt ? ('<div style="color:#5C492C;font-weight:700;margin-top:2px;">“' + escapeHtml(grp.latestDoubt) + '”</div>') : '') +
+                            (metaLine ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(metaLine) + '</div>') : '') +
+                        '</div>' +
+                        '<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex-shrink:0;">' + badges.join('') + '</div>' +
+                    '</div>'
+            });
+        }
+
+        // 3. Nuevos SKUs físicos (5 tiendas y CEDIS, excluyendo LPPT)
+        for (let i = 0; i < data.skusAll.length; i++) {
+            const row = data.skusAll[i];
+            if (!row) continue;
+            const skuUp = cleanStr(row.sku).toUpperCase();
+            if (!skuUp) continue;
+            const unread = !row.seen;
+            const ts = Number(row.ts) || parseFlexibleNotifTimestampMs(row.fecha);
+            items.push({
+                key: 's:' + skuUp,
+                kind: 'sku',
+                unread: unread,
+                priority: 100,
+                ts: ts,
+                html:
+                    '<div class="inv-notif-item is-clickable"' + notifItemAttrs('s:' + skuUp, unread) +
+                        ' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanStr(row.sku)) + ' · ' + escapeHtml(cleanStr(row.name)) + '</div>' +
+                            '<div style="color:#146342;font-weight:700;margin-top:2px;">' + escapeHtml(cleanStr(row.breakdownText) || ('Existencia física: ' + (row.total || 0))) + '</div>' +
+                            (row.fecha ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(cleanStr(row.fecha)) + '</div>') : '') +
+                        '</div>' +
+                        '<span class="inv-notif-pill is-ok">+' + (Number(row.total) || 0) + ' pza</span>' +
+                    '</div>'
+            });
+        }
+
+        // 4. Productos subidos (fotos)
+        for (let i = 0; i < data.photosAll.length; i++) {
+            const p = data.photosAll[i];
+            if (!p) continue;
+            const pKey = notifPhotoKey(p);
+            if (!pKey) continue;
+            const skuUp = cleanStr(p.sku).toUpperCase();
+            const unread = seenStore.readPhotos.indexOf(pKey) < 0;
+            const ts = Number(p.ts) || parseFlexibleNotifTimestampMs(p.fecha);
+            const liveIt = skuUp ? bySkuMap.get(skuUp) : null;
+            const thumbHtml = liveIt ? buildThumbHtml(liveIt, { compact: true }) : '';
+            items.push({
+                key: 'p:' + pKey,
+                kind: 'photo',
+                unread: unread,
+                priority: 100,
+                ts: ts,
+                html:
+                    '<div class="inv-notif-item is-clickable"' + notifItemAttrs('p:' + pKey, unread) +
+                        (skuUp ? (' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(skuUp) + '"') : ' data-inv-act="notif-mark-read"') + '>' +
+                        '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
+                            thumbHtml +
+                            '<div style="min-width:0;flex:1;">' +
+                                '<div style="font-weight:800;color:#1A1816;">' +
+                                    (skuUp ? (escapeHtml(skuUp) + ' · ') : '') + escapeHtml(cleanStr(p.productName) || 'Foto subida') +
+                                '</div>' +
+                                '<div style="color:#6F6860;margin-top:2px;">' +
+                                    escapeHtml([cleanStr(p.category), cleanStr(p.fecha)].filter(Boolean).join(' · ')) +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+                        '<span class="inv-notif-pill is-ok">Foto</span>' +
+                    '</div>'
+            });
+        }
+
+        // 5. Cotizaciones generadas nuevas
+        for (let i = 0; i < data.quotesAll.length; i++) {
+            const q = data.quotesAll[i];
+            if (!q) continue;
+            const qKey = notifQuoteKey(q);
+            if (!qKey) continue;
+            const unread = seenStore.readQuotes.indexOf(qKey) < 0;
+            const ts = parseFlexibleNotifTimestampMs(q.createdAt);
+            const rawOrder = cleanStr(q.orderCode);
+            const folioOfficial = cleanStr(q.folio) || ((rawOrder && !/^[A-Z]+-\d+$/i.test(rawOrder)) ? rawOrder : '');
+            const qidVal = cleanStr(q.quoteId);
+            const cleanFolio = folioOfficial || (qidVal ? ('ID-' + qidVal) : 'COTIZACIÓN');
+            items.push({
+                key: 'q:' + qKey,
+                kind: 'quote',
+                unread: unread,
+                priority: 100,
+                ts: ts,
+                html:
+                    '<div class="inv-notif-item is-clickable"' + notifItemAttrs('q:' + qKey, unread) + ' data-inv-act="notif-open-quotes-modal">' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanFolio) + ' · ' + escapeHtml(cleanStr(q.clientName) || 'Prospecto') + '</div>' +
+                            '<div style="color:#6F6860;margin-top:2px;">' +
+                                escapeHtml([cleanStr(q.erpStore || q.branchTab), cleanStr(q.createdAt)].filter(Boolean).join(' · ')) +
+                            '</div>' +
+                        '</div>' +
+                        '<span class="inv-notif-pill">' + escapeHtml(cleanStr(q.total) || 'Ver PDF') + '</span>' +
+                    '</div>'
+            });
+        }
+
+        items.sort(function (a, b) {
+            if (a.unread !== b.unread) return a.unread ? -1 : 1;
+            if (a.priority !== b.priority) return b.priority - a.priority;
+            return (b.ts || 0) - (a.ts || 0);
+        });
+
+        return items;
+    }
+
     function computeInvNotificationsCounts() {
-        const groups = getMergedNotifCatalogGroups();
+        const seenStore = readNotifSeen();
+        const groups = getMergedNotifCatalogGroups(seenStore);
         const groupsWithReplies = groups.filter(g => g.unseenCount > 0);
         let unseenReplies = 0;
         groups.forEach(g => { unseenReplies += (Number(g.unseenCount) || 0); });
@@ -3957,20 +4323,18 @@
             ? filterAllowedGeneratedQuotesClient(myRecentQuotesList)
             : (Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
         const allPhotos = getMyUploadedPhotosForNotif();
-        const seenStore = readNotifSeen();
-        // Las novedades no se borran: se quedan en la lista y solo se desmarcan al tocarlas (leídas)
         const quotesAll = seenStore.baselined ? allQuotes.filter(function (q) { return seenStore.quotes.indexOf(notifQuoteKey(q)) < 0; }) : [];
         const photosAll = seenStore.baselined ? allPhotos.filter(function (p) { return seenStore.photos.indexOf(notifPhotoKey(p)) < 0; }) : [];
         const quotesList = quotesAll.filter(function (q) { return seenStore.readQuotes.indexOf(notifQuoteKey(q)) < 0; });
         const photosList = photosAll.filter(function (p) { return seenStore.readPhotos.indexOf(notifPhotoKey(p)) < 0; });
         const skusAll = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY).filter(x => x);
         const skusLog = skusAll.filter(x => !x.seen);
-        const repliesAll = groups.filter(function (g) { return (Number(g.unseenCount) || 0) > 0 || (Number(g.repliesCount) || 0) > 0; });
+        // Mostrar estrictamente cuando el cliente contestó su catálogo
+        const repliesAll = groups.filter(function (g) { return (Number(g.repliesCount) || 0) > 0; });
         const unseenSkus = skusLog.length;
         const hasUpdate = (_invNotifUpdateState && _invNotifUpdateState.state === 'outdated') || Boolean(_invNotifUpdateState && _invNotifUpdateState.needsApkUpdate);
-        const attentionTotal = unseenReplies + unseenSkus + photosList.length + quotesList.length + (hasUpdate ? 1 : 0);
 
-        return {
+        const baseData = {
             groups: groups,
             groupsWithReplies: groupsWithReplies,
             unseenReplies: unseenReplies,
@@ -3985,9 +4349,25 @@
             repliesAll: repliesAll,
             readStore: seenStore,
             unseenSkus: unseenSkus,
-            hasUpdate: hasUpdate,
-            attentionTotal: attentionTotal
+            hasUpdate: hasUpdate
         };
+
+        const unifiedItems = buildUnifiedInvNotificationItems(baseData);
+        const visibleItems = unifiedItems.slice(0, INV_NOTIF_MAX_VISIBLE);
+        let visibleUnread = 0;
+        for (let i = 0; i < visibleItems.length; i++) {
+            if (visibleItems[i].unread) visibleUnread++;
+        }
+        const extraUnseenOverride = (unseenReplies > groupsWithReplies.length && visibleItems.length < INV_NOTIF_MAX_VISIBLE)
+            ? Math.min(INV_NOTIF_MAX_VISIBLE - visibleUnread, Math.max(0, unseenReplies - groupsWithReplies.length))
+            : 0;
+        const attentionTotal = Math.min(INV_NOTIF_MAX_VISIBLE, visibleUnread + extraUnseenOverride);
+
+        baseData.unifiedItems = unifiedItems;
+        baseData.visibleItems = visibleItems;
+        baseData.hiddenCount = Math.max(0, unifiedItems.length - visibleItems.length);
+        baseData.attentionTotal = attentionTotal;
+        return baseData;
     }
 
     function refreshInvNotificationsBadgeUI() {
@@ -4096,6 +4476,39 @@
         }
     }
 
+    async function pollCatalogRepliesForNotificationsQuietly() {
+        if (_invNotifPollInFlight || _invNotifLoading) return;
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        _invNotifPollInFlight = true;
+        try {
+            const sessEmail = String(activeAdvisorSession.correo || '').trim().toLowerCase();
+            const isAdmin = isEffectiveAdminSession();
+            const catRes = await callInvWebAppPost('inv_catalog_action', {
+                subAction: 'list',
+                mine: !isAdmin,
+                advisorEmail: sessEmail,
+                authToken: activeAdvisorSession.authToken || '',
+                limit: 60
+            }, 10000, true).catch(function () { return null; });
+            const list = catRes && catRes.ok
+                ? (Array.isArray(catRes.items) ? catRes.items : (Array.isArray(catRes.catalogs) ? catRes.catalogs : null))
+                : null;
+            if (list) {
+                _invNotifCatalogRecords = list;
+                _invNotifCatalogUnseenOverride = null;
+                refreshInvNotificationsBadgeUI();
+                const modal = document.getElementById('invNotificationsModal');
+                if (modal && modal.classList.contains('open')) {
+                    renderInvNotificationsModalBody();
+                }
+            }
+        } finally {
+            _invNotifPollInFlight = false;
+        }
+    }
+
     function scheduleQuietInvNotificationsRefresh() {
         const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
         if (!sessEmail || _invNotifQuietBootedEmail === sessEmail) return;
@@ -4107,13 +4520,9 @@
             }
             window.refreshInvNotificationsAll(false);
         }, 1800);
-    }
-
-    // Marca visual: no leída = franja dorada; leída = tenue (sigue en la lista, no se borra)
-    function notifItemAttrs(key, unread) {
-        return ' data-notif-key="' + escapeHtml(key) + '"' + (unread
-            ? ' data-notif-unread="1" style="border-left:3px solid #A38251;background:#FFFDF9;"'
-            : ' style="opacity:.6;"');
+        if (!_invNotifPollInterval && typeof setInterval === 'function') {
+            _invNotifPollInterval = setInterval(pollCatalogRepliesForNotificationsQuietly, 45000);
+        }
     }
 
     window.markNotifItemRead = function (key) {
@@ -4126,6 +4535,46 @@
             let ch = false;
             log.forEach(function (r) { if (r && !r.seen && cleanStr(r.sku).toUpperCase() === id) { r.seen = true; ch = true; } });
             if (ch) writeNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY, log, 80);
+        } else if (kind === 'r') {
+            const st = readNotifSeen();
+            const groups = getMergedNotifCatalogGroups(st);
+            const targetGrp = groups.find(function (g) { return g.key === id; });
+            const sharedSeen = readSharedSeenRepliesMapForNotif();
+            const legacySeen = readSeenRepliesMapForNotif();
+            let sharedDirty = false;
+            let legacyDirty = false;
+            let notifDirty = false;
+            if (targetGrp && Array.isArray(targetGrp.replyEntries)) {
+                targetGrp.replyEntries.forEach(function (re) {
+                    if (re && re.id) {
+                        const stamp = cleanStr(re.fechaRespuesta) || '1';
+                        if (sharedSeen[re.id] !== stamp) {
+                            sharedSeen[re.id] = stamp;
+                            sharedDirty = true;
+                        }
+                        if ((Number(legacySeen[re.id]) || 0) < (Number(re.count) || 1)) {
+                            legacySeen[re.id] = Number(re.count) || 1;
+                            legacyDirty = true;
+                        }
+                        if (re.readTok && st.readReplies.indexOf(re.readTok) < 0) {
+                            st.readReplies.push(re.readTok);
+                            notifDirty = true;
+                        }
+                    }
+                });
+            }
+            if (st.readReplies.indexOf(id) < 0) {
+                st.readReplies.push(id);
+                notifDirty = true;
+            }
+            if (notifDirty) writeNotifSeen(st);
+            if (sharedDirty) {
+                try { localStorage.setItem(INV_CATALOG_SHARED_SEEN_REPLIES_KEY, JSON.stringify(sharedSeen)); } catch (eSh) {}
+            }
+            if (legacyDirty) {
+                try { localStorage.setItem(INV_CATALOG_SEEN_REPLIES_KEY, JSON.stringify(legacySeen)); } catch (eLg) {}
+            }
+            _invNotifCatalogUnseenOverride = null;
         } else {
             const st = readNotifSeen();
             const arr = kind === 'p' ? st.readPhotos : (kind === 'q' ? st.readQuotes : st.readReplies);
@@ -4146,136 +4595,14 @@
             btn.classList.toggle('is-active', btn.getAttribute('data-notif-tab') === _invNotifActiveTab);
         }
 
-        refreshInvNotificationsBadgeUI();
         const counts = computeInvNotificationsCounts();
-        const tab = 'all';
-        const blocks = [];
-
-        // 1. Actualización de la aplicación
-        if (tab === 'all' || tab === 'updates') {
-            const up = _invNotifUpdateState || {};
-            const isOutdated = up.state === 'outdated' || up.needsApkUpdate;
-            if (isOutdated) {
-                blocks.push(
-                    '<div>' +
-                        '<div class="inv-notif-item">' +
-                            '<div style="min-width:0;flex:1;">' +
-                                '<div style="font-weight:800;color:#1A1816;">' +
-                                    (isOutdated ? 'Nueva actualización disponible' : 'Aplicación al día') +
-                                '</div>' +
-                                '<div style="color:#6F6860;margin-top:2px;">Instalada: <strong>' + escapeHtml(up.installedVer || CREATA_APP_VERSION) + '</strong>' +
-                                    (up.publishedVer ? (' · Publicada: <strong>' + escapeHtml(up.publishedVer) + '</strong>') : '') +
-                                '</div>' +
-                            '</div>' +
-                            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-                                '<button type="button" class="inv-btn-primary" data-inv-act="notif-apply-update" style="padding:5px 10px;">Actualizar</button>' +
-                            '</div>' +
-                        '</div>' +
-                    '</div>'
-                );
-            }
-        }
-
-        // 2. Respuestas de clientes (1 espacio por cliente)
-        if (tab === 'all' || tab === 'replies') {
-            const listReplies = counts.repliesAll.slice(0, 30);
-            let inner = '';
-            if (listReplies.length) {
-                inner = listReplies.map(function (grp) {
-                    const badges = [];
-                    if (grp.unseenCount > 0) badges.push('<span class="inv-notif-pill is-alert">' + grp.unseenCount + ' nueva' + (grp.unseenCount === 1 ? '' : 's') + '</span>');
-                    else if (grp.repliesCount > 0) badges.push('<span class="inv-notif-pill is-ok">' + grp.repliesCount + ' resp.</span>');
-                    else badges.push('<span class="inv-notif-pill">Enviado</span>');
-                    if (grp.selectedItemsCount > 0) badges.push('<span class="inv-notif-pill">🛒 ' + grp.selectedItemsCount + '</span>');
-                    if (grp.similarReqCount > 0) badges.push('<span class="inv-notif-pill is-warn">💬 ' + grp.similarReqCount + '</span>');
-
-                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('r:' + grp.key, grp.unseenCount > 0) + ' data-inv-act="notif-open-client-pdf" data-client-key="' + escapeHtml(grp.key) + '">' +
-                        '<div style="min-width:0;flex:1;">' +
-                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(grp.clientName) + '</div>' +
-                            (grp.latestDoubt ? ('<div style="color:#5C492C;margin-top:2px;">“' + escapeHtml(grp.latestDoubt) + '”</div>') : '') +
-                            (grp.latestDate ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(grp.latestDate) + '</div>') : '') +
-                        '</div>' +
-                        '<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex-shrink:0;">' + badges.join('') + '</div>' +
-                    '</div>';
-                }).join('');
-            }
-            if (inner) blocks.push(inner);
-        }
-
-        // 3. Nuevos SKUs (únicamente 5 tiendas y CEDIS, excluyendo LPPT)
-        if (tab === 'all' || tab === 'skus') {
-            const skusSlice = counts.skusAll.slice(0, 30);
-            let innerSkus = '';
-            if (skusSlice.length) {
-                innerSkus = skusSlice.map(function (row) {
-                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('s:' + cleanStr(row.sku).toUpperCase(), !row.seen) + ' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(cleanStr(row.sku)) + '">' +
-                        '<div style="min-width:0;flex:1;">' +
-                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanStr(row.sku)) + ' · ' + escapeHtml(cleanStr(row.name)) + '</div>' +
-                            '<div style="color:#146342;font-weight:700;margin-top:2px;">' + escapeHtml(cleanStr(row.breakdownText) || ('Existencia física: ' + (row.total || 0))) + '</div>' +
-                            (row.fecha ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(cleanStr(row.fecha)) + '</div>') : '') +
-                        '</div>' +
-                        '<span class="inv-notif-pill is-ok">+' + (Number(row.total) || 0) + ' pza</span>' +
-                    '</div>';
-                }).join('');
-            }
-            if (innerSkus) blocks.push(innerSkus);
-        }
-
-        // 4. Productos subidos (fotos)
-        if (tab === 'all' || tab === 'photos') {
-            const phSlice = counts.photosAll.slice(0, 30);
-            let innerPh = '';
-            if (phSlice.length) {
-                innerPh = phSlice.map(function (p) {
-                    const skuUp = cleanStr(p.sku).toUpperCase();
-                    const liveIt = skuUp ? bySkuMap.get(skuUp) : null;
-                    const thumbHtml = liveIt ? buildThumbHtml(liveIt, { compact: true }) : '';
-                    return '<div class="inv-notif-item' + (skuUp ? ' is-clickable' : '') + '"' + notifItemAttrs('p:' + notifPhotoKey(p), counts.readStore.readPhotos.indexOf(notifPhotoKey(p)) < 0) +
-                        (skuUp ? (' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(skuUp) + '"') : '') + '>' +
-                        '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
-                            thumbHtml +
-                            '<div style="min-width:0;flex:1;">' +
-                                '<div style="font-weight:800;color:#1A1816;">' +
-                                    (skuUp ? (escapeHtml(skuUp) + ' · ') : '') + escapeHtml(cleanStr(p.productName) || 'Foto subida') +
-                                '</div>' +
-                                '<div style="color:#6F6860;margin-top:2px;">' +
-                                    escapeHtml([cleanStr(p.category), cleanStr(p.fecha)].filter(Boolean).join(' · ')) +
-                                '</div>' +
-                            '</div>' +
-                        '</div>' +
-                        '<span class="inv-notif-pill is-ok">Foto</span>' +
-                    '</div>';
-                }).join('');
-            }
-            if (innerPh) blocks.push(innerPh);
-        }
-
-        // 5. Historial de sus cotizaciones
-        if (tab === 'all' || tab === 'quotes') {
-            const qSlice = counts.quotesAll.slice(0, 30);
-            let innerQ = '';
-            if (qSlice.length) {
-                innerQ = qSlice.map(function (q) {
-                    const rawOrder = cleanStr(q.orderCode);
-                    const folioOfficial = cleanStr(q.folio) || ((rawOrder && !/^[A-Z]+-\d+$/i.test(rawOrder)) ? rawOrder : '');
-                    const qidVal = cleanStr(q.quoteId);
-                    const cleanFolio = folioOfficial || (qidVal ? ('ID-' + qidVal) : 'COTIZACIÓN');
-                    return '<div class="inv-notif-item is-clickable"' + notifItemAttrs('q:' + notifQuoteKey(q), counts.readStore.readQuotes.indexOf(notifQuoteKey(q)) < 0) + ' data-inv-act="notif-open-quotes-modal">' +
-                        '<div style="min-width:0;flex:1;">' +
-                            '<div style="font-weight:800;color:#1A1816;">' + escapeHtml(cleanFolio) + ' · ' + escapeHtml(cleanStr(q.clientName) || 'Prospecto') + '</div>' +
-                            '<div style="color:#6F6860;margin-top:2px;">' +
-                                escapeHtml([cleanStr(q.erpStore || q.branchTab), cleanStr(q.createdAt)].filter(Boolean).join(' · ')) +
-                            '</div>' +
-                        '</div>' +
-                        '<span class="inv-notif-pill">' + escapeHtml(cleanStr(q.total) || 'Ver PDF') + '</span>' +
-                    '</div>';
-                }).join('');
-            }
-            if (innerQ) blocks.push(innerQ);
-        }
-
-        const feed = blocks.length ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + blocks.join('') + '</div>') : '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>';
-        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;">Actualizando notificaciones…</div>' : '') + feed;
+        refreshInvNotificationsBadgeUI();
+        // Límite estricto: mostrar únicamente 10 notificaciones en total y ocultar todas las demás
+        const visible = counts.visibleItems.slice(0, INV_NOTIF_MAX_VISIBLE);
+        const feed = visible.length
+            ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + visible.map(function (it) { return it.html; }).join('') + '</div>')
+            : '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>';
+        bodyEl.innerHTML = (_invNotifLoading ? '<div style="color:#8C857B;font-weight:700;margin-bottom:6px;">Actualizando notificaciones…</div>' : '') + feed;
     }
 
     window.markNewPhysicalSkusSeen = function () {
@@ -4315,7 +4642,7 @@
                     mine: !isAdmin,
                     advisorEmail: sessEmail,
                     authToken: activeAdvisorSession.authToken || '',
-                    limit: 100
+                    limit: 60
                 }, 12000, true).catch(function () { return null; }),
                 fetchRemoteUploadedPhotosFromHistorialGviz().catch(function () { return []; })
             ];
@@ -4328,8 +4655,11 @@
             const results = await Promise.all(tasks);
             refreshedOk = true;
             const catRes = results[0];
-            if (catRes && catRes.ok && Array.isArray(catRes.catalogs)) {
-                _invNotifCatalogRecords = catRes.catalogs;
+            const catList = catRes && catRes.ok
+                ? (Array.isArray(catRes.items) ? catRes.items : (Array.isArray(catRes.catalogs) ? catRes.catalogs : null))
+                : null;
+            if (catList) {
+                _invNotifCatalogRecords = catList;
                 _invNotifCatalogUnseenOverride = null;
             }
             const remotePh = results[1];
@@ -4338,7 +4668,7 @@
             }
         } finally {
             _invNotifLoading = false;
-            // Primera carga exitosa: lo existente no es "nuevo"; solo lo que llegue después
+            // Primera carga exitosa: fotos y cotizaciones previas no son nuevas; respuestas de catálogo no leídas sí se muestran
             try { if (refreshedOk && !readNotifSeen().baselined) markNotifListsSeen(true); } catch (eBase) {}
             refreshInvNotificationsBadgeUI();
             if (modal && modal.classList.contains('open')) {

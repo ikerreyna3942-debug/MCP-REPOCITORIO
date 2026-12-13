@@ -616,6 +616,8 @@
                     if (typeof window.applyInventarioUpdate === 'function') window.applyInventarioUpdate();
                 } else if (act === 'notif-check-update') {
                     if (typeof window.checkInventarioUpdate === 'function') window.checkInventarioUpdate(true);
+                } else if (act === 'notif-mark-read') {
+                    // Ya desmarcada por data-notif-key arriba
                 }
             });
             document.addEventListener('change', function (ev) {

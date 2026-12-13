@@ -1161,6 +1161,13 @@
         }
     };
 
+    function yieldToMainThread() {
+        if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
+            return globalThis.scheduler.yield();
+        }
+        return new Promise(function (resolve) { setTimeout(resolve, 0); });
+    }
+
     async function unpackInitialInventoryIfNeeded() {
         if (Array.isArray(allItems) && allItems.length > 0) return;
         if (typeof window.CREATA_INV_GZ === 'string' && window.CREATA_INV_GZ.length > 0 && typeof DecompressionStream !== 'undefined') {
@@ -1176,6 +1183,9 @@
                     const len = cols[0].length;
                     const unpacked = new Array(len);
                     for (let i = 0; i < len; i++) {
+                        if (i > 0 && (i % 650) === 0) {
+                            await yieldToMainThread();
+                        }
                         const sku = cleanStr(cols[0][i]);
                         unpacked[i] = normalizeInventoryItemLive({
                             s: sku,
@@ -1970,12 +1980,20 @@
                     clearBtn.style.display = '';
                     clearBtn.classList.toggle('hidden', !nowNonEmpty);
                 }
-                if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-                searchDebounceTimer = setTimeout(function () {
+                if (searchDebounceTimer) {
+                    clearTimeout(searchDebounceTimer);
                     searchDebounceTimer = null;
-                    applyFilter(val);
+                }
+                if (!nowNonEmpty) {
+                    applyFilter('');
                     scheduleSaveInvWorkspaceCheckpoint();
-                }, 150);
+                } else {
+                    searchDebounceTimer = setTimeout(function () {
+                        searchDebounceTimer = null;
+                        applyFilter(val);
+                        scheduleSaveInvWorkspaceCheckpoint();
+                    }, 85);
+                }
             });
         }
         applyIosNoAutoZoomViewportGuard();

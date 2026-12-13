@@ -102,12 +102,26 @@
     const s = String(raw || '').trim();
     if (!s) return '';
     if (/^data:image\//i.test(s) || /^blob:/i.test(s)) return s;
+    if (/^https?:\/\/lh3\.googleusercontent\.com\/d\//i.test(s)) {
+      return s.replace(/=w\d+\b/, '=w560');
+    }
     if (/^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
     const m = s.match(/[-\w]{25,}/);
     if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
-      return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w800';
+      return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w560';
     }
     return s;
+  }
+
+  const PDF_IMG_CACHE_MAX = 140;
+  const _pdfDecodedImgCache = new Map();
+  const _pdfLogoDecodedCache = new Map();
+
+  function yieldPdfMainThread() {
+    if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
+      return globalThis.scheduler.yield();
+    }
+    return new Promise(function (resolve) { setTimeout(resolve, 0); });
   }
 
   function loadImageForPdf(src, maxSidePx) {
@@ -115,15 +129,27 @@
       if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
       const raw = normalizePdfImageUrl(src);
       if (!raw || raw.indexOf('data:image/svg+xml') === 0) return resolve(null);
+      const cap = maxSidePx || 560;
+      const cacheKey = raw.length < 320 ? (raw + '|' + cap) : '';
+      if (cacheKey && _pdfDecodedImgCache.has(cacheKey)) {
+        return resolve(_pdfDecodedImgCache.get(cacheKey));
+      }
       let done = false;
       let tempObjUrl = '';
       const finish = function (val) {
         if (done) return;
         done = true;
         if (tempObjUrl) { try { URL.revokeObjectURL(tempObjUrl); } catch (e) {} }
+        if (val && cacheKey) {
+          if (_pdfDecodedImgCache.size >= PDF_IMG_CACHE_MAX) {
+            const oldestKey = _pdfDecodedImgCache.keys().next().value;
+            if (oldestKey) _pdfDecodedImgCache.delete(oldestKey);
+          }
+          _pdfDecodedImgCache.set(cacheKey, val);
+        }
         resolve(val);
       };
-      const timer = setTimeout(function () { finish(null); }, 7000);
+      const timer = setTimeout(function () { finish(null); }, 4800);
 
       function drawFromSrc(imgSrc, useCors) {
         try {
@@ -135,7 +161,6 @@
               const nw = img.naturalWidth || img.width || 0;
               const nh = img.naturalHeight || img.height || 0;
               if (!nw || !nh) return finish(null);
-              const cap = maxSidePx || 720;
               const ratio = Math.min(1, cap / Math.max(nw, nh));
               const cw = Math.max(1, Math.round(nw * ratio));
               const ch = Math.max(1, Math.round(nh * ratio));
@@ -147,7 +172,7 @@
               ctx.fillStyle = '#FFFFFF';
               ctx.fillRect(0, 0, cw, ch);
               ctx.drawImage(img, 0, 0, cw, ch);
-              const dataUrl = cv.toDataURL('image/jpeg', 0.86);
+              const dataUrl = cv.toDataURL('image/jpeg', 0.85);
               finish({ dataUrl: dataUrl, w: cw, h: ch, format: 'JPEG' });
             } catch (e) {
               finish(null);
@@ -182,8 +207,18 @@
   function loadLogoForPdf(src) {
     return new Promise(function (resolve) {
       if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      const logoCacheKey = String(src).slice(0, 180) + '|' + String(src).length;
+      if (_pdfLogoDecodedCache.has(logoCacheKey)) {
+        return resolve(_pdfLogoDecodedCache.get(logoCacheKey));
+      }
       let done = false;
-      const finish = function (val) { if (!done) { done = true; resolve(val); } };
+      const finish = function (val) {
+        if (!done) {
+          done = true;
+          if (val) _pdfLogoDecodedCache.set(logoCacheKey, val);
+          resolve(val);
+        }
+      };
       const timer = setTimeout(function () { finish(null); }, 4000);
       try {
         const img = new Image();
@@ -267,18 +302,22 @@
     const logoSrc = getSafeLogoSrc();
     const fileName = buildCatalogPdfFileBase() + '.pdf';
 
-    // Precarga paralela (lotes de 6) de logotipo + fotos de productos
-    const logoImg = logoSrc ? await loadLogoForPdf(logoSrc) : null;
+    // Precarga paralela (lotes de 10 con caché LRU en memoria) de logotipo + fotos de productos
+    const logoPromise = logoSrc ? loadLogoForPdf(logoSrc) : Promise.resolve(null);
     const imgMap = {};
-    const batchSize = 6;
+    const batchSize = 10;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
       await Promise.all(slice.map(async function (it) {
         if (it.image && !imgMap[it.id]) {
-          imgMap[it.id] = await loadImageForPdf(it.image, 760);
+          imgMap[it.id] = await loadImageForPdf(it.image, 560);
         }
       }));
+      if (i + batchSize < items.length) {
+        await yieldPdfMainThread();
+      }
     }
+    const logoImg = await logoPromise;
 
     const pdf = new JsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
     const pageW = pdf.internal.pageSize.getWidth();   // 215.9 mm

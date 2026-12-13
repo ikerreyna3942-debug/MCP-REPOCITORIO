@@ -3722,23 +3722,9 @@
     }
 
     const nowStr = formatNowStr(false);
+    const activeRecipientSnap = ACTIVE_RECIPIENT;
+    const activeTplSnap = ACTIVE_MODAL_TPL_KEY;
     q.Fecha_Ultimo_Aviso = nowStr;
-    const contactedMap = readJsonStorage(SEG_CONTACTED_CACHE_KEY, {});
-    contactedMap[q.Folio_ERP] = nowStr;
-    writeJsonStorage(SEG_CONTACTED_CACHE_KEY, contactedMap);
-
-    persistSeguimientoEvent('SEG_WHATSAPP', q.Folio_ERP, {
-      folio: q.Folio_ERP,
-      fecha_aviso: nowStr,
-      recipient: ACTIVE_RECIPIENT,
-      phone,
-      template: ACTIVE_MODAL_TPL_KEY,
-      cliente: q.Cliente,
-      asesor: q.Asesor,
-      sucursal: q.Sucursal,
-      usuario: (APP_STATE.user && APP_STATE.user.nombre) || q.Asesor,
-      email: (APP_STATE.user && APP_STATE.user.correo) || q.Correo_Asesor
-    }, { keepalive: true });
 
     const waUrl = `https://wa.me/52${phone.slice(-10)}?text=${encodeURIComponent(msg)}`;
     const uaStr = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
@@ -3756,7 +3742,25 @@
 
     showToast('WhatsApp abierto', '📲');
     closePreviewModal();
-    renderQuotes();
+
+    const contactedMap = readJsonStorage(SEG_CONTACTED_CACHE_KEY, {});
+    contactedMap[q.Folio_ERP] = nowStr;
+    writeJsonStorage(SEG_CONTACTED_CACHE_KEY, contactedMap);
+
+    persistSeguimientoEvent('SEG_WHATSAPP', q.Folio_ERP, {
+      folio: q.Folio_ERP,
+      fecha_aviso: nowStr,
+      recipient: activeRecipientSnap,
+      phone,
+      template: activeTplSnap,
+      cliente: q.Cliente,
+      asesor: q.Asesor,
+      sucursal: q.Sucursal,
+      usuario: (APP_STATE.user && APP_STATE.user.nombre) || q.Asesor,
+      email: (APP_STATE.user && APP_STATE.user.correo) || q.Correo_Asesor
+    }, { keepalive: true });
+
+    setTimeout(function () { renderQuotes(); }, 0);
   }
 
   async function sendModalEmail() {
@@ -3779,6 +3783,12 @@
 
     const nowStr = formatNowStr(false);
     q.Fecha_Ultimo_Aviso = nowStr;
+
+    global.location.href = `mailto:${encodeURIComponent(destinatario)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
+
+    showToast('Correo registrado', '✉️');
+    closePreviewModal();
+
     const contactedMap = readJsonStorage(SEG_CONTACTED_CACHE_KEY, {});
     contactedMap[q.Folio_ERP] = nowStr;
     writeJsonStorage(SEG_CONTACTED_CACHE_KEY, contactedMap);
@@ -3795,11 +3805,7 @@
       email: (APP_STATE.user && APP_STATE.user.correo) || q.Correo_Asesor
     }, { keepalive: true });
 
-    global.location.href = `mailto:${encodeURIComponent(destinatario)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
-
-    showToast('Correo registrado', '✉️');
-    closePreviewModal();
-    renderQuotes();
+    setTimeout(function () { renderQuotes(); }, 0);
   }
 
   function copyModalMessage() {

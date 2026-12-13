@@ -178,6 +178,9 @@
         }).join('');
     }
 
+    const ERP_CLIENT_SEARCH_CACHE_TTL_MS = 90 * 1000;
+    const _erpClientSearchCache = new Map();
+
     window.searchErpClientsLive = async function () {
         if (isGuestSession() || erpClientSearchInFlight) return;
         const inp = document.getElementById('quoteErpClientSearchInput');
@@ -207,13 +210,29 @@
             try { inp.blur(); } catch (eB) {}
         }
 
+        const cacheKey = String((activeAdvisorSession.correo || '') + '|' + q).trim().toLowerCase();
+        const cachedHit = _erpClientSearchCache.get(cacheKey);
+        if (cachedHit && (Date.now() - cachedHit.ts) < ERP_CLIENT_SEARCH_CACHE_TTL_MS && Array.isArray(cachedHit.clients) && cachedHit.clients.length > 0) {
+            lastErpClientSearchResults = cachedHit.clients;
+            resEl.classList.remove('hidden');
+            renderErpClientSearchResultsList(resEl, lastErpClientSearchResults, cachedHit.warning || '');
+            return;
+        }
+
         erpClientSearchInFlight = true;
         if (btn) {
             btn.disabled = true;
             btn.textContent = 'Buscando...';
         }
-        resEl.innerHTML = '<div class="rounded-lg border px-3 py-2 text-[11px] font-semibold bg-white" style="border-color:#E6E1D8; color:#1A1816;">Buscando cliente en S Mueblería...</div>';
-        resEl.classList.remove('hidden');
+        const instantLocalHits = searchLocalRecentClientsInMemory(q);
+        if (instantLocalHits.length > 0) {
+            lastErpClientSearchResults = instantLocalHits;
+            resEl.classList.remove('hidden');
+            renderErpClientSearchResultsList(resEl, instantLocalHits, 'Mostrando clientes recientes mientras consulta S Mueblería...');
+        } else {
+            resEl.innerHTML = '<div class="rounded-lg border px-3 py-2 text-[11px] font-semibold bg-white" style="border-color:#E6E1D8; color:#1A1816;">Buscando cliente en S Mueblería...</div>';
+            resEl.classList.remove('hidden');
+        }
 
         try {
             const res = await callInvWebAppPost('inv_search_erp_clients', {
@@ -221,7 +240,7 @@
                 sheetTab: activeAdvisorSession.sheetTab || '',
                 advisorEmail: activeAdvisorSession.correo || '',
                 query: q
-            }, 40000, true);
+            }, 25000, true);
 
             const isSilentAuthReject = Boolean(res && !res.ok && !res.unavailable && !res.needsRedeploy && !cleanStr(res.error));
             if ((res && res.authRequired) || isSilentAuthReject) {
@@ -236,7 +255,7 @@
             }
 
             if (!res || res.needsRedeploy || res.unavailable || !res.ok) {
-                const localHits = searchLocalRecentClientsInMemory(q);
+                const localHits = instantLocalHits.length ? instantLocalHits : searchLocalRecentClientsInMemory(q);
                 if (localHits.length) {
                     lastErpClientSearchResults = localHits;
                     renderErpClientSearchResultsList(resEl, localHits, 'S Mueblería no respondió a tiempo; mostrando coincidencias de tus cotizaciones recientes.');
@@ -258,7 +277,7 @@
 
             lastErpClientSearchResults = Array.isArray(res.clients) ? res.clients : [];
             if (!lastErpClientSearchResults.length) {
-                const localHits = searchLocalRecentClientsInMemory(q);
+                const localHits = instantLocalHits.length ? instantLocalHits : searchLocalRecentClientsInMemory(q);
                 if (localHits.length) {
                     lastErpClientSearchResults = localHits;
                     renderErpClientSearchResultsList(resEl, localHits, 'Sin coincidencias exactas en S Mueblería; mostrando coincidencias de tus cotizaciones recientes.');
@@ -272,6 +291,11 @@
                 return;
             }
 
+            _erpClientSearchCache.set(cacheKey, {
+                ts: Date.now(),
+                clients: lastErpClientSearchResults,
+                warning: cleanStr(res.warning || '')
+            });
             renderErpClientSearchResultsList(resEl, lastErpClientSearchResults, cleanStr(res.warning || ''));
         } finally {
             erpClientSearchInFlight = false;
@@ -416,6 +440,7 @@
                 return;
             }
 
+            _erpClientSearchCache.clear();
             selectErpClientObject(res.client);
             ['newCliNombre', 'newCliPaterno', 'newCliMaterno', 'newCliTelefono', 'newCliCorreo', 'newCliEmpresa', 'newCliRfc', 'newCliCalle', 'newCliColonia', 'newCliCp', 'newCliCiudad'].forEach(id => {
                 const el = document.getElementById(id);
@@ -431,6 +456,30 @@
         }
     };
 
+    function tryPatchCartItemRowInPlace(skuKey) {
+        if (isActiveQuoteCompleted()) return false;
+        const wrap = document.getElementById('cartItemsContainer');
+        if (!wrap || typeof wrap.querySelector !== 'function' || !cart[skuKey]) return false;
+        const safeKeySel = cssEscapeSelectorVal(skuKey);
+        const cardEl = wrap.querySelector('.inv-cart-item-card[data-cart-sku="' + safeKeySel + '"]');
+        if (!cardEl) return false;
+        const bd = computeQuoteBreakdown();
+        const ln = bd.lines.find(function (x) { return x && x.key === skuKey; });
+        if (!ln) return false;
+        const qtyValEl = cardEl.querySelector('.inv-cart-qty-val');
+        const subPriceEl = cardEl.querySelector('.inv-cart-price-sub');
+        const discInpEl = cardEl.querySelector('.inv-cart-disc-input');
+        if (qtyValEl) qtyValEl.textContent = String(ln.qty);
+        if (subPriceEl) {
+            subPriceEl.textContent = 'Importe: ' + (ln.lineSubtotal > 0 ? formatPrice(ln.lineSubtotal) : '$0.00');
+        }
+        if (discInpEl && (typeof document === 'undefined' || document.activeElement !== discInpEl)) {
+            discInpEl.value = String(ln.discountPct || 0);
+        }
+        renderQuoteTotalsOnly();
+        return true;
+    }
+
     window.setCartItemDiscount = function (skuRaw, rawPct) {
         if (isGuestSession() || isActiveQuoteCompleted()) return;
         const key = String(skuRaw || '').trim().toUpperCase();
@@ -444,7 +493,15 @@
         pct = Math.max(0, Math.min(maxPct, pct));
         cart[key].discountPct = pct;
         saveCart();
-        renderCartItems();
+        if (!tryPatchCartItemRowInPlace(key)) {
+            renderCartItems();
+        } else {
+            const wrap = document.getElementById('cartItemsContainer');
+            if (wrap && typeof wrap.querySelector === 'function') {
+                const discInpEl = wrap.querySelector('.inv-cart-item-card[data-cart-sku="' + cssEscapeSelectorVal(key) + '"] .inv-cart-disc-input');
+                if (discInpEl && Number(rawPct) > maxPct) discInpEl.value = String(pct);
+            }
+        }
     };
 
     function syncSkuCartControls(key) {
@@ -512,6 +569,7 @@
             if (stepDelta <= 0) return;
             purgeCompletedAndActivateBlankDraft();
         }
+        const existedBefore = Boolean(cart[key] && Number(cart[key].qty) > 0);
         const it = bySkuMap.get(key);
         if (!cart[key]) {
             if (stepDelta <= 0 || !it || !isQuotableItem(it)) return;
@@ -536,7 +594,9 @@
 
         const cartModalEl = document.getElementById('cartModal');
         if (cartModalEl && cartModalEl.classList.contains('open')) {
-            renderCartItems();
+            if (!(existedBefore && cart[key] && tryPatchCartItemRowInPlace(key))) {
+                renderCartItems();
+            }
         }
     };
 
@@ -743,7 +803,7 @@
             const unitStr = ln.unitList > 0 ? formatPrice(ln.unitList) : 'Sin precio';
             const lineSubStr = ln.lineSubtotal > 0 ? formatPrice(ln.lineSubtotal) : '$0.00';
             const skuLabel = cleanStr(ln.sku || ln.key);
-            return '<div class="inv-cart-item-card">' +
+            return '<div class="inv-cart-item-card" data-cart-sku="' + escapeHtml(ln.key) + '">' +
                 '<div class="inv-cart-item-main" data-inv-act="cart-open-detail" data-sku="' + escapeHtml(ln.key) + '">' +
                     (function () { const liveIt = bySkuMap.get(ln.key); return liveIt ? buildThumbHtml(liveIt, { compact: true }) : ''; })() +
                     '<div class="inv-cart-item-info">' +
@@ -1852,6 +1912,8 @@
         return '';
     }
 
+    const _resolvedClientPhonesCache = new Map();
+
     async function resolveRegisteredClientPhoneAsync(payload, metaObj, snap) {
         const syncFound = resolveRegisteredClientPhoneSync(payload, metaObj, snap);
         if (syncFound) return syncFound;
@@ -1862,31 +1924,46 @@
             return '';
         }
 
+        const targetCliId = Number(payload && payload.erpClientId) || 0;
+        const targetLeadId = Number(payload && payload.erpLeadId) || 0;
+        const targetNorm = normalizeClientLookupName(rawName);
+        const phCacheKey = (targetCliId > 0 ? ('C:' + targetCliId) : (targetLeadId > 0 ? ('L:' + targetLeadId) : ('N:' + targetNorm)));
+        if (phCacheKey && _resolvedClientPhonesCache.has(phCacheKey)) {
+            return _resolvedClientPhonesCache.get(phCacheKey) || '';
+        }
+
         try {
             const res = await callInvWebAppPost('inv_search_erp_clients', {
                 authToken: activeAdvisorSession.authToken || '',
                 sheetTab: activeAdvisorSession.sheetTab || '',
                 advisorEmail: activeAdvisorSession.correo || '',
                 query: rawName
-            }, 15000, true);
+            }, 12000, true);
             if (res && res.ok && Array.isArray(res.clients) && res.clients.length > 0) {
-                const targetCliId = Number(payload && payload.erpClientId) || 0;
-                const targetLeadId = Number(payload && payload.erpLeadId) || 0;
-                const targetNorm = normalizeClientLookupName(rawName);
                 for (let i = 0; i < res.clients.length; i++) {
                     const c = res.clients[i] || {};
                     const ph = extractClientPhone10Digits(c.celular || c.telefono);
                     if (!ph) continue;
-                    if (targetCliId > 0 && Number(c.idCliente) === targetCliId) return ph;
-                    if (targetLeadId > 0 && Number(c.idLead) === targetLeadId) return ph;
+                    if (targetCliId > 0 && Number(c.idCliente) === targetCliId) {
+                        _resolvedClientPhonesCache.set(phCacheKey, ph);
+                        return ph;
+                    }
+                    if (targetLeadId > 0 && Number(c.idLead) === targetLeadId) {
+                        _resolvedClientPhonesCache.set(phCacheKey, ph);
+                        return ph;
+                    }
                     const cNorm = normalizeClientLookupName(c.nombre || c.nombreCompleto);
                     if (cNorm && (cNorm === targetNorm || cNorm.indexOf(targetNorm) >= 0 || targetNorm.indexOf(cNorm) >= 0)) {
+                        _resolvedClientPhonesCache.set(phCacheKey, ph);
                         return ph;
                     }
                 }
                 for (let j = 0; j < res.clients.length; j++) {
                     const phFallback = extractClientPhone10Digits(res.clients[j] && (res.clients[j].celular || res.clients[j].telefono));
-                    if (phFallback) return phFallback;
+                    if (phFallback) {
+                        _resolvedClientPhonesCache.set(phCacheKey, phFallback);
+                        return phFallback;
+                    }
                 }
             }
         } catch (eSearchPh) {}
@@ -2023,26 +2100,41 @@
         }
 
         try {
+            const parallelTasks = [];
             if (needsAsyncPdfFetch) {
                 setAcceptedModalPdfStatus('warn', '⏳ Adjuntando PDF oficial de la cotización...');
-                try {
-                    await window.downloadOriginalErpQuotePdf({
-                        quoteId: qidTxt,
-                        folio: folioTxt,
-                        erpUserId: uidTxt,
-                        clientName: cliName,
-                        erpStore: storeName,
-                        createShareLink: true,
-                        autoTriggered: true,
-                        skipBrowserDownload: true
-                    });
-                } catch (eWaitPdf) {}
+                const pdfJob = Promise.resolve(window.downloadOriginalErpQuotePdf({
+                    quoteId: qidTxt,
+                    folio: folioTxt,
+                    erpUserId: uidTxt,
+                    clientName: cliName,
+                    erpStore: storeName,
+                    createShareLink: true,
+                    autoTriggered: true,
+                    skipBrowserDownload: true
+                })).catch(function () { return false; });
+                const pdfBounded = Promise.race([
+                    pdfJob,
+                    new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 6000); })
+                ]);
+                parallelTasks.push(pdfBounded);
+            }
+            if (!phone10) {
+                parallelTasks.push(
+                    resolveRegisteredClientPhoneAsync(payload, metaObj, snap).then(function (resolvedPh) {
+                        if (resolvedPh && !phone10) phone10 = resolvedPh;
+                    })
+                );
+            }
+            if (parallelTasks.length > 0) {
+                await Promise.all(parallelTasks);
+            }
+            if (needsAsyncPdfFetch) {
                 snap = lastAcceptedQuoteSnapshot || snap;
                 pdfFileObj = hydrateSnapshotPdfObjects(snap, folioTxt, cliName);
             }
-
             if (!phone10) {
-                phone10 = await resolveRegisteredClientPhoneAsync(payload, metaObj, snap);
+                phone10 = resolveRegisteredClientPhoneSync(payload, metaObj, snap);
             }
         } finally {
             if (activeBtn && (needsAsyncPdfFetch || needsAsyncPhoneLookup)) {
@@ -2323,6 +2415,129 @@
         };
     }
 
+    const QUOTE_EDIT_CACHE_TTL_MS = 3 * 60 * 1000;
+    const _quoteForEditCache = new Map();
+    const _quoteForEditInFlight = new Map();
+
+    function buildQuoteEditCacheKeys(qidRaw, folioRaw) {
+        const keys = [];
+        const qid = cleanStr(qidRaw);
+        const fol = cleanStr(folioRaw).toUpperCase();
+        if (qid) keys.push('ID:' + qid);
+        if (fol && !/^(EN PROCESO|PENDIENTE)$/i.test(fol) && !/^ID-\d+$/i.test(fol)) {
+            keys.push('F:' + fol);
+        }
+        return keys;
+    }
+
+    function storeQuoteForEditInCache(quoteObj, fallbackQid, fallbackFolio) {
+        if (!quoteObj || !Array.isArray(quoteObj.items) || !quoteObj.items.length) return;
+        const keys = buildQuoteEditCacheKeys(quoteObj.quoteId || fallbackQid, quoteObj.folio || fallbackFolio);
+        const entry = { ts: Date.now(), quote: quoteObj };
+        for (let i = 0; i < keys.length; i++) {
+            _quoteForEditCache.set(keys[i], entry);
+        }
+    }
+
+    function readQuoteForEditFromCache(qidRaw, folioRaw) {
+        const keys = buildQuoteEditCacheKeys(qidRaw, folioRaw);
+        const now = Date.now();
+        for (let i = 0; i < keys.length; i++) {
+            const hit = _quoteForEditCache.get(keys[i]);
+            if (hit && (now - hit.ts) < QUOTE_EDIT_CACHE_TTL_MS && hit.quote) {
+                return hit.quote;
+            }
+        }
+        return null;
+    }
+
+    function cacheSubmittedQuoteForInstantEdit(metaObj, payload, bd) {
+        if (!metaObj || !payload || !bd || !Array.isArray(bd.lines) || !bd.lines.length) return;
+        const qidClean = cleanStr(metaObj.quoteId || payload.editingQuoteId);
+        const folClean = cleanStr(metaObj.folio || metaObj.orderCode || payload.editingFolio);
+        if (!qidClean && !folClean) return;
+        const cachedQuote = {
+            quoteId: qidClean,
+            folio: folClean,
+            erpStore: cleanStr(payload.erpStore),
+            erpUserId: cleanStr(metaObj.erpUserId || payload.erpAdvisorId),
+            clientName: cleanStr(payload.clientName).replace(/^PROYECTO\s*-\s*/i, '').trim(),
+            clientPhone: extractClientPhone10Digits(payload.clientPhone) || cleanStr(payload.clientPhone),
+            erpClientId: Number(payload.erpClientId) || 0,
+            erpLeadId: Number(payload.erpLeadId) || 0,
+            deliveryDate: cleanStr(payload.deliveryDate),
+            extraDiscount: Math.max(0, Number(bd.extraDiscount) || 0),
+            notes: cleanStr(payload.notes).replace(/^\[[^\]]+\]\s*/, '').trim(),
+            items: bd.lines.map(function (ln) {
+                return {
+                    sku: cleanStr(ln.sku || ln.key).toUpperCase(),
+                    name: cleanStr(ln.name),
+                    qty: Math.max(1, Math.round(Number(ln.qty) || 1)),
+                    unitList: Number(ln.unitList) || 0,
+                    discountPct: Math.max(0, Number(ln.discountPct) || 0)
+                };
+            })
+        };
+        storeQuoteForEditInCache(cachedQuote, payload.editingQuoteId, payload.editingFolio);
+    }
+
+    function fetchQuoteForEditNetworkDedup(o, qidClean, folioClean, timeoutMs) {
+        const dedupKey = (qidClean ? ('ID:' + qidClean) : '') || ('F:' + folioClean.toUpperCase());
+        if (dedupKey && _quoteForEditInFlight.has(dedupKey)) {
+            return _quoteForEditInFlight.get(dedupKey);
+        }
+        const p = callInvWebAppPost('inv_my_quotes', {
+            subAction: 'get_quote_for_edit',
+            authToken: (activeAdvisorSession && activeAdvisorSession.authToken) || '',
+            sheetTab: (activeAdvisorSession && activeAdvisorSession.sheetTab) || '',
+            advisorEmail: (activeAdvisorSession && activeAdvisorSession.correo) || '',
+            quoteId: qidClean,
+            folio: folioClean,
+            erpUserId: cleanStr(o.erpUserId || (activeAdvisorSession && activeAdvisorSession.erpAdvisorId)),
+            clientName: cleanStr(o.clientName),
+            erpStore: cleanStr(o.erpStore || (activeAdvisorSession && activeAdvisorSession.erpStore)),
+            skusSummary: cleanStr(o.skusSummary),
+            clientPhone: cleanStr(o.clientPhone)
+        }, timeoutMs || 16000).then(function (res) {
+            if (res && res.ok && res.quote && Array.isArray(res.quote.items) && res.quote.items.length > 0) {
+                storeQuoteForEditInCache(res.quote, qidClean, folioClean);
+            }
+            return res;
+        }).finally(function () {
+            if (dedupKey) _quoteForEditInFlight.delete(dedupKey);
+        });
+        if (dedupKey) _quoteForEditInFlight.set(dedupKey, p);
+        return p;
+    }
+
+    window.prewarmRecentQuotesForEdit = function (maxCount) {
+        if (isGuestSession() || !activeAdvisorSession || activeAdvisorSession.mustChangeKey) return;
+        if (typeof hasEffectivePerm === 'function' && !hasEffectivePerm('cotizador')) return;
+        const allowed = typeof filterAllowedGeneratedQuotesClient === 'function'
+            ? filterAllowedGeneratedQuotesClient(myRecentQuotesList)
+            : (Array.isArray(myRecentQuotesList) ? myRecentQuotesList : []);
+        const cap = Math.max(1, Math.min(3, Number(maxCount) || 2));
+        let queued = 0;
+        for (let i = 0; i < allowed.length && queued < cap; i++) {
+            const row = allowed[i] || {};
+            const qid = cleanStr(row.quoteId);
+            const rawFol = cleanStr(row.folio || row.orderCode);
+            const fol = (!/^(EN PROCESO|PENDIENTE)$/i.test(rawFol) && !/^ID-\d+$/i.test(rawFol)) ? rawFol : '';
+            if (!qid && !fol) continue;
+            if (readQuoteForEditFromCache(qid, fol)) continue;
+            queued++;
+            fetchQuoteForEditNetworkDedup({
+                quoteId: qid,
+                folio: fol,
+                erpUserId: cleanStr(row.erpUserId),
+                clientName: cleanStr(row.clientName),
+                erpStore: cleanStr(row.erpStore),
+                skusSummary: cleanStr(row.skusSummary),
+                clientPhone: cleanStr(row.clientPhone)
+            }, qid, fol, 14000).catch(function () {});
+        }
+    };
+
     window.cancelEditingQuoteDraft = function () {
         const curDraft = getActiveQuoteDraft();
         if (curDraft && curDraft.id) {
@@ -2350,54 +2565,44 @@
             : '';
         if (!qidClean && !folioClean) return false;
 
-        const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
-        if (triggerBtn) {
-            triggerBtn.disabled = true;
-            triggerBtn.innerHTML = '⏳ Cargando...';
-        }
-
-        let quoteData = null;
-        try {
-            const res = await callInvWebAppPost('inv_my_quotes', {
-                subAction: 'get_quote_for_edit',
-                authToken: activeAdvisorSession.authToken || '',
-                sheetTab: activeAdvisorSession.sheetTab || '',
-                advisorEmail: activeAdvisorSession.correo || '',
-                quoteId: qidClean,
-                folio: folioClean,
-                erpUserId: cleanStr(o.erpUserId || activeAdvisorSession.erpAdvisorId),
-                clientName: cleanStr(o.clientName),
-                erpStore: cleanStr(o.erpStore || activeAdvisorSession.erpStore),
-                skusSummary: cleanStr(o.skusSummary),
-                clientPhone: cleanStr(o.clientPhone)
-            }, 35000);
-
-            if (res && res.authRequired) {
-                promptSessionReauth(
-                    res.error || 'Confirma tu contraseña para editar esta cotización.',
-                    null
-                );
-                return false;
+        let quoteData = readQuoteForEditFromCache(qidClean, folioClean);
+        if (!quoteData) {
+            const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
+            if (triggerBtn) {
+                triggerBtn.disabled = true;
+                triggerBtn.innerHTML = '⏳ Cargando...';
             }
-            if (res && res.forbidden) {
-                alert(res.error || 'No tienes permiso para editar esta cotización.');
-                return false;
-            }
-            if (res && res.ok && res.quote && Array.isArray(res.quote.items) && res.quote.items.length > 0) {
-                quoteData = res.quote;
-            } else {
-                quoteData = buildFallbackQuoteEditDataClient(o);
-                if (!quoteData && res && res.error) {
-                    alert(res.error);
+
+            try {
+                const res = await fetchQuoteForEditNetworkDedup(o, qidClean, folioClean, 16000);
+
+                if (res && res.authRequired) {
+                    promptSessionReauth(
+                        res.error || 'Confirma tu contraseña para editar esta cotización.',
+                        null
+                    );
                     return false;
                 }
-            }
-        } catch (eLoadEdit) {
-            quoteData = buildFallbackQuoteEditDataClient(o);
-        } finally {
-            if (triggerBtn) {
-                triggerBtn.disabled = false;
-                triggerBtn.innerHTML = prevHtml;
+                if (res && res.forbidden) {
+                    alert(res.error || 'No tienes permiso para editar esta cotización.');
+                    return false;
+                }
+                if (res && res.ok && res.quote && Array.isArray(res.quote.items) && res.quote.items.length > 0) {
+                    quoteData = res.quote;
+                } else {
+                    quoteData = buildFallbackQuoteEditDataClient(o);
+                    if (!quoteData && res && res.error) {
+                        alert(res.error);
+                        return false;
+                    }
+                }
+            } catch (eLoadEdit) {
+                quoteData = buildFallbackQuoteEditDataClient(o);
+            } finally {
+                if (triggerBtn) {
+                    triggerBtn.disabled = false;
+                    triggerBtn.innerHTML = prevHtml;
+                }
             }
         }
 
@@ -2674,6 +2879,7 @@
 
                 const prependNewlyGeneratedQuotePdfToView = function (metaObj) {
                     if (!metaObj) return;
+                    cacheSubmittedQuoteForInstantEdit(metaObj, payload, bd);
                     const qidClean = cleanStr(metaObj.quoteId);
                     const folClean = cleanStr(metaObj.folio || metaObj.orderCode);
                     if (!qidClean && (!folClean || /^[A-Z]+-\d+$/i.test(folClean))) return;

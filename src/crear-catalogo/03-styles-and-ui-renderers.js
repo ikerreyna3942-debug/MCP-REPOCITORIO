@@ -539,6 +539,8 @@
         background: #FFFFFF;
         overflow: hidden;
         cursor: pointer;
+        content-visibility: auto;
+        contain-intrinsic-size: auto 220px;
         transition: all 0.12s ease;
       }
       .ccat-photo-card.is-included {

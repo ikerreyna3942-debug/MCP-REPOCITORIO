@@ -283,6 +283,23 @@
     dispatchSystemNotification(title, body, sig);
   }
 
+  function notifyCatalogReply(info) {
+    if (!readExclusiveKevinSession()) return;
+    const d = info || {};
+    const catId = cleanStr(d.catalogId || d.id || d.ref) || 'CAT';
+    const client = cleanStr(d.clientName || d.user) || 'Cliente';
+    const detail = cleanStr(d.detail).slice(0, 140);
+    const sig = 'CATREP|' + catId + '|' + cleanStr(d.ts || Date.now());
+    if (!markAlertSeen(sig)) return;
+
+    const title = '💬 ' + client + ' contestó su catálogo (' + catId + ')';
+    const body = detail || ('Nueva respuesta recibida en catálogo ' + catId);
+    if (d.showToast !== false) {
+      showInAppToast({ kind: 'catalog', title: title, body: body });
+    }
+    dispatchSystemNotification(title, body, sig);
+  }
+
   function notifySeguimientoEvent(info) {
     if (!readExclusiveKevinSession()) return;
     const d = info || {};
@@ -494,6 +511,9 @@
         if (ref && /CAT[ÁA]LOGO[_ ]CREADO/i.test(ev)) {
           markAlertSeen('CAT|' + ref);
         }
+        if (/CATALOGO_RESPUESTA_CLIENTE|RESPUESTA_CATALOGO/i.test(ev)) {
+          markAlertSeen('CATREP|' + (ref || ts) + '|' + ts);
+        }
         continue;
       }
       if (!markAlertSeen(rowSig)) continue;
@@ -509,6 +529,16 @@
         });
         if (typeof global.refreshMyLiveQuotesThrottled === 'function') {
           try { global.refreshMyLiveQuotesThrottled(true); } catch (eQ) {}
+        }
+      } else if (/CATALOGO_RESPUESTA_CLIENTE|RESPUESTA_CATALOGO/i.test(ev) || (modUp === 'CREAR_CATALOGO' && evUp === 'CATALOGO_RESPUESTA_CLIENTE')) {
+        notifyCatalogReply({
+          catalogId: ref || ts,
+          clientName: usr || 'Cliente',
+          detail: det || st,
+          ts: ts
+        });
+        if (typeof global.refreshInvNotificationsAll === 'function') {
+          try { global.refreshInvNotificationsAll(false); } catch (eN) {}
         }
       } else if (/CAT[ÁA]LOGO[_ ]CREADO/i.test(ev) || (modUp === 'CREAR_CATALOGO' && evUp === 'CATALOGO_CREADO')) {
         notifyCatalogCreated({
@@ -606,6 +636,7 @@
     __unifiedV2: true,
     notifyQuoteCreated: notifyQuoteCreated,
     notifyCatalogCreated: notifyCatalogCreated,
+    notifyCatalogReply: notifyCatalogReply,
     notifySeguimientoEvent: notifySeguimientoEvent,
     notifyPresenceTransition: notifyPresenceTransition,
     notifyFailure: notifyFailure,

@@ -79,6 +79,42 @@
     ];
   }
 
+  let _allItemsIdxRef = null;
+  let _allItemsIdxLen = -1;
+  let _allItemsBySkuMap = new Map();
+  let _allItemsByIdMap = new Map();
+
+  function ensureCatalogAllItemsIndex() {
+    const arr = Array.isArray(state.allItems) ? state.allItems : [];
+    if (_allItemsIdxRef === arr && _allItemsIdxLen === arr.length) return;
+    _allItemsIdxRef = arr;
+    _allItemsIdxLen = arr.length;
+    const bySku = new Map();
+    const byId = new Map();
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      if (!it) continue;
+      const sk = String(it.sku || '').trim().toUpperCase();
+      if (sk && !bySku.has(sk)) bySku.set(sk, it);
+      if (it.id && !byId.has(it.id)) byId.set(it.id, it);
+    }
+    _allItemsBySkuMap = bySku;
+    _allItemsByIdMap = byId;
+  }
+
+  function getCatalogItemBySkuFast(skuRaw) {
+    const sk = String(skuRaw || '').trim().toUpperCase();
+    if (!sk) return null;
+    ensureCatalogAllItemsIndex();
+    return _allItemsBySkuMap.get(sk) || null;
+  }
+
+  function getCatalogItemByIdFast(idRaw) {
+    if (!idRaw) return null;
+    ensureCatalogAllItemsIndex();
+    return _allItemsByIdMap.get(idRaw) || null;
+  }
+
   function buildClientCatalogPayload(includedOpt, catalogIdOpt) {
     const included = includedOpt || getIncludedItems();
     const fieldKeysOn = FIELD_OPTIONS.filter(function (f) { return !!state.fields[f.key]; }).map(function (f) { return f.key; });
@@ -125,7 +161,7 @@
       state.clientSelectedItems.forEach(function (ci) {
         const sk = String((ci && ci.sku) || '').trim().toUpperCase();
         if (!sk) return;
-        const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+        const found = getCatalogItemBySkuFast(sk);
         clientSavedRows.push([
           sk,
           (found && found.name) || (ci && ci.name) || sk,
@@ -228,6 +264,7 @@
 
   const CATALOG_SHORT_URL_CACHE_KEY = 'creata_cat_short_urls_v1';
   const _shortUrlMemCache = {};
+  const _shortUrlInFlight = {};
 
   function getCachedShortUrl(cacheKey) {
     if (!cacheKey) return '';
@@ -256,7 +293,7 @@
     } catch (e) {}
   }
 
-  // Enmascara la URL larga de GitHub Pages en un enlace limpio y corto (is.gd) para WhatsApp
+  // Enmascara la URL larga de GitHub Pages en un enlace limpio y corto (is.gd) para WhatsApp con deduplicación en vuelo y timeout ágil
   async function shortenCatalogUrlForWhatsApp(fullUrl, catalogId, displayName) {
     const cleanFull = String(fullUrl || '').trim();
     if (!cleanFull) return '';
@@ -265,6 +302,7 @@
     const cached = getCachedShortUrl(cacheKey);
     if (cached) return cached;
     if (typeof fetch !== 'function') return cleanFull;
+    if (_shortUrlInFlight[cacheKey]) return _shortUrlInFlight[cacheKey];
 
     const baseName = String(displayName || buildCatalogLinkDisplayName() || 'CREATA_Muebles')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -272,30 +310,45 @@
     const tail = String(catalogId || '').replace(/[^A-Za-z0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
     const customAlias = (baseName + '_' + tail).slice(0, 26);
 
-    async function callIsGd(withAlias) {
+    async function callIsGd(withAlias, timeoutMs) {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 3200) : null;
+      let timedOut = false;
+      const timer = ctrl ? setTimeout(function () { timedOut = true; try { ctrl.abort(); } catch (e) {} }, timeoutMs || 1400) : null;
       try {
         let ep = 'https://is.gd/create.php?format=json&url=' + encodeURIComponent(cleanFull);
         if (withAlias) ep += '&shorturl=' + encodeURIComponent(customAlias);
         const res = await fetch(ep, ctrl ? { signal: ctrl.signal } : undefined);
-        if (!res || !res.ok) return '';
+        if (!res || !res.ok) return { url: '', timedOut: timedOut };
         const data = await res.json();
-        return (data && data.shorturl && /^https?:\/\//i.test(data.shorturl)) ? String(data.shorturl).trim() : '';
+        const su = (data && data.shorturl && /^https?:\/\//i.test(data.shorturl)) ? String(data.shorturl).trim() : '';
+        return { url: su, timedOut: false };
       } catch (e) {
-        return '';
+        return { url: '', timedOut: timedOut };
       } finally {
         if (timer) clearTimeout(timer);
       }
     }
 
-    let shortened = await callIsGd(true);
-    if (!shortened) shortened = await callIsGd(false);
-    if (shortened) {
-      saveCachedShortUrl(cacheKey, shortened);
-      return shortened;
-    }
-    return cleanFull;
+    const job = (async function () {
+      try {
+        const first = await callIsGd(true, 1400);
+        let shortened = first.url;
+        if (!shortened && !first.timedOut) {
+          const second = await callIsGd(false, 950);
+          shortened = second.url;
+        }
+        if (shortened) {
+          saveCachedShortUrl(cacheKey, shortened);
+          return shortened;
+        }
+        return cleanFull;
+      } finally {
+        delete _shortUrlInFlight[cacheKey];
+      }
+    })();
+
+    _shortUrlInFlight[cacheKey] = job;
+    return job;
   }
 
   // ---- Historial de catálogos + ventana de resultado + análisis de respuestas ----
@@ -427,7 +480,7 @@
     const baseItems = [];
     targetSkus.forEach(function (skRaw) {
       const sk = String(skRaw || '').toUpperCase();
-      const found = state.allItems.find(function (x) { return String(x.sku).toUpperCase() === sk; });
+      const found = getCatalogItemBySkuFast(sk);
       if (found && baseItems.indexOf(found) === -1) baseItems.push(found);
     });
     if (!baseItems.length) {
@@ -473,7 +526,7 @@
     const selList = Object.keys(selectedCompareSkus || {}).filter(function (k) { return !!selectedCompareSkus[k]; });
     if (selList.length) {
       selList.forEach(function (sk) {
-        const it = state.allItems.find(function (x) { return x.sku === sk; });
+        const it = getCatalogItemBySkuFast(sk);
         if (!it) return;
         const specs = [formatUniversalMeasures(it), formatUniversalAcabados(it)].filter(Boolean).join(' · ');
         lines.push('• ' + it.name + ' (' + it.sku + ')' + (specs ? (' — ' + specs) : '') + (it.priceNum > 0 ? (' · ' + formatItemPrice(it)) : ''));
@@ -749,10 +802,20 @@
     state.clientMsg = '';
   }
 
+  const _ccatClientSearchCache = new Map();
+
   async function searchCatalogClients() {
     const q = String(state.clientQuery || '').trim();
     if (q.length < 2) { state.clientMsg = 'Escribe al menos 2 letras.'; render(); return; }
     if (!_ctx || typeof _ctx.clientApi !== 'function') { state.clientMsg = 'Búsqueda no disponible.'; render(); return; }
+    const cacheKey = q.toLowerCase();
+    const cached = _ccatClientSearchCache.get(cacheKey);
+    if (cached && (Date.now() - cached.ts) < 90000 && Array.isArray(cached.clients) && cached.clients.length > 0) {
+      state.clientResults = cached.clients;
+      state.clientMsg = '';
+      rerenderPreservingInput('ccatClientSearchInput');
+      return;
+    }
     state.clientBusy = true; state.clientMsg = ''; render();
     try {
       const res = await _ctx.clientApi('inv_search_erp_clients', { query: q });
@@ -764,6 +827,9 @@
       } else {
         state.clientResults = Array.isArray(res.clients) ? res.clients.slice(0, 15) : [];
         state.clientMsg = state.clientResults.length ? '' : 'Sin coincidencias.';
+        if (state.clientResults.length) {
+          _ccatClientSearchCache.set(cacheKey, { ts: Date.now(), clients: state.clientResults });
+        }
       }
     } catch (e) {
       state.clientMsg = 'S Mueblería no respondió.';
@@ -788,6 +854,7 @@
         correo: String(n.correo || '').trim(), empresa: '', rfc: '', calle: '', colonia: '', cp: '', ciudad: '', estado: ''
       });
       if (res && res.ok && res.client) {
+        _ccatClientSearchCache.clear();
         applyChosenClient(res.client);
         state.clientNew = { nombre: '', telefono: '', correo: '' };
       } else {
