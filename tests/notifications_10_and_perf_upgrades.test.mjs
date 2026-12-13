@@ -362,8 +362,8 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
   assert.equal(renderedItems.length, 10, 'Notifications modal must display 10 notifications initially');
   assert.match(notifBodyHtml, /data-inv-act="notif-show-more"[^>]*>Ver más \(8\)</, 'Must show "Ver más (8)" button below initial 10 notifications');
 
-  // Badge must also be capped at 10 even though 18 unread items exist in total
-  assert.equal(byId.get('headerNotificationsBadge').textContent, '10', 'Header notifications badge must reflect visible unread cap (<= 10)');
+  // Badge must show the REAL total unread count (18) without capping at 10
+  assert.equal(byId.get('headerNotificationsBadge').textContent, '18', 'Header notifications badge must reflect real total unread count without 10 cap');
   assert.equal(byId.get('headerNotificationsBadge').classList.contains('hidden'), false);
 
   // Clicking "Ver más" reveals the remaining 8 notifications (total 18) and hides the Ver más button
@@ -383,10 +383,11 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
   assert.match(notifBodyHtml, /Me encantó el sofá 6/, 'Client reply message snippet must appear in notification');
   assert.match(notifBodyHtml, /data-inv-act="notif-open-client-pdf" data-client-key="CAT-20261212-9605"/, 'Client reply item must pass replied catalog ID as tracking hint');
 
-  // Extract data-notif-key for Mariana Cliente 6 and mark it read: must dim (opacity:.6) and stay in list (not deleted)
+  // Extract data-notif-key for Mariana Cliente 6 and mark it read: must dim (opacity:.6) and decrement real unread badge (18 -> 17)
   const keyMatch = notifBodyHtml.match(/data-notif-key="(r:[^"]+)"[^>]*data-client-key="CAT-20261212-9605"/);
   assert.ok(keyMatch, 'Catalog reply notification must carry data-notif-key="r:..."');
   win.markNotifItemRead(keyMatch[1]);
+  assert.equal(byId.get('headerNotificationsBadge').textContent, '17', 'Marking 1 notification read decrements real unread count from 18 to 17');
 
   const afterReadHtml = byId.get('invNotificationsBody').innerHTML;
   const afterItems = afterReadHtml.match(/class="inv-notif-item\b/g) || [];

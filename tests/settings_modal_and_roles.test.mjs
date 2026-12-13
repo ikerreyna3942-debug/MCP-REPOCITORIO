@@ -18,7 +18,7 @@ test('Settings UI & cache versions exist in inventario.html and inventario-ui.cs
   assert(html.includes('id="settingsSessionsSection"'), 'Missing open sessions section');
   assert(html.includes('./inventario-ui.css?v=42'), 'inventario.html must load inventario-ui.css?v=42');
   assert(html.includes('./historial-app.js?v=26'), 'inventario.html must load historial-app.js?v=26');
-  assert(html.includes('inventario-app.js?v=133'), 'inventario.html must load inventario-app.js?v=133');
+  assert(html.includes('inventario-app.js?v=134'), 'inventario.html must load inventario-app.js?v=134');
   assert(html.includes('id="settingsCatalogLinkNameSection"'), 'Missing #settingsCatalogLinkNameSection in Configuración');
   const segJs = fs.readFileSync('seguimiento-app.js', 'utf8');
   assert(!segJs.includes('id="seg_btnKevinAuditHeader"'), 'Historial y Movimientos button must be removed from Seguimiento header');

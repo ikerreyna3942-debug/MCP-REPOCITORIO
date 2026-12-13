@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.3'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -15404,7 +15404,7 @@
         const extraUnseenOverride = (unseenReplies > groupsWithReplies.length)
             ? Math.max(0, unseenReplies - groupsWithReplies.length)
             : 0;
-        const attentionTotal = Math.min(INV_NOTIF_MAX_VISIBLE, totalUnread + extraUnseenOverride);
+        const attentionTotal = totalUnread + extraUnseenOverride;
 
         baseData.unifiedItems = unifiedItems;
         baseData.visibleItems = visibleItems;
@@ -22420,7 +22420,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-13-notif-red-v18';
+            const CURRENT_RELEASE_TAG = '2026-12-13-notif-count-v19';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -24818,7 +24818,7 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=133',
+                    './inventario-app.js?v=134',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',

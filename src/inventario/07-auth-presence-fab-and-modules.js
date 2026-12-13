@@ -4396,7 +4396,7 @@
         const extraUnseenOverride = (unseenReplies > groupsWithReplies.length)
             ? Math.max(0, unseenReplies - groupsWithReplies.length)
             : 0;
-        const attentionTotal = Math.min(INV_NOTIF_MAX_VISIBLE, totalUnread + extraUnseenOverride);
+        const attentionTotal = totalUnread + extraUnseenOverride;
 
         baseData.unifiedItems = unifiedItems;
         baseData.visibleItems = visibleItems;
