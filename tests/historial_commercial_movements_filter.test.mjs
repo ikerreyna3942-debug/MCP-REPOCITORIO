@@ -117,6 +117,11 @@ function createHistorialHarness({ histSheetRows, quotesSheetRows }) {
           fn({ target: targetEl });
         }
       },
+      dispatchChange(targetEl) {
+        for (const fn of elListeners.get('change') || []) {
+          fn({ target: targetEl });
+        }
+      },
       querySelector(sel) {
         if (sel && sel.startsWith('#')) return byId.get(sel.slice(1)) || null;
         return null;
@@ -283,39 +288,46 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
     assert.ok(h.byId.get(btnId), `Button #${btnId} must remain rendered`);
   }
 
-  // 2) Photos tab still extracts Drive photos from raw HISTORIAL rows before commercial movement filtering
+  // 2) Photos tab still extracts Drive photos from raw HISTORIAL rows
   assert.equal(h.byId.get('hist_tabCountPhotos').textContent, '1', 'Photos tab must still receive Drive photo entries');
 
-  // 3) Bitácora count & rendered HTML must ONLY contain the 8 Cotización/Seguimiento movements + 2 Fallo/Alerta = 10 entries
-  assert.equal(h.byId.get('hist_tabCountHistorial').textContent, '10', 'Bitácora must keep only 8 commercial movements + 2 failures/alerts');
+  // 3) Bitácora maps ALL 21 changes by default (8 commercial + 2 failures/alerts + 11 operational movements)
+  assert.equal(h.byId.get('hist_tabCountHistorial').textContent, '21', 'Bitácora must map all 21 changes by default');
 
-  const auditHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
-  // Kept entries
-  assert.match(auditHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
-  assert.match(auditHtml, /COTIZACIÓN CREADA VÍA COLA DE RESPALDO/);
-  assert.match(auditHtml, /COTIZACIÓN GUARDADA EN REVISIÓN/);
-  assert.match(auditHtml, /DESCARGA DE PDF ORIGINAL S MUEBLERÍA/);
-  assert.match(auditHtml, /ALTA DE CLIENTE EN S MUEBLERÍA/);
-  assert.match(auditHtml, /ALTA DE PROSPECTO \(LEAD\) EN S MUEBLERÍA/);
-  assert.match(auditHtml, /SEG_WHATSAPP/);
-  assert.match(auditHtml, /SEG_CIERRE/);
-  assert.match(auditHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
-  assert.match(auditHtml, /DESCUENTO EXTRA RECHAZADO POR TOPE DE PUESTO/);
+  const fullAuditHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(fullAuditHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
+  assert.match(fullAuditHtml, /SEG_WHATSAPP/);
+  assert.match(fullAuditHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
+  assert.match(fullAuditHtml, /ARCHIVO DE FOTO GUARDADO EN DRIVE/);
+  assert.match(fullAuditHtml, /INICIO DE SESIÓN EN INVENTARIO/);
+  assert.match(fullAuditHtml, /PRODUCTO EDITADO/);
 
-  // Excluded non-quote/non-seguimiento movements
-  assert.doesNotMatch(auditHtml, /ARCHIVO DE FOTO GUARDADO EN DRIVE/);
-  assert.doesNotMatch(auditHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
-  assert.doesNotMatch(auditHtml, /FOTO REGRESADA A ARCHIVO ORIGEN/);
-  assert.doesNotMatch(auditHtml, /INICIO DE SESIÓN EN INVENTARIO/);
-  assert.doesNotMatch(auditHtml, /ACTUALIZACIÓN DE CONTRASEÑA PERSONAL/);
-  assert.doesNotMatch(auditHtml, /ALTA AUTOMÁTICA DE NUEVOS SKUS/);
-  assert.doesNotMatch(auditHtml, /CIERRE REMOTO DE SESIONES/);
-  assert.doesNotMatch(auditHtml, /PRODUCTO EDITADO/);
-  assert.doesNotMatch(auditHtml, /SOLICITUD SIN STOCK/);
-  assert.doesNotMatch(auditHtml, /SUGERENCIA DE COMPRA/);
-  assert.doesNotMatch(auditHtml, /CORTE Y RESGUARDO EJECUTIVO KEVIN/);
+  // 4) Switching category selector to COMERCIAL filters strictly to the 8 commercial movements + 2 failures/alerts = 10
+  const catSel = h.byId.get('hist_historialCategorySelect');
+  assert.ok(catSel, '#hist_historialCategorySelect must exist');
+  catSel.setAttribute('data-hist-change', 'hist-category');
+  catSel.value = 'COMERCIAL';
+  h.rootEl.dispatchChange(catSel);
+  const commercialHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(commercialHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
+  assert.match(commercialHtml, /SEG_WHATSAPP/);
+  assert.match(commercialHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
+  assert.doesNotMatch(commercialHtml, /INICIO DE SESIÓN EN INVENTARIO/);
+  assert.doesNotMatch(commercialHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
 
-  // 4) Exporting Bitácora CSV also reflects only the filtered entries
+  // 4b) Switching category selector to FOTOS shows only photo/video movements
+  catSel.value = 'FOTOS';
+  h.rootEl.dispatchChange(catSel);
+  const fotosHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(fotosHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
+  assert.doesNotMatch(fotosHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
+
+  // Restore ALL before CSV check
+  catSel.value = 'ALL';
+  h.rootEl.dispatchChange(catSel);
+  assert.ok(fullAuditHtml.includes('Fotos / Videos'), 'Category pill Fotos / Videos must be rendered');
+
+  // 5) Exporting Bitácora CSV includes CATEGORIA header and mapped entries
   const tabHistBtn = h.byId.get('hist_tabBtn_historial');
   tabHistBtn.setAttribute('data-hist-tab', 'historial');
   tabHistBtn.closest = (sel) => (sel === '[data-hist-tab]' ? tabHistBtn : null);
@@ -326,9 +338,10 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
   h.rootEl.dispatchClick(csvBtn);
 
   const csv = h.getCapturedCsv();
+  assert.match(csv, /FECHA,CLASIFICACION,CATEGORIA,MODULO,EVENTO/);
   assert.match(csv, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
   assert.match(csv, /SEG_WHATSAPP/);
   assert.match(csv, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
-  assert.doesNotMatch(csv, /INICIO DE SESIÓN EN INVENTARIO/);
-  assert.doesNotMatch(csv, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
+  assert.match(csv, /INICIO DE SESIÓN EN INVENTARIO/);
+  assert.match(csv, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
 });

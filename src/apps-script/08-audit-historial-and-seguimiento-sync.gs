@@ -104,6 +104,9 @@ function registrarEventoHistorial_(ss, opts) {
       analisis
     ]]);
     try {
+      if (typeof bumpHistFastRev_ === 'function') bumpHistFastRev_();
+    } catch (eRev) {}
+    try {
       if (typeof dispatchKevinBackgroundPushForHistorialEvent_ === 'function') {
         dispatchKevinBackgroundPushForHistorialEvent_({
           clasificacion: clasificacion,
@@ -2573,3 +2576,192 @@ function hacerPublicasFotosInventario() {
   Logger.log(JSON.stringify(res));
   return res;
 }
+
+// ============================================================================
+// SNAPSHOT RÁPIDO CONSOLIDADO DE HISTORIAL (hist_get_fast_snapshot + sinceRev)
+// ============================================================================
+const HIST_FAST_REV_KEY_ = 'CREATA_HIST_FAST_REV_V1';
+
+function readHistFastRev_() {
+  let baseRev = '';
+  try {
+    const c = CacheService.getScriptCache();
+    if (c) baseRev = String(c.get(HIST_FAST_REV_KEY_) || '').trim();
+  } catch (eC) {}
+  if (!baseRev) {
+    try {
+      const p = PropertiesService.getScriptProperties();
+      if (p) baseRev = String(p.getProperty(HIST_FAST_REV_KEY_) || '').trim();
+    } catch (eP) {}
+  }
+  if (!baseRev) baseRev = '0';
+  let segRev = '0';
+  try {
+    const segDelta = typeof readSegDeltaState_ === 'function' ? readSegDeltaState_() : null;
+    if (segDelta && segDelta.rev) segRev = String(segDelta.rev).trim();
+  } catch (eS) {}
+  return baseRev + ':' + segRev;
+}
+
+function bumpHistFastRev_() {
+  const nextRev = String(Date.now());
+  try {
+    const c = CacheService.getScriptCache();
+    if (c) c.put(HIST_FAST_REV_KEY_, nextRev, 21600);
+  } catch (eC) {}
+  try {
+    const p = PropertiesService.getScriptProperties();
+    if (p) p.setProperty(HIST_FAST_REV_KEY_, nextRev);
+  } catch (eP) {}
+  return nextRev;
+}
+
+function readSheetTailWithHeaderSafe_(ss, tabName, headerRow1Based, maxCols, maxTailRows) {
+  try {
+    if (!ss || !tabName) return [];
+    const sh = ss.getSheetByName(tabName);
+    if (!sh) return [];
+    const hdrRow = Math.max(1, Number(headerRow1Based) || 1);
+    const lastR = sh.getLastRow();
+    if (lastR < hdrRow) return [];
+    const lastC = Math.min(Math.max(1, sh.getLastColumn()), Math.max(1, Number(maxCols) || 26));
+    const hdr = sh.getRange(hdrRow, 1, 1, lastC).getDisplayValues();
+    if (lastR === hdrRow) return hdr;
+    const dataStart = Math.max(hdrRow + 1, lastR - (Math.max(1, Number(maxTailRows) || 600) - 1));
+    const dataRows = sh.getRange(dataStart, 1, lastR - dataStart + 1, lastC).getDisplayValues();
+    return hdr.concat(dataRows);
+  } catch (eReadTail) {
+    return [];
+  }
+}
+
+function handleHistGetFastSnapshot_(body) {
+  const b = body || {};
+  const ssInv = getSpreadsheet_();
+  const authCheck = resolveAuthenticatedAdvisor_(ssInv, [], b);
+  if (!authCheck || !authCheck.ok || !authCheck.advisor) {
+    return { ok: false, authRequired: true, error: 'Sesión no válida.' };
+  }
+  const verifiedUser = authCheck.advisor;
+  if (isGuestReadOnlyUser_(verifiedUser)) {
+    return { ok: false, forbidden: true, error: 'Acceso no permitido para invitados.' };
+  }
+  const canHist = userHasEffectivePerm_(verifiedUser, 'historial');
+  const canSeg = userHasEffectivePerm_(verifiedUser, 'seguimiento');
+  if (!canHist && !canSeg) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Tu cuenta tiene desactivado el permiso VER_HISTORIAL en CUENTAS ADMINISTRATIVAS.'
+    };
+  }
+
+  const scope = buildSegRoleScopeInfo_(verifiedUser);
+  const roleTag = scope.isAdmin ? 'A' : (scope.isManager ? 'M' : 'V');
+  const currentRev = readHistFastRev_() + ':' + roleTag;
+  const sinceRev = String(b.sinceRev || '').trim();
+  const forceFull = b.force === true || b.forceFull === true;
+
+  let presencePayload = null;
+  if (b.includePresence !== false) {
+    try {
+      const pres = handleInvPresenceList_(b);
+      if (pres && pres.ok) presencePayload = pres;
+    } catch (ePres) {}
+  }
+
+  if (!forceFull && sinceRev && sinceRev === currentRev) {
+    return {
+      ok: true,
+      mode: 'noop',
+      rev: currentRev,
+      role: scope.isAdmin ? 'admin' : (scope.isManager ? 'manager' : 'advisor'),
+      isAdmin: Boolean(scope.isAdmin),
+      presence: presencePayload,
+      serverTimeMs: Date.now()
+    };
+  }
+
+  const ssSeg = getSpreadsheetSeguimiento_();
+  const cotVivoRaw = readSheetTailWithHeaderSafe_(ssInv, TAB_QUOTES_LIVE_, 1, 26, 900);
+  const cotCreataRaw = readSheetDisplayMatrixSafe_(ssSeg, 'COTIZACIONES_CREATA', 0);
+  const cotArchRaw = readSheetDisplayMatrixSafe_(ssSeg, TAB_COTIZACIONES_ARCHIVADAS_, 0);
+  const cierresRaw = readSheetDisplayMatrixSafe_(ssSeg, 'CIERRES_COTIZACIONES', 0);
+  const histMovRaw = readSheetDisplayMatrixSafe_(ssSeg, 'HISTORIAL_MOVIMIENTOS', 500);
+
+  const cotVivo = filterSegMatrixByScope_(cotVivoRaw, scope, { email: 7, name: 8, branch: 6, folio: 1 }, true);
+  const cotCreata = filterSegMatrixByScope_(cotCreataRaw, scope, { email: 5, name: 4, branch: 3, folio: 1 }, true);
+  const cotArch = filterSegMatrixByScope_(cotArchRaw, scope, { email: 5, name: 4, branch: 3, folio: 1 }, true);
+  const cierres = filterSegMatrixByScope_(cierresRaw, scope, { email: 4, name: 3, branch: 2, folio: 1 }, true);
+  const histMov = filterSegMatrixByScope_(histMovRaw, scope, { email: 3, name: 2, branch: 4, folio: -1 }, true);
+
+  // PREGUNTA_INICIAL (A:I, encabezado fila 2) filtrada estrictamente por alcance de rol
+  const pregRaw = readSheetTailWithHeaderSafe_(ssInv, TAB_PREGUNTA_INICIAL_, 2, 9, 800);
+  const pregScoped = filterSegMatrixByScope_(pregRaw, scope, { email: 6, name: 5, branch: 4, folio: -1 }, true);
+
+  // CATALOGOS_CREADOS (hasta 300 registros con metadata ligera + hasPayload sin PAYLOAD_JSON pesado)
+  const catalogItems = [];
+  try {
+    const shCat = ssInv.getSheetByName(TAB_CATALOGOS_CREADOS_);
+    const advisorEmail = String(verifiedUser.correo || '').trim().toLowerCase();
+    if (shCat && shCat.getLastRow() >= 3) {
+      const maxColsCat = CATALOGOS_CREADOS_HEADERS_.length;
+      const readColsCat = Math.min(shCat.getLastColumn ? Math.max(maxColsCat, shCat.getLastColumn()) : maxColsCat, maxColsCat);
+      const catRows = shCat.getRange(3, 1, shCat.getLastRow() - 2, readColsCat).getValues();
+      for (let i = catRows.length - 1; i >= 0 && catalogItems.length < 300; i--) {
+        const r = catRows[i];
+        if (!String(r[1] || '').trim()) continue;
+        const rowEmail = String(r[6] || '').trim().toLowerCase();
+        if (!scope.isAdmin && rowEmail !== advisorEmail) continue;
+        const rawPayload = readColsCat >= 15 ? String(r[14] || '').trim() : '';
+        catalogItems.push({
+          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
+          id: String(r[1] || ''),
+          tipo: String(r[2] || ''),
+          nombre: String(r[3] || ''),
+          cliente: String(r[4] || ''),
+          asesor: String(r[5] || ''),
+          correo: rowEmail,
+          advisorEmail: rowEmail,
+          correoAsesor: rowEmail,
+          sucursal: String(r[7] || ''),
+          productos: Number(r[9]) || 0,
+          estatus: String(r[10] || ''),
+          fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
+          respuesta: String(r[12] || ''),
+          url: String(r[13] || ''),
+          hasPayload: Boolean(rawPayload && rawPayload.charAt(0) === '{')
+        });
+      }
+    }
+  } catch (eCatSnap) {}
+
+  const sheetsOut = {
+    COTIZACIONES_EN_VIVO: cotVivo,
+    COTIZACIONES_CREATA: cotCreata,
+    COTIZACIONES_ARCHIVADAS: cotArch,
+    CIERRES_COTIZACIONES: cierres,
+    HISTORIAL_MOVIMIENTOS: histMov,
+    PREGUNTA_INICIAL: pregScoped
+  };
+
+  if (scope.isAdmin) {
+    sheetsOut.HISTORIAL = readSheetTailWithHeaderSafe_(ssInv, TAB_HISTORIAL_, 6, 10, 1200);
+    sheetsOut['FOTOS NUEVAS'] = readSheetTailWithHeaderSafe_(ssInv, CONFIG.TAB_NEW_PHOTOS || 'FOTOS NUEVAS', 1, 10, 400);
+    sheetsOut.DEMANDA_SIN_STOCK = readSheetTailWithHeaderSafe_(ssInv, TAB_DEMANDA_SIN_STOCK_, 2, 13, 400);
+    sheetsOut.SUGERENCIAS_DE_COMPRA = readSheetTailWithHeaderSafe_(ssInv, TAB_SUGERENCIAS_COMPRA_, 2, 9, 400);
+  }
+
+  return {
+    ok: true,
+    mode: 'full',
+    rev: currentRev,
+    role: scope.isAdmin ? 'admin' : (scope.isManager ? 'manager' : 'advisor'),
+    isAdmin: Boolean(scope.isAdmin),
+    sheets: sheetsOut,
+    catalogItems: catalogItems,
+    presence: presencePayload,
+    serverTimeMs: Date.now()
+  };
+}
+

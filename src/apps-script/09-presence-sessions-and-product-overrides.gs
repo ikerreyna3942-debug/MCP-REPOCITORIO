@@ -326,6 +326,20 @@ function handleInvPresenceLogout_(body) {
   }
   recordInvPresence_(actor.advisor, 'logout', false);
   recordUserDeviceSession_(actor.advisor, b, 'logout', false);
+  try {
+    const logEmail = String(actor.advisor.correo || '').trim().toLowerCase();
+    registrarEventoHistorial_(getSpreadsheet_(), {
+      clasificacion: 'MOVIMIENTO',
+      modulo: 'AppsScript · Sesiones',
+      evento: 'CIERRE DE SESIÓN MANUAL',
+      estado: '✅ OK',
+      usuario: (actor.advisor.nombre || logEmail || 'Usuario') + (logEmail ? (' (' + logEmail + ')') : ''),
+      sucursal: String(actor.advisor.sucursal || actor.advisor.sheetTab || 'GENERAL'),
+      referencia: String(b.deviceId || 'SESION').slice(0, 64),
+      detalle: 'El usuario cerró su sesión manualmente desde la app.',
+      analisis: 'Presencia marcada como desconectada.'
+    });
+  } catch (eHistOut) {}
   return { ok: true };
 }
 
@@ -879,6 +893,20 @@ function handleInvRevokeSession_(body) {
           });
         }
       } catch (eGuestRev) {}
+    } else if (revokedCount > 0) {
+      try {
+        registrarEventoHistorial_(getSpreadsheet_(), {
+          clasificacion: 'MOVIMIENTO',
+          modulo: 'AppsScript · Sesiones',
+          evento: 'CIERRE REMOTO DE SESIONES',
+          estado: '✅ OK',
+          usuario: (actor.advisor.nombre || email) + ' (' + email + ')',
+          sucursal: String(actor.advisor.sucursal || actor.advisor.sheetTab || 'GENERAL'),
+          referencia: targetDeviceId === 'ALL_OTHERS' ? ('Otras sesiones (' + revokedCount + ')') : ('Dispositivo ' + targetDeviceId),
+          detalle: 'Se cerraron ' + revokedCount + ' sesión(es) remota(s) de usuario interno.',
+          analisis: 'Dispositivos revocados deberán iniciar sesión nuevamente.'
+        });
+      } catch (eIntRev) {}
     }
 
     writeUserDevicesMap_(email, map);

@@ -14,7 +14,7 @@
       }
     }
     state.activeTab = tabName;
-    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users', 'presence'];
+    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users', 'presence'];
     allTabs.forEach(t => {
       const btn = $('hist_tabBtn_' + t);
       const panel = $('hist_tabPanel_' + t);
@@ -31,6 +31,9 @@
         state.catalogRows.forEach(function (c) { if (/RESPOND/i.test(c.estatus || '')) seenW[c.id] = c.fechaRespuesta || '1'; });
         localStorage.setItem('creata_cat_replies_seen_v1', JSON.stringify(seenW));
       } catch (e) {}
+    }
+    if (state.dirtyTabs && state.dirtyTabs[tabName] && typeof renderTabByName === 'function') {
+      renderTabByName(tabName);
     }
     if (!options.fromBack && !options.silent && !_histRestoringCheckpoint && prevTab !== tabName) {
       notifyHistBackStatePush('hist_tab');
@@ -56,6 +59,18 @@
       headers = ['FECHA', 'TIPO', 'ESTADO', 'FOLIO', 'SUCURSAL', 'ASESOR', 'CLIENTE', 'ACCION', 'DETALLE'];
       rows = getFilteredSeguimiento().map(e => [
         e.fecha, e.kind, e.status, e.folio, e.sucursal, e.asesor, e.cliente, e.accion, e.detalle
+      ]);
+    } else if (state.activeTab === 'cuestionario') {
+      filename = 'CREATA_Cuestionario_Inicial.csv';
+      headers = ['FECHA', 'ID', 'OPCION_CLAVE', 'COMO_SE_ENTERO', 'TIENDA', 'ASESOR', 'CORREO', 'PUESTO', 'DISPOSITIVO'];
+      rows = getFilteredCuestionario().map(q => [
+        q.fecha, q.id, q.opcionClave, q.comoSeEntero, q.tienda, q.asesor, q.correoAsesor, q.puesto, q.dispositivo
+      ]);
+    } else if (state.activeTab === 'catalogs') {
+      filename = 'CREATA_Historial_Catalogos.csv';
+      headers = ['FECHA', 'ID', 'TIPO', 'NOMBRE', 'CLIENTE', 'ASESOR', 'SUCURSAL', 'PRODUCTOS', 'ESTATUS', 'FECHA_RESPUESTA', 'RESPUESTA'];
+      rows = getFilteredCatalogs().map(c => [
+        c.fecha, c.id, c.tipo, c.nombre, c.cliente, c.asesor, c.sucursal || '', String(c.productos || 0), c.estatus, c.fechaRespuesta || '', c.respuesta || ''
       ]);
     } else if (state.activeTab === 'stocksug') {
       filename = 'CREATA_SinStock_y_Sugerencias.csv';
@@ -96,9 +111,9 @@
       ]);
     } else {
       filename = 'CREATA_Bitacora.csv';
-      headers = ['FECHA', 'CLASIFICACION', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE'];
+      headers = ['FECHA', 'CLASIFICACION', 'CATEGORIA', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE'];
       rows = getFilteredHistorial().map(r => [
-        r.fecha, r.clasificacion, r.modulo, r.evento, r.estado, r.usuario, r.sucursal, r.referencia, r.detalle
+        r.fecha, r.clasificacion, r.category || 'SISTEMA', r.modulo, r.evento, r.estado, r.usuario, r.sucursal, r.referencia, r.detalle
       ]);
     }
 
@@ -148,11 +163,15 @@
         activeTab: state.activeTab,
         searchQuery: state.searchQuery,
         historialClassFilter: state.historialClassFilter,
+        historialCategoryFilter: state.historialCategoryFilter,
         historialBranchFilter: state.historialBranchFilter,
         quotesStoreFilter: state.quotesStoreFilter,
         quotesStatusFilter: state.quotesStatusFilter,
         segKindFilter: state.segKindFilter,
         segStatusFilter: state.segStatusFilter,
+        catalogTypeFilter: state.catalogTypeFilter,
+        cuestionarioStoreFilter: state.cuestionarioStoreFilter,
+        cuestionarioOptionFilter: state.cuestionarioOptionFilter,
         presenceFilter: state.presenceFilter,
         scrollY: Math.round(global.scrollY || 0),
         containerScrollTop: rootEl ? Math.round(rootEl.scrollTop || 0) : 0,
@@ -216,11 +235,38 @@
           state.segStatusFilter = cp.segStatusFilter;
         }
       }
+      if (cp.catalogTypeFilter && ['ALL', 'PDF', 'URL', 'REPLIED'].includes(cp.catalogTypeFilter)) {
+        state.catalogTypeFilter = cp.catalogTypeFilter;
+        rootEl?.querySelectorAll('[data-hist-catalog-type]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-catalog-type') === state.catalogTypeFilter);
+        });
+      }
+      if (cp.cuestionarioStoreFilter) {
+        const el = $('hist_cuestionarioStoreSelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.cuestionarioStoreFilter)) {
+          el.value = cp.cuestionarioStoreFilter;
+          state.cuestionarioStoreFilter = cp.cuestionarioStoreFilter;
+        }
+      }
+      if (cp.cuestionarioOptionFilter) {
+        const el = $('hist_cuestionarioOptionSelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.cuestionarioOptionFilter)) {
+          el.value = cp.cuestionarioOptionFilter;
+          state.cuestionarioOptionFilter = cp.cuestionarioOptionFilter;
+        }
+      }
       if (cp.historialClassFilter) {
         state.historialClassFilter = cp.historialClassFilter;
         rootEl?.querySelectorAll('[data-hist-class]').forEach(b => {
           b.classList.toggle('is-active', b.getAttribute('data-hist-class') === state.historialClassFilter);
         });
+      }
+      if (cp.historialCategoryFilter) {
+        const el = $('hist_historialCategorySelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.historialCategoryFilter)) {
+          el.value = cp.historialCategoryFilter;
+          state.historialCategoryFilter = cp.historialCategoryFilter;
+        }
       }
       if (cp.historialBranchFilter) {
         const el = $('hist_historialBranchSelect');
@@ -336,6 +382,28 @@
         return;
       }
 
+      const catTypeBtn = target.closest ? target.closest('[data-hist-catalog-type]') : null;
+      if (catTypeBtn) {
+        const nextType = catTypeBtn.getAttribute('data-hist-catalog-type') || 'ALL';
+        state.catalogTypeFilter = ['ALL', 'PDF', 'URL', 'REPLIED'].includes(nextType) ? nextType : 'ALL';
+        state.selectedCatalogGroupKey = '';
+        if (state.catalogTypeFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCatalogsTab();
+        saveHistCheckpointNow();
+        return;
+      }
+
+      const loadMoreBtn = target.closest ? target.closest('[data-hist-load-more]') : null;
+      if (loadMoreBtn) {
+        const tabKey = loadMoreBtn.getAttribute('data-hist-load-more');
+        if (tabKey && state.renderLimits) {
+          const step = tabKey === 'photos' ? HIST_PAGE_SIZE_PHOTOS : HIST_PAGE_SIZE_DEFAULT;
+          state.renderLimits[tabKey] = (Number(state.renderLimits[tabKey]) || step) + step;
+          if (typeof renderTabByName === 'function') renderTabByName(tabKey);
+        }
+        return;
+      }
+
       const quoteTrigger = target.closest ? target.closest('[data-hist-open-quote]') : null;
       if (quoteTrigger) {
         const idx = parseInt(quoteTrigger.getAttribute('data-hist-open-quote'), 10);
@@ -362,6 +430,7 @@
         else if (typeof global.goHomeFromLogo === 'function') global.goHomeFromLogo();
         else global.location.href = './inventario.html';
       } else if (action === 'refresh') {
+        state.fastSnapRev = '';
         syncAllProjectHistory(false);
         if (state.activeTab === 'catalogs') loadCatalogsFromServer(true);
       } else if (action === 'catalog-open-group') {
@@ -370,6 +439,19 @@
       } else if (action === 'catalog-back-groups') {
         state.selectedCatalogGroupKey = '';
         renderCatalogsTab();
+      } else if (action === 'catalog-view-pdf' || action === 'catalog-download-pdf') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it) openCatalogPdfFromHistory(it, action === 'catalog-download-pdf' ? 'download' : 'view');
+      } else if (action === 'catalog-pdf-open-tab') {
+        if (activeCatalogPdfState && activeCatalogPdfState.blobUrl && typeof global.open === 'function') {
+          const w = global.open(activeCatalogPdfState.blobUrl, '_blank');
+          if (w) { try { w.opener = null; } catch (eOp) {} }
+        }
+      } else if (action === 'catalog-pdf-download-modal') {
+        if (activeCatalogPdfState && activeCatalogPdfState.entry) {
+          openCatalogPdfFromHistory(activeCatalogPdfState.entry, 'download');
+        }
       } else if (action === 'catalog-copy') {
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
@@ -432,6 +514,8 @@
         state.searchQuery = '';
         _histPrevSearchNonEmpty = false;
         $('hist_btnClearSearch')?.classList.add('cm-hidden');
+        resetRenderLimits();
+        markAllTabsDirty();
         renderAll();
         saveHistCheckpointNow();
       } else if (action === 'close-modal') {
@@ -499,21 +583,43 @@
       const kind = el.getAttribute('data-hist-change');
       if (kind === 'quotes-store') {
         state.quotesStoreFilter = el.value || 'ALL';
+        state.renderLimits.quotes = HIST_PAGE_SIZE_DEFAULT;
         if (state.quotesStoreFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderQuotesTab();
         saveHistCheckpointNow();
       } else if (kind === 'quotes-status') {
         state.quotesStatusFilter = el.value || 'ALL';
+        state.renderLimits.quotes = HIST_PAGE_SIZE_DEFAULT;
         if (state.quotesStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderQuotesTab();
         saveHistCheckpointNow();
       } else if (kind === 'seg-status') {
         state.segStatusFilter = el.value || 'ALL';
+        state.renderLimits.seguimiento = HIST_PAGE_SIZE_DEFAULT;
         if (state.segStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderSeguimientoTab();
         saveHistCheckpointNow();
+      } else if (kind === 'cuestionario-store') {
+        state.cuestionarioStoreFilter = el.value || 'ALL';
+        state.renderLimits.cuestionario = HIST_PAGE_SIZE_DEFAULT;
+        if (state.cuestionarioStoreFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCuestionarioTab();
+        saveHistCheckpointNow();
+      } else if (kind === 'cuestionario-option') {
+        state.cuestionarioOptionFilter = el.value || 'ALL';
+        state.renderLimits.cuestionario = HIST_PAGE_SIZE_DEFAULT;
+        if (state.cuestionarioOptionFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCuestionarioTab();
+        saveHistCheckpointNow();
+      } else if (kind === 'hist-category') {
+        state.historialCategoryFilter = el.value || 'ALL';
+        state.renderLimits.historial = HIST_PAGE_SIZE_DEFAULT;
+        if (state.historialCategoryFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderHistorialTab();
+        saveHistCheckpointNow();
       } else if (kind === 'hist-branch') {
         state.historialBranchFilter = el.value || 'ALL';
+        state.renderLimits.historial = HIST_PAGE_SIZE_DEFAULT;
         if (state.historialBranchFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderHistorialTab();
         saveHistCheckpointNow();
@@ -539,9 +645,11 @@
         if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
         searchDebounceTimer = setTimeout(() => {
           state.searchQuery = val;
+          resetRenderLimits();
+          markAllTabsDirty();
           renderAll();
           saveHistCheckpointNow();
-        }, 120);
+        }, 90);
       }
     };
 
@@ -559,6 +667,20 @@
     const onScroll = () => {
       if (scrollTimer) clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => saveHistCheckpointNow(), 200);
+    };
+
+    let lastIsMobileVp = isHistViewportMobileOnly();
+    const onResize = () => {
+      if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer);
+      resizeDebounceTimer = setTimeout(() => {
+        if (!mounted) return;
+        const nowMob = isHistViewportMobileOnly();
+        if (nowMob !== lastIsMobileVp) {
+          lastIsMobileVp = nowMob;
+          markAllTabsDirty();
+          if (typeof renderTabByName === 'function') renderTabByName(state.activeTab);
+        }
+      }, 140);
     };
 
     const onPageHide = () => saveHistCheckpointNow();
@@ -579,6 +701,7 @@
       if (!$('hist_push247Modal')?.classList.contains('cm-hidden')) closeModal('push247');
       else if (!$('hist_userEditModal')?.classList.contains('cm-hidden')) closeModal('user-edit');
       else if (!$('hist_kevinArchiveModal')?.classList.contains('cm-hidden')) closeModal('kevin-archive');
+      else if (!$('hist_catalogPdfModal')?.classList.contains('cm-hidden')) closeModal('catalog-pdf');
       else if (!$('hist_photoPreviewModal')?.classList.contains('cm-hidden')) closeModal('photo');
       else if (!$('hist_quoteInspectModal')?.classList.contains('cm-hidden')) closeModal('quote');
     };
@@ -589,6 +712,7 @@
     rootEl.addEventListener('keydown', onRootKeyDown);
     rootEl.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('scroll', onScroll, { passive: true });
+    global.addEventListener('resize', onResize, { passive: true });
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('beforeunload', onBeforeUnload);
     global.addEventListener('focus', onWindowFocus);
@@ -596,7 +720,7 @@
     document.addEventListener('keydown', onKeyDown);
 
     boundHandlers = {
-      onClick, onChange, onInput, onRootKeyDown, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
+      onClick, onChange, onInput, onRootKeyDown, onScroll, onResize, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
     };
   }
 
@@ -610,6 +734,7 @@
       rootEl.removeEventListener('scroll', boundHandlers.onScroll);
     }
     global.removeEventListener('scroll', boundHandlers.onScroll);
+    global.removeEventListener('resize', boundHandlers.onResize);
     global.removeEventListener('pagehide', boundHandlers.onPageHide);
     global.removeEventListener('beforeunload', boundHandlers.onBeforeUnload);
     global.removeEventListener('focus', boundHandlers.onWindowFocus);
@@ -622,9 +747,11 @@
     _histSyncSeq++;
     state.syncInFlight = false;
     state.session = null;
+    state.fastSnapRev = '';
     state.quoteRows = [];
     state.seguimientoEntries = [];
     state.historialRows = [];
+    state.initialQuestionRows = [];
     state.demandRows = [];
     state.suggestionRows = [];
     state.adminUsers = [];
@@ -647,8 +774,16 @@
     state.erpLiveCellText = '';
     state.openModal = null;
     state.activeQuoteForModal = null;
+    state.historialCategoryFilter = 'ALL';
+    state.catalogTypeFilter = 'ALL';
+    state.cuestionarioStoreFilter = 'ALL';
+    state.cuestionarioOptionFilter = 'ALL';
+    resetRenderLimits();
+    markAllTabsDirty();
     activeInspectedQuote = null;
     activeInspectedPhoto = null;
+    revokeActiveCatalogPdfBlobUrl();
+    activeCatalogPdfState = null;
     activeKevinAnalysisReport = null;
     kevinArchiveInFlight = false;
     tabHistory = [];
@@ -665,6 +800,7 @@
     return isHistModalVisible('hist_push247Modal') ||
       isHistModalVisible('hist_userEditModal') ||
       isHistModalVisible('hist_kevinArchiveModal') ||
+      isHistModalVisible('hist_catalogPdfModal') ||
       isHistModalVisible('hist_photoPreviewModal') ||
       isHistModalVisible('hist_quoteInspectModal');
   }
@@ -683,9 +819,19 @@
         (state.segStatusFilter && state.segStatusFilter !== 'ALL')
       );
     }
+    if (state.activeTab === 'cuestionario') {
+      return Boolean(
+        (state.cuestionarioStoreFilter && state.cuestionarioStoreFilter !== 'ALL') ||
+        (state.cuestionarioOptionFilter && state.cuestionarioOptionFilter !== 'ALL')
+      );
+    }
+    if (state.activeTab === 'catalogs') {
+      return Boolean((state.catalogTypeFilter && state.catalogTypeFilter !== 'ALL') || state.selectedCatalogGroupKey);
+    }
     if (state.activeTab === 'historial') {
       return Boolean(
         (state.historialClassFilter && state.historialClassFilter !== 'ALL') ||
+        (state.historialCategoryFilter && state.historialCategoryFilter !== 'ALL') ||
         (state.historialBranchFilter && state.historialBranchFilter !== 'ALL')
       );
     }
@@ -727,14 +873,38 @@
       saveHistCheckpointNow();
       return true;
     }
+    if (state.activeTab === 'cuestionario') {
+      state.cuestionarioStoreFilter = 'ALL';
+      state.cuestionarioOptionFilter = 'ALL';
+      const qSt = $('hist_cuestionarioStoreSelect');
+      const qOp = $('hist_cuestionarioOptionSelect');
+      if (qSt) qSt.value = 'ALL';
+      if (qOp) qOp.value = 'ALL';
+      renderCuestionarioTab();
+      saveHistCheckpointNow();
+      return true;
+    }
+    if (state.activeTab === 'catalogs') {
+      if (state.selectedCatalogGroupKey) {
+        state.selectedCatalogGroupKey = '';
+      } else {
+        state.catalogTypeFilter = 'ALL';
+      }
+      renderCatalogsTab();
+      saveHistCheckpointNow();
+      return true;
+    }
     if (state.activeTab === 'historial') {
       state.historialClassFilter = 'ALL';
+      state.historialCategoryFilter = 'ALL';
       state.historialBranchFilter = 'ALL';
       if (rootEl) {
         rootEl.querySelectorAll('[data-hist-class]').forEach(b => {
           b.classList.toggle('is-active', b.getAttribute('data-hist-class') === 'ALL');
         });
       }
+      const catSel = $('hist_historialCategorySelect');
+      if (catSel) catSel.value = 'ALL';
       const brSel = $('hist_historialBranchSelect');
       if (brSel) brSel.value = 'ALL';
       renderHistorialTab();
@@ -794,6 +964,10 @@
         closeModal('kevin-archive');
         return { handled: true, action: 'hist_kevin_archive_modal' };
       }
+      if (isHistModalVisible('hist_catalogPdfModal')) {
+        closeModal('catalog-pdf');
+        return { handled: true, action: 'hist_catalog_pdf_modal' };
+      }
       if (isHistModalVisible('hist_photoPreviewModal')) {
         closeModal('photo');
         return { handled: true, action: 'hist_photo_modal' };
@@ -819,6 +993,8 @@
         state.searchQuery = '';
         _histPrevSearchNonEmpty = false;
         $('hist_btnClearSearch')?.classList.add('cm-hidden');
+        resetRenderLimits();
+        markAllTabsDirty();
         renderAll();
         saveHistCheckpointNow();
         return { handled: true, action: 'hist_search', toast: 'Búsqueda limpiada' };
@@ -902,17 +1078,21 @@
     state.role = adopted.role;
     state.allowedTabs = adopted.isAdmin
       ? (isExclusiveKevinSession()
-        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users']
-        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos'])
-      : ['quotes', 'seguimiento', 'catalogs', 'presence'];
+        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users']
+        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos'])
+      : ['quotes', 'seguimiento', 'catalogs', 'cuestionario', 'presence'];
     state.activeTab = adopted.isAdmin ? 'overview' : 'quotes';
     state.searchQuery = '';
     state.historialClassFilter = 'ALL';
+    state.historialCategoryFilter = 'ALL';
     state.historialBranchFilter = 'ALL';
     state.quotesStoreFilter = 'ALL';
     state.quotesStatusFilter = 'ALL';
     state.segKindFilter = 'ALL';
     state.segStatusFilter = 'ALL';
+    state.catalogTypeFilter = 'ALL';
+    state.cuestionarioStoreFilter = 'ALL';
+    state.cuestionarioOptionFilter = 'ALL';
     state.stockSugFilter = 'ALL';
     state.stockSugStatusFilter = 'ALL';
     state.presenceFilter = 'ALL';
@@ -943,10 +1123,18 @@
       }
     }
     switchHistoryTab(state.activeTab, { silent: true });
-    loadCatalogsFromServer(false);
+
+    // Hidratación SWR instantánea (<30 ms) antes de validar en segundo plano contra el servidor
+    const hydratedFromCache = hydrateHistFastCache();
+    if (hydratedFromCache) {
+      populateDynamicFilterSelects();
+      restoreHistCheckpointOnce();
+    }
+
+    if (!state.catalogsLoaded) loadCatalogsFromServer(false);
 
     sendHistPresenceHeartbeat(true);
-    syncAllProjectHistory(false);
+    syncAllProjectHistory(hydratedFromCache);
 
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
@@ -966,6 +1154,7 @@
     if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
     if (scrollTimer) { clearTimeout(scrollTimer); scrollTimer = null; }
     if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
+    if (resizeDebounceTimer) { clearTimeout(resizeDebounceTimer); resizeDebounceTimer = null; }
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
 
     removeDelegatedListeners();

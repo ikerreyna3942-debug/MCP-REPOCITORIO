@@ -601,14 +601,15 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'list') {
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
-    const maxItems = Math.max(10, Math.min(120, Number(b.limit) || 60));
+    const maxItems = Math.max(10, Math.min(500, Number(b.limit) || 300));
     if (sh && sh.getLastRow() >= 3) {
-      const readCols = Math.min(sh.getLastColumn ? Math.max(14, sh.getLastColumn()) : n, n);
+      const readCols = Math.min(sh.getLastColumn ? Math.max(n, sh.getLastColumn()) : n, n);
       const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
       for (let i = rows.length - 1; i >= 0 && out.length < maxItems; i--) {
         const r = rows[i];
         const rowEmail = String(r[6] || '').trim().toLowerCase();
         if ((!advisor.isAdmin || b.mine === true) && rowEmail !== advisorEmail) continue;
+        const rawPayloadCell = readCols >= 15 ? String(r[14] || '').trim() : '';
         out.push({
           fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
           id: String(r[1] || ''),
@@ -618,12 +619,14 @@ function handleInvCatalogAction_(body, isPublicReply) {
           asesor: String(r[5] || ''),
           correo: rowEmail,
           advisorEmail: rowEmail,
+          correoAsesor: rowEmail,
           sucursal: String(r[7] || ''),
           productos: Number(r[9]) || 0,
           estatus: String(r[10] || ''),
           fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
           respuesta: String(r[12] || ''),
-          url: String(r[13] || '')
+          url: String(r[13] || ''),
+          hasPayload: Boolean(rawPayloadCell && rawPayloadCell.charAt(0) === '{')
         });
       }
     }

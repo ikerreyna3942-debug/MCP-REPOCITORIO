@@ -1676,6 +1676,41 @@ function handleHistAdminUserSave_(body) {
     }
     SpreadsheetApp.flush();
 
+    try {
+      const activePermsList = [];
+      for (let pk = 0; pk < ADMIN_PERM_COLUMNS_.length; pk++) {
+        const pdef = ADMIN_PERM_COLUMNS_[pk];
+        if (Object.prototype.hasOwnProperty.call(permsIn, pdef.key) ? Boolean(permsIn[pdef.key]) : (isNew && (pdef.key === 'cotizador' || /^plataforma/.test(pdef.key)))) {
+          activePermsList.push(pdef.key);
+        }
+      }
+      const activeStoresList = [];
+      for (let sk = 0; sk < UNIFIED_STORE_COLUMNS_.length; sk++) {
+        const sdef = UNIFIED_STORE_COLUMNS_[sk];
+        if (Object.prototype.hasOwnProperty.call(storesIn, sdef.tab) && storesIn[sdef.tab]) {
+          activeStoresList.push(sdef.tab);
+        }
+      }
+      const keyFlags = [];
+      if (claveTempVal !== prevClaveTemp) keyFlags.push('clave temporal actualizada');
+      if (claveDefVal !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Cuentas Administrativas',
+        evento: isNew ? 'ALTA DE USUARIO ADMINISTRATIVO' : 'EDICIÓN DE USUARIO ADMINISTRATIVO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: areaVal || 'ADMINISTRADOR',
+        referencia: correo,
+        detalle: nombreVal + ' · Puesto: ' + puestoVal + ' · Desc: ' + descVal +
+          ' · Tiendas SI: ' + (activeStoresList.length ? activeStoresList.join(', ') : 'ninguna') +
+          ' · Permisos SI (' + activePermsList.length + ')' +
+          (keyFlags.length ? (' · Seguridad: ' + keyFlags.join(' y ')) : ''),
+        analisis: 'Guardado en ' + TAB_CUENTAS_ADMIN_ + ' fila ' + targetRow + ' (sin exponer contraseñas).'
+      });
+    } catch (eHistUsr) {}
+
     return {
       ok: true,
       created: isNew,
@@ -1722,6 +1757,20 @@ function handleHistAdminUserDelete_(body) {
     sh.deleteRow(targetRow);
     bumpKeyEpochForEmail_(correo);
     SpreadsheetApp.flush();
+    try {
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Cuentas Administrativas',
+        evento: 'ELIMINACIÓN DE USUARIO ADMINISTRATIVO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: 'ADMINISTRADOR',
+        referencia: correo,
+        detalle: 'Cuenta eliminada de ' + TAB_CUENTAS_ADMIN_ + ' (fila ' + targetRow + ') y sesión revocada.',
+        analisis: 'Epoch de clave incrementado para cerrar sesiones activas.'
+      });
+    } catch (eHistDel) {}
     return { ok: true, deletedCorreo: correo };
   } finally {
     try { lock.releaseLock(); } catch (eRel) {}
@@ -1746,9 +1795,24 @@ function handleHistUpdateStockSugStatus_(body) {
   const idVals = sh.getRange(3, 2, sh.getLastRow() - 2, 1).getDisplayValues();
   for (let i = 0; i < idVals.length; i++) {
     if (String(idVals[i][0] || '').trim() === recordId) {
+      const prevStatus = String(sh.getRange(3 + i, statusCol).getDisplayValue() || 'PENDIENTE').trim().toUpperCase();
       sh.getRange(3 + i, statusCol).setValue(newStatus);
       SpreadsheetApp.flush();
-      return { ok: true, tabName: tabName, recordId: recordId, status: newStatus };
+      try {
+        const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+        registrarEventoHistorial_(check.ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: (kind === 'SUGERENCIA') ? 'Sugerencias de compra' : 'Demanda sin stock',
+          evento: 'ESTATUS ACTUALIZADO (' + prevStatus + ' → ' + newStatus + ')',
+          estado: '✅ OK',
+          usuario: actorMail,
+          sucursal: 'ADMINISTRADOR',
+          referencia: recordId,
+          detalle: tabName + ': ' + prevStatus + ' → ' + newStatus,
+          analisis: 'Actualizado desde Historial (Sin Stock / Sugerencias).'
+        });
+      } catch (eHistSt) {}
+      return { ok: true, tabName: tabName, recordId: recordId, prevStatus: prevStatus, status: newStatus };
     }
   }
   return { ok: false, error: 'No se encontró el registro ' + recordId + ' en ' + tabName + '.' };
@@ -1859,9 +1923,24 @@ function handleHistAdminPushConfig_(body) {
       props.setProperty(KEVIN_PUSH_TOPIC_PROP_, rawTopic);
     }
     props.setProperty(KEVIN_PUSH_ENABLED_PROP_, enabled ? 'SI' : 'NO');
+    const savedTopic = String(props.getProperty(KEVIN_PUSH_TOPIC_PROP_) || '');
+    try {
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Push 24/7',
+        evento: enabled ? 'PUSH 24/7 ACTIVADO / ACTUALIZADO' : 'PUSH 24/7 DESACTIVADO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: 'ADMINISTRADOR',
+        referencia: 'PUSH_247',
+        detalle: 'Estado: ' + (enabled ? 'ACTIVO' : 'INACTIVO') + (rawTopic ? ' · Canal actualizado' : ''),
+        analisis: 'Guardado en ScriptProperties.'
+      });
+    } catch (eHistPush) {}
     return {
       ok: true,
-      topic: String(props.getProperty(KEVIN_PUSH_TOPIC_PROP_) || ''),
+      topic: savedTopic,
       enabled: enabled
     };
   }

@@ -894,3 +894,219 @@
       }
     } catch (e) {}
   }
+
+  // ---- Reconstrucción y visualización/descarga de PDFs guardados (usado desde Historial sin alterar borradores) ----
+  function reconstructItemsFromSavedCatalogPayload(payloadObj) {
+    const p = (payloadObj && typeof payloadObj === 'object') ? payloadObj : {};
+    const out = [];
+    const metaById = {};
+    const rows = Array.isArray(p.d) ? p.d : [];
+    const fallbackLiveItems = (typeof window !== 'undefined' && typeof window.getCatalogBuilderItems === 'function')
+      ? normalizeBuilderItems(window.getCatalogBuilderItems())
+      : (Array.isArray(state.allItems) && state.allItems.length ? state.allItems : []);
+    const liveBySku = new Map();
+    for (let i = 0; i < fallbackLiveItems.length; i++) {
+      const it = fallbackLiveItems[i];
+      if (!it || !it.sku) continue;
+      const sk = String(it.sku).trim().toUpperCase();
+      if (sk && !liveBySku.has(sk)) liveBySku.set(sk, it);
+    }
+
+    if (rows.length) {
+      rows.forEach(function (r, idx) {
+        if (!Array.isArray(r)) return;
+        const sku = String(r[0] || '').trim().toUpperCase();
+        const liveMatch = sku ? liveBySku.get(sku) : null;
+        const id = (liveMatch && liveMatch.id) || ('SAVED_' + (sku || idx) + '_' + idx);
+        const item = {
+          id: id,
+          sku: sku || String(idx + 1),
+          name: String(r[1] || (liveMatch && liveMatch.name) || sku || 'Producto'),
+          mainCategory: String(r[2] || (liveMatch && liveMatch.mainCategory) || ''),
+          subCategory: String(r[3] || (liveMatch && liveMatch.subCategory) || ''),
+          model: String(r[4] || (liveMatch && liveMatch.model) || ''),
+          measures: String(r[5] || (liveMatch && liveMatch.measures) || ''),
+          fabric: String(r[6] || (liveMatch && liveMatch.fabric) || ''),
+          fabricColor: String(r[7] || (liveMatch && liveMatch.fabricColor) || ''),
+          wood: String(r[8] || (liveMatch && liveMatch.wood) || ''),
+          woodColor: String(r[9] || (liveMatch && liveMatch.woodColor) || ''),
+          priceNum: Number(r[10]) || (liveMatch ? Number(liveMatch.priceNum) || 0 : 0),
+          qty: Number(r[11]) || (liveMatch ? Number(liveMatch.qty) || 0 : 0),
+          bodegaQty: Number(r[12]) || (liveMatch ? Number(liveMatch.bodegaQty) || 0 : 0),
+          pisoQty: Number(r[13]) || (liveMatch ? Number(liveMatch.pisoQty) || 0 : 0),
+          lpptQty: Number(r[14]) || (liveMatch ? Number(liveMatch.lpptQty) || 0 : 0),
+          image: String(r[15] || (liveMatch && liveMatch.image) || PLACEHOLDER_SVG),
+          swatchImage: String(r[16] || (liveMatch && liveMatch.swatchImage) || ''),
+          rawType: String(r[19] || (liveMatch && liveMatch.rawType) || ''),
+          variantLabel: String(r[20] || (liveMatch && liveMatch.variantLabel) || ''),
+          branchStockText: String(r[22] || (liveMatch && liveMatch.branchStockText) || '')
+        };
+        out.push(item);
+        metaById[id] = {
+          qty: Math.max(1, Number(r[17]) || 1),
+          note: String(r[18] || '')
+        };
+      });
+    } else if (Array.isArray(p.s) && p.s.length) {
+      p.s.forEach(function (skuRaw, idx) {
+        const sku = String(skuRaw || '').trim().toUpperCase();
+        if (!sku) return;
+        const liveMatch = liveBySku.get(sku);
+        if (liveMatch) {
+          out.push(liveMatch);
+          metaById[liveMatch.id] = { qty: 1, note: '' };
+        } else {
+          const id = 'SAVED_SKU_' + sku + '_' + idx;
+          out.push({
+            id: id,
+            sku: sku,
+            name: sku,
+            mainCategory: '',
+            subCategory: '',
+            model: '',
+            measures: '',
+            fabric: '',
+            fabricColor: '',
+            wood: '',
+            woodColor: '',
+            priceNum: 0,
+            qty: 0,
+            bodegaQty: 0,
+            pisoQty: 0,
+            lpptQty: 0,
+            image: PLACEHOLDER_SVG,
+            swatchImage: '',
+            rawType: '',
+            variantLabel: '',
+            branchStockText: ''
+          });
+          metaById[id] = { qty: 1, note: '' };
+        }
+      });
+    }
+
+    return { items: out, partidasMeta: metaById };
+  }
+
+  async function generateSavedCatalogPdf(payloadObj, metaEntry, opts) {
+    const o = (opts && typeof opts === 'object') ? opts : {};
+    const mode = o.mode === 'download' ? 'download' : 'view';
+    const meta = (metaEntry && typeof metaEntry === 'object') ? metaEntry : {};
+    let parsedPayload = payloadObj;
+    if (typeof parsedPayload === 'string' && parsedPayload.trim()) {
+      try { parsedPayload = JSON.parse(parsedPayload); } catch (eP) { parsedPayload = null; }
+    }
+    if (!parsedPayload || typeof parsedPayload !== 'object') {
+      return { ok: false, error: 'Este catálogo no tiene detalle guardado para generar PDF.' };
+    }
+
+    const reconstructed = reconstructItemsFromSavedCatalogPayload(parsedPayload);
+    if (!reconstructed.items.length) {
+      return { ok: false, error: 'No se encontraron productos en este catálogo.' };
+    }
+
+    // Snapshot & restore builder state strictly inside try/finally so active drafts are never touched
+    const prevSnapshot = {
+      templateId: state.templateId,
+      clientTitle: state.clientTitle,
+      clientNote: state.clientNote,
+      deliveryMode: state.deliveryMode,
+      priceFormat: state.priceFormat,
+      discountPct: state.discountPct,
+      qtyMode: state.qtyMode,
+      fields: Object.assign({}, state.fields),
+      partidasMeta: state.partidasMeta
+    };
+
+    try {
+      state.deliveryMode = 'pdf';
+      if (parsedPayload.tp) state.templateId = normalizeTemplateId(parsedPayload.tp);
+      state.clientTitle = String(parsedPayload.ct || meta.cliente || '').trim();
+      state.clientNote = String(parsedPayload.cn || '').trim();
+      state.priceFormat = String(parsedPayload.pf || 'normal');
+      state.discountPct = Math.max(0, Math.min(100, Number(parsedPayload.dp) || 0));
+      state.qtyMode = String(parsedPayload.qm || 'all_qty');
+      if (Array.isArray(parsedPayload.f) && parsedPayload.f.length) {
+        const onSet = {};
+        parsedPayload.f.forEach(function (k) { onSet[k] = true; });
+        const nextFields = {};
+        FIELD_OPTIONS.forEach(function (fo) { nextFields[fo.key] = Boolean(onSet[fo.key]); });
+        state.fields = nextFields;
+      }
+      state.partidasMeta = reconstructed.partidasMeta;
+
+      const safeBase = String(parsedPayload.dn || meta.nombre || meta.id || buildCatalogPdfFileBase() || 'Catalogo_CREATA')
+        .replace(/[\\/:*?"<>|\r\n\t]+/g, ' ')
+        .replace(/\s+/g, '-')
+        .replace(/\.pdf$/i, '')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 70) || 'Catalogo_CREATA';
+      const targetFileName = safeBase + '.pdf';
+
+      const built = await buildRealCatalogPdfBlob(reconstructed.items);
+      if (built && built.blob) {
+        const finalFileName = targetFileName || built.fileName || 'Catalogo_CREATA.pdf';
+        if (mode === 'download') {
+          triggerBlobPdfDownload(built.blob, finalFileName);
+          return {
+            ok: true,
+            method: 'download',
+            fileName: finalFileName,
+            pageCount: built.pageCount || 0,
+            sizeKb: built.sizeKb || 0
+          };
+        }
+        const androidBridge = getCatalogAndroidPdfBridge();
+        if (androidBridge && typeof androidBridge.viewPdf === 'function') {
+          const b64 = await blobToBase64(built.blob);
+          if (b64) {
+            androidBridge.viewPdf(b64, finalFileName);
+            return {
+              ok: true,
+              method: 'android_view',
+              fileName: finalFileName,
+              pageCount: built.pageCount || 0,
+              sizeKb: built.sizeKb || 0
+            };
+          }
+        }
+        const blobUrl = (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function')
+          ? URL.createObjectURL(built.blob)
+          : '';
+        return {
+          ok: true,
+          method: 'blob',
+          blob: built.blob,
+          blobUrl: blobUrl,
+          fileName: finalFileName,
+          pageCount: built.pageCount || 0,
+          sizeKb: built.sizeKb || 0
+        };
+      }
+
+      // Fallback imprimible HTML si jsPDF no pudo cargar
+      const htmlDoc = buildPrintablePdfHtmlDocument();
+      return {
+        ok: true,
+        method: 'html_fallback',
+        html: htmlDoc,
+        fileName: targetFileName
+      };
+    } catch (errGen) {
+      return {
+        ok: false,
+        error: (errGen && errGen.message) ? errGen.message : 'No se pudo generar el PDF del catálogo.'
+      };
+    } finally {
+      state.templateId = prevSnapshot.templateId;
+      state.clientTitle = prevSnapshot.clientTitle;
+      state.clientNote = prevSnapshot.clientNote;
+      state.deliveryMode = prevSnapshot.deliveryMode;
+      state.priceFormat = prevSnapshot.priceFormat;
+      state.discountPct = prevSnapshot.discountPct;
+      state.qtyMode = prevSnapshot.qtyMode;
+      state.fields = prevSnapshot.fields;
+      state.partidasMeta = prevSnapshot.partidasMeta;
+    }
+  }
+

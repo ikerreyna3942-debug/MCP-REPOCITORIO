@@ -40,6 +40,7 @@
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
@@ -49,6 +50,7 @@
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_presence" class="cm-hist-tab" data-hist-tab="presence">Conectados <span id="hist_tabCountPresence" class="cm-hist-tab-count">0</span></button>
       `;
 
@@ -174,6 +176,7 @@
             </table>
           </div>
           <div id="hist_quotesMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_quotesLoadMore"></div>
         </section>
 
         <!-- TAB: SEGUIMIENTO -->
@@ -211,6 +214,39 @@
             </table>
           </div>
           <div id="hist_segMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_segLoadMore"></div>
+        </section>
+
+        <!-- TAB: CUESTIONARIO INICIAL (PREGUNTA_INICIAL) -->
+        <section id="hist_tabPanel_cuestionario" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <select id="hist_cuestionarioStoreSelect" class="cm-select" data-hist-change="cuestionario-store">
+                <option value="ALL">Todas las tiendas</option>
+              </select>
+              <select id="hist_cuestionarioOptionSelect" class="cm-select" data-hist-change="cuestionario-option">
+                <option value="ALL">Todas las opciones</option>
+              </select>
+            </div>
+            <span id="hist_cuestionarioSummary" class="cm-tabular" style="font-size:var(--cm-ui-font);font-weight:700;color:var(--cm-muted);"></span>
+          </div>
+          <div id="hist_cuestionarioBreakdown" class="cm-hist-q-breakdown"></div>
+          <div class="cm-hist-table-wrap">
+            <table class="cm-hist-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>¿Cómo se enteró?</th>
+                  <th>Tienda</th>
+                  <th>Asesor</th>
+                  <th>Dispositivo</th>
+                </tr>
+              </thead>
+              <tbody id="hist_cuestionarioTableBody"></tbody>
+            </table>
+          </div>
+          <div id="hist_cuestionarioMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_cuestionarioLoadMore"></div>
         </section>
 
         <!-- TAB: BITÁCORA (ADMIN) -->
@@ -223,11 +259,28 @@
               <button type="button" class="cm-hist-filter-pill" data-hist-class="FALLO">Fallos</button>
               <button type="button" class="cm-hist-filter-pill" data-hist-class="ALERTA">Alertas</button>
             </div>
-            <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
-              <option value="ALL">Todas las áreas</option>
-            </select>
+            <div class="cm-hist-subbar-group">
+              <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
+                <option value="ALL">Todos los módulos</option>
+                <option value="COMERCIAL">Solo Comercial</option>
+                <option value="COTIZACION">Cotización</option>
+                <option value="SEGUIMIENTO">Seguimiento</option>
+                <option value="CATALOGO">Catálogos</option>
+                <option value="CUESTIONARIO">Cuestionario</option>
+                <option value="FOTOS">Fotos / Videos</option>
+                <option value="PRODUCTOS">Productos</option>
+                <option value="USUARIOS">Usuarios</option>
+                <option value="STOCKSUG">Sin Stock / Sug.</option>
+                <option value="SESIONES">Sesiones</option>
+                <option value="SISTEMA">Sistema</option>
+              </select>
+              <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
+                <option value="ALL">Todas las áreas</option>
+              </select>
+            </div>
           </div>
           <div id="hist_historialEntriesContainer" class="cm-hist-audit-list"></div>
+          <div id="hist_historialLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: SIN STOCK Y SUGERENCIAS DE PRODUCTOS (ADMIN) -->
@@ -249,8 +302,16 @@
           <div id="hist_stockSugContainer" class="cm-hist-audit-list"></div>
         </section>` : ''}
 
-        <!-- TAB: CATÁLOGOS CREADOS (creación + respuestas del cliente) -->
-        <section id="hist_tabPanel_catalogs" class="cm-hidden">
+        <!-- TAB: CATÁLOGOS CREADOS (creación + respuestas del cliente + visor PDF) -->
+        <section id="hist_tabPanel_catalogs" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <button type="button" class="cm-hist-filter-pill is-active" data-hist-catalog-type="ALL">Todos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="PDF">📄 PDF</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="URL">🔗 Links</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="REPLIED">💬 Respondidos</button>
+            </div>
+          </div>
           <div id="hist_catalogsContainer" class="cm-hist-audit-list"></div>
         </section>
 
@@ -258,6 +319,7 @@
         ${isAdmin ? `
         <section id="hist_tabPanel_photos" class="cm-hidden">
           <div id="hist_photosGalleryContainer" class="cm-hist-photos-grid"></div>
+          <div id="hist_photosLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: USUARIOS Y PERMISOS — CUENTAS ADMINISTRATIVAS (EXCLUSIVO KEVIN) -->
@@ -284,6 +346,21 @@
             <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="quote" aria-label="Cerrar">&times;</button>
           </div>
           <div id="hist_quoteInspectBody"></div>
+        </div>
+      </div>
+
+      <!-- MODAL VISOR PDF DE CATÁLOGO GUARDADO -->
+      <div id="hist_catalogPdfModal" class="cm-modal-backdrop cm-hidden" data-hist-backdrop="catalog-pdf">
+        <div class="cm-modal-card cm-modal-lg" role="dialog" aria-modal="true" aria-labelledby="hist_catalogPdfTitle">
+          <div class="cm-modal-head">
+            <h2 id="hist_catalogPdfTitle" class="cm-modal-title">📄 Catálogo PDF</h2>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" id="hist_btnCatalogPdfOpenTab" class="cm-btn cm-hidden" data-hist-action="catalog-pdf-open-tab">↗ Abrir</button>
+              <button type="button" id="hist_btnCatalogPdfDownloadModal" class="cm-btn cm-btn-primary" data-hist-action="catalog-pdf-download-modal">⬇ Descargar PDF</button>
+              <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="catalog-pdf" aria-label="Cerrar">&times;</button>
+            </div>
+          </div>
+          <div id="hist_catalogPdfBody"></div>
         </div>
       </div>
 
@@ -361,12 +438,38 @@
       storeSel.value = stores.includes(prevStore) ? prevStore : 'ALL';
       state.quotesStoreFilter = storeSel.value;
     }
+
+    const qStoreSel = $('hist_cuestionarioStoreSelect');
+    if (qStoreSel) {
+      const prevQStore = state.cuestionarioStoreFilter || 'ALL';
+      const qStores = Array.from(new Set((state.initialQuestionRows || []).map(r => r.tienda).filter(Boolean))).sort();
+      qStoreSel.innerHTML = '<option value="ALL">Todas las tiendas</option>' +
+        qStores.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      qStoreSel.value = qStores.includes(prevQStore) ? prevQStore : 'ALL';
+      state.cuestionarioStoreFilter = qStoreSel.value;
+    }
+
+    const qOptSel = $('hist_cuestionarioOptionSelect');
+    if (qOptSel) {
+      const prevQOpt = state.cuestionarioOptionFilter || 'ALL';
+      const qOpts = Array.from(new Set((state.initialQuestionRows || []).map(r => r.comoSeEntero).filter(Boolean))).sort();
+      qOptSel.innerHTML = '<option value="ALL">Todas las opciones</option>' +
+        qOpts.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
+      qOptSel.value = qOpts.includes(prevQOpt) ? prevQOpt : 'ALL';
+      state.cuestionarioOptionFilter = qOptSel.value;
+    }
   }
 
   function getFilteredHistorial() {
     const q = normalizeSearchText(state.searchQuery);
+    const catF = state.historialCategoryFilter || 'ALL';
     return state.historialRows.filter(r => {
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
+      if (catF === 'COMERCIAL') {
+        if (!isCommercialHistorialEntry(r)) return false;
+      } else if (catF !== 'ALL') {
+        if ((r.category || classifyHistorialCategory(r)) !== catF) return false;
+      }
       if (state.historialBranchFilter !== 'ALL' && r.sucursal !== state.historialBranchFilter) return false;
       if (q && !r._search.includes(q)) return false;
       return true;
@@ -393,7 +496,29 @@
     });
   }
 
-  // ---- Catálogos creados: creación + respuesta del cliente (admin ve todos, asesor solo los suyos) ----
+  function getFilteredCuestionario() {
+    const q = normalizeSearchText(state.searchQuery);
+    return (state.initialQuestionRows || []).filter(item => {
+      if (state.cuestionarioStoreFilter !== 'ALL' && item.tienda !== state.cuestionarioStoreFilter) return false;
+      if (state.cuestionarioOptionFilter !== 'ALL' && item.comoSeEntero !== state.cuestionarioOptionFilter) return false;
+      if (q && !item._search.includes(q)) return false;
+      return true;
+    });
+  }
+
+  function getFilteredCatalogs() {
+    const q = normalizeSearchText(state.searchQuery);
+    const typeF = state.catalogTypeFilter || 'ALL';
+    return (state.catalogRows || []).filter(function (c) {
+      const tUpper = String(c.tipo || '').trim().toUpperCase();
+      if (typeF === 'PDF' && tUpper !== 'PDF') return false;
+      if (typeF === 'URL' && tUpper === 'PDF') return false;
+      if (typeF === 'REPLIED' && !/RESPOND/i.test(c.estatus || '')) return false;
+      return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.sucursal, c.respuesta, c.tipo].join(' ')).includes(q);
+    });
+  }
+
+  // ---- Catálogos creados: creación + respuesta del cliente + visor PDF (admin ve todos, asesor solo los suyos) ----
   function loadCatalogsFromServer(force) {
     if (state.catalogsLoading) return;
     if (state.catalogsLoaded && !force) { renderCatalogsTab(); return; }
@@ -406,7 +531,7 @@
     state.catalogsError = '';
     renderCatalogsTab();
     const viaSheet = async function () {
-      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:N', SHEET_ID).catch(function () { return null; });
+      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:O', SHEET_ID).catch(function () { return null; });
       if (!Array.isArray(rows)) return false;
       const me = normalizeEmail(state.session && state.session.correo);
       const isAdm = Boolean(state.session && state.session.isAdmin);
@@ -415,18 +540,20 @@
         const r = rows[i] || [];
         if (!cleanStr(r[1])) continue;
         if (!isAdm && normalizeEmail(r[6]) !== me) continue;
+        const rawP = cleanStr(r[14]);
         out.push({
           fecha: cleanStr(r[0]), id: cleanStr(r[1]), tipo: cleanStr(r[2]), nombre: cleanStr(r[3]), cliente: cleanStr(r[4]),
-          asesor: cleanStr(r[5]), productos: Number(r[9]) || 0, estatus: cleanStr(r[10]), fechaRespuesta: cleanStr(r[11]),
-          respuesta: cleanStr(r[12]), url: cleanStr(r[13])
+          asesor: cleanStr(r[5]), correoAsesor: normalizeEmail(r[6]), sucursal: cleanStr(r[7]),
+          productos: Number(r[9]) || 0, estatus: cleanStr(r[10]), fechaRespuesta: cleanStr(r[11]),
+          respuesta: cleanStr(r[12]), url: cleanStr(r[13]), hasPayload: Boolean(rawP && rawP.charAt(0) === '{')
         });
-        if (out.length >= 60) break;
+        if (out.length >= 300) break;
       }
       state.catalogRows = out;
       state.catalogsLoaded = true;
       return true;
     };
-    mountOpts.catalogApi('list', {}).then(async function (res) {
+    mountOpts.catalogApi('list', { limit: 300 }).then(async function (res) {
       if (res && res.ok && Array.isArray(res.items)) {
         state.catalogRows = res.items;
         state.catalogsLoaded = true;
@@ -508,9 +635,52 @@
       + '</div>';
   }
 
+  function renderSingleCatalogCardHtml(c, i, replied, parsed, isAdm, maxDisc) {
+    const isPdf = String(c.tipo || '').trim().toUpperCase() === 'PDF';
+    const typeBadge = isPdf
+      ? '<span class="cm-pill cm-pill-bronze">📄 PDF</span>'
+      : '<span class="cm-pill cm-pill-slate">🔗 URL</span>';
+    const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Enviado</span>';
+    const meta = [fmtCatalogDate(c.fechaRespuesta || c.fecha), c.cliente ? ('Cliente: ' + c.cliente) : '', c.productos ? (c.productos + ' prod.') : '', isAdm ? c.asesor : '', c.sucursal || ''].filter(Boolean).join(' · ');
+    const hasLiked = Boolean(parsed && parsed.liked && parsed.liked.length);
+    const canPdfActions = isPdf || Boolean(c.hasPayload || c.payload);
+
+    return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;margin-bottom:7px;">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+      + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">'
+      + typeBadge
+      + (c.url && !isPdf
+        ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</a>'
+        : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>')
+      + '</div>' + pill + '</div>'
+      + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;margin-top:3px;">' + escapeHtml(meta) + '</div>'
+      + (replied
+        ? renderHistReplyVisualChipsHtml(parsed)
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
+          + (hasLiked ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado máx. ' + maxDisc + '%">Crear cotización</button>' : '')
+          + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">Contestar</button>'
+          + '</div>'
+        : '')
+      + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
+      + (canPdfActions
+        ? '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-view-pdf" data-idx="' + i + '">👁️ Ver PDF</button>'
+          + '<button type="button" class="cm-btn" data-hist-action="catalog-download-pdf" data-idx="' + i + '">⬇️ Descargar PDF</button>'
+        : '')
+      + (c.url && !isPdf
+        ? '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
+        : '')
+      + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar</button>'
+      + '</div>'
+      + '</article>';
+  }
+
   function renderCatalogsTab() {
+    if (state.dirtyTabs) state.dirtyTabs.catalogs = false;
     const box = $('hist_catalogsContainer');
     if (!box) return;
+    rootEl?.querySelectorAll('[data-hist-catalog-type]').forEach(b => {
+      b.classList.toggle('is-active', (b.getAttribute('data-hist-catalog-type') || 'ALL') === (state.catalogTypeFilter || 'ALL'));
+    });
     if (state.catalogsLoading && !state.catalogRows.length) {
       box.innerHTML = '<div class="cm-empty">Cargando…</div>';
       return;
@@ -519,10 +689,7 @@
       box.innerHTML = '<div class="cm-empty">' + escapeHtml(state.catalogsError) + '</div>';
       return;
     }
-    const q = normalizeSearchText(state.searchQuery);
-    const list = state.catalogRows.filter(function (c) {
-      return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.respuesta, c.tipo].join(' ')).includes(q);
-    });
+    const list = getFilteredCatalogs();
     box.__catList = list;
     if (!list.length) {
       box.innerHTML = '<div class="cm-empty">Sin catálogos.</div>';
@@ -530,6 +697,16 @@
     }
     const isAdm = Boolean(state.session && state.session.isAdmin);
     const maxDisc = (typeof mountOpts.getMaxDiscountPct === 'function') ? mountOpts.getMaxDiscountPct() : 24;
+
+    // En filtro PDF mostramos el listado directo para abrir/descargar en 1 toque
+    if (state.catalogTypeFilter === 'PDF') {
+      box.innerHTML = list.map(function (c, i) {
+        const replied = /RESPOND/i.test(c.estatus || '');
+        const parsed = replied ? parseHistCatalogReplyBrief(c.respuesta) : null;
+        return renderSingleCatalogCardHtml(c, i, replied, parsed, isAdm, maxDisc);
+      }).join('');
+      return;
+    }
 
     // Agrupar en 1 solo espacio por cliente para no ensuciar la vista; al seleccionar abre el historial de ese cliente
     const groupsMap = {};
@@ -546,6 +723,7 @@
           label: cliLabel || cleanStr(c.nombre || c.id || 'Catálogo'),
           rows: [],
           repliedCount: 0,
+          pdfCount: 0,
           latest: c,
           latestParsed: null
         };
@@ -553,6 +731,7 @@
         groups.push(grp);
       }
       grp.rows.push({ c: c, idx: idx, replied: replied, parsed: parsed });
+      if (String(c.tipo || '').trim().toUpperCase() === 'PDF') grp.pdfCount++;
       if (replied) {
         grp.repliedCount++;
         if (!grp.latestParsed) grp.latestParsed = parsed;
@@ -565,33 +744,7 @@
 
     if (activeGrp) {
       const threadHtml = activeGrp.rows.map(function (row) {
-        const c = row.c;
-        const i = row.idx;
-        const replied = row.replied;
-        const parsed = row.parsed;
-        const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Enviado</span>';
-        const meta = [fmtCatalogDate(c.fechaRespuesta || c.fecha), c.tipo, c.productos ? (c.productos + ' prod.') : '', isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
-        const hasLiked = Boolean(parsed && parsed.liked && parsed.liked.length);
-        return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;margin-bottom:7px;">'
-          + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-            ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ' + escapeHtml(c.nombre || c.id) + '</a>'
-            : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>') + pill + '</div>'
-          + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
-          + (replied
-            ? renderHistReplyVisualChipsHtml(parsed)
-              + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
-              + (hasLiked ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado máx. ' + maxDisc + '%">Crear cotización</button>' : '')
-              + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">Contestar</button>'
-              + '</div>'
-            : '')
-          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-            ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
-              + '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
-              + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar URL</button>'
-              + '</div>'
-            : '')
-          + '</article>';
+        return renderSingleCatalogCardHtml(row.c, row.idx, row.replied, row.parsed, isAdm, maxDisc);
       }).join('');
 
       box.innerHTML = '<div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">'
@@ -613,6 +766,7 @@
         + '<div style="min-width:0;flex:1;">'
         + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
         + '<strong style="font-size:12px;">' + escapeHtml(grp.label) + '</strong>'
+        + (grp.pdfCount > 0 ? '<span class="cm-pill cm-pill-bronze">📄 ' + grp.pdfCount + ' PDF</span>' : '')
         + (grp.rows.length > 1 ? '<span class="cm-pill cm-pill-slate">' + grp.rows.length + ' envíos</span>' : '')
         + (likedCnt ? '<span class="cm-pill cm-pill-emerald">🛒 ' + likedCnt + '</span>' : '')
         + (simCnt ? '<span class="cm-pill cm-pill-bronze">💬 ' + simCnt + ' similares</span>' : '')
@@ -665,6 +819,7 @@
 
     setT('hist_tabCountQuotes', String(state.quoteRows.length));
     setT('hist_tabCountSeg', String(state.seguimientoEntries.length));
+    setT('hist_tabCountCuestionario', String((state.initialQuestionRows || []).length));
     setT('hist_tabCountHistorial', String(state.historialRows.length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountCatalogs', String(state.catalogRows.length));
@@ -873,7 +1028,22 @@
     }
   }
 
+  function renderLoadMoreBar(containerId, tabKey, shownCount, totalCount) {
+    const bar = $(containerId);
+    if (!bar) return;
+    if (shownCount >= totalCount) {
+      bar.innerHTML = '';
+      return;
+    }
+    const remaining = totalCount - shownCount;
+    bar.innerHTML = `<div class="cm-hist-load-more-bar">
+      <span>Mostrando ${shownCount} de ${totalCount}</span>
+      <button type="button" class="cm-btn" data-hist-load-more="${escapeHtml(tabKey)}">Mostrar más (${remaining} restantes)</button>
+    </div>`;
+  }
+
   function renderQuotesTab() {
+    if (state.dirtyTabs) state.dirtyTabs.quotes = false;
     const tbody = $('hist_quotesTableBody');
     const mob = $('hist_quotesMobileList');
     const summaryEl = $('hist_quotesFilterSummary');
@@ -887,11 +1057,17 @@
     if (!list.length) {
       if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="cm-empty" style="border:none;">Sin cotizaciones.</td></tr>';
       if (mob) mob.innerHTML = '<div class="cm-empty">Sin cotizaciones.</div>';
+      renderLoadMoreBar('hist_quotesLoadMore', 'quotes', 0, 0);
       return;
     }
 
-    if (tbody) {
-      tbody.innerHTML = list.map((q, idx) => `
+    const limit = (state.renderLimits && Number(state.renderLimits.quotes)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map((q, idx) => `
         <tr class="is-clickable" data-hist-open-quote="${idx}">
           <td>
             <div class="cm-mono" style="font-weight:800;">${escapeHtml(q.folioErp)}</div>
@@ -911,8 +1087,8 @@
       `).join('');
     }
 
-    if (mob) {
-      mob.innerHTML = list.map((q, idx) => `
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map((q, idx) => `
         <article class="cm-hist-mcard is-clickable" data-hist-open-quote="${idx}">
           <div class="cm-hist-mcard-row">
             <span class="cm-mono" style="font-weight:800;font-size:var(--cm-ui-font);">${escapeHtml(q.folioErp)}</span>
@@ -931,9 +1107,11 @@
         </article>
       `).join('');
     }
+    renderLoadMoreBar('hist_quotesLoadMore', 'quotes', slice.length, list.length);
   }
 
   function renderSeguimientoTab() {
+    if (state.dirtyTabs) state.dirtyTabs.seguimiento = false;
     const tbody = $('hist_segTableBody');
     const mob = $('hist_segMobileList');
     const list = getFilteredSeguimiento();
@@ -941,11 +1119,17 @@
     if (!list.length) {
       if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="cm-empty" style="border:none;">Sin eventos de seguimiento.</td></tr>';
       if (mob) mob.innerHTML = '<div class="cm-empty">Sin eventos de seguimiento.</div>';
+      renderLoadMoreBar('hist_segLoadMore', 'seguimiento', 0, 0);
       return;
     }
 
-    if (tbody) {
-      tbody.innerHTML = list.map(ev => `
+    const limit = (state.renderLimits && Number(state.renderLimits.seguimiento)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map(ev => `
         <tr>
           <td class="cm-tabular" style="white-space:nowrap;">${escapeHtml(ev.fecha)}</td>
           <td><span class="cm-pill cm-pill-slate">${escapeHtml(ev.kind)}</span></td>
@@ -963,8 +1147,8 @@
       `).join('');
     }
 
-    if (mob) {
-      mob.innerHTML = list.map(ev => `
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map(ev => `
         <article class="cm-hist-mcard">
           <div class="cm-hist-mcard-row">
             <span class="cm-mono" style="font-weight:800;font-size:var(--cm-ui-font);">${escapeHtml(ev.folio || '—')}</span>
@@ -980,27 +1164,117 @@
         </article>
       `).join('');
     }
+    renderLoadMoreBar('hist_segLoadMore', 'seguimiento', slice.length, list.length);
+  }
+
+  function renderCuestionarioTab() {
+    if (state.dirtyTabs) state.dirtyTabs.cuestionario = false;
+    const breakdownEl = $('hist_cuestionarioBreakdown');
+    const summaryEl = $('hist_cuestionarioSummary');
+    const tbody = $('hist_cuestionarioTableBody');
+    const mob = $('hist_cuestionarioMobileList');
+    const list = getFilteredCuestionario();
+
+    if (summaryEl) {
+      summaryEl.textContent = `${list.length} respuesta(s)`;
+    }
+
+    if (breakdownEl) {
+      if (!list.length) {
+        breakdownEl.innerHTML = '';
+      } else {
+        const counts = new Map();
+        list.forEach(item => {
+          const k = item.comoSeEntero || 'Otro';
+          counts.set(k, (counts.get(k) || 0) + 1);
+        });
+        const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+        breakdownEl.innerHTML = sorted.map(([label, cnt]) => {
+          const pct = Math.round((cnt / list.length) * 100);
+          return `<div class="cm-hist-q-chip">
+            <div class="cm-hist-q-chip-row">
+              <span>${escapeHtml(label)}</span>
+              <strong class="cm-tabular">${cnt} (${pct}%)</strong>
+            </div>
+            <div class="cm-hist-share-track"><div class="cm-hist-share-fill" style="width:${pct}%;"></div></div>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    if (!list.length) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="cm-empty" style="border:none;">Sin respuestas del cuestionario inicial.</td></tr>';
+      if (mob) mob.innerHTML = '<div class="cm-empty">Sin respuestas del cuestionario inicial.</div>';
+      renderLoadMoreBar('hist_cuestionarioLoadMore', 'cuestionario', 0, 0);
+      return;
+    }
+
+    const limit = (state.renderLimits && Number(state.renderLimits.cuestionario)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map(q => `
+        <tr>
+          <td class="cm-tabular" style="white-space:nowrap;">${escapeHtml(q.fecha || '—')}</td>
+          <td><span class="cm-pill cm-pill-bronze">${escapeHtml(q.comoSeEntero)}</span></td>
+          <td>${escapeHtml(q.tienda || '—')}</td>
+          <td>
+            <div style="font-weight:700;">${escapeHtml(q.asesor || '—')}</div>
+            ${q.puesto ? `<div style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(q.puesto)}</div>` : ''}
+          </td>
+          <td class="cm-mono">${escapeHtml(q.dispositivo || '—')}</td>
+        </tr>
+      `).join('');
+    }
+
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map(q => `
+        <article class="cm-hist-mcard">
+          <div class="cm-hist-mcard-row">
+            <span class="cm-pill cm-pill-bronze">${escapeHtml(q.comoSeEntero)}</span>
+            <span class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(q.fecha || '—')}</span>
+          </div>
+          <div class="cm-hist-mcard-meta" style="margin-top:4px;">
+            <span>${escapeHtml(q.tienda || '—')}</span>
+            <span>${escapeHtml(q.asesor || '—')}</span>
+            ${q.dispositivo ? `<span class="cm-mono">${escapeHtml(q.dispositivo)}</span>` : ''}
+          </div>
+        </article>
+      `).join('');
+    }
+
+    renderLoadMoreBar('hist_cuestionarioLoadMore', 'cuestionario', slice.length, list.length);
   }
 
   function renderHistorialTab() {
+    if (state.dirtyTabs) state.dirtyTabs.historial = false;
     if (!state.session || !state.session.isAdmin) return;
     const container = $('hist_historialEntriesContainer');
     if (!container) return;
     const rows = getFilteredHistorial();
     if (!rows.length) {
       container.innerHTML = '<div class="cm-empty">Sin registros.</div>';
+      renderLoadMoreBar('hist_historialLoadMore', 'historial', 0, 0);
       return;
     }
 
-    container.innerHTML = rows.map(r => {
+    const limit = (state.renderLimits && Number(state.renderLimits.historial)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = rows.slice(0, limit);
+
+    container.innerHTML = slice.map(r => {
       const pillCls = r.normKind === 'FALLO'
         ? (/CORREGIDO/i.test(r.estado) ? 'cm-pill-emerald' : 'cm-pill-rose')
         : (r.normKind === 'ALERTA' ? 'cm-pill-amber' : 'cm-pill-slate');
+      const catKey = r.category || classifyHistorialCategory(r);
+      const catMeta = (HIST_CATEGORY_META && HIST_CATEGORY_META[catKey]) || { label: 'Sistema', pill: 'cm-pill-slate' };
       return `
         <article class="cm-hist-audit-card">
           <div class="cm-hist-mcard-row">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <span class="cm-pill ${pillCls}">${escapeHtml(r.clasificacion)}</span>
+              <span class="cm-pill ${catMeta.pill}">${escapeHtml(catMeta.label)}</span>
               ${r.referencia ? `<span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.referencia)}</span>` : ''}
             </div>
             <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fecha)}</time>
@@ -1016,20 +1290,26 @@
         </article>
       `;
     }).join('');
+    renderLoadMoreBar('hist_historialLoadMore', 'historial', slice.length, rows.length);
   }
 
   // Protected Photos Tab (#15, #16 — ZERO download/Drive URL buttons, silent shield)
   function renderPhotosTab() {
+    if (state.dirtyTabs) state.dirtyTabs.photos = false;
     if (!state.session || !state.session.isAdmin) return;
     const grid = $('hist_photosGalleryContainer');
     if (!grid) return;
     const list = getFilteredPhotos();
     if (!list.length) {
       grid.innerHTML = '<div class="cm-empty" style="grid-column:1/-1;">Sin fotos.</div>';
+      renderLoadMoreBar('hist_photosLoadMore', 'photos', 0, 0);
       return;
     }
 
-    grid.innerHTML = list.map((p, idx) => `
+    const limit = (state.renderLimits && Number(state.renderLimits.photos)) || HIST_PAGE_SIZE_PHOTOS;
+    const slice = list.slice(0, limit);
+
+    grid.innerHTML = slice.map((p, idx) => `
       <article class="cm-hist-photo-card" data-hist-open-photo="${idx}">
         <div class="cm-img-stage cm-hist-photo-stage">
           ${p.previewUrl
@@ -1046,6 +1326,7 @@
     `).join('');
 
     applySilentImageProtection(grid);
+    renderLoadMoreBar('hist_photosLoadMore', 'photos', slice.length, list.length);
   }
 
   const ADMIN_PERM_UI_META = [
@@ -1649,16 +1930,54 @@
     showToast(((res && res.error) || 'No se pudo enviar la notificación de prueba.') + codeTxt);
   }
 
+  function renderTabByName(tabName) {
+    if (!mounted) return;
+    if (tabName === 'overview') {
+      if (state.dirtyTabs) state.dirtyTabs.overview = false;
+      renderPresencePanel();
+      renderOverviewTab();
+    } else if (tabName === 'presence') {
+      if (state.dirtyTabs) state.dirtyTabs.presence = false;
+      renderPresencePanel();
+    } else if (tabName === 'quotes') {
+      renderQuotesTab();
+    } else if (tabName === 'seguimiento') {
+      renderSeguimientoTab();
+    } else if (tabName === 'cuestionario') {
+      renderCuestionarioTab();
+    } else if (tabName === 'historial') {
+      renderHistorialTab();
+    } else if (tabName === 'stocksug') {
+      if (state.dirtyTabs) state.dirtyTabs.stocksug = false;
+      renderStockSugTab();
+    } else if (tabName === 'photos') {
+      renderPhotosTab();
+    } else if (tabName === 'catalogs') {
+      if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();
+    } else if (tabName === 'users' && isExclusiveKevinSession()) {
+      if (state.dirtyTabs) state.dirtyTabs.users = false;
+      renderAdminUsersTab();
+    }
+  }
+
   function renderAll() {
     if (!mounted) return;
     renderKpisAndCounts();
+    const hasRealViewport = typeof global.innerWidth === 'number' && global.innerWidth > 0;
+    if (hasRealViewport) {
+      markAllTabsDirty();
+      renderPresencePanel();
+      renderTabByName(state.activeTab);
+      return;
+    }
     renderPresencePanel();
     renderOverviewTab();
     renderQuotesTab();
     renderSeguimientoTab();
+    renderCuestionarioTab();
     renderHistorialTab();
     renderStockSugTab();
     renderPhotosTab();
-    if (state.catalogsLoaded) renderCatalogsTab();
+    if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();
     if (isExclusiveKevinSession()) renderAdminUsersTab();
   }

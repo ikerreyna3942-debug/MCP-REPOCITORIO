@@ -288,6 +288,156 @@
     saveHistCheckpointNow();
   }
 
+  function revokeActiveCatalogPdfBlobUrl() {
+    if (activeCatalogPdfBlobUrl) {
+      try { URL.revokeObjectURL(activeCatalogPdfBlobUrl); } catch (e) {}
+      activeCatalogPdfBlobUrl = '';
+    }
+  }
+
+  async function resolveCatalogPayloadForPdf(entry) {
+    if (!entry) return null;
+    if (entry.payload && typeof entry.payload === 'object') return entry.payload;
+    if (typeof entry.payloadJson === 'string' && entry.payloadJson.trim().charAt(0) === '{') {
+      try { return JSON.parse(entry.payloadJson); } catch (e) {}
+    }
+    const catId = cleanStr(entry.id);
+    if (!catId) return null;
+
+    // 1) Try authenticated server endpoint inv_catalog_action (subAction: 'get')
+    if (mountOpts && typeof mountOpts.catalogApi === 'function') {
+      try {
+        const res = await mountOpts.catalogApi('get', { catalogId: catId });
+        if (res && res.ok) {
+          if (res.payload && typeof res.payload === 'object') {
+            entry.payload = res.payload;
+            return res.payload;
+          }
+          if (typeof res.payloadJson === 'string' && res.payloadJson.trim().charAt(0) === '{') {
+            const p = JSON.parse(res.payloadJson);
+            entry.payload = p;
+            return p;
+          }
+        }
+      } catch (eApi) {}
+    }
+
+    // 2) Try local catalog history cache (creata_catalogos_hist_v1)
+    try {
+      const localList = readJsonStorage('creata_catalogos_hist_v1', []);
+      if (Array.isArray(localList)) {
+        const hit = localList.find(h => h && cleanStr(h.id) === catId && h.payload && typeof h.payload === 'object');
+        if (hit && hit.payload) {
+          entry.payload = hit.payload;
+          return hit.payload;
+        }
+      }
+    } catch (eLoc) {}
+
+    // 3) Fallback to reading CATALOGOS_CREADOS!A:O directly
+    try {
+      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:O', SHEET_ID);
+      if (Array.isArray(rows)) {
+        for (let i = rows.length - 1; i >= 2; i--) {
+          const r = rows[i] || [];
+          if (cleanStr(r[1]) === catId) {
+            const rawP = cleanStr(r[14]);
+            if (rawP && rawP.charAt(0) === '{') {
+              const parsed = JSON.parse(rawP);
+              entry.payload = parsed;
+              return parsed;
+            }
+            break;
+          }
+        }
+      }
+    } catch (eSh) {}
+
+    return null;
+  }
+
+  async function openCatalogPdfFromHistory(entry, modeOpt) {
+    if (!entry) return;
+    const mode = modeOpt === 'download' ? 'download' : 'view';
+    const creatorMod = global.CreataCrearCatalogoModule;
+    if (!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') {
+      showToast('Módulo de PDF de catálogo no disponible.');
+      return;
+    }
+
+    const modal = $('hist_catalogPdfModal');
+    const titleEl = $('hist_catalogPdfTitle');
+    const bodyEl = $('hist_catalogPdfBody');
+    const openTabBtn = $('hist_btnCatalogPdfOpenTab');
+    const dlBtn = $('hist_btnCatalogPdfDownloadModal');
+
+    if (mode === 'view' && modal && bodyEl) {
+      revokeActiveCatalogPdfBlobUrl();
+      activeCatalogPdfState = { entry, blobUrl: '', fileName: cleanStr(entry.nombre || entry.id || 'Catalogo') + '.pdf', html: '' };
+      if (titleEl) titleEl.textContent = '📄 ' + (cleanStr(entry.nombre || entry.id) || 'Catálogo PDF');
+      if (openTabBtn) openTabBtn.classList.add('cm-hidden');
+      if (dlBtn) dlBtn.disabled = true;
+      bodyEl.innerHTML = '<div class="cm-empty" style="padding:26px;">Generando vista previa PDF…</div>';
+      modal.classList.remove('cm-hidden');
+      if (!_histRestoringCheckpoint) notifyHistBackStatePush('hist_catalog_pdf_modal');
+    } else if (mode === 'download') {
+      showToast('Preparando descarga PDF…');
+    }
+
+    const payloadObj = await resolveCatalogPayloadForPdf(entry);
+    if (!payloadObj) {
+      const msg = 'Este catálogo no tiene detalle guardado para reconstruir el PDF.';
+      if (mode === 'view' && bodyEl) {
+        bodyEl.innerHTML = '<div class="cm-empty">' + escapeHtml(msg) + '</div>';
+      } else {
+        showToast(msg);
+      }
+      return;
+    }
+
+    const res = await creatorMod.openSavedCatalogPdf(payloadObj, entry, { mode });
+    if (!res || !res.ok) {
+      const errMsg = cleanStr(res && res.error) || 'No se pudo generar el PDF.';
+      if (mode === 'view' && bodyEl) {
+        bodyEl.innerHTML = '<div class="cm-empty">' + escapeHtml(errMsg) + '</div>';
+      } else {
+        showToast(errMsg);
+      }
+      return;
+    }
+
+    if (mode === 'download') {
+      showToast('PDF descargado: ' + (res.fileName || 'Catálogo.pdf'));
+      return;
+    }
+
+    if (res.method === 'android_view') {
+      if (modal) modal.classList.add('cm-hidden');
+      showToast('Abriendo PDF en visor nativo…');
+      return;
+    }
+
+    if (modal && bodyEl) {
+      activeCatalogPdfState = {
+        entry,
+        blobUrl: res.blobUrl || '',
+        fileName: res.fileName || 'Catalogo_CREATA.pdf',
+        html: res.html || ''
+      };
+      if (res.blobUrl) {
+        activeCatalogPdfBlobUrl = res.blobUrl;
+        if (openTabBtn) openTabBtn.classList.remove('cm-hidden');
+        if (dlBtn) dlBtn.disabled = false;
+        bodyEl.innerHTML = `<iframe class="cm-hist-pdf-iframe" src="${escapeHtml(res.blobUrl)}" title="${escapeHtml(res.fileName || 'Catálogo PDF')}"></iframe>`;
+      } else if (res.html) {
+        if (dlBtn) dlBtn.disabled = false;
+        bodyEl.innerHTML = `<iframe class="cm-hist-pdf-iframe" srcdoc="${escapeHtml(res.html)}" title="${escapeHtml(res.fileName || 'Catálogo PDF')}"></iframe>`;
+      } else {
+        bodyEl.innerHTML = '<div class="cm-empty">Vista previa no disponible; usa Descargar PDF.</div>';
+      }
+    }
+  }
+
   function closeModal(kind) {
     if (kind === 'quote') {
       $('hist_quoteInspectModal')?.classList.add('cm-hidden');
@@ -295,6 +445,10 @@
     } else if (kind === 'photo') {
       $('hist_photoPreviewModal')?.classList.add('cm-hidden');
       activeInspectedPhoto = null;
+    } else if (kind === 'catalog-pdf') {
+      $('hist_catalogPdfModal')?.classList.add('cm-hidden');
+      revokeActiveCatalogPdfBlobUrl();
+      activeCatalogPdfState = null;
     } else if (kind === 'kevin-archive') {
       $('hist_kevinArchiveModal')?.classList.add('cm-hidden');
     } else if (kind === 'user-edit') {

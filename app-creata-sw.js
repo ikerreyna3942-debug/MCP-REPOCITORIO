@@ -1,4 +1,4 @@
-const CACHE_NAME = 'creata-app4-shell-v25';
+const CACHE_NAME = 'creata-app4-shell-v26';
 const SHELL_ASSETS = [
   './app-creata.html',
   './app-creata-styles.css',

@@ -14,6 +14,11 @@
   const SEG_CLOSURES_CACHE_KEY = 'creata_seg_closures_v1';
   const SEG_AUDIT_CACHE_KEY = 'creata_seg_audit_v1';
   const HIST_CHECKPOINT_KEY = 'creata_hist_checkpoint_v1';
+  const HIST_FAST_CACHE_PREFIX = 'creata_hist_fast_snap_v1:';
+  const HIST_FAST_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+  const HIST_FAST_CACHE_MAX_BYTES = 1400000;
+  const HIST_PAGE_SIZE_DEFAULT = 80;
+  const HIST_PAGE_SIZE_PHOTOS = 60;
 
   const AUTO_REFRESH_MS = 45000;
 
@@ -27,16 +32,27 @@
   let refreshTimer = null;
   let scrollTimer = null;
   let searchDebounceTimer = null;
+  let resizeDebounceTimer = null;
   let toastTimer = null;
   let boundHandlers = null;
 
   let activeInspectedQuote = null;
   let activeInspectedPhoto = null;
+  let activeCatalogPdfBlobUrl = '';
+  let activeCatalogPdfState = null;
   let activeKevinAnalysisReport = null;
   let kevinArchiveInFlight = false;
   let historyPdfDownloadInFlight = false;
   let tabHistory = [];
   let _histPrevSearchNonEmpty = false;
+
+  function isHistViewportMobileOnly() {
+    return typeof global.innerWidth === 'number' && global.innerWidth > 0 && global.innerWidth < 768;
+  }
+
+  function isHistViewportDesktopOnly() {
+    return typeof global.innerWidth === 'number' && global.innerWidth > 0 && global.innerWidth >= 768;
+  }
 
   function notifyHistBackStatePush(reason) {
     try {
@@ -53,18 +69,24 @@
     activeTab: 'quotes',
     searchQuery: '',
     historialClassFilter: 'ALL',
+    historialCategoryFilter: 'ALL',
     historialBranchFilter: 'ALL',
     quotesStoreFilter: 'ALL',
     quotesStatusFilter: 'ALL',
     segKindFilter: 'ALL',
     segStatusFilter: 'ALL',
+    catalogTypeFilter: 'ALL',
+    cuestionarioStoreFilter: 'ALL',
+    cuestionarioOptionFilter: 'ALL',
     presenceFilter: 'ALL',
     syncInFlight: false,
     lastSyncLabel: '',
+    fastSnapRev: '',
     erpLiveCellText: '',
     historialRows: [],
     quoteRows: [],
     seguimientoEntries: [],
+    initialQuestionRows: [],
     photoRows: [],
     catalogRows: [],
     catalogsLoaded: false,
@@ -87,8 +109,41 @@
     adminUsersLoading: false,
     adminUsersError: '',
     showUserPasswords: {},
-    pushConfig: { topic: '', enabled: false, loaded: false }
+    pushConfig: { topic: '', enabled: false, loaded: false },
+    dirtyTabs: {},
+    renderLimits: {
+      quotes: HIST_PAGE_SIZE_DEFAULT,
+      seguimiento: HIST_PAGE_SIZE_DEFAULT,
+      historial: HIST_PAGE_SIZE_DEFAULT,
+      cuestionario: HIST_PAGE_SIZE_DEFAULT,
+      photos: HIST_PAGE_SIZE_PHOTOS
+    }
   };
+
+  function markAllTabsDirty() {
+    state.dirtyTabs = {
+      overview: true,
+      quotes: true,
+      seguimiento: true,
+      catalogs: true,
+      cuestionario: true,
+      historial: true,
+      stocksug: true,
+      photos: true,
+      users: true,
+      presence: true
+    };
+  }
+
+  function resetRenderLimits() {
+    state.renderLimits = {
+      quotes: HIST_PAGE_SIZE_DEFAULT,
+      seguimiento: HIST_PAGE_SIZE_DEFAULT,
+      historial: HIST_PAGE_SIZE_DEFAULT,
+      cuestionario: HIST_PAGE_SIZE_DEFAULT,
+      photos: HIST_PAGE_SIZE_PHOTOS
+    };
+  }
 
   // ============================================================================
   // UTILIDADES GENERALES Y SELECTOR AISLADO
@@ -560,8 +615,64 @@
   }
 
   // ============================================================================
-  // PARSERS MULTI-HOJA (COTIZACIONES + SEGUIMIENTO + BITÁCORA + FOTOS)
+  // PARSERS MULTI-HOJA (COTIZACIONES + SEGUIMIENTO + BITÁCORA + FOTOS + CUESTIONARIO)
   // ============================================================================
+  const HIST_CATEGORY_META = {
+    COTIZACION: { label: 'Cotización', pill: 'cm-pill-emerald' },
+    SEGUIMIENTO: { label: 'Seguimiento', pill: 'cm-pill-bronze' },
+    CATALOGO: { label: 'Catálogos', pill: 'cm-pill-slate' },
+    CUESTIONARIO: { label: 'Cuestionario', pill: 'cm-pill-slate' },
+    FOTOS: { label: 'Fotos / Videos', pill: 'cm-pill-amber' },
+    PRODUCTOS: { label: 'Productos', pill: 'cm-pill-slate' },
+    USUARIOS: { label: 'Usuarios', pill: 'cm-pill-slate' },
+    STOCKSUG: { label: 'Sin Stock / Sug.', pill: 'cm-pill-amber' },
+    SESIONES: { label: 'Sesiones', pill: 'cm-pill-slate' },
+    SISTEMA: { label: 'Sistema', pill: 'cm-pill-slate' }
+  };
+
+  function classifyHistorialCategory(entry) {
+    if (!entry) return 'SISTEMA';
+    const modNorm = normalizeUpper(entry.modulo);
+    const evNorm = normalizeUpper(entry.evento);
+    const refNorm = normalizeUpper(entry.referencia);
+    const detNorm = normalizeUpper(entry.detalle);
+
+    if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) return 'SEGUIMIENTO';
+    if (
+      /\b(INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD|VISORREPORTES|SERVICIO EN VIVO|PLANTILLA|HANDLEINVSUBMITQUOTE|HANDLEDOWNLOADERPQUOTEPDF)\b/.test(modNorm) ||
+      /\b(COTIZACION|COTIZADA|ALTA DE CLIENTE|ALTA DE PROSPECTO|DESCARGA DE PDF ORIGINAL)\b/.test(evNorm)
+    ) {
+      return 'COTIZACION';
+    }
+    if (modNorm.includes('CREAR CATALOGO') || modNorm.includes('CATALOGO') || evNorm.includes('CATALOGO')) {
+      return 'CATALOGO';
+    }
+    if (modNorm.includes('PREGUNTA INICIAL') || evNorm.includes('PREGUNTA INICIAL') || evNorm.includes('CUESTIONARIO')) {
+      return 'CUESTIONARIO';
+    }
+    if (
+      /\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|SUBIR PREN|VISUALES)\b/.test(modNorm) ||
+      /\b(FOTO|FOTOS|ASSET VISUAL|PRODUCT VIDEO|VIDEO)\b/.test(evNorm) ||
+      /^V(?:VID|COV|FAB|WOD)(\s|$)/.test(refNorm) ||
+      detNorm.includes('VVID:')
+    ) {
+      return 'FOTOS';
+    }
+    if (modNorm.includes('CUENTAS ADMINISTRATIVAS') || /\b(USUARIO ADMINISTRATIVO|ACTUALIZACION DE CONTRASENA|CONTRASENA)\b/.test(evNorm) || modNorm.includes('HANDLEINVUPDATEKEY')) {
+      return 'USUARIOS';
+    }
+    if (modNorm.includes('DEMANDA SIN STOCK') || modNorm.includes('SUGERENCIAS DE COMPRA') || /\b(SIN STOCK|SUGERENCIA)\b/.test(evNorm)) {
+      return 'STOCKSUG';
+    }
+    if (modNorm.includes('PRODUCTOS COTIZADOR') || /\b(PRODUCTO|OVERRIDE)\b/.test(evNorm) || modNorm.includes('SINCRONIZARINVENTARIO')) {
+      return 'PRODUCTOS';
+    }
+    if (modNorm.includes('SESIONES') || modNorm.includes('INVITADOS') || modNorm.includes('HANDLEINVLOGIN') || /\b(SESION|SESIONES|LOGIN)\b/.test(evNorm)) {
+      return 'SESIONES';
+    }
+    return 'SISTEMA';
+  }
+
   function parseHistorialSheetRows(rawRows) {
     if (!Array.isArray(rawRows) || !rawRows.length) return [];
     let headerIdx = -1;
@@ -593,7 +704,7 @@
       if (/FALLO|ERROR|BUG/.test(upperClass)) normKind = 'FALLO';
       else if (/ALERTA|PREVENTIV/.test(upperClass)) normKind = 'ALERTA';
 
-      list.push({
+      const entry = {
         idx: i + 1,
         fecha,
         ts: parseMxDateTime(fecha),
@@ -606,9 +717,13 @@
         sucursal,
         referencia,
         detalle,
-        analisis,
-        _search: normalizeSearchText([fecha, clasificacion, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '))
-      });
+        analisis
+      };
+      entry.category = classifyHistorialCategory(entry);
+      entry.categoryLabel = (HIST_CATEGORY_META[entry.category] && HIST_CATEGORY_META[entry.category].label) || 'Sistema';
+      entry.isCommercial = isCommercialHistorialEntry(entry);
+      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
+      list.push(entry);
     }
     list.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
     return list;
@@ -621,7 +736,7 @@
     const modNorm = normalizeUpper(entry.modulo);
     const evNorm = normalizeUpper(entry.evento);
 
-    if (/\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS)\b/.test(modNorm)) {
+    if (/\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS|CUENTAS ADMINISTRATIVAS|PUSH 247|SESIONES)\b/.test(modNorm)) {
       return false;
     }
     if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) {
@@ -1631,8 +1746,179 @@
     return out;
   }
 
+  function parseInitialQuestionRows(rawRows) {
+    if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
+    let hdrIdx = 0;
+    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+      const r = rawRows[i] || [];
+      if (/ID_REGISTRO|OPCION_CLAVE|COMO_SE_ENTERO/i.test(cleanStr(r[1]) + ' ' + cleanStr(r[2]) + ' ' + cleanStr(r[3]))) {
+        hdrIdx = i;
+        break;
+      }
+    }
+    const out = [];
+    for (let i = hdrIdx + 1; i < rawRows.length; i++) {
+      const r = rawRows[i] || [];
+      const fecha = cleanStr(r[0]);
+      const id = cleanStr(r[1]);
+      const opcionClave = cleanStr(r[2]).replace(/^'/, '');
+      const comoSeEntero = cleanStr(r[3]).replace(/^'/, '');
+      const tienda = cleanStr(r[4]).replace(/^'/, '') || 'SIN TIENDA';
+      const asesor = cleanStr(r[5]).replace(/^'/, '');
+      const correo = normalizeEmail(r[6]);
+      const puesto = cleanStr(r[7]).replace(/^'/, '');
+      const dispositivo = cleanStr(r[8]).replace(/^'/, '');
+      if (!fecha && !id && !comoSeEntero && !opcionClave) continue;
+      out.push({
+        idx: i + 1,
+        fecha,
+        ts: parseMxDateTime(fecha),
+        id,
+        opcionClave: opcionClave || comoSeEntero || 'OTRO',
+        comoSeEntero: comoSeEntero || opcionClave || 'Otro',
+        tienda,
+        tiendaErp: tienda,
+        sucursal: tienda,
+        asesor,
+        nombreAsesor: asesor,
+        correoAsesor: correo,
+        puesto,
+        dispositivo,
+        _search: normalizeSearchText([fecha, id, opcionClave, comoSeEntero, tienda, asesor, correo, puesto, dispositivo].join(' '))
+      });
+    }
+    out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return out;
+  }
+
   // ============================================================================
-  // SINCRONIZACIÓN EN VIVO
+  // CACHÉ SWR INSTANTÁNEO + APLICACIÓN UNIFICADA DE ESTADO
+  // ============================================================================
+  function getHistFastCacheKey() {
+    if (!state.session || !state.session.correo) return '';
+    return HIST_FAST_CACHE_PREFIX + normalizeEmail(state.session.correo) + ':' + (state.session.isAdmin ? 'admin' : state.role);
+  }
+
+  function hydrateHistFastCache() {
+    try {
+      const key = getHistFastCacheKey();
+      if (!key) return false;
+      const cached = readJsonStorage(key, null);
+      if (!cached || typeof cached !== 'object' || !cached.savedAt) return false;
+      if ((Date.now() - Number(cached.savedAt)) > HIST_FAST_CACHE_TTL_MS) return false;
+      if (Array.isArray(cached.quoteRows)) state.quoteRows = cached.quoteRows;
+      if (Array.isArray(cached.seguimientoEntries)) state.seguimientoEntries = cached.seguimientoEntries;
+      if (Array.isArray(cached.historialRows)) state.historialRows = cached.historialRows;
+      if (Array.isArray(cached.initialQuestionRows)) state.initialQuestionRows = cached.initialQuestionRows;
+      if (Array.isArray(cached.photoRows)) state.photoRows = cached.photoRows;
+      if (Array.isArray(cached.demandRows)) state.demandRows = cached.demandRows;
+      if (Array.isArray(cached.suggestionRows)) state.suggestionRows = cached.suggestionRows;
+      if (Array.isArray(cached.catalogRows) && cached.catalogRows.length) {
+        state.catalogRows = cached.catalogRows;
+        state.catalogsLoaded = true;
+      }
+      if (cached.rev) state.fastSnapRev = String(cached.rev);
+      if (cached.lastSyncLabel) {
+        state.lastSyncLabel = String(cached.lastSyncLabel);
+        const syncLbl = $('hist_liveSyncText');
+        if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+      }
+      if (cached.presence) {
+        ingestPresencePayload(cached.presence);
+      }
+      markAllTabsDirty();
+      return Boolean(
+        state.quoteRows.length ||
+        state.seguimientoEntries.length ||
+        state.historialRows.length ||
+        state.initialQuestionRows.length ||
+        state.catalogRows.length
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveHistFastCache(extraPresence) {
+    try {
+      const key = getHistFastCacheKey();
+      if (!key) return;
+      const payload = {
+        savedAt: Date.now(),
+        rev: state.fastSnapRev || '',
+        lastSyncLabel: state.lastSyncLabel || '',
+        quoteRows: (state.quoteRows || []).slice(0, 400),
+        seguimientoEntries: (state.seguimientoEntries || []).slice(0, 400),
+        historialRows: (state.historialRows || []).slice(0, 500),
+        initialQuestionRows: (state.initialQuestionRows || []).slice(0, 400),
+        photoRows: (state.photoRows || []).slice(0, 200),
+        demandRows: (state.demandRows || []).slice(0, 200),
+        suggestionRows: (state.suggestionRows || []).slice(0, 200),
+        catalogRows: (state.catalogRows || []).slice(0, 200).map(c => {
+          const copy = Object.assign({}, c);
+          delete copy.payload;
+          delete copy.payloadJson;
+          return copy;
+        }),
+        presence: extraPresence || null
+      };
+      const raw = JSON.stringify(payload);
+      if (raw.length <= HIST_FAST_CACHE_MAX_BYTES) {
+        global.localStorage.setItem(key, raw);
+      }
+    } catch (e) {}
+  }
+
+  function applySyncedSheetsToState(o) {
+    const isAdmin = Boolean(state.session && state.session.isAdmin);
+    const parsedHist = Array.isArray(o.histRaw) ? parseHistorialSheetRows(o.histRaw) : [];
+    const baseQuotes = Array.isArray(o.quotesRaw) ? parseQuotesSheetRows(o.quotesRaw) : [];
+    const withCreataQuotes = mergeCotizacionesCreataRows(baseQuotes, o.cotCreataRaw);
+    const allQuotes = mergeCotizacionesCreataRows(withCreataQuotes, o.cotArchivadasRaw);
+    const allTimeline = buildUnifiedSeguimientoData(allQuotes, o.cierresRaw, o.histMovRaw, parsedHist);
+
+    // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
+    state.quoteRows = allQuotes.filter(isRecordInRoleScope);
+    state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
+    // Mapeo completo de TODOS los cambios de la app por defecto (filtro COMERCIAL disponible en selector)
+    state.historialRows = isAdmin ? parsedHist : [];
+    // Evitar condición de carrera: solo reemplazar initialQuestionRows si vino un array real
+    if (Array.isArray(o.initialQRaw)) {
+      state.initialQuestionRows = parseInitialQuestionRows(o.initialQRaw).filter(isRecordInRoleScope);
+    }
+
+    if (isAdmin) {
+      if (Array.isArray(o.demandRaw)) state.demandRows = parseDemandSinStockRows(o.demandRaw);
+      if (Array.isArray(o.sugRaw)) state.suggestionRows = parseSuggestionsCompraRows(o.sugRaw);
+      const basePhotos = Array.isArray(o.photosRaw) ? parsePhotosSheetRows(o.photosRaw) : [];
+      state.photoRows = mergeDrivePhotosFromHistorial(basePhotos, parsedHist);
+    } else {
+      state.demandRows = [];
+      state.suggestionRows = [];
+      state.photoRows = [];
+    }
+
+    if (Array.isArray(o.catalogItems)) {
+      state.catalogRows = o.catalogItems;
+      state.catalogsLoaded = true;
+      state.catalogsError = '';
+    }
+
+    if (o.presenceRes) {
+      ingestPresencePayload(o.presenceRes);
+      if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
+        try { global.CreataLiveAlerts.ingestPresenceSnapshot(o.presenceRes); } catch (ePresAlert) {}
+      }
+    }
+
+    state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    const syncLbl = $('hist_liveSyncText');
+    if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+    markAllTabsDirty();
+  }
+
+  // ============================================================================
+  // SINCRONIZACIÓN EN VIVO (1 POST hist_get_fast_snapshot + respaldo no bloqueante)
   // ============================================================================
   async function syncAllProjectHistory(silent) {
     if (!mounted || !state.session || state.syncInFlight) return;
@@ -1647,6 +1933,69 @@
     try {
       const isAdmin = state.session.isAdmin;
       const segAuthToken = cleanStr(state.session.authToken || '');
+
+      // 1) Ruta rápida consolidada: 1 sola petición POST con sinceRev / noop
+      if (segAuthToken) {
+        const snapRes = await callWebAppPost('hist_get_fast_snapshot', {
+          authToken: segAuthToken,
+          advisorEmail: state.session.correo,
+          sheetTab: state.session.sheetTab || (isAdmin ? 'CUENTAS ADMINISTRATIVAS' : ''),
+          sinceRev: state.fastSnapRev || '',
+          force: !silent && !state.fastSnapRev,
+          includePresence: true
+        }, 18000).catch(() => null);
+
+        if (!mounted || seq !== _histSyncSeq) return;
+
+        if (snapRes && snapRes.ok && snapRes.mode === 'noop') {
+          if (snapRes.rev) state.fastSnapRev = String(snapRes.rev);
+          if (snapRes.presence) {
+            ingestPresencePayload(snapRes.presence);
+            if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
+              try { global.CreataLiveAlerts.ingestPresenceSnapshot(snapRes.presence); } catch (ePresNoop) {}
+            }
+          }
+          state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+          const syncLbl = $('hist_liveSyncText');
+          if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+          if (!_histCheckpointRestoredOnce) {
+            restoreHistCheckpointOnce();
+          } else {
+            renderKpisAndCounts();
+            renderPresencePanel();
+          }
+          return;
+        }
+
+        if (snapRes && snapRes.ok && snapRes.mode === 'full' && snapRes.sheets && typeof snapRes.sheets === 'object') {
+          if (snapRes.rev) state.fastSnapRev = String(snapRes.rev);
+          const shFast = snapRes.sheets;
+          applySyncedSheetsToState({
+            quotesRaw: shFast.COTIZACIONES_EN_VIVO,
+            histRaw: shFast.HISTORIAL,
+            cierresRaw: shFast.CIERRES_COTIZACIONES,
+            histMovRaw: shFast.HISTORIAL_MOVIMIENTOS,
+            cotCreataRaw: shFast.COTIZACIONES_CREATA,
+            cotArchivadasRaw: shFast.COTIZACIONES_ARCHIVADAS,
+            initialQRaw: shFast.PREGUNTA_INICIAL,
+            photosRaw: shFast['FOTOS NUEVAS'],
+            demandRaw: shFast.DEMANDA_SIN_STOCK,
+            sugRaw: shFast.SUGERENCIAS_DE_COMPRA,
+            catalogItems: Array.isArray(snapRes.catalogItems) ? snapRes.catalogItems : null,
+            presenceRes: snapRes.presence || null
+          });
+          saveHistFastCache(snapRes.presence || null);
+          populateDynamicFilterSelects();
+          if (!_histCheckpointRestoredOnce) {
+            restoreHistCheckpointOnce();
+          } else {
+            renderAll();
+          }
+          return;
+        }
+      }
+
+      // 2) Respaldo compatible (si el backend aún no publica hist_get_fast_snapshot)
       const segStateJob = segAuthToken
         ? callWebAppPost('seg_get_state', {
             authToken: segAuthToken,
@@ -1660,24 +2009,43 @@
         fetchSheetRows('COTIZACIONES_EN_VIVO', 'A:Z', SHEET_ID),
         isAdmin ? fetchSheetRows('HISTORIAL', 'A:J', SHEET_ID) : Promise.resolve(null),
         segStateJob,
-        Promise.resolve(null),
         fetchPresenceList()
       ];
+
+      // Cargas secundarias en paralelo NO bloqueante (evita bloqueo JSONP de 11s en hojas ausentes)
+      fetchSheetRows('PREGUNTA_INICIAL', 'A:I', SHEET_ID).then((pregRawBg) => {
+        if (!mounted || seq !== _histSyncSeq || !Array.isArray(pregRawBg)) return;
+        state.initialQuestionRows = parseInitialQuestionRows(pregRawBg).filter(isRecordInRoleScope);
+        state.dirtyTabs.cuestionario = true;
+        populateDynamicFilterSelects();
+        renderKpisAndCounts();
+        if (state.activeTab === 'cuestionario' || !isHistViewportDesktopOnly() && !isHistViewportMobileOnly()) {
+          renderCuestionarioTab();
+        }
+      }).catch(() => {});
 
       if (isAdmin) {
         Promise.all([
           fetchSheetRows('DEMANDA_SIN_STOCK', 'A:M', SHEET_ID).catch(() => null),
-          fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null)
-        ]).then(([demandRawBg, sugRawBg]) => {
+          fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null),
+          fetchSheetRows('FOTOS NUEVAS', 'A:J', SHEET_ID).catch(() => null)
+        ]).then(([demandRawBg, sugRawBg, photosRawBg]) => {
           if (!mounted || seq !== _histSyncSeq) return;
-          state.demandRows = parseDemandSinStockRows(demandRawBg);
-          state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
+          if (Array.isArray(demandRawBg)) state.demandRows = parseDemandSinStockRows(demandRawBg);
+          if (Array.isArray(sugRawBg)) state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
+          if (Array.isArray(photosRawBg) && photosRawBg.length) {
+            const baseP = parsePhotosSheetRows(photosRawBg);
+            state.photoRows = mergeDrivePhotosFromHistorial(baseP, state.historialRows);
+            state.dirtyTabs.photos = true;
+          }
+          state.dirtyTabs.stocksug = true;
           renderKpisAndCounts();
-          renderStockSugTab();
+          if (state.activeTab === 'stocksug' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderStockSugTab();
+          if (state.activeTab === 'photos' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderPhotosTab();
         }).catch(() => {});
       }
 
-      const [quotesRaw, histRaw, segStateRes, photosRaw, presenceRes] = await Promise.all(jobs);
+      const [quotesRaw, histRaw, segStateRes, presenceRes] = await Promise.all(jobs);
       if (!mounted || seq !== _histSyncSeq) return;
 
       const sh = (segStateRes && segStateRes.ok && segStateRes.sheets && typeof segStateRes.sheets === 'object') ? segStateRes.sheets : {};
@@ -1694,35 +2062,18 @@
         ? sh.COTIZACIONES_ARCHIVADAS
         : ((segStateRes && segStateRes.ok && Array.isArray(segStateRes.cotArchivadasRows)) ? segStateRes.cotArchivadasRows : null);
 
-      const parsedHist = Array.isArray(histRaw) ? parseHistorialSheetRows(histRaw) : [];
-      const baseQuotes = Array.isArray(quotesRaw) ? parseQuotesSheetRows(quotesRaw) : [];
-      const withCreataQuotes = mergeCotizacionesCreataRows(baseQuotes, cotCreataRaw);
-      const allQuotes = mergeCotizacionesCreataRows(withCreataQuotes, cotArchivadasRaw);
-      const allTimeline = buildUnifiedSeguimientoData(allQuotes, cierresRaw, histMovRaw, parsedHist);
-
-      // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
-      state.quoteRows = allQuotes.filter(isRecordInRoleScope);
-      state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
-      state.historialRows = isAdmin ? parsedHist.filter(isCommercialHistorialEntry) : [];
-      if (!isAdmin) {
-        state.demandRows = [];
-        state.suggestionRows = [];
-      }
-      ingestPresencePayload(presenceRes);
-      if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
-        try { global.CreataLiveAlerts.ingestPresenceSnapshot(presenceRes); } catch (ePresAlert) {}
-      }
-
-      if (isAdmin) {
-        const basePhotos = Array.isArray(photosRaw) ? parsePhotosSheetRows(photosRaw) : [];
-        state.photoRows = mergeDrivePhotosFromHistorial(basePhotos, parsedHist);
-      } else {
-        state.photoRows = [];
-      }
-
-      state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-      const syncLbl = $('hist_liveSyncText');
-      if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+      applySyncedSheetsToState({
+        quotesRaw,
+        histRaw,
+        cierresRaw,
+        histMovRaw,
+        cotCreataRaw,
+        cotArchivadasRaw,
+        initialQRaw: null,
+        photosRaw: null,
+        presenceRes
+      });
+      saveHistFastCache(presenceRes || null);
 
       populateDynamicFilterSelects();
       if (!_histCheckpointRestoredOnce) {
@@ -1789,6 +2140,7 @@
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
@@ -1798,6 +2150,7 @@
         <button type="button" id="hist_tabBtn_quotes" class="cm-hist-tab" data-hist-tab="quotes">Cotizaciones <span id="hist_tabCountQuotes" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_seguimiento" class="cm-hist-tab" data-hist-tab="seguimiento">Seguimiento <span id="hist_tabCountSeg" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_presence" class="cm-hist-tab" data-hist-tab="presence">Conectados <span id="hist_tabCountPresence" class="cm-hist-tab-count">0</span></button>
       `;
 
@@ -1923,6 +2276,7 @@
             </table>
           </div>
           <div id="hist_quotesMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_quotesLoadMore"></div>
         </section>
 
         <!-- TAB: SEGUIMIENTO -->
@@ -1960,6 +2314,39 @@
             </table>
           </div>
           <div id="hist_segMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_segLoadMore"></div>
+        </section>
+
+        <!-- TAB: CUESTIONARIO INICIAL (PREGUNTA_INICIAL) -->
+        <section id="hist_tabPanel_cuestionario" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <select id="hist_cuestionarioStoreSelect" class="cm-select" data-hist-change="cuestionario-store">
+                <option value="ALL">Todas las tiendas</option>
+              </select>
+              <select id="hist_cuestionarioOptionSelect" class="cm-select" data-hist-change="cuestionario-option">
+                <option value="ALL">Todas las opciones</option>
+              </select>
+            </div>
+            <span id="hist_cuestionarioSummary" class="cm-tabular" style="font-size:var(--cm-ui-font);font-weight:700;color:var(--cm-muted);"></span>
+          </div>
+          <div id="hist_cuestionarioBreakdown" class="cm-hist-q-breakdown"></div>
+          <div class="cm-hist-table-wrap">
+            <table class="cm-hist-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>¿Cómo se enteró?</th>
+                  <th>Tienda</th>
+                  <th>Asesor</th>
+                  <th>Dispositivo</th>
+                </tr>
+              </thead>
+              <tbody id="hist_cuestionarioTableBody"></tbody>
+            </table>
+          </div>
+          <div id="hist_cuestionarioMobileList" class="cm-hist-mobile-list"></div>
+          <div id="hist_cuestionarioLoadMore"></div>
         </section>
 
         <!-- TAB: BITÁCORA (ADMIN) -->
@@ -1972,11 +2359,28 @@
               <button type="button" class="cm-hist-filter-pill" data-hist-class="FALLO">Fallos</button>
               <button type="button" class="cm-hist-filter-pill" data-hist-class="ALERTA">Alertas</button>
             </div>
-            <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
-              <option value="ALL">Todas las áreas</option>
-            </select>
+            <div class="cm-hist-subbar-group">
+              <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
+                <option value="ALL">Todos los módulos</option>
+                <option value="COMERCIAL">Solo Comercial</option>
+                <option value="COTIZACION">Cotización</option>
+                <option value="SEGUIMIENTO">Seguimiento</option>
+                <option value="CATALOGO">Catálogos</option>
+                <option value="CUESTIONARIO">Cuestionario</option>
+                <option value="FOTOS">Fotos / Videos</option>
+                <option value="PRODUCTOS">Productos</option>
+                <option value="USUARIOS">Usuarios</option>
+                <option value="STOCKSUG">Sin Stock / Sug.</option>
+                <option value="SESIONES">Sesiones</option>
+                <option value="SISTEMA">Sistema</option>
+              </select>
+              <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
+                <option value="ALL">Todas las áreas</option>
+              </select>
+            </div>
           </div>
           <div id="hist_historialEntriesContainer" class="cm-hist-audit-list"></div>
+          <div id="hist_historialLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: SIN STOCK Y SUGERENCIAS DE PRODUCTOS (ADMIN) -->
@@ -1998,8 +2402,16 @@
           <div id="hist_stockSugContainer" class="cm-hist-audit-list"></div>
         </section>` : ''}
 
-        <!-- TAB: CATÁLOGOS CREADOS (creación + respuestas del cliente) -->
-        <section id="hist_tabPanel_catalogs" class="cm-hidden">
+        <!-- TAB: CATÁLOGOS CREADOS (creación + respuestas del cliente + visor PDF) -->
+        <section id="hist_tabPanel_catalogs" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <button type="button" class="cm-hist-filter-pill is-active" data-hist-catalog-type="ALL">Todos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="PDF">📄 PDF</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="URL">🔗 Links</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-catalog-type="REPLIED">💬 Respondidos</button>
+            </div>
+          </div>
           <div id="hist_catalogsContainer" class="cm-hist-audit-list"></div>
         </section>
 
@@ -2007,6 +2419,7 @@
         ${isAdmin ? `
         <section id="hist_tabPanel_photos" class="cm-hidden">
           <div id="hist_photosGalleryContainer" class="cm-hist-photos-grid"></div>
+          <div id="hist_photosLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: USUARIOS Y PERMISOS — CUENTAS ADMINISTRATIVAS (EXCLUSIVO KEVIN) -->
@@ -2033,6 +2446,21 @@
             <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="quote" aria-label="Cerrar">&times;</button>
           </div>
           <div id="hist_quoteInspectBody"></div>
+        </div>
+      </div>
+
+      <!-- MODAL VISOR PDF DE CATÁLOGO GUARDADO -->
+      <div id="hist_catalogPdfModal" class="cm-modal-backdrop cm-hidden" data-hist-backdrop="catalog-pdf">
+        <div class="cm-modal-card cm-modal-lg" role="dialog" aria-modal="true" aria-labelledby="hist_catalogPdfTitle">
+          <div class="cm-modal-head">
+            <h2 id="hist_catalogPdfTitle" class="cm-modal-title">📄 Catálogo PDF</h2>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" id="hist_btnCatalogPdfOpenTab" class="cm-btn cm-hidden" data-hist-action="catalog-pdf-open-tab">↗ Abrir</button>
+              <button type="button" id="hist_btnCatalogPdfDownloadModal" class="cm-btn cm-btn-primary" data-hist-action="catalog-pdf-download-modal">⬇ Descargar PDF</button>
+              <button type="button" class="cm-modal-close" data-hist-action="close-modal" data-modal="catalog-pdf" aria-label="Cerrar">&times;</button>
+            </div>
+          </div>
+          <div id="hist_catalogPdfBody"></div>
         </div>
       </div>
 
@@ -2110,12 +2538,38 @@
       storeSel.value = stores.includes(prevStore) ? prevStore : 'ALL';
       state.quotesStoreFilter = storeSel.value;
     }
+
+    const qStoreSel = $('hist_cuestionarioStoreSelect');
+    if (qStoreSel) {
+      const prevQStore = state.cuestionarioStoreFilter || 'ALL';
+      const qStores = Array.from(new Set((state.initialQuestionRows || []).map(r => r.tienda).filter(Boolean))).sort();
+      qStoreSel.innerHTML = '<option value="ALL">Todas las tiendas</option>' +
+        qStores.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      qStoreSel.value = qStores.includes(prevQStore) ? prevQStore : 'ALL';
+      state.cuestionarioStoreFilter = qStoreSel.value;
+    }
+
+    const qOptSel = $('hist_cuestionarioOptionSelect');
+    if (qOptSel) {
+      const prevQOpt = state.cuestionarioOptionFilter || 'ALL';
+      const qOpts = Array.from(new Set((state.initialQuestionRows || []).map(r => r.comoSeEntero).filter(Boolean))).sort();
+      qOptSel.innerHTML = '<option value="ALL">Todas las opciones</option>' +
+        qOpts.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
+      qOptSel.value = qOpts.includes(prevQOpt) ? prevQOpt : 'ALL';
+      state.cuestionarioOptionFilter = qOptSel.value;
+    }
   }
 
   function getFilteredHistorial() {
     const q = normalizeSearchText(state.searchQuery);
+    const catF = state.historialCategoryFilter || 'ALL';
     return state.historialRows.filter(r => {
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
+      if (catF === 'COMERCIAL') {
+        if (!isCommercialHistorialEntry(r)) return false;
+      } else if (catF !== 'ALL') {
+        if ((r.category || classifyHistorialCategory(r)) !== catF) return false;
+      }
       if (state.historialBranchFilter !== 'ALL' && r.sucursal !== state.historialBranchFilter) return false;
       if (q && !r._search.includes(q)) return false;
       return true;
@@ -2142,7 +2596,29 @@
     });
   }
 
-  // ---- Catálogos creados: creación + respuesta del cliente (admin ve todos, asesor solo los suyos) ----
+  function getFilteredCuestionario() {
+    const q = normalizeSearchText(state.searchQuery);
+    return (state.initialQuestionRows || []).filter(item => {
+      if (state.cuestionarioStoreFilter !== 'ALL' && item.tienda !== state.cuestionarioStoreFilter) return false;
+      if (state.cuestionarioOptionFilter !== 'ALL' && item.comoSeEntero !== state.cuestionarioOptionFilter) return false;
+      if (q && !item._search.includes(q)) return false;
+      return true;
+    });
+  }
+
+  function getFilteredCatalogs() {
+    const q = normalizeSearchText(state.searchQuery);
+    const typeF = state.catalogTypeFilter || 'ALL';
+    return (state.catalogRows || []).filter(function (c) {
+      const tUpper = String(c.tipo || '').trim().toUpperCase();
+      if (typeF === 'PDF' && tUpper !== 'PDF') return false;
+      if (typeF === 'URL' && tUpper === 'PDF') return false;
+      if (typeF === 'REPLIED' && !/RESPOND/i.test(c.estatus || '')) return false;
+      return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.sucursal, c.respuesta, c.tipo].join(' ')).includes(q);
+    });
+  }
+
+  // ---- Catálogos creados: creación + respuesta del cliente + visor PDF (admin ve todos, asesor solo los suyos) ----
   function loadCatalogsFromServer(force) {
     if (state.catalogsLoading) return;
     if (state.catalogsLoaded && !force) { renderCatalogsTab(); return; }
@@ -2155,7 +2631,7 @@
     state.catalogsError = '';
     renderCatalogsTab();
     const viaSheet = async function () {
-      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:N', SHEET_ID).catch(function () { return null; });
+      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:O', SHEET_ID).catch(function () { return null; });
       if (!Array.isArray(rows)) return false;
       const me = normalizeEmail(state.session && state.session.correo);
       const isAdm = Boolean(state.session && state.session.isAdmin);
@@ -2164,18 +2640,20 @@
         const r = rows[i] || [];
         if (!cleanStr(r[1])) continue;
         if (!isAdm && normalizeEmail(r[6]) !== me) continue;
+        const rawP = cleanStr(r[14]);
         out.push({
           fecha: cleanStr(r[0]), id: cleanStr(r[1]), tipo: cleanStr(r[2]), nombre: cleanStr(r[3]), cliente: cleanStr(r[4]),
-          asesor: cleanStr(r[5]), productos: Number(r[9]) || 0, estatus: cleanStr(r[10]), fechaRespuesta: cleanStr(r[11]),
-          respuesta: cleanStr(r[12]), url: cleanStr(r[13])
+          asesor: cleanStr(r[5]), correoAsesor: normalizeEmail(r[6]), sucursal: cleanStr(r[7]),
+          productos: Number(r[9]) || 0, estatus: cleanStr(r[10]), fechaRespuesta: cleanStr(r[11]),
+          respuesta: cleanStr(r[12]), url: cleanStr(r[13]), hasPayload: Boolean(rawP && rawP.charAt(0) === '{')
         });
-        if (out.length >= 60) break;
+        if (out.length >= 300) break;
       }
       state.catalogRows = out;
       state.catalogsLoaded = true;
       return true;
     };
-    mountOpts.catalogApi('list', {}).then(async function (res) {
+    mountOpts.catalogApi('list', { limit: 300 }).then(async function (res) {
       if (res && res.ok && Array.isArray(res.items)) {
         state.catalogRows = res.items;
         state.catalogsLoaded = true;
@@ -2257,9 +2735,52 @@
       + '</div>';
   }
 
+  function renderSingleCatalogCardHtml(c, i, replied, parsed, isAdm, maxDisc) {
+    const isPdf = String(c.tipo || '').trim().toUpperCase() === 'PDF';
+    const typeBadge = isPdf
+      ? '<span class="cm-pill cm-pill-bronze">📄 PDF</span>'
+      : '<span class="cm-pill cm-pill-slate">🔗 URL</span>';
+    const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Enviado</span>';
+    const meta = [fmtCatalogDate(c.fechaRespuesta || c.fecha), c.cliente ? ('Cliente: ' + c.cliente) : '', c.productos ? (c.productos + ' prod.') : '', isAdm ? c.asesor : '', c.sucursal || ''].filter(Boolean).join(' · ');
+    const hasLiked = Boolean(parsed && parsed.liked && parsed.liked.length);
+    const canPdfActions = isPdf || Boolean(c.hasPayload || c.payload);
+
+    return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;margin-bottom:7px;">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+      + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">'
+      + typeBadge
+      + (c.url && !isPdf
+        ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</a>'
+        : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>')
+      + '</div>' + pill + '</div>'
+      + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;margin-top:3px;">' + escapeHtml(meta) + '</div>'
+      + (replied
+        ? renderHistReplyVisualChipsHtml(parsed)
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
+          + (hasLiked ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado máx. ' + maxDisc + '%">Crear cotización</button>' : '')
+          + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">Contestar</button>'
+          + '</div>'
+        : '')
+      + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
+      + (canPdfActions
+        ? '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-view-pdf" data-idx="' + i + '">👁️ Ver PDF</button>'
+          + '<button type="button" class="cm-btn" data-hist-action="catalog-download-pdf" data-idx="' + i + '">⬇️ Descargar PDF</button>'
+        : '')
+      + (c.url && !isPdf
+        ? '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
+        : '')
+      + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar</button>'
+      + '</div>'
+      + '</article>';
+  }
+
   function renderCatalogsTab() {
+    if (state.dirtyTabs) state.dirtyTabs.catalogs = false;
     const box = $('hist_catalogsContainer');
     if (!box) return;
+    rootEl?.querySelectorAll('[data-hist-catalog-type]').forEach(b => {
+      b.classList.toggle('is-active', (b.getAttribute('data-hist-catalog-type') || 'ALL') === (state.catalogTypeFilter || 'ALL'));
+    });
     if (state.catalogsLoading && !state.catalogRows.length) {
       box.innerHTML = '<div class="cm-empty">Cargando…</div>';
       return;
@@ -2268,10 +2789,7 @@
       box.innerHTML = '<div class="cm-empty">' + escapeHtml(state.catalogsError) + '</div>';
       return;
     }
-    const q = normalizeSearchText(state.searchQuery);
-    const list = state.catalogRows.filter(function (c) {
-      return !q || normalizeSearchText([c.id, c.nombre, c.cliente, c.asesor, c.respuesta, c.tipo].join(' ')).includes(q);
-    });
+    const list = getFilteredCatalogs();
     box.__catList = list;
     if (!list.length) {
       box.innerHTML = '<div class="cm-empty">Sin catálogos.</div>';
@@ -2279,6 +2797,16 @@
     }
     const isAdm = Boolean(state.session && state.session.isAdmin);
     const maxDisc = (typeof mountOpts.getMaxDiscountPct === 'function') ? mountOpts.getMaxDiscountPct() : 24;
+
+    // En filtro PDF mostramos el listado directo para abrir/descargar en 1 toque
+    if (state.catalogTypeFilter === 'PDF') {
+      box.innerHTML = list.map(function (c, i) {
+        const replied = /RESPOND/i.test(c.estatus || '');
+        const parsed = replied ? parseHistCatalogReplyBrief(c.respuesta) : null;
+        return renderSingleCatalogCardHtml(c, i, replied, parsed, isAdm, maxDisc);
+      }).join('');
+      return;
+    }
 
     // Agrupar en 1 solo espacio por cliente para no ensuciar la vista; al seleccionar abre el historial de ese cliente
     const groupsMap = {};
@@ -2295,6 +2823,7 @@
           label: cliLabel || cleanStr(c.nombre || c.id || 'Catálogo'),
           rows: [],
           repliedCount: 0,
+          pdfCount: 0,
           latest: c,
           latestParsed: null
         };
@@ -2302,6 +2831,7 @@
         groups.push(grp);
       }
       grp.rows.push({ c: c, idx: idx, replied: replied, parsed: parsed });
+      if (String(c.tipo || '').trim().toUpperCase() === 'PDF') grp.pdfCount++;
       if (replied) {
         grp.repliedCount++;
         if (!grp.latestParsed) grp.latestParsed = parsed;
@@ -2314,33 +2844,7 @@
 
     if (activeGrp) {
       const threadHtml = activeGrp.rows.map(function (row) {
-        const c = row.c;
-        const i = row.idx;
-        const replied = row.replied;
-        const parsed = row.parsed;
-        const pill = replied ? '<span class="cm-pill cm-pill-emerald">Respondió</span>' : '<span class="cm-pill cm-pill-amber">Enviado</span>';
-        const meta = [fmtCatalogDate(c.fechaRespuesta || c.fecha), c.tipo, c.productos ? (c.productos + ' prod.') : '', isAdm ? c.asesor : ''].filter(Boolean).join(' · ');
-        const hasLiked = Boolean(parsed && parsed.liked && parsed.liked.length);
-        return '<article class="cm-hist-audit-item" style="padding:8px 10px;border:1px solid #E8E4DE;border-radius:10px;background:#fff;margin-bottom:7px;">'
-          + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-            ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">🔗 ' + escapeHtml(c.nombre || c.id) + '</a>'
-            : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>') + pill + '</div>'
-          + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;">' + escapeHtml(meta) + '</div>'
-          + (replied
-            ? renderHistReplyVisualChipsHtml(parsed)
-              + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">'
-              + (hasLiked ? '<button type="button" class="cm-btn" data-hist-action="catalog-create-quote" data-idx="' + i + '" title="Candado máx. ' + maxDisc + '%">Crear cotización</button>' : '')
-              + '<button type="button" class="cm-btn cm-btn-primary" data-hist-action="catalog-reply" data-idx="' + i + '">Contestar</button>'
-              + '</div>'
-            : '')
-          + (c.url && String(c.tipo || '').toUpperCase() !== 'PDF'
-            ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
-              + '<button type="button" class="cm-btn" data-hist-action="catalog-copy" data-idx="' + i + '">📋 Copiar URL</button>'
-              + '<button type="button" class="cm-btn" data-hist-action="catalog-edit-url" data-idx="' + i + '">✏️ Editar URL</button>'
-              + '</div>'
-            : '')
-          + '</article>';
+        return renderSingleCatalogCardHtml(row.c, row.idx, row.replied, row.parsed, isAdm, maxDisc);
       }).join('');
 
       box.innerHTML = '<div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">'
@@ -2362,6 +2866,7 @@
         + '<div style="min-width:0;flex:1;">'
         + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
         + '<strong style="font-size:12px;">' + escapeHtml(grp.label) + '</strong>'
+        + (grp.pdfCount > 0 ? '<span class="cm-pill cm-pill-bronze">📄 ' + grp.pdfCount + ' PDF</span>' : '')
         + (grp.rows.length > 1 ? '<span class="cm-pill cm-pill-slate">' + grp.rows.length + ' envíos</span>' : '')
         + (likedCnt ? '<span class="cm-pill cm-pill-emerald">🛒 ' + likedCnt + '</span>' : '')
         + (simCnt ? '<span class="cm-pill cm-pill-bronze">💬 ' + simCnt + ' similares</span>' : '')
@@ -2414,6 +2919,7 @@
 
     setT('hist_tabCountQuotes', String(state.quoteRows.length));
     setT('hist_tabCountSeg', String(state.seguimientoEntries.length));
+    setT('hist_tabCountCuestionario', String((state.initialQuestionRows || []).length));
     setT('hist_tabCountHistorial', String(state.historialRows.length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountCatalogs', String(state.catalogRows.length));
@@ -2622,7 +3128,22 @@
     }
   }
 
+  function renderLoadMoreBar(containerId, tabKey, shownCount, totalCount) {
+    const bar = $(containerId);
+    if (!bar) return;
+    if (shownCount >= totalCount) {
+      bar.innerHTML = '';
+      return;
+    }
+    const remaining = totalCount - shownCount;
+    bar.innerHTML = `<div class="cm-hist-load-more-bar">
+      <span>Mostrando ${shownCount} de ${totalCount}</span>
+      <button type="button" class="cm-btn" data-hist-load-more="${escapeHtml(tabKey)}">Mostrar más (${remaining} restantes)</button>
+    </div>`;
+  }
+
   function renderQuotesTab() {
+    if (state.dirtyTabs) state.dirtyTabs.quotes = false;
     const tbody = $('hist_quotesTableBody');
     const mob = $('hist_quotesMobileList');
     const summaryEl = $('hist_quotesFilterSummary');
@@ -2636,11 +3157,17 @@
     if (!list.length) {
       if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="cm-empty" style="border:none;">Sin cotizaciones.</td></tr>';
       if (mob) mob.innerHTML = '<div class="cm-empty">Sin cotizaciones.</div>';
+      renderLoadMoreBar('hist_quotesLoadMore', 'quotes', 0, 0);
       return;
     }
 
-    if (tbody) {
-      tbody.innerHTML = list.map((q, idx) => `
+    const limit = (state.renderLimits && Number(state.renderLimits.quotes)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map((q, idx) => `
         <tr class="is-clickable" data-hist-open-quote="${idx}">
           <td>
             <div class="cm-mono" style="font-weight:800;">${escapeHtml(q.folioErp)}</div>
@@ -2660,8 +3187,8 @@
       `).join('');
     }
 
-    if (mob) {
-      mob.innerHTML = list.map((q, idx) => `
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map((q, idx) => `
         <article class="cm-hist-mcard is-clickable" data-hist-open-quote="${idx}">
           <div class="cm-hist-mcard-row">
             <span class="cm-mono" style="font-weight:800;font-size:var(--cm-ui-font);">${escapeHtml(q.folioErp)}</span>
@@ -2680,9 +3207,11 @@
         </article>
       `).join('');
     }
+    renderLoadMoreBar('hist_quotesLoadMore', 'quotes', slice.length, list.length);
   }
 
   function renderSeguimientoTab() {
+    if (state.dirtyTabs) state.dirtyTabs.seguimiento = false;
     const tbody = $('hist_segTableBody');
     const mob = $('hist_segMobileList');
     const list = getFilteredSeguimiento();
@@ -2690,11 +3219,17 @@
     if (!list.length) {
       if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="cm-empty" style="border:none;">Sin eventos de seguimiento.</td></tr>';
       if (mob) mob.innerHTML = '<div class="cm-empty">Sin eventos de seguimiento.</div>';
+      renderLoadMoreBar('hist_segLoadMore', 'seguimiento', 0, 0);
       return;
     }
 
-    if (tbody) {
-      tbody.innerHTML = list.map(ev => `
+    const limit = (state.renderLimits && Number(state.renderLimits.seguimiento)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map(ev => `
         <tr>
           <td class="cm-tabular" style="white-space:nowrap;">${escapeHtml(ev.fecha)}</td>
           <td><span class="cm-pill cm-pill-slate">${escapeHtml(ev.kind)}</span></td>
@@ -2712,8 +3247,8 @@
       `).join('');
     }
 
-    if (mob) {
-      mob.innerHTML = list.map(ev => `
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map(ev => `
         <article class="cm-hist-mcard">
           <div class="cm-hist-mcard-row">
             <span class="cm-mono" style="font-weight:800;font-size:var(--cm-ui-font);">${escapeHtml(ev.folio || '—')}</span>
@@ -2729,27 +3264,117 @@
         </article>
       `).join('');
     }
+    renderLoadMoreBar('hist_segLoadMore', 'seguimiento', slice.length, list.length);
+  }
+
+  function renderCuestionarioTab() {
+    if (state.dirtyTabs) state.dirtyTabs.cuestionario = false;
+    const breakdownEl = $('hist_cuestionarioBreakdown');
+    const summaryEl = $('hist_cuestionarioSummary');
+    const tbody = $('hist_cuestionarioTableBody');
+    const mob = $('hist_cuestionarioMobileList');
+    const list = getFilteredCuestionario();
+
+    if (summaryEl) {
+      summaryEl.textContent = `${list.length} respuesta(s)`;
+    }
+
+    if (breakdownEl) {
+      if (!list.length) {
+        breakdownEl.innerHTML = '';
+      } else {
+        const counts = new Map();
+        list.forEach(item => {
+          const k = item.comoSeEntero || 'Otro';
+          counts.set(k, (counts.get(k) || 0) + 1);
+        });
+        const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+        breakdownEl.innerHTML = sorted.map(([label, cnt]) => {
+          const pct = Math.round((cnt / list.length) * 100);
+          return `<div class="cm-hist-q-chip">
+            <div class="cm-hist-q-chip-row">
+              <span>${escapeHtml(label)}</span>
+              <strong class="cm-tabular">${cnt} (${pct}%)</strong>
+            </div>
+            <div class="cm-hist-share-track"><div class="cm-hist-share-fill" style="width:${pct}%;"></div></div>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    if (!list.length) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="cm-empty" style="border:none;">Sin respuestas del cuestionario inicial.</td></tr>';
+      if (mob) mob.innerHTML = '<div class="cm-empty">Sin respuestas del cuestionario inicial.</div>';
+      renderLoadMoreBar('hist_cuestionarioLoadMore', 'cuestionario', 0, 0);
+      return;
+    }
+
+    const limit = (state.renderLimits && Number(state.renderLimits.cuestionario)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = list.slice(0, limit);
+    const mobileOnly = isHistViewportMobileOnly();
+    const desktopOnly = isHistViewportDesktopOnly();
+
+    if (tbody && !mobileOnly) {
+      tbody.innerHTML = slice.map(q => `
+        <tr>
+          <td class="cm-tabular" style="white-space:nowrap;">${escapeHtml(q.fecha || '—')}</td>
+          <td><span class="cm-pill cm-pill-bronze">${escapeHtml(q.comoSeEntero)}</span></td>
+          <td>${escapeHtml(q.tienda || '—')}</td>
+          <td>
+            <div style="font-weight:700;">${escapeHtml(q.asesor || '—')}</div>
+            ${q.puesto ? `<div style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(q.puesto)}</div>` : ''}
+          </td>
+          <td class="cm-mono">${escapeHtml(q.dispositivo || '—')}</td>
+        </tr>
+      `).join('');
+    }
+
+    if (mob && !desktopOnly) {
+      mob.innerHTML = slice.map(q => `
+        <article class="cm-hist-mcard">
+          <div class="cm-hist-mcard-row">
+            <span class="cm-pill cm-pill-bronze">${escapeHtml(q.comoSeEntero)}</span>
+            <span class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(q.fecha || '—')}</span>
+          </div>
+          <div class="cm-hist-mcard-meta" style="margin-top:4px;">
+            <span>${escapeHtml(q.tienda || '—')}</span>
+            <span>${escapeHtml(q.asesor || '—')}</span>
+            ${q.dispositivo ? `<span class="cm-mono">${escapeHtml(q.dispositivo)}</span>` : ''}
+          </div>
+        </article>
+      `).join('');
+    }
+
+    renderLoadMoreBar('hist_cuestionarioLoadMore', 'cuestionario', slice.length, list.length);
   }
 
   function renderHistorialTab() {
+    if (state.dirtyTabs) state.dirtyTabs.historial = false;
     if (!state.session || !state.session.isAdmin) return;
     const container = $('hist_historialEntriesContainer');
     if (!container) return;
     const rows = getFilteredHistorial();
     if (!rows.length) {
       container.innerHTML = '<div class="cm-empty">Sin registros.</div>';
+      renderLoadMoreBar('hist_historialLoadMore', 'historial', 0, 0);
       return;
     }
 
-    container.innerHTML = rows.map(r => {
+    const limit = (state.renderLimits && Number(state.renderLimits.historial)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = rows.slice(0, limit);
+
+    container.innerHTML = slice.map(r => {
       const pillCls = r.normKind === 'FALLO'
         ? (/CORREGIDO/i.test(r.estado) ? 'cm-pill-emerald' : 'cm-pill-rose')
         : (r.normKind === 'ALERTA' ? 'cm-pill-amber' : 'cm-pill-slate');
+      const catKey = r.category || classifyHistorialCategory(r);
+      const catMeta = (HIST_CATEGORY_META && HIST_CATEGORY_META[catKey]) || { label: 'Sistema', pill: 'cm-pill-slate' };
       return `
         <article class="cm-hist-audit-card">
           <div class="cm-hist-mcard-row">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <span class="cm-pill ${pillCls}">${escapeHtml(r.clasificacion)}</span>
+              <span class="cm-pill ${catMeta.pill}">${escapeHtml(catMeta.label)}</span>
               ${r.referencia ? `<span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.referencia)}</span>` : ''}
             </div>
             <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fecha)}</time>
@@ -2765,20 +3390,26 @@
         </article>
       `;
     }).join('');
+    renderLoadMoreBar('hist_historialLoadMore', 'historial', slice.length, rows.length);
   }
 
   // Protected Photos Tab (#15, #16 — ZERO download/Drive URL buttons, silent shield)
   function renderPhotosTab() {
+    if (state.dirtyTabs) state.dirtyTabs.photos = false;
     if (!state.session || !state.session.isAdmin) return;
     const grid = $('hist_photosGalleryContainer');
     if (!grid) return;
     const list = getFilteredPhotos();
     if (!list.length) {
       grid.innerHTML = '<div class="cm-empty" style="grid-column:1/-1;">Sin fotos.</div>';
+      renderLoadMoreBar('hist_photosLoadMore', 'photos', 0, 0);
       return;
     }
 
-    grid.innerHTML = list.map((p, idx) => `
+    const limit = (state.renderLimits && Number(state.renderLimits.photos)) || HIST_PAGE_SIZE_PHOTOS;
+    const slice = list.slice(0, limit);
+
+    grid.innerHTML = slice.map((p, idx) => `
       <article class="cm-hist-photo-card" data-hist-open-photo="${idx}">
         <div class="cm-img-stage cm-hist-photo-stage">
           ${p.previewUrl
@@ -2795,6 +3426,7 @@
     `).join('');
 
     applySilentImageProtection(grid);
+    renderLoadMoreBar('hist_photosLoadMore', 'photos', slice.length, list.length);
   }
 
   const ADMIN_PERM_UI_META = [
@@ -3398,17 +4030,55 @@
     showToast(((res && res.error) || 'No se pudo enviar la notificación de prueba.') + codeTxt);
   }
 
+  function renderTabByName(tabName) {
+    if (!mounted) return;
+    if (tabName === 'overview') {
+      if (state.dirtyTabs) state.dirtyTabs.overview = false;
+      renderPresencePanel();
+      renderOverviewTab();
+    } else if (tabName === 'presence') {
+      if (state.dirtyTabs) state.dirtyTabs.presence = false;
+      renderPresencePanel();
+    } else if (tabName === 'quotes') {
+      renderQuotesTab();
+    } else if (tabName === 'seguimiento') {
+      renderSeguimientoTab();
+    } else if (tabName === 'cuestionario') {
+      renderCuestionarioTab();
+    } else if (tabName === 'historial') {
+      renderHistorialTab();
+    } else if (tabName === 'stocksug') {
+      if (state.dirtyTabs) state.dirtyTabs.stocksug = false;
+      renderStockSugTab();
+    } else if (tabName === 'photos') {
+      renderPhotosTab();
+    } else if (tabName === 'catalogs') {
+      if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();
+    } else if (tabName === 'users' && isExclusiveKevinSession()) {
+      if (state.dirtyTabs) state.dirtyTabs.users = false;
+      renderAdminUsersTab();
+    }
+  }
+
   function renderAll() {
     if (!mounted) return;
     renderKpisAndCounts();
+    const hasRealViewport = typeof global.innerWidth === 'number' && global.innerWidth > 0;
+    if (hasRealViewport) {
+      markAllTabsDirty();
+      renderPresencePanel();
+      renderTabByName(state.activeTab);
+      return;
+    }
     renderPresencePanel();
     renderOverviewTab();
     renderQuotesTab();
     renderSeguimientoTab();
+    renderCuestionarioTab();
     renderHistorialTab();
     renderStockSugTab();
     renderPhotosTab();
-    if (state.catalogsLoaded) renderCatalogsTab();
+    if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();
     if (isExclusiveKevinSession()) renderAdminUsersTab();
   }
 
@@ -3702,6 +4372,156 @@
     saveHistCheckpointNow();
   }
 
+  function revokeActiveCatalogPdfBlobUrl() {
+    if (activeCatalogPdfBlobUrl) {
+      try { URL.revokeObjectURL(activeCatalogPdfBlobUrl); } catch (e) {}
+      activeCatalogPdfBlobUrl = '';
+    }
+  }
+
+  async function resolveCatalogPayloadForPdf(entry) {
+    if (!entry) return null;
+    if (entry.payload && typeof entry.payload === 'object') return entry.payload;
+    if (typeof entry.payloadJson === 'string' && entry.payloadJson.trim().charAt(0) === '{') {
+      try { return JSON.parse(entry.payloadJson); } catch (e) {}
+    }
+    const catId = cleanStr(entry.id);
+    if (!catId) return null;
+
+    // 1) Try authenticated server endpoint inv_catalog_action (subAction: 'get')
+    if (mountOpts && typeof mountOpts.catalogApi === 'function') {
+      try {
+        const res = await mountOpts.catalogApi('get', { catalogId: catId });
+        if (res && res.ok) {
+          if (res.payload && typeof res.payload === 'object') {
+            entry.payload = res.payload;
+            return res.payload;
+          }
+          if (typeof res.payloadJson === 'string' && res.payloadJson.trim().charAt(0) === '{') {
+            const p = JSON.parse(res.payloadJson);
+            entry.payload = p;
+            return p;
+          }
+        }
+      } catch (eApi) {}
+    }
+
+    // 2) Try local catalog history cache (creata_catalogos_hist_v1)
+    try {
+      const localList = readJsonStorage('creata_catalogos_hist_v1', []);
+      if (Array.isArray(localList)) {
+        const hit = localList.find(h => h && cleanStr(h.id) === catId && h.payload && typeof h.payload === 'object');
+        if (hit && hit.payload) {
+          entry.payload = hit.payload;
+          return hit.payload;
+        }
+      }
+    } catch (eLoc) {}
+
+    // 3) Fallback to reading CATALOGOS_CREADOS!A:O directly
+    try {
+      const rows = await fetchSheetRows('CATALOGOS_CREADOS', 'A:O', SHEET_ID);
+      if (Array.isArray(rows)) {
+        for (let i = rows.length - 1; i >= 2; i--) {
+          const r = rows[i] || [];
+          if (cleanStr(r[1]) === catId) {
+            const rawP = cleanStr(r[14]);
+            if (rawP && rawP.charAt(0) === '{') {
+              const parsed = JSON.parse(rawP);
+              entry.payload = parsed;
+              return parsed;
+            }
+            break;
+          }
+        }
+      }
+    } catch (eSh) {}
+
+    return null;
+  }
+
+  async function openCatalogPdfFromHistory(entry, modeOpt) {
+    if (!entry) return;
+    const mode = modeOpt === 'download' ? 'download' : 'view';
+    const creatorMod = global.CreataCrearCatalogoModule;
+    if (!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') {
+      showToast('Módulo de PDF de catálogo no disponible.');
+      return;
+    }
+
+    const modal = $('hist_catalogPdfModal');
+    const titleEl = $('hist_catalogPdfTitle');
+    const bodyEl = $('hist_catalogPdfBody');
+    const openTabBtn = $('hist_btnCatalogPdfOpenTab');
+    const dlBtn = $('hist_btnCatalogPdfDownloadModal');
+
+    if (mode === 'view' && modal && bodyEl) {
+      revokeActiveCatalogPdfBlobUrl();
+      activeCatalogPdfState = { entry, blobUrl: '', fileName: cleanStr(entry.nombre || entry.id || 'Catalogo') + '.pdf', html: '' };
+      if (titleEl) titleEl.textContent = '📄 ' + (cleanStr(entry.nombre || entry.id) || 'Catálogo PDF');
+      if (openTabBtn) openTabBtn.classList.add('cm-hidden');
+      if (dlBtn) dlBtn.disabled = true;
+      bodyEl.innerHTML = '<div class="cm-empty" style="padding:26px;">Generando vista previa PDF…</div>';
+      modal.classList.remove('cm-hidden');
+      if (!_histRestoringCheckpoint) notifyHistBackStatePush('hist_catalog_pdf_modal');
+    } else if (mode === 'download') {
+      showToast('Preparando descarga PDF…');
+    }
+
+    const payloadObj = await resolveCatalogPayloadForPdf(entry);
+    if (!payloadObj) {
+      const msg = 'Este catálogo no tiene detalle guardado para reconstruir el PDF.';
+      if (mode === 'view' && bodyEl) {
+        bodyEl.innerHTML = '<div class="cm-empty">' + escapeHtml(msg) + '</div>';
+      } else {
+        showToast(msg);
+      }
+      return;
+    }
+
+    const res = await creatorMod.openSavedCatalogPdf(payloadObj, entry, { mode });
+    if (!res || !res.ok) {
+      const errMsg = cleanStr(res && res.error) || 'No se pudo generar el PDF.';
+      if (mode === 'view' && bodyEl) {
+        bodyEl.innerHTML = '<div class="cm-empty">' + escapeHtml(errMsg) + '</div>';
+      } else {
+        showToast(errMsg);
+      }
+      return;
+    }
+
+    if (mode === 'download') {
+      showToast('PDF descargado: ' + (res.fileName || 'Catálogo.pdf'));
+      return;
+    }
+
+    if (res.method === 'android_view') {
+      if (modal) modal.classList.add('cm-hidden');
+      showToast('Abriendo PDF en visor nativo…');
+      return;
+    }
+
+    if (modal && bodyEl) {
+      activeCatalogPdfState = {
+        entry,
+        blobUrl: res.blobUrl || '',
+        fileName: res.fileName || 'Catalogo_CREATA.pdf',
+        html: res.html || ''
+      };
+      if (res.blobUrl) {
+        activeCatalogPdfBlobUrl = res.blobUrl;
+        if (openTabBtn) openTabBtn.classList.remove('cm-hidden');
+        if (dlBtn) dlBtn.disabled = false;
+        bodyEl.innerHTML = `<iframe class="cm-hist-pdf-iframe" src="${escapeHtml(res.blobUrl)}" title="${escapeHtml(res.fileName || 'Catálogo PDF')}"></iframe>`;
+      } else if (res.html) {
+        if (dlBtn) dlBtn.disabled = false;
+        bodyEl.innerHTML = `<iframe class="cm-hist-pdf-iframe" srcdoc="${escapeHtml(res.html)}" title="${escapeHtml(res.fileName || 'Catálogo PDF')}"></iframe>`;
+      } else {
+        bodyEl.innerHTML = '<div class="cm-empty">Vista previa no disponible; usa Descargar PDF.</div>';
+      }
+    }
+  }
+
   function closeModal(kind) {
     if (kind === 'quote') {
       $('hist_quoteInspectModal')?.classList.add('cm-hidden');
@@ -3709,6 +4529,10 @@
     } else if (kind === 'photo') {
       $('hist_photoPreviewModal')?.classList.add('cm-hidden');
       activeInspectedPhoto = null;
+    } else if (kind === 'catalog-pdf') {
+      $('hist_catalogPdfModal')?.classList.add('cm-hidden');
+      revokeActiveCatalogPdfBlobUrl();
+      activeCatalogPdfState = null;
     } else if (kind === 'kevin-archive') {
       $('hist_kevinArchiveModal')?.classList.add('cm-hidden');
     } else if (kind === 'user-edit') {
@@ -4613,7 +5437,7 @@
       }
     }
     state.activeTab = tabName;
-    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users', 'presence'];
+    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users', 'presence'];
     allTabs.forEach(t => {
       const btn = $('hist_tabBtn_' + t);
       const panel = $('hist_tabPanel_' + t);
@@ -4630,6 +5454,9 @@
         state.catalogRows.forEach(function (c) { if (/RESPOND/i.test(c.estatus || '')) seenW[c.id] = c.fechaRespuesta || '1'; });
         localStorage.setItem('creata_cat_replies_seen_v1', JSON.stringify(seenW));
       } catch (e) {}
+    }
+    if (state.dirtyTabs && state.dirtyTabs[tabName] && typeof renderTabByName === 'function') {
+      renderTabByName(tabName);
     }
     if (!options.fromBack && !options.silent && !_histRestoringCheckpoint && prevTab !== tabName) {
       notifyHistBackStatePush('hist_tab');
@@ -4655,6 +5482,18 @@
       headers = ['FECHA', 'TIPO', 'ESTADO', 'FOLIO', 'SUCURSAL', 'ASESOR', 'CLIENTE', 'ACCION', 'DETALLE'];
       rows = getFilteredSeguimiento().map(e => [
         e.fecha, e.kind, e.status, e.folio, e.sucursal, e.asesor, e.cliente, e.accion, e.detalle
+      ]);
+    } else if (state.activeTab === 'cuestionario') {
+      filename = 'CREATA_Cuestionario_Inicial.csv';
+      headers = ['FECHA', 'ID', 'OPCION_CLAVE', 'COMO_SE_ENTERO', 'TIENDA', 'ASESOR', 'CORREO', 'PUESTO', 'DISPOSITIVO'];
+      rows = getFilteredCuestionario().map(q => [
+        q.fecha, q.id, q.opcionClave, q.comoSeEntero, q.tienda, q.asesor, q.correoAsesor, q.puesto, q.dispositivo
+      ]);
+    } else if (state.activeTab === 'catalogs') {
+      filename = 'CREATA_Historial_Catalogos.csv';
+      headers = ['FECHA', 'ID', 'TIPO', 'NOMBRE', 'CLIENTE', 'ASESOR', 'SUCURSAL', 'PRODUCTOS', 'ESTATUS', 'FECHA_RESPUESTA', 'RESPUESTA'];
+      rows = getFilteredCatalogs().map(c => [
+        c.fecha, c.id, c.tipo, c.nombre, c.cliente, c.asesor, c.sucursal || '', String(c.productos || 0), c.estatus, c.fechaRespuesta || '', c.respuesta || ''
       ]);
     } else if (state.activeTab === 'stocksug') {
       filename = 'CREATA_SinStock_y_Sugerencias.csv';
@@ -4695,9 +5534,9 @@
       ]);
     } else {
       filename = 'CREATA_Bitacora.csv';
-      headers = ['FECHA', 'CLASIFICACION', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE'];
+      headers = ['FECHA', 'CLASIFICACION', 'CATEGORIA', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE'];
       rows = getFilteredHistorial().map(r => [
-        r.fecha, r.clasificacion, r.modulo, r.evento, r.estado, r.usuario, r.sucursal, r.referencia, r.detalle
+        r.fecha, r.clasificacion, r.category || 'SISTEMA', r.modulo, r.evento, r.estado, r.usuario, r.sucursal, r.referencia, r.detalle
       ]);
     }
 
@@ -4747,11 +5586,15 @@
         activeTab: state.activeTab,
         searchQuery: state.searchQuery,
         historialClassFilter: state.historialClassFilter,
+        historialCategoryFilter: state.historialCategoryFilter,
         historialBranchFilter: state.historialBranchFilter,
         quotesStoreFilter: state.quotesStoreFilter,
         quotesStatusFilter: state.quotesStatusFilter,
         segKindFilter: state.segKindFilter,
         segStatusFilter: state.segStatusFilter,
+        catalogTypeFilter: state.catalogTypeFilter,
+        cuestionarioStoreFilter: state.cuestionarioStoreFilter,
+        cuestionarioOptionFilter: state.cuestionarioOptionFilter,
         presenceFilter: state.presenceFilter,
         scrollY: Math.round(global.scrollY || 0),
         containerScrollTop: rootEl ? Math.round(rootEl.scrollTop || 0) : 0,
@@ -4815,11 +5658,38 @@
           state.segStatusFilter = cp.segStatusFilter;
         }
       }
+      if (cp.catalogTypeFilter && ['ALL', 'PDF', 'URL', 'REPLIED'].includes(cp.catalogTypeFilter)) {
+        state.catalogTypeFilter = cp.catalogTypeFilter;
+        rootEl?.querySelectorAll('[data-hist-catalog-type]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-catalog-type') === state.catalogTypeFilter);
+        });
+      }
+      if (cp.cuestionarioStoreFilter) {
+        const el = $('hist_cuestionarioStoreSelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.cuestionarioStoreFilter)) {
+          el.value = cp.cuestionarioStoreFilter;
+          state.cuestionarioStoreFilter = cp.cuestionarioStoreFilter;
+        }
+      }
+      if (cp.cuestionarioOptionFilter) {
+        const el = $('hist_cuestionarioOptionSelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.cuestionarioOptionFilter)) {
+          el.value = cp.cuestionarioOptionFilter;
+          state.cuestionarioOptionFilter = cp.cuestionarioOptionFilter;
+        }
+      }
       if (cp.historialClassFilter) {
         state.historialClassFilter = cp.historialClassFilter;
         rootEl?.querySelectorAll('[data-hist-class]').forEach(b => {
           b.classList.toggle('is-active', b.getAttribute('data-hist-class') === state.historialClassFilter);
         });
+      }
+      if (cp.historialCategoryFilter) {
+        const el = $('hist_historialCategorySelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.historialCategoryFilter)) {
+          el.value = cp.historialCategoryFilter;
+          state.historialCategoryFilter = cp.historialCategoryFilter;
+        }
       }
       if (cp.historialBranchFilter) {
         const el = $('hist_historialBranchSelect');
@@ -4935,6 +5805,28 @@
         return;
       }
 
+      const catTypeBtn = target.closest ? target.closest('[data-hist-catalog-type]') : null;
+      if (catTypeBtn) {
+        const nextType = catTypeBtn.getAttribute('data-hist-catalog-type') || 'ALL';
+        state.catalogTypeFilter = ['ALL', 'PDF', 'URL', 'REPLIED'].includes(nextType) ? nextType : 'ALL';
+        state.selectedCatalogGroupKey = '';
+        if (state.catalogTypeFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCatalogsTab();
+        saveHistCheckpointNow();
+        return;
+      }
+
+      const loadMoreBtn = target.closest ? target.closest('[data-hist-load-more]') : null;
+      if (loadMoreBtn) {
+        const tabKey = loadMoreBtn.getAttribute('data-hist-load-more');
+        if (tabKey && state.renderLimits) {
+          const step = tabKey === 'photos' ? HIST_PAGE_SIZE_PHOTOS : HIST_PAGE_SIZE_DEFAULT;
+          state.renderLimits[tabKey] = (Number(state.renderLimits[tabKey]) || step) + step;
+          if (typeof renderTabByName === 'function') renderTabByName(tabKey);
+        }
+        return;
+      }
+
       const quoteTrigger = target.closest ? target.closest('[data-hist-open-quote]') : null;
       if (quoteTrigger) {
         const idx = parseInt(quoteTrigger.getAttribute('data-hist-open-quote'), 10);
@@ -4961,6 +5853,7 @@
         else if (typeof global.goHomeFromLogo === 'function') global.goHomeFromLogo();
         else global.location.href = './inventario.html';
       } else if (action === 'refresh') {
+        state.fastSnapRev = '';
         syncAllProjectHistory(false);
         if (state.activeTab === 'catalogs') loadCatalogsFromServer(true);
       } else if (action === 'catalog-open-group') {
@@ -4969,6 +5862,19 @@
       } else if (action === 'catalog-back-groups') {
         state.selectedCatalogGroupKey = '';
         renderCatalogsTab();
+      } else if (action === 'catalog-view-pdf' || action === 'catalog-download-pdf') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it) openCatalogPdfFromHistory(it, action === 'catalog-download-pdf' ? 'download' : 'view');
+      } else if (action === 'catalog-pdf-open-tab') {
+        if (activeCatalogPdfState && activeCatalogPdfState.blobUrl && typeof global.open === 'function') {
+          const w = global.open(activeCatalogPdfState.blobUrl, '_blank');
+          if (w) { try { w.opener = null; } catch (eOp) {} }
+        }
+      } else if (action === 'catalog-pdf-download-modal') {
+        if (activeCatalogPdfState && activeCatalogPdfState.entry) {
+          openCatalogPdfFromHistory(activeCatalogPdfState.entry, 'download');
+        }
       } else if (action === 'catalog-copy') {
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
@@ -5031,6 +5937,8 @@
         state.searchQuery = '';
         _histPrevSearchNonEmpty = false;
         $('hist_btnClearSearch')?.classList.add('cm-hidden');
+        resetRenderLimits();
+        markAllTabsDirty();
         renderAll();
         saveHistCheckpointNow();
       } else if (action === 'close-modal') {
@@ -5098,21 +6006,43 @@
       const kind = el.getAttribute('data-hist-change');
       if (kind === 'quotes-store') {
         state.quotesStoreFilter = el.value || 'ALL';
+        state.renderLimits.quotes = HIST_PAGE_SIZE_DEFAULT;
         if (state.quotesStoreFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderQuotesTab();
         saveHistCheckpointNow();
       } else if (kind === 'quotes-status') {
         state.quotesStatusFilter = el.value || 'ALL';
+        state.renderLimits.quotes = HIST_PAGE_SIZE_DEFAULT;
         if (state.quotesStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderQuotesTab();
         saveHistCheckpointNow();
       } else if (kind === 'seg-status') {
         state.segStatusFilter = el.value || 'ALL';
+        state.renderLimits.seguimiento = HIST_PAGE_SIZE_DEFAULT;
         if (state.segStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderSeguimientoTab();
         saveHistCheckpointNow();
+      } else if (kind === 'cuestionario-store') {
+        state.cuestionarioStoreFilter = el.value || 'ALL';
+        state.renderLimits.cuestionario = HIST_PAGE_SIZE_DEFAULT;
+        if (state.cuestionarioStoreFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCuestionarioTab();
+        saveHistCheckpointNow();
+      } else if (kind === 'cuestionario-option') {
+        state.cuestionarioOptionFilter = el.value || 'ALL';
+        state.renderLimits.cuestionario = HIST_PAGE_SIZE_DEFAULT;
+        if (state.cuestionarioOptionFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderCuestionarioTab();
+        saveHistCheckpointNow();
+      } else if (kind === 'hist-category') {
+        state.historialCategoryFilter = el.value || 'ALL';
+        state.renderLimits.historial = HIST_PAGE_SIZE_DEFAULT;
+        if (state.historialCategoryFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderHistorialTab();
+        saveHistCheckpointNow();
       } else if (kind === 'hist-branch') {
         state.historialBranchFilter = el.value || 'ALL';
+        state.renderLimits.historial = HIST_PAGE_SIZE_DEFAULT;
         if (state.historialBranchFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderHistorialTab();
         saveHistCheckpointNow();
@@ -5138,9 +6068,11 @@
         if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
         searchDebounceTimer = setTimeout(() => {
           state.searchQuery = val;
+          resetRenderLimits();
+          markAllTabsDirty();
           renderAll();
           saveHistCheckpointNow();
-        }, 120);
+        }, 90);
       }
     };
 
@@ -5158,6 +6090,20 @@
     const onScroll = () => {
       if (scrollTimer) clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => saveHistCheckpointNow(), 200);
+    };
+
+    let lastIsMobileVp = isHistViewportMobileOnly();
+    const onResize = () => {
+      if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer);
+      resizeDebounceTimer = setTimeout(() => {
+        if (!mounted) return;
+        const nowMob = isHistViewportMobileOnly();
+        if (nowMob !== lastIsMobileVp) {
+          lastIsMobileVp = nowMob;
+          markAllTabsDirty();
+          if (typeof renderTabByName === 'function') renderTabByName(state.activeTab);
+        }
+      }, 140);
     };
 
     const onPageHide = () => saveHistCheckpointNow();
@@ -5178,6 +6124,7 @@
       if (!$('hist_push247Modal')?.classList.contains('cm-hidden')) closeModal('push247');
       else if (!$('hist_userEditModal')?.classList.contains('cm-hidden')) closeModal('user-edit');
       else if (!$('hist_kevinArchiveModal')?.classList.contains('cm-hidden')) closeModal('kevin-archive');
+      else if (!$('hist_catalogPdfModal')?.classList.contains('cm-hidden')) closeModal('catalog-pdf');
       else if (!$('hist_photoPreviewModal')?.classList.contains('cm-hidden')) closeModal('photo');
       else if (!$('hist_quoteInspectModal')?.classList.contains('cm-hidden')) closeModal('quote');
     };
@@ -5188,6 +6135,7 @@
     rootEl.addEventListener('keydown', onRootKeyDown);
     rootEl.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('scroll', onScroll, { passive: true });
+    global.addEventListener('resize', onResize, { passive: true });
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('beforeunload', onBeforeUnload);
     global.addEventListener('focus', onWindowFocus);
@@ -5195,7 +6143,7 @@
     document.addEventListener('keydown', onKeyDown);
 
     boundHandlers = {
-      onClick, onChange, onInput, onRootKeyDown, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
+      onClick, onChange, onInput, onRootKeyDown, onScroll, onResize, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onKeyDown
     };
   }
 
@@ -5209,6 +6157,7 @@
       rootEl.removeEventListener('scroll', boundHandlers.onScroll);
     }
     global.removeEventListener('scroll', boundHandlers.onScroll);
+    global.removeEventListener('resize', boundHandlers.onResize);
     global.removeEventListener('pagehide', boundHandlers.onPageHide);
     global.removeEventListener('beforeunload', boundHandlers.onBeforeUnload);
     global.removeEventListener('focus', boundHandlers.onWindowFocus);
@@ -5221,9 +6170,11 @@
     _histSyncSeq++;
     state.syncInFlight = false;
     state.session = null;
+    state.fastSnapRev = '';
     state.quoteRows = [];
     state.seguimientoEntries = [];
     state.historialRows = [];
+    state.initialQuestionRows = [];
     state.demandRows = [];
     state.suggestionRows = [];
     state.adminUsers = [];
@@ -5246,8 +6197,16 @@
     state.erpLiveCellText = '';
     state.openModal = null;
     state.activeQuoteForModal = null;
+    state.historialCategoryFilter = 'ALL';
+    state.catalogTypeFilter = 'ALL';
+    state.cuestionarioStoreFilter = 'ALL';
+    state.cuestionarioOptionFilter = 'ALL';
+    resetRenderLimits();
+    markAllTabsDirty();
     activeInspectedQuote = null;
     activeInspectedPhoto = null;
+    revokeActiveCatalogPdfBlobUrl();
+    activeCatalogPdfState = null;
     activeKevinAnalysisReport = null;
     kevinArchiveInFlight = false;
     tabHistory = [];
@@ -5264,6 +6223,7 @@
     return isHistModalVisible('hist_push247Modal') ||
       isHistModalVisible('hist_userEditModal') ||
       isHistModalVisible('hist_kevinArchiveModal') ||
+      isHistModalVisible('hist_catalogPdfModal') ||
       isHistModalVisible('hist_photoPreviewModal') ||
       isHistModalVisible('hist_quoteInspectModal');
   }
@@ -5282,9 +6242,19 @@
         (state.segStatusFilter && state.segStatusFilter !== 'ALL')
       );
     }
+    if (state.activeTab === 'cuestionario') {
+      return Boolean(
+        (state.cuestionarioStoreFilter && state.cuestionarioStoreFilter !== 'ALL') ||
+        (state.cuestionarioOptionFilter && state.cuestionarioOptionFilter !== 'ALL')
+      );
+    }
+    if (state.activeTab === 'catalogs') {
+      return Boolean((state.catalogTypeFilter && state.catalogTypeFilter !== 'ALL') || state.selectedCatalogGroupKey);
+    }
     if (state.activeTab === 'historial') {
       return Boolean(
         (state.historialClassFilter && state.historialClassFilter !== 'ALL') ||
+        (state.historialCategoryFilter && state.historialCategoryFilter !== 'ALL') ||
         (state.historialBranchFilter && state.historialBranchFilter !== 'ALL')
       );
     }
@@ -5326,14 +6296,38 @@
       saveHistCheckpointNow();
       return true;
     }
+    if (state.activeTab === 'cuestionario') {
+      state.cuestionarioStoreFilter = 'ALL';
+      state.cuestionarioOptionFilter = 'ALL';
+      const qSt = $('hist_cuestionarioStoreSelect');
+      const qOp = $('hist_cuestionarioOptionSelect');
+      if (qSt) qSt.value = 'ALL';
+      if (qOp) qOp.value = 'ALL';
+      renderCuestionarioTab();
+      saveHistCheckpointNow();
+      return true;
+    }
+    if (state.activeTab === 'catalogs') {
+      if (state.selectedCatalogGroupKey) {
+        state.selectedCatalogGroupKey = '';
+      } else {
+        state.catalogTypeFilter = 'ALL';
+      }
+      renderCatalogsTab();
+      saveHistCheckpointNow();
+      return true;
+    }
     if (state.activeTab === 'historial') {
       state.historialClassFilter = 'ALL';
+      state.historialCategoryFilter = 'ALL';
       state.historialBranchFilter = 'ALL';
       if (rootEl) {
         rootEl.querySelectorAll('[data-hist-class]').forEach(b => {
           b.classList.toggle('is-active', b.getAttribute('data-hist-class') === 'ALL');
         });
       }
+      const catSel = $('hist_historialCategorySelect');
+      if (catSel) catSel.value = 'ALL';
       const brSel = $('hist_historialBranchSelect');
       if (brSel) brSel.value = 'ALL';
       renderHistorialTab();
@@ -5393,6 +6387,10 @@
         closeModal('kevin-archive');
         return { handled: true, action: 'hist_kevin_archive_modal' };
       }
+      if (isHistModalVisible('hist_catalogPdfModal')) {
+        closeModal('catalog-pdf');
+        return { handled: true, action: 'hist_catalog_pdf_modal' };
+      }
       if (isHistModalVisible('hist_photoPreviewModal')) {
         closeModal('photo');
         return { handled: true, action: 'hist_photo_modal' };
@@ -5418,6 +6416,8 @@
         state.searchQuery = '';
         _histPrevSearchNonEmpty = false;
         $('hist_btnClearSearch')?.classList.add('cm-hidden');
+        resetRenderLimits();
+        markAllTabsDirty();
         renderAll();
         saveHistCheckpointNow();
         return { handled: true, action: 'hist_search', toast: 'Búsqueda limpiada' };
@@ -5501,17 +6501,21 @@
     state.role = adopted.role;
     state.allowedTabs = adopted.isAdmin
       ? (isExclusiveKevinSession()
-        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos', 'users']
-        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'historial', 'stocksug', 'photos'])
-      : ['quotes', 'seguimiento', 'catalogs', 'presence'];
+        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users']
+        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos'])
+      : ['quotes', 'seguimiento', 'catalogs', 'cuestionario', 'presence'];
     state.activeTab = adopted.isAdmin ? 'overview' : 'quotes';
     state.searchQuery = '';
     state.historialClassFilter = 'ALL';
+    state.historialCategoryFilter = 'ALL';
     state.historialBranchFilter = 'ALL';
     state.quotesStoreFilter = 'ALL';
     state.quotesStatusFilter = 'ALL';
     state.segKindFilter = 'ALL';
     state.segStatusFilter = 'ALL';
+    state.catalogTypeFilter = 'ALL';
+    state.cuestionarioStoreFilter = 'ALL';
+    state.cuestionarioOptionFilter = 'ALL';
     state.stockSugFilter = 'ALL';
     state.stockSugStatusFilter = 'ALL';
     state.presenceFilter = 'ALL';
@@ -5542,10 +6546,18 @@
       }
     }
     switchHistoryTab(state.activeTab, { silent: true });
-    loadCatalogsFromServer(false);
+
+    // Hidratación SWR instantánea (<30 ms) antes de validar en segundo plano contra el servidor
+    const hydratedFromCache = hydrateHistFastCache();
+    if (hydratedFromCache) {
+      populateDynamicFilterSelects();
+      restoreHistCheckpointOnce();
+    }
+
+    if (!state.catalogsLoaded) loadCatalogsFromServer(false);
 
     sendHistPresenceHeartbeat(true);
-    syncAllProjectHistory(false);
+    syncAllProjectHistory(hydratedFromCache);
 
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
@@ -5565,6 +6577,7 @@
     if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
     if (scrollTimer) { clearTimeout(scrollTimer); scrollTimer = null; }
     if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
+    if (resizeDebounceTimer) { clearTimeout(resizeDebounceTimer); resizeDebounceTimer = null; }
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
 
     removeDelegatedListeners();

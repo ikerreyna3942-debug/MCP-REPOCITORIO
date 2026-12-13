@@ -1764,6 +1764,20 @@ function handleFotosSubirUploadInbox_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
 
+    try {
+      registrarEventoHistorial_(getSpreadsheet_(), {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'AppsScript · Gestor Fotos (SUBIR)',
+        evento: parsed.kind === 'document' ? 'DOCUMENTO SUBIDO A SUBIR PREN' : 'FOTO SUBIDA A SUBIR PREN',
+        estado: '✅ OK',
+        usuario: actorEmail,
+        sucursal: 'FOTOS',
+        referencia: createdName || fid,
+        detalle: 'Archivo subido a carpeta SUBIR PREN (' + Math.max(1, Math.round(sizeBytes / 1024)) + ' KB).',
+        analisis: 'Guardado en Drive Proyecto A (SUBIR PREN).'
+      });
+    } catch (eHistUp) {}
+
     const isImg = (parsed.kind === 'image');
     return {
       ok: true,
@@ -2353,6 +2367,20 @@ function handleFotosUploadVisualOverride_(body) {
         actorEmail: actorEmail,
         ts: Date.now()
       });
+
+      try {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: 'AppsScript · Gestor Fotos (Visuales)',
+          evento: 'ASSET VISUAL ACTUALIZADO (' + categoryTag + ')',
+          estado: '✅ OK',
+          usuario: actorEmail,
+          sucursal: 'FOTOS',
+          referencia: ovKey,
+          detalle: label + ' · Archivo: ' + (finalFileName || finalFileId) + ' (' + (sourceInboxFileId ? (fromLoaded ? 'desde Cargadas' : 'movida desde SUBIR PREN') : 'subida directa') + ').',
+          analisis: 'Guardado en Drive Proyecto A y _INV_PRODUCT_OVERRIDES.'
+        });
+      } catch (eHistVis) {}
 
       return {
         ok: true,

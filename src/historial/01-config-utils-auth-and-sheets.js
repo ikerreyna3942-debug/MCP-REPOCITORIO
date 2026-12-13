@@ -7,6 +7,11 @@
   const SEG_CLOSURES_CACHE_KEY = 'creata_seg_closures_v1';
   const SEG_AUDIT_CACHE_KEY = 'creata_seg_audit_v1';
   const HIST_CHECKPOINT_KEY = 'creata_hist_checkpoint_v1';
+  const HIST_FAST_CACHE_PREFIX = 'creata_hist_fast_snap_v1:';
+  const HIST_FAST_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+  const HIST_FAST_CACHE_MAX_BYTES = 1400000;
+  const HIST_PAGE_SIZE_DEFAULT = 80;
+  const HIST_PAGE_SIZE_PHOTOS = 60;
 
   const AUTO_REFRESH_MS = 45000;
 
@@ -20,16 +25,27 @@
   let refreshTimer = null;
   let scrollTimer = null;
   let searchDebounceTimer = null;
+  let resizeDebounceTimer = null;
   let toastTimer = null;
   let boundHandlers = null;
 
   let activeInspectedQuote = null;
   let activeInspectedPhoto = null;
+  let activeCatalogPdfBlobUrl = '';
+  let activeCatalogPdfState = null;
   let activeKevinAnalysisReport = null;
   let kevinArchiveInFlight = false;
   let historyPdfDownloadInFlight = false;
   let tabHistory = [];
   let _histPrevSearchNonEmpty = false;
+
+  function isHistViewportMobileOnly() {
+    return typeof global.innerWidth === 'number' && global.innerWidth > 0 && global.innerWidth < 768;
+  }
+
+  function isHistViewportDesktopOnly() {
+    return typeof global.innerWidth === 'number' && global.innerWidth > 0 && global.innerWidth >= 768;
+  }
 
   function notifyHistBackStatePush(reason) {
     try {
@@ -46,18 +62,24 @@
     activeTab: 'quotes',
     searchQuery: '',
     historialClassFilter: 'ALL',
+    historialCategoryFilter: 'ALL',
     historialBranchFilter: 'ALL',
     quotesStoreFilter: 'ALL',
     quotesStatusFilter: 'ALL',
     segKindFilter: 'ALL',
     segStatusFilter: 'ALL',
+    catalogTypeFilter: 'ALL',
+    cuestionarioStoreFilter: 'ALL',
+    cuestionarioOptionFilter: 'ALL',
     presenceFilter: 'ALL',
     syncInFlight: false,
     lastSyncLabel: '',
+    fastSnapRev: '',
     erpLiveCellText: '',
     historialRows: [],
     quoteRows: [],
     seguimientoEntries: [],
+    initialQuestionRows: [],
     photoRows: [],
     catalogRows: [],
     catalogsLoaded: false,
@@ -80,8 +102,41 @@
     adminUsersLoading: false,
     adminUsersError: '',
     showUserPasswords: {},
-    pushConfig: { topic: '', enabled: false, loaded: false }
+    pushConfig: { topic: '', enabled: false, loaded: false },
+    dirtyTabs: {},
+    renderLimits: {
+      quotes: HIST_PAGE_SIZE_DEFAULT,
+      seguimiento: HIST_PAGE_SIZE_DEFAULT,
+      historial: HIST_PAGE_SIZE_DEFAULT,
+      cuestionario: HIST_PAGE_SIZE_DEFAULT,
+      photos: HIST_PAGE_SIZE_PHOTOS
+    }
   };
+
+  function markAllTabsDirty() {
+    state.dirtyTabs = {
+      overview: true,
+      quotes: true,
+      seguimiento: true,
+      catalogs: true,
+      cuestionario: true,
+      historial: true,
+      stocksug: true,
+      photos: true,
+      users: true,
+      presence: true
+    };
+  }
+
+  function resetRenderLimits() {
+    state.renderLimits = {
+      quotes: HIST_PAGE_SIZE_DEFAULT,
+      seguimiento: HIST_PAGE_SIZE_DEFAULT,
+      historial: HIST_PAGE_SIZE_DEFAULT,
+      cuestionario: HIST_PAGE_SIZE_DEFAULT,
+      photos: HIST_PAGE_SIZE_PHOTOS
+    };
+  }
 
   // ============================================================================
   // UTILIDADES GENERALES Y SELECTOR AISLADO

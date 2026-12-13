@@ -1472,6 +1472,19 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
       }
     }
+    if (action === 'hist_get_fast_snapshot') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'hist_snap', maxHits: 60, windowSec: 60 });
+      if (!gate.ok) {
+        if (gate.rateLimited) return jsonResponse_(rateLimitErrPayload);
+        return jsonResponse_({ ok: false, authRequired: true, error: 'Sesión no válida.' });
+      }
+      try {
+        if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+        return jsonResponse_(handleHistGetFastSnapshot_(body));
+      } catch (err) {
+        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error al obtener snapshot de historial.' });
+      }
+    }
     if (action === 'hist_archive_and_analyze_kevin') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: false, rateBucket: 'post_kevin_arch', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {
@@ -13165,6 +13178,20 @@ function handleFotosSubirUploadInbox_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
 
+    try {
+      registrarEventoHistorial_(getSpreadsheet_(), {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'AppsScript · Gestor Fotos (SUBIR)',
+        evento: parsed.kind === 'document' ? 'DOCUMENTO SUBIDO A SUBIR PREN' : 'FOTO SUBIDA A SUBIR PREN',
+        estado: '✅ OK',
+        usuario: actorEmail,
+        sucursal: 'FOTOS',
+        referencia: createdName || fid,
+        detalle: 'Archivo subido a carpeta SUBIR PREN (' + Math.max(1, Math.round(sizeBytes / 1024)) + ' KB).',
+        analisis: 'Guardado en Drive Proyecto A (SUBIR PREN).'
+      });
+    } catch (eHistUp) {}
+
     const isImg = (parsed.kind === 'image');
     return {
       ok: true,
@@ -13754,6 +13781,20 @@ function handleFotosUploadVisualOverride_(body) {
         actorEmail: actorEmail,
         ts: Date.now()
       });
+
+      try {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: 'AppsScript · Gestor Fotos (Visuales)',
+          evento: 'ASSET VISUAL ACTUALIZADO (' + categoryTag + ')',
+          estado: '✅ OK',
+          usuario: actorEmail,
+          sucursal: 'FOTOS',
+          referencia: ovKey,
+          detalle: label + ' · Archivo: ' + (finalFileName || finalFileId) + ' (' + (sourceInboxFileId ? (fromLoaded ? 'desde Cargadas' : 'movida desde SUBIR PREN') : 'subida directa') + ').',
+          analisis: 'Guardado en Drive Proyecto A y _INV_PRODUCT_OVERRIDES.'
+        });
+      } catch (eHistVis) {}
 
       return {
         ok: true,
@@ -14932,6 +14973,9 @@ function registrarEventoHistorial_(ss, opts) {
       detalle,
       analisis
     ]]);
+    try {
+      if (typeof bumpHistFastRev_ === 'function') bumpHistFastRev_();
+    } catch (eRev) {}
     try {
       if (typeof dispatchKevinBackgroundPushForHistorialEvent_ === 'function') {
         dispatchKevinBackgroundPushForHistorialEvent_({
@@ -17404,6 +17448,195 @@ function hacerPublicasFotosInventario() {
 }
 
 // ============================================================================
+// SNAPSHOT RÁPIDO CONSOLIDADO DE HISTORIAL (hist_get_fast_snapshot + sinceRev)
+// ============================================================================
+const HIST_FAST_REV_KEY_ = 'CREATA_HIST_FAST_REV_V1';
+
+function readHistFastRev_() {
+  let baseRev = '';
+  try {
+    const c = CacheService.getScriptCache();
+    if (c) baseRev = String(c.get(HIST_FAST_REV_KEY_) || '').trim();
+  } catch (eC) {}
+  if (!baseRev) {
+    try {
+      const p = PropertiesService.getScriptProperties();
+      if (p) baseRev = String(p.getProperty(HIST_FAST_REV_KEY_) || '').trim();
+    } catch (eP) {}
+  }
+  if (!baseRev) baseRev = '0';
+  let segRev = '0';
+  try {
+    const segDelta = typeof readSegDeltaState_ === 'function' ? readSegDeltaState_() : null;
+    if (segDelta && segDelta.rev) segRev = String(segDelta.rev).trim();
+  } catch (eS) {}
+  return baseRev + ':' + segRev;
+}
+
+function bumpHistFastRev_() {
+  const nextRev = String(Date.now());
+  try {
+    const c = CacheService.getScriptCache();
+    if (c) c.put(HIST_FAST_REV_KEY_, nextRev, 21600);
+  } catch (eC) {}
+  try {
+    const p = PropertiesService.getScriptProperties();
+    if (p) p.setProperty(HIST_FAST_REV_KEY_, nextRev);
+  } catch (eP) {}
+  return nextRev;
+}
+
+function readSheetTailWithHeaderSafe_(ss, tabName, headerRow1Based, maxCols, maxTailRows) {
+  try {
+    if (!ss || !tabName) return [];
+    const sh = ss.getSheetByName(tabName);
+    if (!sh) return [];
+    const hdrRow = Math.max(1, Number(headerRow1Based) || 1);
+    const lastR = sh.getLastRow();
+    if (lastR < hdrRow) return [];
+    const lastC = Math.min(Math.max(1, sh.getLastColumn()), Math.max(1, Number(maxCols) || 26));
+    const hdr = sh.getRange(hdrRow, 1, 1, lastC).getDisplayValues();
+    if (lastR === hdrRow) return hdr;
+    const dataStart = Math.max(hdrRow + 1, lastR - (Math.max(1, Number(maxTailRows) || 600) - 1));
+    const dataRows = sh.getRange(dataStart, 1, lastR - dataStart + 1, lastC).getDisplayValues();
+    return hdr.concat(dataRows);
+  } catch (eReadTail) {
+    return [];
+  }
+}
+
+function handleHistGetFastSnapshot_(body) {
+  const b = body || {};
+  const ssInv = getSpreadsheet_();
+  const authCheck = resolveAuthenticatedAdvisor_(ssInv, [], b);
+  if (!authCheck || !authCheck.ok || !authCheck.advisor) {
+    return { ok: false, authRequired: true, error: 'Sesión no válida.' };
+  }
+  const verifiedUser = authCheck.advisor;
+  if (isGuestReadOnlyUser_(verifiedUser)) {
+    return { ok: false, forbidden: true, error: 'Acceso no permitido para invitados.' };
+  }
+  const canHist = userHasEffectivePerm_(verifiedUser, 'historial');
+  const canSeg = userHasEffectivePerm_(verifiedUser, 'seguimiento');
+  if (!canHist && !canSeg) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Tu cuenta tiene desactivado el permiso VER_HISTORIAL en CUENTAS ADMINISTRATIVAS.'
+    };
+  }
+
+  const scope = buildSegRoleScopeInfo_(verifiedUser);
+  const roleTag = scope.isAdmin ? 'A' : (scope.isManager ? 'M' : 'V');
+  const currentRev = readHistFastRev_() + ':' + roleTag;
+  const sinceRev = String(b.sinceRev || '').trim();
+  const forceFull = b.force === true || b.forceFull === true;
+
+  let presencePayload = null;
+  if (b.includePresence !== false) {
+    try {
+      const pres = handleInvPresenceList_(b);
+      if (pres && pres.ok) presencePayload = pres;
+    } catch (ePres) {}
+  }
+
+  if (!forceFull && sinceRev && sinceRev === currentRev) {
+    return {
+      ok: true,
+      mode: 'noop',
+      rev: currentRev,
+      role: scope.isAdmin ? 'admin' : (scope.isManager ? 'manager' : 'advisor'),
+      isAdmin: Boolean(scope.isAdmin),
+      presence: presencePayload,
+      serverTimeMs: Date.now()
+    };
+  }
+
+  const ssSeg = getSpreadsheetSeguimiento_();
+  const cotVivoRaw = readSheetTailWithHeaderSafe_(ssInv, TAB_QUOTES_LIVE_, 1, 26, 900);
+  const cotCreataRaw = readSheetDisplayMatrixSafe_(ssSeg, 'COTIZACIONES_CREATA', 0);
+  const cotArchRaw = readSheetDisplayMatrixSafe_(ssSeg, TAB_COTIZACIONES_ARCHIVADAS_, 0);
+  const cierresRaw = readSheetDisplayMatrixSafe_(ssSeg, 'CIERRES_COTIZACIONES', 0);
+  const histMovRaw = readSheetDisplayMatrixSafe_(ssSeg, 'HISTORIAL_MOVIMIENTOS', 500);
+
+  const cotVivo = filterSegMatrixByScope_(cotVivoRaw, scope, { email: 7, name: 8, branch: 6, folio: 1 }, true);
+  const cotCreata = filterSegMatrixByScope_(cotCreataRaw, scope, { email: 5, name: 4, branch: 3, folio: 1 }, true);
+  const cotArch = filterSegMatrixByScope_(cotArchRaw, scope, { email: 5, name: 4, branch: 3, folio: 1 }, true);
+  const cierres = filterSegMatrixByScope_(cierresRaw, scope, { email: 4, name: 3, branch: 2, folio: 1 }, true);
+  const histMov = filterSegMatrixByScope_(histMovRaw, scope, { email: 3, name: 2, branch: 4, folio: -1 }, true);
+
+  // PREGUNTA_INICIAL (A:I, encabezado fila 2) filtrada estrictamente por alcance de rol
+  const pregRaw = readSheetTailWithHeaderSafe_(ssInv, TAB_PREGUNTA_INICIAL_, 2, 9, 800);
+  const pregScoped = filterSegMatrixByScope_(pregRaw, scope, { email: 6, name: 5, branch: 4, folio: -1 }, true);
+
+  // CATALOGOS_CREADOS (hasta 300 registros con metadata ligera + hasPayload sin PAYLOAD_JSON pesado)
+  const catalogItems = [];
+  try {
+    const shCat = ssInv.getSheetByName(TAB_CATALOGOS_CREADOS_);
+    const advisorEmail = String(verifiedUser.correo || '').trim().toLowerCase();
+    if (shCat && shCat.getLastRow() >= 3) {
+      const maxColsCat = CATALOGOS_CREADOS_HEADERS_.length;
+      const readColsCat = Math.min(shCat.getLastColumn ? Math.max(maxColsCat, shCat.getLastColumn()) : maxColsCat, maxColsCat);
+      const catRows = shCat.getRange(3, 1, shCat.getLastRow() - 2, readColsCat).getValues();
+      for (let i = catRows.length - 1; i >= 0 && catalogItems.length < 300; i--) {
+        const r = catRows[i];
+        if (!String(r[1] || '').trim()) continue;
+        const rowEmail = String(r[6] || '').trim().toLowerCase();
+        if (!scope.isAdmin && rowEmail !== advisorEmail) continue;
+        const rawPayload = readColsCat >= 15 ? String(r[14] || '').trim() : '';
+        catalogItems.push({
+          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
+          id: String(r[1] || ''),
+          tipo: String(r[2] || ''),
+          nombre: String(r[3] || ''),
+          cliente: String(r[4] || ''),
+          asesor: String(r[5] || ''),
+          correo: rowEmail,
+          advisorEmail: rowEmail,
+          correoAsesor: rowEmail,
+          sucursal: String(r[7] || ''),
+          productos: Number(r[9]) || 0,
+          estatus: String(r[10] || ''),
+          fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
+          respuesta: String(r[12] || ''),
+          url: String(r[13] || ''),
+          hasPayload: Boolean(rawPayload && rawPayload.charAt(0) === '{')
+        });
+      }
+    }
+  } catch (eCatSnap) {}
+
+  const sheetsOut = {
+    COTIZACIONES_EN_VIVO: cotVivo,
+    COTIZACIONES_CREATA: cotCreata,
+    COTIZACIONES_ARCHIVADAS: cotArch,
+    CIERRES_COTIZACIONES: cierres,
+    HISTORIAL_MOVIMIENTOS: histMov,
+    PREGUNTA_INICIAL: pregScoped
+  };
+
+  if (scope.isAdmin) {
+    sheetsOut.HISTORIAL = readSheetTailWithHeaderSafe_(ssInv, TAB_HISTORIAL_, 6, 10, 1200);
+    sheetsOut['FOTOS NUEVAS'] = readSheetTailWithHeaderSafe_(ssInv, CONFIG.TAB_NEW_PHOTOS || 'FOTOS NUEVAS', 1, 10, 400);
+    sheetsOut.DEMANDA_SIN_STOCK = readSheetTailWithHeaderSafe_(ssInv, TAB_DEMANDA_SIN_STOCK_, 2, 13, 400);
+    sheetsOut.SUGERENCIAS_DE_COMPRA = readSheetTailWithHeaderSafe_(ssInv, TAB_SUGERENCIAS_COMPRA_, 2, 9, 400);
+  }
+
+  return {
+    ok: true,
+    mode: 'full',
+    rev: currentRev,
+    role: scope.isAdmin ? 'admin' : (scope.isManager ? 'manager' : 'advisor'),
+    isAdmin: Boolean(scope.isAdmin),
+    sheets: sheetsOut,
+    catalogItems: catalogItems,
+    presence: presencePayload,
+    serverTimeMs: Date.now()
+  };
+}
+
+
+// ============================================================================
 // PRESENCIA EN LÍNEA / DESCONECTADO (PUNTO #16 — SOLO CACHE + PROPERTIES, 0 HOJAS)
 // ============================================================================
 const INV_PRESENCE_STATE_KEY_ = 'INV_PRESENCE_STATE_V1';
@@ -17731,6 +17964,20 @@ function handleInvPresenceLogout_(body) {
   }
   recordInvPresence_(actor.advisor, 'logout', false);
   recordUserDeviceSession_(actor.advisor, b, 'logout', false);
+  try {
+    const logEmail = String(actor.advisor.correo || '').trim().toLowerCase();
+    registrarEventoHistorial_(getSpreadsheet_(), {
+      clasificacion: 'MOVIMIENTO',
+      modulo: 'AppsScript · Sesiones',
+      evento: 'CIERRE DE SESIÓN MANUAL',
+      estado: '✅ OK',
+      usuario: (actor.advisor.nombre || logEmail || 'Usuario') + (logEmail ? (' (' + logEmail + ')') : ''),
+      sucursal: String(actor.advisor.sucursal || actor.advisor.sheetTab || 'GENERAL'),
+      referencia: String(b.deviceId || 'SESION').slice(0, 64),
+      detalle: 'El usuario cerró su sesión manualmente desde la app.',
+      analisis: 'Presencia marcada como desconectada.'
+    });
+  } catch (eHistOut) {}
   return { ok: true };
 }
 
@@ -18284,6 +18531,20 @@ function handleInvRevokeSession_(body) {
           });
         }
       } catch (eGuestRev) {}
+    } else if (revokedCount > 0) {
+      try {
+        registrarEventoHistorial_(getSpreadsheet_(), {
+          clasificacion: 'MOVIMIENTO',
+          modulo: 'AppsScript · Sesiones',
+          evento: 'CIERRE REMOTO DE SESIONES',
+          estado: '✅ OK',
+          usuario: (actor.advisor.nombre || email) + ' (' + email + ')',
+          sucursal: String(actor.advisor.sucursal || actor.advisor.sheetTab || 'GENERAL'),
+          referencia: targetDeviceId === 'ALL_OTHERS' ? ('Otras sesiones (' + revokedCount + ')') : ('Dispositivo ' + targetDeviceId),
+          detalle: 'Se cerraron ' + revokedCount + ' sesión(es) remota(s) de usuario interno.',
+          analisis: 'Dispositivos revocados deberán iniciar sesión nuevamente.'
+        });
+      } catch (eIntRev) {}
     }
 
     writeUserDevicesMap_(email, map);
@@ -19155,14 +19416,15 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'list') {
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
-    const maxItems = Math.max(10, Math.min(120, Number(b.limit) || 60));
+    const maxItems = Math.max(10, Math.min(500, Number(b.limit) || 300));
     if (sh && sh.getLastRow() >= 3) {
-      const readCols = Math.min(sh.getLastColumn ? Math.max(14, sh.getLastColumn()) : n, n);
+      const readCols = Math.min(sh.getLastColumn ? Math.max(n, sh.getLastColumn()) : n, n);
       const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
       for (let i = rows.length - 1; i >= 0 && out.length < maxItems; i--) {
         const r = rows[i];
         const rowEmail = String(r[6] || '').trim().toLowerCase();
         if ((!advisor.isAdmin || b.mine === true) && rowEmail !== advisorEmail) continue;
+        const rawPayloadCell = readCols >= 15 ? String(r[14] || '').trim() : '';
         out.push({
           fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
           id: String(r[1] || ''),
@@ -19172,12 +19434,14 @@ function handleInvCatalogAction_(body, isPublicReply) {
           asesor: String(r[5] || ''),
           correo: rowEmail,
           advisorEmail: rowEmail,
+          correoAsesor: rowEmail,
           sucursal: String(r[7] || ''),
           productos: Number(r[9]) || 0,
           estatus: String(r[10] || ''),
           fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
           respuesta: String(r[12] || ''),
-          url: String(r[13] || '')
+          url: String(r[13] || ''),
+          hasPayload: Boolean(rawPayloadCell && rawPayloadCell.charAt(0) === '{')
         });
       }
     }
@@ -20938,6 +21202,41 @@ function handleHistAdminUserSave_(body) {
     }
     SpreadsheetApp.flush();
 
+    try {
+      const activePermsList = [];
+      for (let pk = 0; pk < ADMIN_PERM_COLUMNS_.length; pk++) {
+        const pdef = ADMIN_PERM_COLUMNS_[pk];
+        if (Object.prototype.hasOwnProperty.call(permsIn, pdef.key) ? Boolean(permsIn[pdef.key]) : (isNew && (pdef.key === 'cotizador' || /^plataforma/.test(pdef.key)))) {
+          activePermsList.push(pdef.key);
+        }
+      }
+      const activeStoresList = [];
+      for (let sk = 0; sk < UNIFIED_STORE_COLUMNS_.length; sk++) {
+        const sdef = UNIFIED_STORE_COLUMNS_[sk];
+        if (Object.prototype.hasOwnProperty.call(storesIn, sdef.tab) && storesIn[sdef.tab]) {
+          activeStoresList.push(sdef.tab);
+        }
+      }
+      const keyFlags = [];
+      if (claveTempVal !== prevClaveTemp) keyFlags.push('clave temporal actualizada');
+      if (claveDefVal !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Cuentas Administrativas',
+        evento: isNew ? 'ALTA DE USUARIO ADMINISTRATIVO' : 'EDICIÓN DE USUARIO ADMINISTRATIVO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: areaVal || 'ADMINISTRADOR',
+        referencia: correo,
+        detalle: nombreVal + ' · Puesto: ' + puestoVal + ' · Desc: ' + descVal +
+          ' · Tiendas SI: ' + (activeStoresList.length ? activeStoresList.join(', ') : 'ninguna') +
+          ' · Permisos SI (' + activePermsList.length + ')' +
+          (keyFlags.length ? (' · Seguridad: ' + keyFlags.join(' y ')) : ''),
+        analisis: 'Guardado en ' + TAB_CUENTAS_ADMIN_ + ' fila ' + targetRow + ' (sin exponer contraseñas).'
+      });
+    } catch (eHistUsr) {}
+
     return {
       ok: true,
       created: isNew,
@@ -20984,6 +21283,20 @@ function handleHistAdminUserDelete_(body) {
     sh.deleteRow(targetRow);
     bumpKeyEpochForEmail_(correo);
     SpreadsheetApp.flush();
+    try {
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Cuentas Administrativas',
+        evento: 'ELIMINACIÓN DE USUARIO ADMINISTRATIVO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: 'ADMINISTRADOR',
+        referencia: correo,
+        detalle: 'Cuenta eliminada de ' + TAB_CUENTAS_ADMIN_ + ' (fila ' + targetRow + ') y sesión revocada.',
+        analisis: 'Epoch de clave incrementado para cerrar sesiones activas.'
+      });
+    } catch (eHistDel) {}
     return { ok: true, deletedCorreo: correo };
   } finally {
     try { lock.releaseLock(); } catch (eRel) {}
@@ -21008,9 +21321,24 @@ function handleHistUpdateStockSugStatus_(body) {
   const idVals = sh.getRange(3, 2, sh.getLastRow() - 2, 1).getDisplayValues();
   for (let i = 0; i < idVals.length; i++) {
     if (String(idVals[i][0] || '').trim() === recordId) {
+      const prevStatus = String(sh.getRange(3 + i, statusCol).getDisplayValue() || 'PENDIENTE').trim().toUpperCase();
       sh.getRange(3 + i, statusCol).setValue(newStatus);
       SpreadsheetApp.flush();
-      return { ok: true, tabName: tabName, recordId: recordId, status: newStatus };
+      try {
+        const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+        registrarEventoHistorial_(check.ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: (kind === 'SUGERENCIA') ? 'Sugerencias de compra' : 'Demanda sin stock',
+          evento: 'ESTATUS ACTUALIZADO (' + prevStatus + ' → ' + newStatus + ')',
+          estado: '✅ OK',
+          usuario: actorMail,
+          sucursal: 'ADMINISTRADOR',
+          referencia: recordId,
+          detalle: tabName + ': ' + prevStatus + ' → ' + newStatus,
+          analisis: 'Actualizado desde Historial (Sin Stock / Sugerencias).'
+        });
+      } catch (eHistSt) {}
+      return { ok: true, tabName: tabName, recordId: recordId, prevStatus: prevStatus, status: newStatus };
     }
   }
   return { ok: false, error: 'No se encontró el registro ' + recordId + ' en ' + tabName + '.' };
@@ -21121,9 +21449,24 @@ function handleHistAdminPushConfig_(body) {
       props.setProperty(KEVIN_PUSH_TOPIC_PROP_, rawTopic);
     }
     props.setProperty(KEVIN_PUSH_ENABLED_PROP_, enabled ? 'SI' : 'NO');
+    const savedTopic = String(props.getProperty(KEVIN_PUSH_TOPIC_PROP_) || '');
+    try {
+      const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
+      registrarEventoHistorial_(check.ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'Historial · Push 24/7',
+        evento: enabled ? 'PUSH 24/7 ACTIVADO / ACTUALIZADO' : 'PUSH 24/7 DESACTIVADO',
+        estado: '✅ OK',
+        usuario: actorMail,
+        sucursal: 'ADMINISTRADOR',
+        referencia: 'PUSH_247',
+        detalle: 'Estado: ' + (enabled ? 'ACTIVO' : 'INACTIVO') + (rawTopic ? ' · Canal actualizado' : ''),
+        analisis: 'Guardado en ScriptProperties.'
+      });
+    } catch (eHistPush) {}
     return {
       ok: true,
-      topic: String(props.getProperty(KEVIN_PUSH_TOPIC_PROP_) || ''),
+      topic: savedTopic,
       enabled: enabled
     };
   }

@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -22372,7 +22372,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-13-fotos-upd-v16';
+            const CURRENT_RELEASE_TAG = '2026-12-13-unificado-v17';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -24765,11 +24765,11 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=131',
-                    './crear-catalogo-app.js?v=22',
+                    './inventario-app.js?v=132',
+                    './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
-                    './historial-app.js?v=25',
-                    './creata-modules.css?v=13',
+                    './historial-app.js?v=26',
+                    './creata-modules.css?v=14',
                     './inventario-ui.css?v=41',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'

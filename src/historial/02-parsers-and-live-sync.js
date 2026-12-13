@@ -1,6 +1,62 @@
   // ============================================================================
-  // PARSERS MULTI-HOJA (COTIZACIONES + SEGUIMIENTO + BITÁCORA + FOTOS)
+  // PARSERS MULTI-HOJA (COTIZACIONES + SEGUIMIENTO + BITÁCORA + FOTOS + CUESTIONARIO)
   // ============================================================================
+  const HIST_CATEGORY_META = {
+    COTIZACION: { label: 'Cotización', pill: 'cm-pill-emerald' },
+    SEGUIMIENTO: { label: 'Seguimiento', pill: 'cm-pill-bronze' },
+    CATALOGO: { label: 'Catálogos', pill: 'cm-pill-slate' },
+    CUESTIONARIO: { label: 'Cuestionario', pill: 'cm-pill-slate' },
+    FOTOS: { label: 'Fotos / Videos', pill: 'cm-pill-amber' },
+    PRODUCTOS: { label: 'Productos', pill: 'cm-pill-slate' },
+    USUARIOS: { label: 'Usuarios', pill: 'cm-pill-slate' },
+    STOCKSUG: { label: 'Sin Stock / Sug.', pill: 'cm-pill-amber' },
+    SESIONES: { label: 'Sesiones', pill: 'cm-pill-slate' },
+    SISTEMA: { label: 'Sistema', pill: 'cm-pill-slate' }
+  };
+
+  function classifyHistorialCategory(entry) {
+    if (!entry) return 'SISTEMA';
+    const modNorm = normalizeUpper(entry.modulo);
+    const evNorm = normalizeUpper(entry.evento);
+    const refNorm = normalizeUpper(entry.referencia);
+    const detNorm = normalizeUpper(entry.detalle);
+
+    if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) return 'SEGUIMIENTO';
+    if (
+      /\b(INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD|VISORREPORTES|SERVICIO EN VIVO|PLANTILLA|HANDLEINVSUBMITQUOTE|HANDLEDOWNLOADERPQUOTEPDF)\b/.test(modNorm) ||
+      /\b(COTIZACION|COTIZADA|ALTA DE CLIENTE|ALTA DE PROSPECTO|DESCARGA DE PDF ORIGINAL)\b/.test(evNorm)
+    ) {
+      return 'COTIZACION';
+    }
+    if (modNorm.includes('CREAR CATALOGO') || modNorm.includes('CATALOGO') || evNorm.includes('CATALOGO')) {
+      return 'CATALOGO';
+    }
+    if (modNorm.includes('PREGUNTA INICIAL') || evNorm.includes('PREGUNTA INICIAL') || evNorm.includes('CUESTIONARIO')) {
+      return 'CUESTIONARIO';
+    }
+    if (
+      /\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|SUBIR PREN|VISUALES)\b/.test(modNorm) ||
+      /\b(FOTO|FOTOS|ASSET VISUAL|PRODUCT VIDEO|VIDEO)\b/.test(evNorm) ||
+      /^V(?:VID|COV|FAB|WOD)(\s|$)/.test(refNorm) ||
+      detNorm.includes('VVID:')
+    ) {
+      return 'FOTOS';
+    }
+    if (modNorm.includes('CUENTAS ADMINISTRATIVAS') || /\b(USUARIO ADMINISTRATIVO|ACTUALIZACION DE CONTRASENA|CONTRASENA)\b/.test(evNorm) || modNorm.includes('HANDLEINVUPDATEKEY')) {
+      return 'USUARIOS';
+    }
+    if (modNorm.includes('DEMANDA SIN STOCK') || modNorm.includes('SUGERENCIAS DE COMPRA') || /\b(SIN STOCK|SUGERENCIA)\b/.test(evNorm)) {
+      return 'STOCKSUG';
+    }
+    if (modNorm.includes('PRODUCTOS COTIZADOR') || /\b(PRODUCTO|OVERRIDE)\b/.test(evNorm) || modNorm.includes('SINCRONIZARINVENTARIO')) {
+      return 'PRODUCTOS';
+    }
+    if (modNorm.includes('SESIONES') || modNorm.includes('INVITADOS') || modNorm.includes('HANDLEINVLOGIN') || /\b(SESION|SESIONES|LOGIN)\b/.test(evNorm)) {
+      return 'SESIONES';
+    }
+    return 'SISTEMA';
+  }
+
   function parseHistorialSheetRows(rawRows) {
     if (!Array.isArray(rawRows) || !rawRows.length) return [];
     let headerIdx = -1;
@@ -32,7 +88,7 @@
       if (/FALLO|ERROR|BUG/.test(upperClass)) normKind = 'FALLO';
       else if (/ALERTA|PREVENTIV/.test(upperClass)) normKind = 'ALERTA';
 
-      list.push({
+      const entry = {
         idx: i + 1,
         fecha,
         ts: parseMxDateTime(fecha),
@@ -45,9 +101,13 @@
         sucursal,
         referencia,
         detalle,
-        analisis,
-        _search: normalizeSearchText([fecha, clasificacion, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '))
-      });
+        analisis
+      };
+      entry.category = classifyHistorialCategory(entry);
+      entry.categoryLabel = (HIST_CATEGORY_META[entry.category] && HIST_CATEGORY_META[entry.category].label) || 'Sistema';
+      entry.isCommercial = isCommercialHistorialEntry(entry);
+      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
+      list.push(entry);
     }
     list.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
     return list;
@@ -60,7 +120,7 @@
     const modNorm = normalizeUpper(entry.modulo);
     const evNorm = normalizeUpper(entry.evento);
 
-    if (/\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS)\b/.test(modNorm)) {
+    if (/\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS|CUENTAS ADMINISTRATIVAS|PUSH 247|SESIONES)\b/.test(modNorm)) {
       return false;
     }
     if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) {
@@ -1070,8 +1130,179 @@
     return out;
   }
 
+  function parseInitialQuestionRows(rawRows) {
+    if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
+    let hdrIdx = 0;
+    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+      const r = rawRows[i] || [];
+      if (/ID_REGISTRO|OPCION_CLAVE|COMO_SE_ENTERO/i.test(cleanStr(r[1]) + ' ' + cleanStr(r[2]) + ' ' + cleanStr(r[3]))) {
+        hdrIdx = i;
+        break;
+      }
+    }
+    const out = [];
+    for (let i = hdrIdx + 1; i < rawRows.length; i++) {
+      const r = rawRows[i] || [];
+      const fecha = cleanStr(r[0]);
+      const id = cleanStr(r[1]);
+      const opcionClave = cleanStr(r[2]).replace(/^'/, '');
+      const comoSeEntero = cleanStr(r[3]).replace(/^'/, '');
+      const tienda = cleanStr(r[4]).replace(/^'/, '') || 'SIN TIENDA';
+      const asesor = cleanStr(r[5]).replace(/^'/, '');
+      const correo = normalizeEmail(r[6]);
+      const puesto = cleanStr(r[7]).replace(/^'/, '');
+      const dispositivo = cleanStr(r[8]).replace(/^'/, '');
+      if (!fecha && !id && !comoSeEntero && !opcionClave) continue;
+      out.push({
+        idx: i + 1,
+        fecha,
+        ts: parseMxDateTime(fecha),
+        id,
+        opcionClave: opcionClave || comoSeEntero || 'OTRO',
+        comoSeEntero: comoSeEntero || opcionClave || 'Otro',
+        tienda,
+        tiendaErp: tienda,
+        sucursal: tienda,
+        asesor,
+        nombreAsesor: asesor,
+        correoAsesor: correo,
+        puesto,
+        dispositivo,
+        _search: normalizeSearchText([fecha, id, opcionClave, comoSeEntero, tienda, asesor, correo, puesto, dispositivo].join(' '))
+      });
+    }
+    out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return out;
+  }
+
   // ============================================================================
-  // SINCRONIZACIÓN EN VIVO
+  // CACHÉ SWR INSTANTÁNEO + APLICACIÓN UNIFICADA DE ESTADO
+  // ============================================================================
+  function getHistFastCacheKey() {
+    if (!state.session || !state.session.correo) return '';
+    return HIST_FAST_CACHE_PREFIX + normalizeEmail(state.session.correo) + ':' + (state.session.isAdmin ? 'admin' : state.role);
+  }
+
+  function hydrateHistFastCache() {
+    try {
+      const key = getHistFastCacheKey();
+      if (!key) return false;
+      const cached = readJsonStorage(key, null);
+      if (!cached || typeof cached !== 'object' || !cached.savedAt) return false;
+      if ((Date.now() - Number(cached.savedAt)) > HIST_FAST_CACHE_TTL_MS) return false;
+      if (Array.isArray(cached.quoteRows)) state.quoteRows = cached.quoteRows;
+      if (Array.isArray(cached.seguimientoEntries)) state.seguimientoEntries = cached.seguimientoEntries;
+      if (Array.isArray(cached.historialRows)) state.historialRows = cached.historialRows;
+      if (Array.isArray(cached.initialQuestionRows)) state.initialQuestionRows = cached.initialQuestionRows;
+      if (Array.isArray(cached.photoRows)) state.photoRows = cached.photoRows;
+      if (Array.isArray(cached.demandRows)) state.demandRows = cached.demandRows;
+      if (Array.isArray(cached.suggestionRows)) state.suggestionRows = cached.suggestionRows;
+      if (Array.isArray(cached.catalogRows) && cached.catalogRows.length) {
+        state.catalogRows = cached.catalogRows;
+        state.catalogsLoaded = true;
+      }
+      if (cached.rev) state.fastSnapRev = String(cached.rev);
+      if (cached.lastSyncLabel) {
+        state.lastSyncLabel = String(cached.lastSyncLabel);
+        const syncLbl = $('hist_liveSyncText');
+        if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+      }
+      if (cached.presence) {
+        ingestPresencePayload(cached.presence);
+      }
+      markAllTabsDirty();
+      return Boolean(
+        state.quoteRows.length ||
+        state.seguimientoEntries.length ||
+        state.historialRows.length ||
+        state.initialQuestionRows.length ||
+        state.catalogRows.length
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveHistFastCache(extraPresence) {
+    try {
+      const key = getHistFastCacheKey();
+      if (!key) return;
+      const payload = {
+        savedAt: Date.now(),
+        rev: state.fastSnapRev || '',
+        lastSyncLabel: state.lastSyncLabel || '',
+        quoteRows: (state.quoteRows || []).slice(0, 400),
+        seguimientoEntries: (state.seguimientoEntries || []).slice(0, 400),
+        historialRows: (state.historialRows || []).slice(0, 500),
+        initialQuestionRows: (state.initialQuestionRows || []).slice(0, 400),
+        photoRows: (state.photoRows || []).slice(0, 200),
+        demandRows: (state.demandRows || []).slice(0, 200),
+        suggestionRows: (state.suggestionRows || []).slice(0, 200),
+        catalogRows: (state.catalogRows || []).slice(0, 200).map(c => {
+          const copy = Object.assign({}, c);
+          delete copy.payload;
+          delete copy.payloadJson;
+          return copy;
+        }),
+        presence: extraPresence || null
+      };
+      const raw = JSON.stringify(payload);
+      if (raw.length <= HIST_FAST_CACHE_MAX_BYTES) {
+        global.localStorage.setItem(key, raw);
+      }
+    } catch (e) {}
+  }
+
+  function applySyncedSheetsToState(o) {
+    const isAdmin = Boolean(state.session && state.session.isAdmin);
+    const parsedHist = Array.isArray(o.histRaw) ? parseHistorialSheetRows(o.histRaw) : [];
+    const baseQuotes = Array.isArray(o.quotesRaw) ? parseQuotesSheetRows(o.quotesRaw) : [];
+    const withCreataQuotes = mergeCotizacionesCreataRows(baseQuotes, o.cotCreataRaw);
+    const allQuotes = mergeCotizacionesCreataRows(withCreataQuotes, o.cotArchivadasRaw);
+    const allTimeline = buildUnifiedSeguimientoData(allQuotes, o.cierresRaw, o.histMovRaw, parsedHist);
+
+    // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
+    state.quoteRows = allQuotes.filter(isRecordInRoleScope);
+    state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
+    // Mapeo completo de TODOS los cambios de la app por defecto (filtro COMERCIAL disponible en selector)
+    state.historialRows = isAdmin ? parsedHist : [];
+    // Evitar condición de carrera: solo reemplazar initialQuestionRows si vino un array real
+    if (Array.isArray(o.initialQRaw)) {
+      state.initialQuestionRows = parseInitialQuestionRows(o.initialQRaw).filter(isRecordInRoleScope);
+    }
+
+    if (isAdmin) {
+      if (Array.isArray(o.demandRaw)) state.demandRows = parseDemandSinStockRows(o.demandRaw);
+      if (Array.isArray(o.sugRaw)) state.suggestionRows = parseSuggestionsCompraRows(o.sugRaw);
+      const basePhotos = Array.isArray(o.photosRaw) ? parsePhotosSheetRows(o.photosRaw) : [];
+      state.photoRows = mergeDrivePhotosFromHistorial(basePhotos, parsedHist);
+    } else {
+      state.demandRows = [];
+      state.suggestionRows = [];
+      state.photoRows = [];
+    }
+
+    if (Array.isArray(o.catalogItems)) {
+      state.catalogRows = o.catalogItems;
+      state.catalogsLoaded = true;
+      state.catalogsError = '';
+    }
+
+    if (o.presenceRes) {
+      ingestPresencePayload(o.presenceRes);
+      if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
+        try { global.CreataLiveAlerts.ingestPresenceSnapshot(o.presenceRes); } catch (ePresAlert) {}
+      }
+    }
+
+    state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    const syncLbl = $('hist_liveSyncText');
+    if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+    markAllTabsDirty();
+  }
+
+  // ============================================================================
+  // SINCRONIZACIÓN EN VIVO (1 POST hist_get_fast_snapshot + respaldo no bloqueante)
   // ============================================================================
   async function syncAllProjectHistory(silent) {
     if (!mounted || !state.session || state.syncInFlight) return;
@@ -1086,6 +1317,69 @@
     try {
       const isAdmin = state.session.isAdmin;
       const segAuthToken = cleanStr(state.session.authToken || '');
+
+      // 1) Ruta rápida consolidada: 1 sola petición POST con sinceRev / noop
+      if (segAuthToken) {
+        const snapRes = await callWebAppPost('hist_get_fast_snapshot', {
+          authToken: segAuthToken,
+          advisorEmail: state.session.correo,
+          sheetTab: state.session.sheetTab || (isAdmin ? 'CUENTAS ADMINISTRATIVAS' : ''),
+          sinceRev: state.fastSnapRev || '',
+          force: !silent && !state.fastSnapRev,
+          includePresence: true
+        }, 18000).catch(() => null);
+
+        if (!mounted || seq !== _histSyncSeq) return;
+
+        if (snapRes && snapRes.ok && snapRes.mode === 'noop') {
+          if (snapRes.rev) state.fastSnapRev = String(snapRes.rev);
+          if (snapRes.presence) {
+            ingestPresencePayload(snapRes.presence);
+            if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
+              try { global.CreataLiveAlerts.ingestPresenceSnapshot(snapRes.presence); } catch (ePresNoop) {}
+            }
+          }
+          state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+          const syncLbl = $('hist_liveSyncText');
+          if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+          if (!_histCheckpointRestoredOnce) {
+            restoreHistCheckpointOnce();
+          } else {
+            renderKpisAndCounts();
+            renderPresencePanel();
+          }
+          return;
+        }
+
+        if (snapRes && snapRes.ok && snapRes.mode === 'full' && snapRes.sheets && typeof snapRes.sheets === 'object') {
+          if (snapRes.rev) state.fastSnapRev = String(snapRes.rev);
+          const shFast = snapRes.sheets;
+          applySyncedSheetsToState({
+            quotesRaw: shFast.COTIZACIONES_EN_VIVO,
+            histRaw: shFast.HISTORIAL,
+            cierresRaw: shFast.CIERRES_COTIZACIONES,
+            histMovRaw: shFast.HISTORIAL_MOVIMIENTOS,
+            cotCreataRaw: shFast.COTIZACIONES_CREATA,
+            cotArchivadasRaw: shFast.COTIZACIONES_ARCHIVADAS,
+            initialQRaw: shFast.PREGUNTA_INICIAL,
+            photosRaw: shFast['FOTOS NUEVAS'],
+            demandRaw: shFast.DEMANDA_SIN_STOCK,
+            sugRaw: shFast.SUGERENCIAS_DE_COMPRA,
+            catalogItems: Array.isArray(snapRes.catalogItems) ? snapRes.catalogItems : null,
+            presenceRes: snapRes.presence || null
+          });
+          saveHistFastCache(snapRes.presence || null);
+          populateDynamicFilterSelects();
+          if (!_histCheckpointRestoredOnce) {
+            restoreHistCheckpointOnce();
+          } else {
+            renderAll();
+          }
+          return;
+        }
+      }
+
+      // 2) Respaldo compatible (si el backend aún no publica hist_get_fast_snapshot)
       const segStateJob = segAuthToken
         ? callWebAppPost('seg_get_state', {
             authToken: segAuthToken,
@@ -1099,24 +1393,43 @@
         fetchSheetRows('COTIZACIONES_EN_VIVO', 'A:Z', SHEET_ID),
         isAdmin ? fetchSheetRows('HISTORIAL', 'A:J', SHEET_ID) : Promise.resolve(null),
         segStateJob,
-        Promise.resolve(null),
         fetchPresenceList()
       ];
+
+      // Cargas secundarias en paralelo NO bloqueante (evita bloqueo JSONP de 11s en hojas ausentes)
+      fetchSheetRows('PREGUNTA_INICIAL', 'A:I', SHEET_ID).then((pregRawBg) => {
+        if (!mounted || seq !== _histSyncSeq || !Array.isArray(pregRawBg)) return;
+        state.initialQuestionRows = parseInitialQuestionRows(pregRawBg).filter(isRecordInRoleScope);
+        state.dirtyTabs.cuestionario = true;
+        populateDynamicFilterSelects();
+        renderKpisAndCounts();
+        if (state.activeTab === 'cuestionario' || !isHistViewportDesktopOnly() && !isHistViewportMobileOnly()) {
+          renderCuestionarioTab();
+        }
+      }).catch(() => {});
 
       if (isAdmin) {
         Promise.all([
           fetchSheetRows('DEMANDA_SIN_STOCK', 'A:M', SHEET_ID).catch(() => null),
-          fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null)
-        ]).then(([demandRawBg, sugRawBg]) => {
+          fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null),
+          fetchSheetRows('FOTOS NUEVAS', 'A:J', SHEET_ID).catch(() => null)
+        ]).then(([demandRawBg, sugRawBg, photosRawBg]) => {
           if (!mounted || seq !== _histSyncSeq) return;
-          state.demandRows = parseDemandSinStockRows(demandRawBg);
-          state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
+          if (Array.isArray(demandRawBg)) state.demandRows = parseDemandSinStockRows(demandRawBg);
+          if (Array.isArray(sugRawBg)) state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
+          if (Array.isArray(photosRawBg) && photosRawBg.length) {
+            const baseP = parsePhotosSheetRows(photosRawBg);
+            state.photoRows = mergeDrivePhotosFromHistorial(baseP, state.historialRows);
+            state.dirtyTabs.photos = true;
+          }
+          state.dirtyTabs.stocksug = true;
           renderKpisAndCounts();
-          renderStockSugTab();
+          if (state.activeTab === 'stocksug' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderStockSugTab();
+          if (state.activeTab === 'photos' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderPhotosTab();
         }).catch(() => {});
       }
 
-      const [quotesRaw, histRaw, segStateRes, photosRaw, presenceRes] = await Promise.all(jobs);
+      const [quotesRaw, histRaw, segStateRes, presenceRes] = await Promise.all(jobs);
       if (!mounted || seq !== _histSyncSeq) return;
 
       const sh = (segStateRes && segStateRes.ok && segStateRes.sheets && typeof segStateRes.sheets === 'object') ? segStateRes.sheets : {};
@@ -1133,35 +1446,18 @@
         ? sh.COTIZACIONES_ARCHIVADAS
         : ((segStateRes && segStateRes.ok && Array.isArray(segStateRes.cotArchivadasRows)) ? segStateRes.cotArchivadasRows : null);
 
-      const parsedHist = Array.isArray(histRaw) ? parseHistorialSheetRows(histRaw) : [];
-      const baseQuotes = Array.isArray(quotesRaw) ? parseQuotesSheetRows(quotesRaw) : [];
-      const withCreataQuotes = mergeCotizacionesCreataRows(baseQuotes, cotCreataRaw);
-      const allQuotes = mergeCotizacionesCreataRows(withCreataQuotes, cotArchivadasRaw);
-      const allTimeline = buildUnifiedSeguimientoData(allQuotes, cierresRaw, histMovRaw, parsedHist);
-
-      // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
-      state.quoteRows = allQuotes.filter(isRecordInRoleScope);
-      state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
-      state.historialRows = isAdmin ? parsedHist.filter(isCommercialHistorialEntry) : [];
-      if (!isAdmin) {
-        state.demandRows = [];
-        state.suggestionRows = [];
-      }
-      ingestPresencePayload(presenceRes);
-      if (global.CreataLiveAlerts && typeof global.CreataLiveAlerts.ingestPresenceSnapshot === 'function') {
-        try { global.CreataLiveAlerts.ingestPresenceSnapshot(presenceRes); } catch (ePresAlert) {}
-      }
-
-      if (isAdmin) {
-        const basePhotos = Array.isArray(photosRaw) ? parsePhotosSheetRows(photosRaw) : [];
-        state.photoRows = mergeDrivePhotosFromHistorial(basePhotos, parsedHist);
-      } else {
-        state.photoRows = [];
-      }
-
-      state.lastSyncLabel = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-      const syncLbl = $('hist_liveSyncText');
-      if (syncLbl) syncLbl.textContent = state.lastSyncLabel;
+      applySyncedSheetsToState({
+        quotesRaw,
+        histRaw,
+        cierresRaw,
+        histMovRaw,
+        cotCreataRaw,
+        cotArchivadasRaw,
+        initialQRaw: null,
+        photosRaw: null,
+        presenceRes
+      });
+      saveHistFastCache(presenceRes || null);
 
       populateDynamicFilterSelects();
       if (!_histCheckpointRestoredOnce) {

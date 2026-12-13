@@ -168,6 +168,9 @@
     buildPrintablePdfHtml: function () {
       return buildPrintablePdfHtmlDocument();
     },
+    openSavedCatalogPdf: function (payloadObj, metaEntry, opts) {
+      return generateSavedCatalogPdf(payloadObj, metaEntry, opts);
+    },
     parseClientReply: function (txt) {
       return parseCatalogClientReply(txt);
     },

@@ -306,13 +306,13 @@ test('U1-U4 Runtime: Update watcher starts at boot, checkInventarioUpdate prunes
   const appSwJs = readRepoFile('app-creata-sw.js');
 
   // U1 & U2: Version bumped and startInvUpdateWatcher invoked on app startup (not only inside openSettingsModal)
-  assert.match(coreSrc, /CREATA_APP_VERSION = 'inv-2026-12-13\.1'/);
-  assert.match(appCreataJs, /CREATA_APP_VERSION = 'shell-2026-12-13\.1'/);
+  assert.match(coreSrc, /CREATA_APP_VERSION = 'inv-2026-12-13\.2'/);
+  assert.match(appCreataJs, /CREATA_APP_VERSION = 'shell-2026-12-13\.2'/);
   assert.match(bootSrc, /startInvUpdateWatcher\(\)/);
   assert.match(appSwJs, /req\.cache === 'reload' \|\| req\.cache === 'no-store'/);
   assert.match(appCreataJs, /navigator\.onLine === false/);
   assert.match(appCreataJs, /res\.arrayBuffer/);
-  assert.match(appCreataJs, /crear-catalogo-app\.js\?v=22/);
+  assert.match(appCreataJs, /crear-catalogo-app\.js\?v=23/);
 
   // Extract update engine block from module 11 and test runtime behavior
   const startIdx = updSrc.indexOf('// ── Actualización:');
