@@ -326,7 +326,7 @@ test('Frontend Fotos UI: exposes Archivadas tab, removes hard 140/160 cap (progr
   // 1) Archivadas tab & badge in fotos-productos.html alongside SUBIR PREN and Cargadas
   assert.match(html, /id="tabGalleryArchived"/, 'fotos-productos.html must render #tabGalleryArchived tab');
   assert.match(html, /id="archivedHeaderBadge"/, 'fotos-productos.html must render #archivedHeaderBadge');
-  assert.ok(html.includes('./fotos-productos-app.js?v=46'), 'fotos-productos.html must preserve ./fotos-productos-app.js?v=46');
+  assert.ok(html.includes('./fotos-productos-app.js?v=47'), 'fotos-productos.html must preserve ./fotos-productos-app.js?v=47');
 
   // 2) No hard 140 / 160 slice truncation in fotos-productos-app.js
   assert.ok(!/visibleLoaded\.slice\(0,\s*140\)/.test(js), 'Must remove hard visibleLoaded.slice(0, 140) truncation');

@@ -149,9 +149,10 @@ test('F1 & F2 & F3 Contracts: detail modal prevents double-image/0x0/CORS mismat
   assert.match(splitSrc, /invalidateOptFitCacheForPhoto\(prevFid,\s*prevRev\)/);
   assert.match(splitSrc, /invalidateOptFitCacheForPhoto\(newFid,\s*newRev\)/);
 
-  // F3: lightbox sets data-rev & data-fallback-w="1200", online listener retries failed photos & checks updates
-  assert.match(settingsSrc, /img\.setAttribute\('data-fallback-w',\s*'1200'\)/);
+  // F3: lightbox sets data-rev & data-fallback-w="2400" + =s0 HD upgrade, online listener retries failed photos & checks updates
+  assert.match(settingsSrc, /img\.setAttribute\('data-fallback-w',\s*'2400'\)/);
   assert.match(settingsSrc, /img\.setAttribute\('data-rev',\s*rev\)/);
+  assert.match(settingsSrc, /encodeURIComponent\(fid\) \+ '=s0'/);
   assert.match(bootSrc, /window\.addEventListener\('online'[\s\S]*?retryVisibleFailedPhotosNow\(\)[\s\S]*?checkInventarioUpdate\(false\)/);
 });
 
@@ -306,8 +307,8 @@ test('U1-U4 Runtime: Update watcher starts at boot, checkInventarioUpdate prunes
   const appSwJs = readRepoFile('app-creata-sw.js');
 
   // U1 & U2: Version bumped and startInvUpdateWatcher invoked on app startup (not only inside openSettingsModal)
-  assert.match(coreSrc, /CREATA_APP_VERSION = 'inv-2026-12-13\.7'/);
-  assert.match(appCreataJs, /CREATA_APP_VERSION = 'shell-2026-12-13\.7'/);
+  assert.match(coreSrc, /CREATA_APP_VERSION = 'inv-2026-12-13\.8'/);
+  assert.match(appCreataJs, /CREATA_APP_VERSION = 'shell-2026-12-13\.8'/);
   assert.match(bootSrc, /startInvUpdateWatcher\(\)/);
   assert.match(appSwJs, /req\.cache === 'reload' \|\| req\.cache === 'no-store'/);
   assert.match(appCreataJs, /navigator\.onLine === false/);

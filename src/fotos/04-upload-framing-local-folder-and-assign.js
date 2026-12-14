@@ -2119,6 +2119,8 @@
         });
     }
 
+    let _fotosLightboxHdReqSeq = 0;
+
     window.openPhotoLightbox = function (url, optDriveId) {
         const clean = cleanStr(url);
         if (!clean) return;
@@ -2129,6 +2131,8 @@
         window.resetFotosLightboxZoom();
         const rawDriveId = cleanStr(optDriveId) || extractDriveFileId(clean);
         const safeDriveId = isLocalTempPhotoId(rawDriveId) ? '' : rawDriveId;
+        const rev = (typeof extractDrivePhotoRevInFotos === 'function') ? extractDrivePhotoRevInFotos(clean) : '';
+        const hdSeq = ++_fotosLightboxHdReqSeq;
         if (img.style) img.style.display = '';
         if (typeof img.removeAttribute === 'function') img.removeAttribute('data-fb-step');
         if (typeof img.setAttribute === 'function') img.setAttribute('data-drive-id', safeDriveId);
@@ -2143,11 +2147,34 @@
         box.classList.remove('hidden');
         state.lightboxOpen = true;
         state.lightboxUrl = clean.indexOf('data:') === 0 ? '' : clean;
+        // Carga progresiva a resolución original completa (=s0, respaldo =w2400) para zoom nítido
+        if (safeDriveId && typeof Image === 'function') {
+            const revQ = rev ? ('?v=' + encodeURIComponent(rev)) : '';
+            const hdOrigUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + '=s0' + revQ;
+            const hdAltUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + '=w2400' + revQ;
+            const tryUpgradeHd = function (targetUrl, fallbackUrl) {
+                const loader = new Image();
+                loader.referrerPolicy = 'no-referrer';
+                loader.onload = function () {
+                    if (hdSeq !== _fotosLightboxHdReqSeq || !state.lightboxOpen) return;
+                    if (img.getAttribute('data-drive-id') !== safeDriveId) return;
+                    img.src = targetUrl;
+                };
+                loader.onerror = function () {
+                    if (fallbackUrl && hdSeq === _fotosLightboxHdReqSeq && state.lightboxOpen) {
+                        tryUpgradeHd(fallbackUrl, '');
+                    }
+                };
+                loader.src = targetUrl;
+            };
+            tryUpgradeHd(hdOrigUrl, hdAltUrl);
+        }
         saveFotosUiCheckpointNow();
         syncFotosBackNav('lightbox');
     };
 
     window.closePhotoLightbox = function () {
+        _fotosLightboxHdReqSeq++;
         const box = document.getElementById('photoLightbox');
         const img = document.getElementById('photoLightboxImg');
         if (box) {

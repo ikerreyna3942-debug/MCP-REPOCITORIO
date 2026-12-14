@@ -527,6 +527,8 @@
         });
     }
 
+    let _visLightboxHdReqSeq = 0;
+
     window.openVisualPhotoLightbox = function (rawUrl, caption) {
         const src = resolveVisualImgSrc(rawUrl, 1200) || (typeof resolveDriveOrImgUrl === 'function' ? resolveDriveOrImgUrl(rawUrl) : '');
         if (!src) return;
@@ -537,9 +539,10 @@
         const cap = document.getElementById('visualPhotoLightboxCaption');
         bindVisualLightboxZoomGesturesOnce();
         window.resetVisualLightboxZoom();
+        const hdSeq = ++_visLightboxHdReqSeq;
         if (img) {
             img.setAttribute('data-fb-step', '0');
-            img.setAttribute('data-fallback-w', '1200');
+            img.setAttribute('data-fallback-w', '2400');
             if (fid) img.setAttribute('data-fid', fid);
             else img.removeAttribute('data-fid');
             if (rev) img.setAttribute('data-rev', rev);
@@ -551,6 +554,30 @@
             };
             img.style.display = '';
             img.src = src;
+            // Carga progresiva a resolución original completa (=s0, respaldo =w2400) para zoom ultra nítido
+            if (fid && typeof Image === 'function') {
+                const revQ = rev ? ('?v=' + encodeURIComponent(rev)) : '';
+                const hdOrigUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=s0' + revQ;
+                const hdAltUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w2400' + revQ;
+                const tryUpgradeHd = function (targetUrl, fallbackUrl) {
+                    const loader = new Image();
+                    loader.referrerPolicy = 'no-referrer';
+                    loader.crossOrigin = 'anonymous';
+                    loader.onload = function () {
+                        if (hdSeq !== _visLightboxHdReqSeq) return;
+                        if (!modal || !modal.classList.contains('open')) return;
+                        if (img.getAttribute('data-fid') !== fid) return;
+                        img.src = targetUrl;
+                    };
+                    loader.onerror = function () {
+                        if (fallbackUrl && hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open')) {
+                            tryUpgradeHd(fallbackUrl, '');
+                        }
+                    };
+                    loader.src = targetUrl;
+                };
+                tryUpgradeHd(hdOrigUrl, hdAltUrl);
+            }
         }
         if (cap) cap.textContent = cleanStr(caption || 'Vista previa');
         if (modal) {
@@ -560,6 +587,7 @@
     };
 
     window.closeVisualPhotoLightbox = function () {
+        _visLightboxHdReqSeq++;
         const modal = document.getElementById('visualPhotoLightboxModal');
         const img = document.getElementById('visualPhotoLightboxImg');
         if (modal) modal.classList.remove('open');
@@ -567,22 +595,9 @@
         if (img) img.src = '';
     };
 
-    function refreshDetailProductVideoButton(it) {
-        const btn = document.getElementById('detPlayVideoBtn');
-        if (!btn) return;
-        const sku = it && it.s ? String(it.s).trim().toUpperCase() : '';
-        const vidUrl = sku ? getProductVideoUrlForSku(sku) : '';
-        if (vidUrl) {
-            if (typeof btn.setAttribute === 'function') btn.setAttribute('data-sku', sku);
-            if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
-        } else {
-            if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-sku');
-            if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('hidden');
-        }
-    }
-
     let _invVideoFallbackTimer = null;
     const _invVideoBlobCache = new Map();
+    const _invVideoPrefetchInFlight = new Map();
     const INV_VIDEO_BLOB_CACHE_MAX = 6;
 
     function cacheInvVideoBlobUrl(key, blobUrl) {
@@ -605,6 +620,70 @@
         }
     }
 
+    function fetchProductVideoBlobCached(spec) {
+        if (!spec || !spec.src) return Promise.resolve('');
+        const cacheKey = spec.fileId || spec.src;
+        const existing = _invVideoBlobCache.get(cacheKey);
+        if (existing) return Promise.resolve(existing);
+        if (_invVideoPrefetchInFlight.has(cacheKey)) return _invVideoPrefetchInFlight.get(cacheKey);
+        if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            return Promise.resolve('');
+        }
+        const tryFetchUrl = function (targetUrl) {
+            return fetch(targetUrl, { mode: 'cors', credentials: 'omit' }).then(function (res) {
+                if (!res || !res.ok) throw new Error('http_' + (res ? res.status : 0));
+                const ct = (res.headers && typeof res.headers.get === 'function') ? String(res.headers.get('content-type') || '').toLowerCase() : '';
+                if (ct.indexOf('text/html') !== -1) throw new Error('html_interstitial');
+                return res.arrayBuffer().then(function (buf) {
+                    if (!buf || !buf.byteLength) throw new Error('empty_video');
+                    const mime = (ct && ct.indexOf('video/') === 0) ? ct.split(';')[0].trim() : 'video/mp4';
+                    const blob = new Blob([buf], { type: mime });
+                    const blobUrl = URL.createObjectURL(blob);
+                    cacheInvVideoBlobUrl(cacheKey, blobUrl);
+                    return blobUrl;
+                });
+            });
+        };
+        const prom = tryFetchUrl(spec.src)
+            .catch(function () { return spec.altSrc ? tryFetchUrl(spec.altSrc) : ''; })
+            .catch(function () { return ''; })
+            .finally(function () { _invVideoPrefetchInFlight.delete(cacheKey); });
+        _invVideoPrefetchInFlight.set(cacheKey, prom);
+        return prom;
+    }
+
+    function refreshDetailProductVideoButton(it) {
+        const btn = document.getElementById('detPlayVideoBtn');
+        if (!btn) return;
+        const sku = it && it.s ? String(it.s).trim().toUpperCase() : '';
+        const vidUrl = sku ? getProductVideoUrlForSku(sku) : '';
+        if (vidUrl) {
+            if (typeof btn.setAttribute === 'function') btn.setAttribute('data-sku', sku);
+            if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
+            // Precarga silenciosa del Blob de video al abrir la ficha para inicio instantáneo al tocar ▶
+            try {
+                const spec = buildPlayableVideoSpec(vidUrl);
+                if (spec && spec.src && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+                    fetchProductVideoBlobCached(spec);
+                }
+            } catch (ePre) {}
+        } else {
+            if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-sku');
+            if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('hidden');
+        }
+    }
+
+    function getProductPosterUrlForVideo(sku) {
+        try {
+            const item = (sku && typeof findItemBySku === 'function') ? findItemBySku(sku) : (typeof currentDetailItem !== 'undefined' ? currentDetailItem : null);
+            const rawPhoto = item && item.f ? String(item.f).trim() : '';
+            if (!rawPhoto) return '';
+            return resolveVisualImgSrc(rawPhoto, 800) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
     window.openProductVideoModal = function (skuOrUrl) {
         const rawArg = cleanStr(skuOrUrl);
         if (!rawArg) return;
@@ -624,88 +703,69 @@
         if (!modal || !stage) return;
         if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
 
+        // Abrir el modal ANTES de insertar/reproducir el <video> (evita que Android WebView rechace play() con display:none)
+        modal.classList.add('open');
+        notifyInvBackStatePush('product_video_modal');
+
         const cacheKey = spec.fileId || spec.src;
         const cachedBlobUrl = _invVideoBlobCache.get(cacheKey) || '';
-        const initialSrc = cachedBlobUrl || spec.src;
-        const corsAttr = cachedBlobUrl ? '' : ' crossorigin="anonymous"';
+        const posterUrl = getProductPosterUrlForVideo(sku);
+        const posterAttr = posterUrl ? (' poster="' + escapeHtml(posterUrl) + '"') : '';
+        const initialSrc = cachedBlobUrl || '';
 
         stage.innerHTML =
-            '<video class="inv-video-modal-video" src="' + escapeHtml(initialSrc) + '"' + corsAttr + ' autoplay muted loop playsinline preload="auto" ' +
+            '<video class="inv-video-modal-video"' +
+            (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
+            posterAttr +
+            ' autoplay muted loop playsinline webkit-playsinline preload="auto" ' +
             'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
 
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
-        if (vidEl) {
-            const enforceMuted = function () {
-                try {
-                    if (!vidEl.muted) vidEl.muted = true;
-                    vidEl.defaultMuted = true;
-                    if (vidEl.volume !== 0) vidEl.volume = 0;
-                } catch (eVol) {}
-            };
-            enforceMuted();
-            vidEl.onvolumechange = enforceMuted;
+        if (!vidEl) return;
 
-            let ready = false;
-            let triedBlob = !!cachedBlobUrl;
-            const markReady = function () {
-                ready = true;
-                if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
-                enforceMuted();
-                try {
-                    const p = vidEl.play && vidEl.play();
-                    if (p && typeof p.catch === 'function') p.catch(function () {});
-                } catch (ePl) {}
-            };
-
-            const loadViaCorsBlobFallback = function () {
-                if (triedBlob || ready || !modal.classList.contains('open')) return;
-                triedBlob = true;
-                if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
-                if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
-                const tryFetch = function (targetUrl, nextUrl) {
-                    if (!targetUrl || ready || !modal.classList.contains('open')) return;
-                    fetch(targetUrl, { mode: 'cors', credentials: 'omit', cache: 'force-cache' })
-                        .then(function (res) {
-                            if (!res || !res.ok) throw new Error('http_' + (res ? res.status : 0));
-                            const ct = (res.headers && typeof res.headers.get === 'function') ? String(res.headers.get('content-type') || '').toLowerCase() : '';
-                            if (ct.indexOf('text/html') !== -1) throw new Error('html_interstitial');
-                            return res.blob();
-                        })
-                        .then(function (blob) {
-                            if (!blob || !blob.size || ready || !modal.classList.contains('open')) return;
-                            const blobUrl = URL.createObjectURL(blob);
-                            cacheInvVideoBlobUrl(cacheKey, blobUrl);
-                            try { vidEl.removeAttribute('crossorigin'); } catch (eAttr) {}
-                            vidEl.src = blobUrl;
-                            enforceMuted();
-                            try { vidEl.load && vidEl.load(); } catch (eLd) {}
-                            try {
-                                const pB = vidEl.play && vidEl.play();
-                                if (pB && typeof pB.catch === 'function') pB.catch(function () {});
-                            } catch (ePB) {}
-                        })
-                        .catch(function () {
-                            if (nextUrl) tryFetch(nextUrl, '');
-                        });
-                };
-                tryFetch(spec.src, spec.altSrc || '');
-            };
-
-            vidEl.onloadeddata = markReady;
-            vidEl.oncanplay = markReady;
-            vidEl.onerror = loadViaCorsBlobFallback;
+        const enforceMuted = function () {
             try {
-                const p0 = vidEl.play && vidEl.play();
-                if (p0 && typeof p0.catch === 'function') p0.catch(function () {});
-            } catch (ePlay0) {}
-            if (!triedBlob) {
-                _invVideoFallbackTimer = setTimeout(function () {
-                    if (!ready && vidEl.readyState < 2) loadViaCorsBlobFallback();
-                }, 3800);
-            }
+                if (!vidEl.muted) vidEl.muted = true;
+                vidEl.defaultMuted = true;
+                if (vidEl.volume !== 0) vidEl.volume = 0;
+            } catch (eVol) {}
+        };
+        const safePlay = function () {
+            enforceMuted();
+            try {
+                const p = vidEl.play && vidEl.play();
+                if (p && typeof p.catch === 'function') p.catch(function () {});
+            } catch (ePl) {}
+        };
+        enforceMuted();
+        vidEl.onvolumechange = enforceMuted;
+        vidEl.onloadedmetadata = safePlay;
+        vidEl.onloadeddata = safePlay;
+        vidEl.oncanplay = safePlay;
+
+        if (cachedBlobUrl) {
+            safePlay();
+            return;
         }
-        modal.classList.add('open');
-        notifyInvBackStatePush('product_video_modal');
+
+        // Descargar como Blob video/mp4 vía CORS (salta Content-Disposition: attachment, moov al final y CORP same-site)
+        fetchProductVideoBlobCached(spec).then(function (blobUrl) {
+            if (!modal.classList.contains('open') || !vidEl.isConnected) return;
+            if (blobUrl) {
+                try { vidEl.removeAttribute('crossorigin'); } catch (eAttr) {}
+                vidEl.src = blobUrl;
+                enforceMuted();
+                try { vidEl.load && vidEl.load(); } catch (eLd) {}
+                safePlay();
+            } else {
+                // Respaldo directo CORS si fetch no estuvo disponible
+                try { vidEl.setAttribute('crossorigin', 'anonymous'); } catch (eCr) {}
+                vidEl.src = spec.src;
+                enforceMuted();
+                try { vidEl.load && vidEl.load(); } catch (eLd2) {}
+                safePlay();
+            }
+        });
     };
 
     window.openCurrentDetailProductVideo = function () {
@@ -1417,7 +1477,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=18',
+                    './app-creata.js?v=19',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-back-nav.js?v=2',
@@ -1426,7 +1486,7 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=137',
+                    './inventario-app.js?v=138',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',

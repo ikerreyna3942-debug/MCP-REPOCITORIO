@@ -1610,13 +1610,13 @@ test('UX-5: Mobile inputs & selects enforce font-size: 16px (anti-iOS auto-zoom)
   assert.ok(!/<(?:input|select)\b[^>]*style=["'][^"']*font-size/i.test(FOTOS_HTML_SRC));
 });
 
-test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?v=4, back-nav?v=2) & fotos-sw.js VM lifecycle', async () => {
+test('UX-6: Cache version consistency (v39/img-v39, CSS?v=35, JS?v=47, manifest?v=4, back-nav?v=2) & fotos-sw.js VM lifecycle', async () => {
   assert.match(FOTOS_HTML_SRC, /fotos-manifest\.json\?v=4/);
   assert.match(FOTOS_HTML_SRC, /fotos-productos-styles\.css\?v=35/);
   assert.match(FOTOS_HTML_SRC, /creata-back-nav\.js\?v=2/);
-  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=46/);
-  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]v38['"]/);
-  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]img-v38['"]/);
+  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=47/);
+  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]v39['"]/);
+  assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]img-v39['"]/);
   assert.match(FOTOS_APP_SRC, /register\(['"]\.\/fotos-sw\.js['"],\s*\{\s*scope:\s*['"]\.\/fotos-productos['"](?:,\s*updateViaCache:\s*['"]none['"])?\s*\}/);
 
   // Execute fotos-sw.js inside node:vm
@@ -1692,6 +1692,8 @@ test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?
     'creata-fotos-app-img-v37',
     'creata-fotos-app-v38',
     'creata-fotos-app-img-v38',
+    'creata-fotos-app-v39',
+    'creata-fotos-app-img-v39',
     'creata-inventario-v1'
   ];
 
@@ -1729,7 +1731,7 @@ test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?
   };
   vm.runInNewContext(FOTOS_SW_SRC, swSandbox, { filename: 'fotos-sw.js' });
 
-  // Activate evicts v5..v37 while preserving v38, img-v38, and sibling app caches
+  // Activate evicts v5..v38 while preserving v39, img-v39, and sibling app caches
   let activatePromise;
   listeners.activate({ waitUntil: (p) => { activatePromise = p; } });
   await activatePromise;
@@ -1762,6 +1764,7 @@ test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?
     'creata-fotos-app-img-v35',
     'creata-fotos-app-img-v36',
     'creata-fotos-app-img-v37',
+    'creata-fotos-app-img-v38',
     'creata-fotos-app-img-v5',
     'creata-fotos-app-img-v6',
     'creata-fotos-app-img-v7',
@@ -1795,6 +1798,7 @@ test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?
     'creata-fotos-app-v35',
     'creata-fotos-app-v36',
     'creata-fotos-app-v37',
+    'creata-fotos-app-v38',
     'creata-fotos-app-v5',
     'creata-fotos-app-v6',
     'creata-fotos-app-v7',
@@ -1819,11 +1823,11 @@ test('UX-6: Cache version consistency (v38/img-v38, CSS?v=35, JS?v=46, manifest?
 
   assert.equal(await checkFetch('https://script.google.com/macros/s/ABC/exec', 'GET'), false);
   assert.equal(await checkFetch('https://script.google.com/macros/s/ABC/exec', 'POST'), false);
-  assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos-app.js?v=46', 'POST'), false);
+  assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos-app.js?v=47', 'POST'), false);
   assert.equal(await checkFetch('https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/creata-back-nav.js?v=2', 'GET'), true);
   assert.equal(await checkFetch('https://lh3.googleusercontent.com/d/abc12345=w400', 'GET'), true);
-  assert.ok(openedCaches.includes('creata-fotos-app-img-v38'));
-  assert.ok(openedCaches.includes('creata-fotos-app-v38'));
+  assert.ok(openedCaches.includes('creata-fotos-app-img-v39'));
+  assert.ok(openedCaches.includes('creata-fotos-app-v39'));
 
   // Slow mobile network regression: static CSS/JS must NEVER be aborted with AbortController timeout when uncached,
   // and fotos-productos.html must include critical failsafe styles + self-heal watchdog

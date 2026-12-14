@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-13.7';
+    const CREATA_APP_VERSION = 'shell-2026-12-13.8';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -387,7 +387,7 @@
         iframe.className = 'module-frame hidden';
         iframe.setAttribute('data-frame-mod', modId);
         iframe.setAttribute('title', mod.label);
-        iframe.setAttribute('allow', 'clipboard-read; clipboard-write; camera; microphone; fullscreen');
+        iframe.setAttribute('allow', 'autoplay; clipboard-read; clipboard-write; camera; microphone; fullscreen');
         iframe.setAttribute('allowfullscreen', 'true');
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.addEventListener('load', () => hideEmbeddedInstallButtons(iframe));
@@ -1157,7 +1157,7 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=18',
+                './app-creata.js?v=19',
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=9',
                 './creata-back-nav.js?v=2',
@@ -1166,7 +1166,7 @@
                 './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
-                './inventario-app.js?v=137',
+                './inventario-app.js?v=138',
                 './crear-catalogo-app.js?v=23',
                 './seguimiento-app.js?v=17',
                 './historial-app.js?v=26',

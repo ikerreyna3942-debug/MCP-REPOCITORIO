@@ -378,9 +378,9 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
   const resetHtml = byId.get('invNotificationsBody').innerHTML;
   assert.equal((resetHtml.match(/class="inv-notif-item\b/g) || []).length, 10, 'Re-opening notifications resets visible limit to 10');
 
-  // Client catalog replies must be prioritized and clearly state "<Cliente> contestó su catálogo"
-  assert.match(notifBodyHtml, /MARIANA CLIENTE 6 contestó su catálogo/, 'Client catalog reply title must appear in notifications');
-  assert.match(notifBodyHtml, /Me encantó el sofá 6/, 'Client reply message snippet must appear in notification');
+  // Client catalog replies must be prioritized with short 1-line title "Respuesta: <Cliente>"
+  assert.match(notifBodyHtml, /Respuesta: MARIANA CLIENTE 6/, 'Short client catalog reply title must appear in notifications');
+  assert.doesNotMatch(notifBodyHtml, /contestó su catálogo/, 'Long client reply wording must be replaced with short Respuesta: format');
   assert.match(notifBodyHtml, /data-inv-act="notif-open-client-pdf" data-client-key="CAT-20261212-9605"/, 'Client reply item must pass replied catalog ID as tracking hint');
 
   // Extract data-notif-key for Mariana Cliente 6 and mark it read: must dim (opacity:.6) and decrement real unread badge (18 -> 17)
@@ -402,7 +402,7 @@ test('1) Notifications Panel: renders client catalog replies from flat CATALOGOS
   }
 
   const allReadHtml = byId.get('invNotificationsBody').innerHTML;
-  assert.match(allReadHtml, /MARIANA CLIENTE 6 contestó su catálogo/, 'Read catalog reply notification must remain visible (dimmed) and not be deleted');
+  assert.match(allReadHtml, /Respuesta: MARIANA CLIENTE 6/, 'Read catalog reply notification must remain visible (dimmed) and not be deleted');
   assert.match(allReadHtml, /style="opacity:\.6;"[^>]*data-inv-act="notif-open-client-pdf"/, 'Read catalog reply notification must render dimmed with opacity:.6');
   assert.equal(byId.get('headerNotificationsBadge').textContent, '0');
   assert.equal(byId.get('headerNotificationsBadge').classList.contains('hidden'), true);
@@ -606,3 +606,92 @@ test('4) Catalogo Cliente & Crear Catalogo Speed Contracts: lazy legacy DB load,
   assert.match(INV_JS, /creata_optfit_bbox_v2/, 'inventario-app.js must persist OptFit bounding-box cache across sessions in localStorage');
   assert.match(INV_JS, /function\s+scheduleDeferredDetailLiveRefresh\s*\(/, 'inventario-app.js must defer live sheet refresh when opening product detail modals');
 });
+
+test('5) Notifications for ALL users: renders concise "Nueva foto: <Modelo y Nombre>" and "Nuevo video: <Modelo y Nombre>" and unmarks video on click', async () => {
+  const { win, byId } = await bootInventarioRuntime({
+    advisorSession: {
+      correo: 'asesor.playa@grupoanipa.com',
+      nombre: 'Asesor Playa',
+      puesto: 'ASESOR',
+      sheetTab: 'PLAYA',
+      erpStore: 'CREATA LIVING PLAYA',
+      erpAdvisorId: '105',
+      isAdmin: false,
+      authToken: 'tok-asesor-1'
+    },
+    seedStorage: {
+      creata_notif_seen_v2: {
+        baselined: true,
+        videosBaselined: true,
+        photos: [],
+        videos: [],
+        quotes: [],
+        readPhotos: [],
+        readVideos: [],
+        readQuotes: [],
+        readReplies: []
+      },
+      creata_inv_product_overrides_v1: {
+        'VVID:DYF1PCHESFMPN': {
+          status: 'VISIBLE',
+          note: 'https://drive.google.com/file/d/1ycUPeBlrNNQcn5n8F4LGF_DtjxEQ67aU/view',
+          updatedAt: '2026-12-14T10:15:00Z'
+        }
+      }
+    },
+    products: [
+      { s: 'DYF1PCHESFMPN', n: 'CHESTER SILLON FOREVER MOSS PATA NEGRA', tp: 'SALAS', pr: '$15,900.00', st: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+    ],
+    fetchImpl: async (url) => {
+      const u = String(url || '');
+      if (u.includes('sheet=HISTORIAL')) {
+        const gvizJson = {
+          table: {
+            rows: [
+              {
+                c: [
+                  { v: '14/12/2026 10:10:00', f: '14/12/2026 10:10:00' },
+                  { v: 'FOTO_ASIGNADA' },
+                  { v: 'Kevin Reyna (kevin.reyna@grupoanipa.com)' },
+                  { v: 'SALAS' },
+                  { v: 'DYF1PCHESFMPN · CHESTER SILLON FOREVER MOSS PATA NEGRA' },
+                  { v: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view' }
+                ]
+              }
+            ]
+          }
+        };
+        return {
+          ok: true,
+          text: async () => 'google.visualization.Query.setResponse(' + JSON.stringify(gvizJson) + ');'
+        };
+      }
+      if (u.includes('gid=645650207') || u.includes('_INV_PRODUCT_OVERRIDES')) {
+        return {
+          ok: true,
+          text: async () => [
+            '"SKU","ESTATUS","NOMBRE","CATEGORIA","PRECIO","NOTA","USUARIO","ACTUALIZADO"',
+            '"VVID:DYF1PCHESFMPN","VISIBLE","CHESTER SILLON FOREVER MOSS PATA NEGRA","SALAS","","https://drive.google.com/file/d/1ycUPeBlrNNQcn5n8F4LGF_DtjxEQ67aU/view","kevin.reyna@grupoanipa.com","2026-12-14T10:15:00Z"'
+          ].join('\n')
+        };
+      }
+      return { ok: true, json: async () => ({ ok: true, items: [], quotes: [] }), text: async () => '{"ok":true}' };
+    }
+  });
+
+  win.openInvNotificationsModal();
+  await win.refreshInvNotificationsAll(true);
+
+  const html = byId.get('invNotificationsBody').innerHTML;
+  assert.match(html, /Nueva foto: CHESTER SILLON FOREVER MOSS PATA NEGRA/, 'Non-admin advisors must see concise Nueva foto notification');
+  assert.match(html, /Nuevo video: CHESTER SILLON FOREVER MOSS PATA NEGRA/, 'Non-admin advisors must see concise Nuevo video notification');
+  assert.doesNotMatch(html, /📷 Foto|🎬 Video/, 'Photo and video notifications must not show extra pill tags');
+
+  const vidKeyMatch = html.match(/data-notif-key="(v:[^"]+)"/);
+  assert.ok(vidKeyMatch, 'Video notification must carry data-notif-key="v:..."');
+  const beforeBadge = Number(byId.get('headerNotificationsBadge').textContent || 0);
+  assert.ok(beforeBadge >= 2, 'Both photo and video notifications should count as unread');
+  win.markNotifItemRead(vidKeyMatch[1]);
+  assert.equal(Number(byId.get('headerNotificationsBadge').textContent || 0), beforeBadge - 1, 'Clicking video notification must unmark it and decrement badge');
+});
+

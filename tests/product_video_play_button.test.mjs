@@ -224,16 +224,19 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(invCss, /\.inv-video-modal-video[\s\S]*object-fit:\s*contain;/, 'Video player must adapt cleanly to screen');
   assert.match(invCss, /\.inv-video-modal-video::-webkit-media-controls/, 'Native webkit media controls must be hidden');
 
-  // inventario-app.js: detail-only play button (no card button), pure CORS native <video> (ZERO Drive /preview iframe, ZERO sound, ZERO controls) + focal-point full-photo zoom
+  // inventario-app.js: detail-only play button (no card button), pure CORS native <video> (ZERO Drive /preview iframe, ZERO sound, ZERO controls) + focal-point full-photo zoom + =s0 HD upgrade
+  const appCreataJs = fs.readFileSync(path.join(REPO_ROOT, 'app-creata.js'), 'utf8');
+  assert.match(appCreataJs, /iframe\.setAttribute\('allow',\s*'autoplay;/, 'Shell iframe must allow autoplay so Android WebView muted videos play automatically');
   assert.match(invJs, /function getProductVideoUrlForSku\(/);
   assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(\)\s*\{[\s\S]*?return '';/);
   assert.match(invJs, /function refreshDetailProductVideoButton\(/);
   assert.match(invJs, /window\.openProductVideoModal\s*=/);
   assert.match(invJs, /drive\.usercontent\.google\.com\/download\?id=.*&export=download&confirm=t/);
-  assert.match(invJs, /crossorigin="anonymous"/);
-  assert.match(invJs, /autoplay muted loop playsinline preload="auto"/);
+  assert.match(invJs, /function fetchProductVideoBlobCached\(/);
+  assert.match(invJs, /function getProductPosterUrlForVideo\(/);
+  assert.match(invJs, /autoplay muted loop playsinline webkit-playsinline(?:="true")? preload="auto"/);
   assert.match(invJs, /vidEl\.onvolumechange\s*=\s*enforceMuted/);
-  assert.match(invJs, /loadViaCorsBlobFallback/);
+  assert.match(invJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(fid\) \+ '=s0'/);
   assert.doesNotMatch(invJs, /inv-video-modal-video[^>]*\bcontrols\b/, 'Video player must NOT show play/controls bar');
   assert.doesNotMatch(invJs, /inv-video-modal-iframe/, 'Google Drive /preview iframe must be removed so Drive UI and audio never appear');
   assert.match(invJs, /function zoomVisualLightboxAroundPoint\(/);
@@ -253,16 +256,18 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.doesNotMatch(fotosHtml, /stepFotosLightboxZoom|fotosLightboxZoomPct|fotos-lightbox-zoom-bar/, 'Fotos photo lightbox must not render -, 100%, + buttons');
   assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*width:\s*18px;[\s\S]*height:\s*18px;/, 'Fotos play button must be 30% smaller (18x18px)');
 
-  // fotos-productos-app.js: video save/upload/delete + pure CORS native <video> (ZERO Drive iframe) + focal-point full-photo zoom + ZERO re-entrant queue deadlock
+  // fotos-productos-app.js: video save/upload/delete + pure CORS native <video> (ZERO Drive iframe) + focal-point full-photo zoom + =s0 HD upgrade + ZERO re-entrant queue deadlock
   assert.match(fotosJs, /function getProductVideoUrlInFotos\(/);
   assert.match(fotosJs, /function isAnyVideoFileInFotos\(/);
   assert.match(fotosJs, /function normalizeVideoDataUrlInFotos\(/);
+  assert.match(fotosJs, /function fetchFotosVideoBlobCached\(/);
   assert.match(fotosJs, /window\.uploadSelectedSkuVideoFile\s*=/);
   assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
   assert.match(fotosJs, /function zoomFotosLightboxAroundPoint\(/);
-  assert.match(fotosJs, /autoplay muted loop playsinline preload="auto"/);
+  assert.match(fotosJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(safeDriveId\) \+ '=s0'/);
+  assert.match(fotosJs, /autoplay muted loop playsinline webkit-playsinline="true" preload="auto"/);
   assert.doesNotMatch(fotosJs, /fotos-video-modal-video[^>]*\bcontrols\b/, 'Fotos video player must NOT show play/controls bar');
   assert.doesNotMatch(fotosJs, /fotos-video-modal-iframe/, 'Google Drive /preview iframe must be removed from Fotos video modal');
   assert.match(fotosJs, /data-fotos-act="play-sku-video"/);

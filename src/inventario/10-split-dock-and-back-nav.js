@@ -575,6 +575,9 @@
             if (typeof refreshDetailProductVideoButton === 'function' && typeof currentDetailItem !== 'undefined' && currentDetailItem) {
                 refreshDetailProductVideoButton(currentDetailItem);
             }
+            if (ovKey.indexOf('VVID:') === 0 && typeof refreshInvNotificationsBadgeUI === 'function') {
+                try { refreshInvNotificationsBadgeUI(); } catch (eVidN) {}
+            }
             return;
         }
         if (d.type === 'CREATA_PRODUCT_INFO_SAVED' && d.sku && d.override) {
