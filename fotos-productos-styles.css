@@ -5854,28 +5854,6 @@ label {
     -webkit-appearance: none;
 }
 
-.fotos-video-modal-iframe {
-    width: min(860px, 96vw);
-    height: min(86dvh, 56.25vw);
-    min-height: 260px;
-    max-height: 92dvh;
-    border: 0;
-    border-radius: 12px;
-    display: block;
-    background: #000000;
-    pointer-events: none;
-}
-
-.fotos-video-iframe-shield {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 4;
-    background: transparent;
-    pointer-events: auto;
-}
-
 .fotos-lightbox-stage {
     width: 100%;
     height: 100%;

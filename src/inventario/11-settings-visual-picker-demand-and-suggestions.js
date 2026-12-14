@@ -582,8 +582,30 @@
     }
 
     let _invVideoFallbackTimer = null;
+    const _invVideoBlobCache = new Map();
+    const INV_VIDEO_BLOB_CACHE_MAX = 6;
 
-    window.openProductVideoModal = function (skuOrUrl, caption) {
+    function cacheInvVideoBlobUrl(key, blobUrl) {
+        if (!key || !blobUrl) return;
+        if (_invVideoBlobCache.has(key)) {
+            const old = _invVideoBlobCache.get(key);
+            if (old && old !== blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                try { URL.revokeObjectURL(old); } catch (eRev) {}
+            }
+            _invVideoBlobCache.delete(key);
+        }
+        _invVideoBlobCache.set(key, blobUrl);
+        while (_invVideoBlobCache.size > INV_VIDEO_BLOB_CACHE_MAX) {
+            const oldestKey = _invVideoBlobCache.keys().next().value;
+            const oldestUrl = _invVideoBlobCache.get(oldestKey);
+            _invVideoBlobCache.delete(oldestKey);
+            if (oldestUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                try { URL.revokeObjectURL(oldestUrl); } catch (eRev2) {}
+            }
+        }
+    }
+
+    window.openProductVideoModal = function (skuOrUrl) {
         const rawArg = cleanStr(skuOrUrl);
         if (!rawArg) return;
         let url = '';
@@ -596,74 +618,91 @@
         }
         if (!url) return;
         const spec = buildPlayableVideoSpec(url);
-        if (!spec) return;
+        if (!spec || !spec.src) return;
         const modal = document.getElementById('productVideoModal');
         const stage = document.getElementById('productVideoModalStage');
         if (!modal || !stage) return;
         if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
 
-        const renderIframeFallback = function () {
-            if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
-            if (!spec.embedUrl || !modal.classList.contains('open')) return;
-            stage.innerHTML =
-                '<iframe class="inv-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>' +
-                '<div class="inv-video-iframe-shield" aria-hidden="true" oncontextmenu="return false"></div>';
-        };
+        const cacheKey = spec.fileId || spec.src;
+        const cachedBlobUrl = _invVideoBlobCache.get(cacheKey) || '';
+        const initialSrc = cachedBlobUrl || spec.src;
+        const corsAttr = cachedBlobUrl ? '' : ' crossorigin="anonymous"';
 
-        if (spec.src) {
-            stage.innerHTML =
-                '<video class="inv-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline ' +
-                'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
-            const vidEl = stage.querySelector ? stage.querySelector('video') : null;
-            if (vidEl) {
-                vidEl.muted = true;
-                vidEl.defaultMuted = true;
-                try { vidEl.volume = 0; } catch (eVol) {}
-                let ready = false;
-                let triedAlt = false;
-                const markReady = function () {
-                    ready = true;
-                    if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
-                    try {
-                        vidEl.muted = true;
-                        const p = vidEl.play && vidEl.play();
-                        if (p && typeof p.catch === 'function') p.catch(function () {});
-                    } catch (ePl) {}
-                };
-                vidEl.onloadeddata = markReady;
-                vidEl.oncanplay = markReady;
-                vidEl.onerror = function () {
-                    if (!ready && !triedAlt && spec.altSrc) {
-                        triedAlt = true;
-                        vidEl.src = spec.altSrc;
-                        try { vidEl.load && vidEl.load(); } catch (eLd) {}
-                        return;
-                    }
-                    if (!ready && spec.embedUrl) renderIframeFallback();
-                };
+        stage.innerHTML =
+            '<video class="inv-video-modal-video" src="' + escapeHtml(initialSrc) + '"' + corsAttr + ' autoplay muted loop playsinline preload="auto" ' +
+            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+
+        const vidEl = stage.querySelector ? stage.querySelector('video') : null;
+        if (vidEl) {
+            const enforceMuted = function () {
                 try {
-                    const p0 = vidEl.play && vidEl.play();
-                    if (p0 && typeof p0.catch === 'function') p0.catch(function () {});
-                } catch (ePlay0) {}
-                if (spec.embedUrl) {
-                    _invVideoFallbackTimer = setTimeout(function () {
-                        if (!ready && vidEl.readyState < 2) {
-                            if (!triedAlt && spec.altSrc) {
-                                triedAlt = true;
-                                vidEl.src = spec.altSrc;
-                                try { vidEl.load && vidEl.load(); } catch (eLd2) {}
-                                _invVideoFallbackTimer = setTimeout(function () {
-                                    if (!ready && vidEl.readyState < 2) renderIframeFallback();
-                                }, 3500);
-                                return;
-                            }
-                            renderIframeFallback();
-                        }
-                    }, 3500);
-                }
+                    if (!vidEl.muted) vidEl.muted = true;
+                    vidEl.defaultMuted = true;
+                    if (vidEl.volume !== 0) vidEl.volume = 0;
+                } catch (eVol) {}
+            };
+            enforceMuted();
+            vidEl.onvolumechange = enforceMuted;
+
+            let ready = false;
+            let triedBlob = !!cachedBlobUrl;
+            const markReady = function () {
+                ready = true;
+                if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
+                enforceMuted();
+                try {
+                    const p = vidEl.play && vidEl.play();
+                    if (p && typeof p.catch === 'function') p.catch(function () {});
+                } catch (ePl) {}
+            };
+
+            const loadViaCorsBlobFallback = function () {
+                if (triedBlob || ready || !modal.classList.contains('open')) return;
+                triedBlob = true;
+                if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
+                if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+                const tryFetch = function (targetUrl, nextUrl) {
+                    if (!targetUrl || ready || !modal.classList.contains('open')) return;
+                    fetch(targetUrl, { mode: 'cors', credentials: 'omit', cache: 'force-cache' })
+                        .then(function (res) {
+                            if (!res || !res.ok) throw new Error('http_' + (res ? res.status : 0));
+                            const ct = (res.headers && typeof res.headers.get === 'function') ? String(res.headers.get('content-type') || '').toLowerCase() : '';
+                            if (ct.indexOf('text/html') !== -1) throw new Error('html_interstitial');
+                            return res.blob();
+                        })
+                        .then(function (blob) {
+                            if (!blob || !blob.size || ready || !modal.classList.contains('open')) return;
+                            const blobUrl = URL.createObjectURL(blob);
+                            cacheInvVideoBlobUrl(cacheKey, blobUrl);
+                            try { vidEl.removeAttribute('crossorigin'); } catch (eAttr) {}
+                            vidEl.src = blobUrl;
+                            enforceMuted();
+                            try { vidEl.load && vidEl.load(); } catch (eLd) {}
+                            try {
+                                const pB = vidEl.play && vidEl.play();
+                                if (pB && typeof pB.catch === 'function') pB.catch(function () {});
+                            } catch (ePB) {}
+                        })
+                        .catch(function () {
+                            if (nextUrl) tryFetch(nextUrl, '');
+                        });
+                };
+                tryFetch(spec.src, spec.altSrc || '');
+            };
+
+            vidEl.onloadeddata = markReady;
+            vidEl.oncanplay = markReady;
+            vidEl.onerror = loadViaCorsBlobFallback;
+            try {
+                const p0 = vidEl.play && vidEl.play();
+                if (p0 && typeof p0.catch === 'function') p0.catch(function () {});
+            } catch (ePlay0) {}
+            if (!triedBlob) {
+                _invVideoFallbackTimer = setTimeout(function () {
+                    if (!ready && vidEl.readyState < 2) loadViaCorsBlobFallback();
+                }, 3800);
             }
-        } else if (spec.embedUrl) {
-            renderIframeFallback();
         }
         modal.classList.add('open');
         notifyInvBackStatePush('product_video_modal');
@@ -1387,12 +1426,12 @@
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=136',
+                    './inventario-app.js?v=137',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=44',
+                    './inventario-ui.css?v=45',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);
