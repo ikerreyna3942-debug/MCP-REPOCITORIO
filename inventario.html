@@ -30,7 +30,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="./creata-modules.css?v=14">
-    <link rel="stylesheet" href="./inventario-ui.css?v=43">
+    <link rel="stylesheet" href="./inventario-ui.css?v=44">
 </head>
 <body>
 
@@ -1442,12 +1442,7 @@
         <div class="inv-visual-lightbox-card" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
             <div class="inv-visual-lightbox-head">
                 <span id="visualPhotoLightboxCaption" class="inv-visual-lightbox-caption"></span>
-                <div class="inv-visual-lightbox-tools">
-                    <button type="button" class="inv-lightbox-zoom-btn" onclick="stepVisualLightboxZoom(-0.5)" aria-label="Alejar foto" title="Alejar">−</button>
-                    <button type="button" id="visualPhotoLightboxZoomPct" class="inv-lightbox-zoom-btn" onclick="resetVisualLightboxZoom()" aria-label="Restablecer zoom" title="Restablecer">100%</button>
-                    <button type="button" class="inv-lightbox-zoom-btn" onclick="stepVisualLightboxZoom(0.5)" aria-label="Acercar foto" title="Acercar">+</button>
-                    <button type="button" class="inv-modal-close" onclick="closeVisualPhotoLightbox()" aria-label="Cerrar">✕</button>
-                </div>
+                <button type="button" class="inv-modal-close" onclick="closeVisualPhotoLightbox()" aria-label="Cerrar">✕</button>
             </div>
             <div id="visualPhotoLightboxStage" class="inv-visual-lightbox-stage">
                 <img id="visualPhotoLightboxImg" src="" alt="" width="560" height="420" fetchpriority="high" decoding="async" referrerpolicy="no-referrer" crossorigin="anonymous" draggable="false" class="w-auto h-auto">
@@ -1457,13 +1452,7 @@
 
     <!-- MODAL DE VIDEO DEL PRODUCTO -->
     <div id="productVideoModal" class="modal-backdrop" style="z-index:96;" onclick="closeProductVideoModal()">
-        <div class="inv-video-modal-card" role="dialog" aria-modal="true" aria-labelledby="productVideoModalCaption" onclick="event.stopPropagation()">
-            <div class="inv-video-modal-head">
-                <span id="productVideoModalCaption" class="inv-video-modal-caption">Video del producto</span>
-                <div class="inv-video-modal-head-actions">
-                    <button type="button" class="inv-modal-close" onclick="closeProductVideoModal()" aria-label="Cerrar video">✕</button>
-                </div>
-            </div>
+        <div class="inv-video-modal-card" role="dialog" aria-modal="true" aria-label="Video" onclick="closeProductVideoModal()">
             <div id="productVideoModalStage" class="inv-video-modal-stage"></div>
         </div>
     </div>
@@ -1821,6 +1810,6 @@
     <script src="./seguimiento-app.js?v=17"></script>
     <script src="./historial-app.js?v=26"></script>
     <script src="./crear-catalogo-app.js?v=23"></script>
-    <script src="inventario-app.js?v=135"></script>
+    <script src="inventario-app.js?v=136"></script>
 </body>
 </html>

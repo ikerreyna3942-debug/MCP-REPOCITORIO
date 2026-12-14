@@ -5800,121 +5800,80 @@ label {
 
 .fotos-video-modal-backdrop {
     z-index: 1200;
-    padding: 14px;
+    padding: 12px;
 }
 
 .fotos-video-modal-card {
-    width: min(860px, 96vw);
-    max-height: 90dvh;
-    border-radius: 14px;
+    width: auto;
+    max-width: 96vw;
+    max-height: 92dvh;
+    border-radius: 12px;
     overflow: hidden;
-    background: #000000;
-    border: 1px solid rgba(163, 130, 81, 0.5);
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
-    display: flex;
-    flex-direction: column;
-}
-
-.fotos-video-modal-head {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 9px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    background: #1d2129;
-}
-
-.fotos-video-modal-title {
-    font-size: 12px;
-    font-weight: 800;
-    color: #f8fafc;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.fotos-video-modal-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
+    justify-content: center;
 }
 
 .fotos-video-modal-stage {
     position: relative;
-    width: 100%;
-    min-height: 220px;
-    max-height: 82dvh;
-    background: #000000;
+    max-width: 96vw;
+    max-height: 92dvh;
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
+    border-radius: 12px;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
 }
 
 .fotos-video-modal-video {
-    max-width: 100%;
-    max-height: 82dvh;
+    max-width: 96vw;
+    max-height: 92dvh;
     width: auto;
     height: auto;
     object-fit: contain;
     border: 0;
+    border-radius: 12px;
     display: block;
     background: #000000;
     -webkit-touch-callout: none;
     user-select: none;
+    pointer-events: none;
+}
+
+.fotos-video-modal-video::-webkit-media-controls,
+.fotos-video-modal-video::-webkit-media-controls-enclosure,
+.fotos-video-modal-video::-webkit-media-controls-panel {
+    display: none !important;
+    -webkit-appearance: none;
 }
 
 .fotos-video-modal-iframe {
-    width: 100%;
-    height: min(78dvh, 56.25vw);
+    width: min(860px, 96vw);
+    height: min(86dvh, 56.25vw);
     min-height: 260px;
-    max-height: 82dvh;
+    max-height: 92dvh;
     border: 0;
+    border-radius: 12px;
     display: block;
     background: #000000;
+    pointer-events: none;
 }
 
 .fotos-video-iframe-shield {
     position: absolute;
-    top: 0;
-    right: 0;
-    width: 64px;
-    height: 64px;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     z-index: 4;
     background: transparent;
     pointer-events: auto;
-}
-
-.fotos-lightbox-zoom-bar {
-    position: fixed;
-    top: calc(12px + env(safe-area-inset-top, 0px));
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    z-index: 1210;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.fotos-lightbox-zoom-btn {
-    min-width: 36px;
-    min-height: 36px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(24, 28, 35, 0.88);
-    color: #FFFFFF;
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 800;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
 }
 
 .fotos-lightbox-stage {

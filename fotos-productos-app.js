@@ -7387,28 +7387,53 @@
         }
     };
 
-    const _fotosLightboxZoom = { scale: 1, x: 0, y: 0, bound: false, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, pinchDist: 0, pinchScale: 1, lastTapMs: 0 };
+    const _fotosLightboxZoom = { scale: 1, x: 0, y: 0, bound: false, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, pinchDist: 0, pinchScale: 1, pinchOrigX: 0, pinchOrigY: 0, pinchStartFx: 0, pinchStartFy: 0, lastTapMs: 0 };
+
+    function getFotosStageCenterOffset(stage, clientX, clientY) {
+        if (!stage || typeof stage.getBoundingClientRect !== 'function') return { fx: 0, fy: 0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+            fx: (Number(clientX) || 0) - (rect.left + rect.width / 2),
+            fy: (Number(clientY) || 0) - (rect.top + rect.height / 2)
+        };
+    }
 
     function applyFotosLightboxZoomTransform() {
         const img = document.getElementById('photoLightboxImg');
         const stage = document.getElementById('photoLightboxStage');
-        const pctEl = document.getElementById('fotosLightboxZoomPct');
         const sc = Math.max(1, Math.min(4, Math.round(_fotosLightboxZoom.scale * 100) / 100));
         _fotosLightboxZoom.scale = sc;
         if (sc <= 1.01) {
             _fotosLightboxZoom.scale = 1;
             _fotosLightboxZoom.x = 0;
             _fotosLightboxZoom.y = 0;
-        } else if (stage) {
-            const maxX = Math.max(100, ((stage.clientWidth || 360) * (sc - 1)) / 2 + 60);
-            const maxY = Math.max(100, ((stage.clientHeight || 360) * (sc - 1)) / 2 + 60);
+        } else {
+            const baseW = (img && img.offsetWidth) || (stage && stage.clientWidth) || 360;
+            const baseH = (img && img.offsetHeight) || (stage && stage.clientHeight) || 360;
+            const maxX = Math.max(0, (baseW * (sc - 1)) / 2);
+            const maxY = Math.max(0, (baseH * (sc - 1)) / 2);
             _fotosLightboxZoom.x = Math.max(-maxX, Math.min(maxX, _fotosLightboxZoom.x));
             _fotosLightboxZoom.y = Math.max(-maxY, Math.min(maxY, _fotosLightboxZoom.y));
         }
         if (img && img.style) {
             img.style.transform = 'translate3d(' + _fotosLightboxZoom.x + 'px,' + _fotosLightboxZoom.y + 'px,0) scale(' + _fotosLightboxZoom.scale + ')';
         }
-        if (pctEl) pctEl.textContent = Math.round(_fotosLightboxZoom.scale * 100) + '%';
+    }
+
+    function zoomFotosLightboxAroundPoint(targetScale, clientX, clientY) {
+        const stage = document.getElementById('photoLightboxStage');
+        const oldScale = _fotosLightboxZoom.scale || 1;
+        const newScale = Math.max(1, Math.min(4, Number(targetScale) || 1));
+        if (newScale <= 1.01) {
+            window.resetFotosLightboxZoom();
+            return;
+        }
+        const pt = getFotosStageCenterOffset(stage, clientX, clientY);
+        const ratio = newScale / oldScale;
+        _fotosLightboxZoom.x = pt.fx - (pt.fx - _fotosLightboxZoom.x) * ratio;
+        _fotosLightboxZoom.y = pt.fy - (pt.fy - _fotosLightboxZoom.y) * ratio;
+        _fotosLightboxZoom.scale = newScale;
+        applyFotosLightboxZoomTransform();
     }
 
     window.resetFotosLightboxZoom = function () {
@@ -7418,27 +7443,23 @@
         applyFotosLightboxZoomTransform();
     };
 
-    window.stepFotosLightboxZoom = function (delta) {
-        _fotosLightboxZoom.scale = Math.max(1, Math.min(4, (_fotosLightboxZoom.scale || 1) + (Number(delta) || 0)));
-        applyFotosLightboxZoomTransform();
-    };
-
     function bindFotosLightboxZoomOnce() {
         if (_fotosLightboxZoom.bound) return;
         const stage = document.getElementById('photoLightboxStage');
         if (!stage || typeof stage.addEventListener !== 'function') return;
         _fotosLightboxZoom.bound = true;
         const touchDist = (t) => Math.hypot((t[0].clientX - t[1].clientX), (t[0].clientY - t[1].clientY));
+        const touchMid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
 
         stage.addEventListener('wheel', function (e) {
             if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            window.stepFotosLightboxZoom((e && e.deltaY < 0) ? 0.35 : -0.35);
+            zoomFotosLightboxAroundPoint((_fotosLightboxZoom.scale || 1) + ((e && e.deltaY < 0) ? 0.35 : -0.35), e.clientX, e.clientY);
         }, { passive: false });
 
         stage.addEventListener('dblclick', function (e) {
             if (e && typeof e.preventDefault === 'function') e.preventDefault();
             if (_fotosLightboxZoom.scale > 1.05) window.resetFotosLightboxZoom();
-            else { _fotosLightboxZoom.scale = 2.5; applyFotosLightboxZoomTransform(); }
+            else zoomFotosLightboxAroundPoint(2.5, e.clientX, e.clientY);
         });
 
         stage.addEventListener('mousedown', function (e) {
@@ -7464,24 +7485,32 @@
         stage.addEventListener('touchstart', function (e) {
             if (!e || !e.touches) return;
             if (e.touches.length === 2) {
+                const mid = touchMid(e.touches);
+                const pt = getFotosStageCenterOffset(stage, mid.x, mid.y);
                 _fotosLightboxZoom.dragging = false;
                 _fotosLightboxZoom.pinchDist = touchDist(e.touches);
                 _fotosLightboxZoom.pinchScale = _fotosLightboxZoom.scale;
+                _fotosLightboxZoom.pinchOrigX = _fotosLightboxZoom.x;
+                _fotosLightboxZoom.pinchOrigY = _fotosLightboxZoom.y;
+                _fotosLightboxZoom.pinchStartFx = pt.fx;
+                _fotosLightboxZoom.pinchStartFy = pt.fy;
                 if (typeof e.preventDefault === 'function') e.preventDefault();
             } else if (e.touches.length === 1) {
                 const now = Date.now();
+                const tx = e.touches[0].clientX;
+                const ty = e.touches[0].clientY;
                 if (now - _fotosLightboxZoom.lastTapMs < 280) {
                     _fotosLightboxZoom.lastTapMs = 0;
                     if (_fotosLightboxZoom.scale > 1.05) window.resetFotosLightboxZoom();
-                    else { _fotosLightboxZoom.scale = 2.5; applyFotosLightboxZoomTransform(); }
+                    else zoomFotosLightboxAroundPoint(2.5, tx, ty);
                     if (typeof e.preventDefault === 'function') e.preventDefault();
                     return;
                 }
                 _fotosLightboxZoom.lastTapMs = now;
                 if (_fotosLightboxZoom.scale > 1.01) {
                     _fotosLightboxZoom.dragging = true;
-                    _fotosLightboxZoom.startX = e.touches[0].clientX;
-                    _fotosLightboxZoom.startY = e.touches[0].clientY;
+                    _fotosLightboxZoom.startX = tx;
+                    _fotosLightboxZoom.startY = ty;
                     _fotosLightboxZoom.origX = _fotosLightboxZoom.x;
                     _fotosLightboxZoom.origY = _fotosLightboxZoom.y;
                 }
@@ -7492,7 +7521,13 @@
             if (!e || !e.touches) return;
             if (e.touches.length === 2 && _fotosLightboxZoom.pinchDist > 0) {
                 if (typeof e.preventDefault === 'function') e.preventDefault();
-                _fotosLightboxZoom.scale = _fotosLightboxZoom.pinchScale * (touchDist(e.touches) / _fotosLightboxZoom.pinchDist);
+                const mid = touchMid(e.touches);
+                const curPt = getFotosStageCenterOffset(stage, mid.x, mid.y);
+                const newScale = Math.max(1, Math.min(4, _fotosLightboxZoom.pinchScale * (touchDist(e.touches) / _fotosLightboxZoom.pinchDist)));
+                const ratio = newScale / (_fotosLightboxZoom.pinchScale || 1);
+                _fotosLightboxZoom.scale = newScale;
+                _fotosLightboxZoom.x = curPt.fx - (_fotosLightboxZoom.pinchStartFx - _fotosLightboxZoom.pinchOrigX) * ratio;
+                _fotosLightboxZoom.y = curPt.fy - (_fotosLightboxZoom.pinchStartFy - _fotosLightboxZoom.pinchOrigY) * ratio;
                 applyFotosLightboxZoomTransform();
             } else if (e.touches.length === 1 && _fotosLightboxZoom.dragging && _fotosLightboxZoom.scale > 1.01) {
                 if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -12470,12 +12505,13 @@
             return {
                 mode: 'video',
                 fileId: fid,
-                src: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
+                src: 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fid) + '&export=download',
+                altSrc: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
                 embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview?autoplay=1&mute=1'
             };
         }
         if (/^https?:\/\//i.test(u)) {
-            return { mode: 'video', fileId: '', src: u, embedUrl: '' };
+            return { mode: 'video', fileId: '', src: u, altSrc: '', embedUrl: '' };
         }
         return null;
     }
@@ -12759,31 +12795,29 @@
         const spec = buildPlayableVideoSpecInFotos(url);
         if (!spec) return;
         const modal = document.getElementById('fotosVideoModal');
-        const titleEl = document.getElementById('fotosVideoModalTitle');
         const stage = document.getElementById('fotosVideoModalStage');
         if (!modal || !stage) return;
         if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
-        const prod = state.productBySku.get(cleanSku);
-        if (titleEl) titleEl.textContent = (prod && (prod.colBName || prod.displayName)) ? (cleanSku + ' · ' + (prod.colBName || prod.displayName)) : ('Video · ' + cleanSku);
 
         const renderIframeFallback = function () {
             if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
             if (!spec.embedUrl || modal.classList.contains('hidden')) return;
             stage.innerHTML =
-                '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>' +
+                '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>' +
                 '<div class="fotos-video-iframe-shield" aria-hidden="true" oncontextmenu="return false"></div>';
         };
 
         if (spec.src) {
             stage.innerHTML =
-                '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline controls ' +
-                'controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+                '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline ' +
+                'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
             const vidEl = stage.querySelector ? stage.querySelector('video') : null;
             if (vidEl) {
                 vidEl.muted = true;
                 vidEl.defaultMuted = true;
                 try { vidEl.volume = 0; } catch (eVol) {}
                 let ready = false;
+                let triedAlt = false;
                 const markReady = function () {
                     ready = true;
                     if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
@@ -12796,6 +12830,12 @@
                 vidEl.onloadeddata = markReady;
                 vidEl.oncanplay = markReady;
                 vidEl.onerror = function () {
+                    if (!ready && !triedAlt && spec.altSrc) {
+                        triedAlt = true;
+                        vidEl.src = spec.altSrc;
+                        try { vidEl.load && vidEl.load(); } catch (eLd) {}
+                        return;
+                    }
                     if (!ready && spec.embedUrl) renderIframeFallback();
                 };
                 try {
@@ -12804,8 +12844,19 @@
                 } catch (ePlay0) {}
                 if (spec.embedUrl) {
                     _fotosVideoFallbackTimer = setTimeout(function () {
-                        if (!ready && vidEl.readyState < 2) renderIframeFallback();
-                    }, 4500);
+                        if (!ready && vidEl.readyState < 2) {
+                            if (!triedAlt && spec.altSrc) {
+                                triedAlt = true;
+                                vidEl.src = spec.altSrc;
+                                try { vidEl.load && vidEl.load(); } catch (eLd2) {}
+                                _fotosVideoFallbackTimer = setTimeout(function () {
+                                    if (!ready && vidEl.readyState < 2) renderIframeFallback();
+                                }, 3500);
+                                return;
+                            }
+                            renderIframeFallback();
+                        }
+                    }, 3500);
                 }
             }
         } else if (spec.embedUrl) {

@@ -211,41 +211,45 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   const electronMain = fs.readFileSync(path.join(REPO_ROOT, 'native-app', 'electron', 'main.js'), 'utf8');
   const androidWf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'build-creata-app.yml'), 'utf8');
 
-  // inventario.html: detail photo corner wrapper + hidden Play button + video modal (NO external download link) + zoomable photo lightbox
+  // inventario.html: detail photo corner wrapper + hidden Play button + clean video modal (NO header/buttons/download link) + buttonless zoomable photo lightbox
   assert.match(invHtml, /class="inv-det-photo-corner-br"/);
   assert.match(invHtml, /id="detPlayVideoBtn"[^>]*class="inv-video-play-btn inv-video-play-btn-det hidden"/);
   assert.match(invHtml, /id="productVideoModal"/);
   assert.doesNotMatch(invHtml, /productVideoModalOpenLink/, 'External Abrir link must be removed from productVideoModal to block downloads');
+  assert.doesNotMatch(invHtml, /productVideoModalCaption|inv-video-modal-head/, 'Video modal must not render extra header text or buttons');
   assert.match(invHtml, /id="visualPhotoLightboxStage"/);
-  assert.match(invHtml, /stepVisualLightboxZoom\(/);
+  assert.doesNotMatch(invHtml, /stepVisualLightboxZoom|visualPhotoLightboxZoomPct|inv-lightbox-zoom-btn/, 'Photo lightbox must not render -, 100%, + buttons');
   assert.match(invCss, /\.inv-det-photo-corner-br[\s\S]*right:\s*6px;[\s\S]*bottom:\s*6px;/);
   assert.match(invCss, /\.inv-video-play-btn-det\s*\{\s*width:\s*21px;\s*height:\s*21px;/, 'Detail play button must be 30% smaller (21x21px)');
   assert.match(invCss, /\.inv-video-modal-video[\s\S]*object-fit:\s*contain;/, 'Video player must adapt cleanly to screen');
+  assert.match(invCss, /\.inv-video-modal-video::-webkit-media-controls/, 'Native webkit media controls must be hidden');
 
-  // inventario-app.js: detail-only play button (no card button), instant muted autoplay + nodownload + photo zoom
+  // inventario-app.js: detail-only play button (no card button), instant muted autoplay WITHOUT controls bar + focal-point full-photo zoom
   assert.match(invJs, /function getProductVideoUrlForSku\(/);
   assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(\)\s*\{[\s\S]*?return '';/);
   assert.match(invJs, /function refreshDetailProductVideoButton\(/);
   assert.match(invJs, /window\.openProductVideoModal\s*=/);
-  assert.match(invJs, /autoplay muted loop playsinline controls/);
-  assert.match(invJs, /controlsList="nodownload noplaybackrate noremoteplayback"/);
-  assert.match(invJs, /window\.stepVisualLightboxZoom\s*=/);
+  assert.match(invJs, /drive\.usercontent\.google\.com\/download\?id=/);
+  assert.match(invJs, /autoplay muted loop playsinline\s*'\s*\+\s*\r?\n\s*'disablePictureInPicture disableRemotePlayback/);
+  assert.doesNotMatch(invJs, /inv-video-modal-video[^>]*\bcontrols\b/, 'Video player must NOT show play/controls bar');
+  assert.match(invJs, /function zoomVisualLightboxAroundPoint\(/);
   assert.match(invJs, /window\.resetVisualLightboxZoom\s*=/);
   assert.match(invJs, /id:\s*'product_video_modal'/);
   assert.match(invJs, /act === 'play-product-video'/);
 
-  // fotos-productos.html: upload file input accepts all video/* formats + zoomable lightbox + NO external video link
+  // fotos-productos.html: upload file input accepts all video/* formats + buttonless zoomable lightbox + clean video modal
   assert.match(fotosHtml, /id="skuVideoBar"/);
   assert.match(fotosHtml, /id="skuVideoFileInput"[^>]*accept="video\/\*[^"]*\.mkv[^"]*\.avi[^"]*\.3gp[^"]*\.wmv/);
   assert.match(fotosHtml, /id="skuVideoLinkInput"/);
   assert.match(fotosHtml, /id="btnRemoveSkuVideo"/);
   assert.match(fotosHtml, /id="fotosVideoModal"/);
   assert.doesNotMatch(fotosHtml, /fotosVideoModalOpenLink/, 'External Abrir link must be removed from fotosVideoModal to block downloads');
+  assert.doesNotMatch(fotosHtml, /fotosVideoModalTitle|fotos-video-modal-head/, 'Fotos video modal must not render extra header text or buttons');
   assert.match(fotosHtml, /id="photoLightboxStage"/);
-  assert.match(fotosHtml, /stepFotosLightboxZoom\(/);
+  assert.doesNotMatch(fotosHtml, /stepFotosLightboxZoom|fotosLightboxZoomPct|fotos-lightbox-zoom-bar/, 'Fotos photo lightbox must not render -, 100%, + buttons');
   assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*width:\s*18px;[\s\S]*height:\s*18px;/, 'Fotos play button must be 30% smaller (18x18px)');
 
-  // fotos-productos-app.js: video save/upload/delete + muted screen-fit playback + photo zoom + ZERO re-entrant queue deadlock
+  // fotos-productos-app.js: video save/upload/delete + clean controls-free muted playback + focal-point full-photo zoom + ZERO re-entrant queue deadlock
   assert.match(fotosJs, /function getProductVideoUrlInFotos\(/);
   assert.match(fotosJs, /function isAnyVideoFileInFotos\(/);
   assert.match(fotosJs, /function normalizeVideoDataUrlInFotos\(/);
@@ -253,8 +257,9 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
-  assert.match(fotosJs, /window\.stepFotosLightboxZoom\s*=/);
-  assert.match(fotosJs, /autoplay muted loop playsinline controls/);
+  assert.match(fotosJs, /function zoomFotosLightboxAroundPoint\(/);
+  assert.match(fotosJs, /autoplay muted loop playsinline\s*'\s*\+\s*\r?\n\s*'disablePictureInPicture disableRemotePlayback/);
+  assert.doesNotMatch(fotosJs, /fotos-video-modal-video[^>]*\bcontrols\b/, 'Fotos video player must NOT show play/controls bar');
   assert.match(fotosJs, /data-fotos-act="play-sku-video"/);
   assert.doesNotMatch(
     fotosJs,

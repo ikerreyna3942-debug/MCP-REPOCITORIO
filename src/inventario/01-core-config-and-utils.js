@@ -27,7 +27,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.6'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -257,11 +257,12 @@
             return {
                 mode: 'video',
                 fileId: fid,
-                src: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
+                src: 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fid) + '&export=download',
+                altSrc: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
                 embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview?autoplay=1&mute=1'
             };
         }
-        return { mode: 'video', fileId: '', src: u, embedUrl: '' };
+        return { mode: 'video', fileId: '', src: u, altSrc: '', embedUrl: '' };
     }
 
     function parseProductInfoOverrideNote(noteRaw) {

@@ -3127,12 +3127,13 @@
             return {
                 mode: 'video',
                 fileId: fid,
-                src: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
+                src: 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fid) + '&export=download',
+                altSrc: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
                 embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview?autoplay=1&mute=1'
             };
         }
         if (/^https?:\/\//i.test(u)) {
-            return { mode: 'video', fileId: '', src: u, embedUrl: '' };
+            return { mode: 'video', fileId: '', src: u, altSrc: '', embedUrl: '' };
         }
         return null;
     }
@@ -3416,31 +3417,29 @@
         const spec = buildPlayableVideoSpecInFotos(url);
         if (!spec) return;
         const modal = document.getElementById('fotosVideoModal');
-        const titleEl = document.getElementById('fotosVideoModalTitle');
         const stage = document.getElementById('fotosVideoModalStage');
         if (!modal || !stage) return;
         if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
-        const prod = state.productBySku.get(cleanSku);
-        if (titleEl) titleEl.textContent = (prod && (prod.colBName || prod.displayName)) ? (cleanSku + ' · ' + (prod.colBName || prod.displayName)) : ('Video · ' + cleanSku);
 
         const renderIframeFallback = function () {
             if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
             if (!spec.embedUrl || modal.classList.contains('hidden')) return;
             stage.innerHTML =
-                '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>' +
+                '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>' +
                 '<div class="fotos-video-iframe-shield" aria-hidden="true" oncontextmenu="return false"></div>';
         };
 
         if (spec.src) {
             stage.innerHTML =
-                '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline controls ' +
-                'controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+                '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline ' +
+                'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
             const vidEl = stage.querySelector ? stage.querySelector('video') : null;
             if (vidEl) {
                 vidEl.muted = true;
                 vidEl.defaultMuted = true;
                 try { vidEl.volume = 0; } catch (eVol) {}
                 let ready = false;
+                let triedAlt = false;
                 const markReady = function () {
                     ready = true;
                     if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
@@ -3453,6 +3452,12 @@
                 vidEl.onloadeddata = markReady;
                 vidEl.oncanplay = markReady;
                 vidEl.onerror = function () {
+                    if (!ready && !triedAlt && spec.altSrc) {
+                        triedAlt = true;
+                        vidEl.src = spec.altSrc;
+                        try { vidEl.load && vidEl.load(); } catch (eLd) {}
+                        return;
+                    }
                     if (!ready && spec.embedUrl) renderIframeFallback();
                 };
                 try {
@@ -3461,8 +3466,19 @@
                 } catch (ePlay0) {}
                 if (spec.embedUrl) {
                     _fotosVideoFallbackTimer = setTimeout(function () {
-                        if (!ready && vidEl.readyState < 2) renderIframeFallback();
-                    }, 4500);
+                        if (!ready && vidEl.readyState < 2) {
+                            if (!triedAlt && spec.altSrc) {
+                                triedAlt = true;
+                                vidEl.src = spec.altSrc;
+                                try { vidEl.load && vidEl.load(); } catch (eLd2) {}
+                                _fotosVideoFallbackTimer = setTimeout(function () {
+                                    if (!ready && vidEl.readyState < 2) renderIframeFallback();
+                                }, 3500);
+                                return;
+                            }
+                            renderIframeFallback();
+                        }
+                    }, 3500);
                 }
             }
         } else if (spec.embedUrl) {
