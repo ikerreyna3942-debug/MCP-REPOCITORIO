@@ -284,4 +284,8 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(guardJs, /@media print\{html,body\{display:none!important/);
   assert.match(electronMain, /win\.setContentProtection\(true\)/);
   assert.match(androidWf, /WindowManager\.LayoutParams\.FLAG_SECURE/);
+  assert.match(androidWf, /setMediaPlaybackRequiresUserGesture\(false\)/, 'Android WebView APK must allow muted video autoplay');
+  assert.match(invJs, /const isDirectStream = !spec\.fileId;/, 'Direct MP4 streaming URLs must play synchronously on tap without waiting for full Blob download');
+  const creataGs = fs.readFileSync(CREATA_GS, 'utf8');
+  assert.match(creataGs, /function uploadVideoToGitHubPagesRepo_\(/, 'Apps Script must support automatic upload to creata-videos GitHub Pages repo');
 });

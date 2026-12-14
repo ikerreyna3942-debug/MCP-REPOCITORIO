@@ -13914,8 +13914,70 @@ function parseUploadVideoDataUrl_(dataUrl, rawNameInput, fallbackStem) {
     mime: mime,
     ext: ext,
     fileName: finalName,
+    base64: base64Body,
     blob: Utilities.newBlob(bytes, mime, finalName)
   };
+}
+
+function uploadVideoToGitHubPagesRepo_(rawSku, parsedVid, actorEmail) {
+  try {
+    const ghToken = getProp_('GITHUB_VIDEOS_TOKEN') || getProp_('GITHUB_TOKEN');
+    if (!ghToken || typeof UrlFetchApp === 'undefined' || !UrlFetchApp || typeof UrlFetchApp.fetch !== 'function') {
+      return { ok: false, skipped: true };
+    }
+    const owner = getProp_('GITHUB_VIDEOS_OWNER') || (typeof CONFIG !== 'undefined' && CONFIG && CONFIG.GITHUB_OWNER) || 'ikerreyna3942-debug';
+    const repo = getProp_('GITHUB_VIDEOS_REPO') || 'creata-videos';
+    const branch = getProp_('GITHUB_VIDEOS_BRANCH') || 'main';
+    const safeSku = String(rawSku || 'VIDEO').trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, '_');
+    const safeExt = String((parsedVid && parsedVid.ext) || 'mp4').toLowerCase().replace(/[^a-z0-9]+/g, '') || 'mp4';
+    const ghFileName = safeSku + '.' + safeExt;
+    const ghPath = 'videos/' + ghFileName;
+    const apiUrl = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) + '/contents/' + ghPath;
+    const headers = {
+      Authorization: 'Bearer ' + ghToken,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'CreataVideosBot'
+    };
+    let existingSha = '';
+    try {
+      const getResp = UrlFetchApp.fetch(apiUrl + '?ref=' + encodeURIComponent(branch), {
+        method: 'get',
+        headers: headers,
+        muteHttpExceptions: true
+      });
+      if (getResp && getResp.getResponseCode() === 200) {
+        const meta = JSON.parse(getResp.getContentText() || '{}');
+        if (meta && meta.sha) existingSha = String(meta.sha);
+      }
+    } catch (eSha) {}
+
+    const payloadObj = {
+      message: 'Upload video ' + safeSku + ' (' + String(actorEmail || 'app') + ')',
+      content: parsedVid.base64,
+      branch: branch
+    };
+    if (existingSha) payloadObj.sha = existingSha;
+
+    const putResp = UrlFetchApp.fetch(apiUrl, {
+      method: 'put',
+      contentType: 'application/json',
+      headers: headers,
+      payload: JSON.stringify(payloadObj),
+      muteHttpExceptions: true
+    });
+    const code = putResp ? putResp.getResponseCode() : 0;
+    if (code >= 200 && code < 300) {
+      return {
+        ok: true,
+        storage: 'github_pages',
+        fileName: ghFileName,
+        videoUrl: 'https://' + owner + '.github.io/' + repo + '/' + ghPath + '?v=' + Date.now()
+      };
+    }
+    return { ok: false, status: code };
+  } catch (eGhVid) {
+    return { ok: false, error: String(eGhVid && eGhVid.message ? eGhVid.message : eGhVid) };
+  }
 }
 
 function handleFotosSaveProductVideo_(body) {
@@ -13992,25 +14054,32 @@ function handleFotosSaveProductVideo_(body) {
       const parsedVid = parseUploadVideoDataUrl_(b.dataUrl, b.fileName, rawSku.replace(/[^a-zA-Z0-9_-]+/g, '_') + '_video');
       if (!parsedVid.ok) return parsedVid;
 
-      const vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
-      if (!vidFolderInfo || !vidFolderInfo.folder) {
-        return { ok: false, error: 'No se pudo acceder a la carpeta VIDEOS PRODUCTOS dentro de Proyecto A.' };
+      // Subida preferente a GitHub Pages (creata-videos) para streaming MP4 sin bloqueo CORP
+      const ghVidRes = uploadVideoToGitHubPagesRepo_(rawSku, parsedVid, actorEmail);
+      if (ghVidRes && ghVidRes.ok && ghVidRes.videoUrl) {
+        finalFileName = ghVidRes.fileName || parsedVid.fileName;
+        finalVideoUrl = ghVidRes.videoUrl;
+      } else {
+        const vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
+        if (!vidFolderInfo || !vidFolderInfo.folder) {
+          return { ok: false, error: 'No se pudo acceder a la carpeta VIDEOS PRODUCTOS dentro de Proyecto A.' };
+        }
+        const targetFolder = vidFolderInfo.folder;
+        ensurePublicSharingItem_(targetFolder);
+        createdUploadFile = targetFolder.createFile(parsedVid.blob);
+        ensurePublicSharingItem_(createdUploadFile);
+        try {
+          createdUploadFile.setDescription(
+            'Video producto SKU: ' + rawSku +
+            ' | Producto: ' + productName +
+            ' | Subido por: ' + actorEmail +
+            ' | Fecha: ' + formatCancunNow_()
+          );
+        } catch (eDesc) {}
+        finalFileId = String(createdUploadFile.getId() || '').trim();
+        finalFileName = String(createdUploadFile.getName() || parsedVid.fileName).trim();
+        finalVideoUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
       }
-      const targetFolder = vidFolderInfo.folder;
-      ensurePublicSharingItem_(targetFolder);
-      createdUploadFile = targetFolder.createFile(parsedVid.blob);
-      ensurePublicSharingItem_(createdUploadFile);
-      try {
-        createdUploadFile.setDescription(
-          'Video producto SKU: ' + rawSku +
-          ' | Producto: ' + productName +
-          ' | Subido por: ' + actorEmail +
-          ' | Fecha: ' + formatCancunNow_()
-        );
-      } catch (eDesc) {}
-      finalFileId = String(createdUploadFile.getId() || '').trim();
-      finalFileName = String(createdUploadFile.getName() || parsedVid.fileName).trim();
-      finalVideoUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
     } else {
       if (/^(?:blob|data|javascript|vbscript|file):/i.test(rawLink)) {
         return { ok: false, error: 'Enlace de video no permitido.' };

@@ -660,10 +660,10 @@
         if (vidUrl) {
             if (typeof btn.setAttribute === 'function') btn.setAttribute('data-sku', sku);
             if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
-            // Precarga silenciosa del Blob de video al abrir la ficha para inicio instantáneo al tocar ▶
+            // Solo precargar Blob si es enlace legacy de Drive; URLs de streaming directo (creata-videos / MP4) cargan por HTTP Range al instante
             try {
                 const spec = buildPlayableVideoSpec(vidUrl);
-                if (spec && spec.src && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+                if (spec && spec.src && spec.fileId && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
                     fetchProductVideoBlobCached(spec);
                 }
             } catch (ePre) {}
@@ -711,7 +711,8 @@
         const cachedBlobUrl = _invVideoBlobCache.get(cacheKey) || '';
         const posterUrl = getProductPosterUrlForVideo(sku);
         const posterAttr = posterUrl ? (' poster="' + escapeHtml(posterUrl) + '"') : '';
-        const initialSrc = cachedBlobUrl || '';
+        const isDirectStream = !spec.fileId;
+        const initialSrc = cachedBlobUrl || (isDirectStream ? spec.src : '');
 
         stage.innerHTML =
             '<video class="inv-video-modal-video"' +
@@ -731,6 +732,7 @@
             } catch (eVol) {}
         };
         const safePlay = function () {
+            if (!modal.classList.contains('open')) return;
             enforceMuted();
             try {
                 const p = vidEl.play && vidEl.play();
@@ -743,12 +745,13 @@
         vidEl.onloadeddata = safePlay;
         vidEl.oncanplay = safePlay;
 
-        if (cachedBlobUrl) {
+        // Streaming directo (GitHub Pages creata-videos / MP4 HTTPS) o Blob ya cacheado: iniciar síncronamente dentro del toque
+        if (initialSrc) {
             safePlay();
             return;
         }
 
-        // Descargar como Blob video/mp4 vía CORS (salta Content-Disposition: attachment, moov al final y CORP same-site)
+        // Enlace legacy de Drive: intentar Blob CORS
         fetchProductVideoBlobCached(spec).then(function (blobUrl) {
             if (!modal.classList.contains('open') || !vidEl.isConnected) return;
             if (blobUrl) {
@@ -758,7 +761,6 @@
                 try { vidEl.load && vidEl.load(); } catch (eLd) {}
                 safePlay();
             } else {
-                // Respaldo directo CORS si fetch no estuvo disponible
                 try { vidEl.setAttribute('crossorigin', 'anonymous'); } catch (eCr) {}
                 vidEl.src = spec.src;
                 enforceMuted();
@@ -1477,7 +1479,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=20',
+                    './app-creata.js?v=21',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-back-nav.js?v=2',
@@ -1487,7 +1489,7 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=139',
+                    './inventario-app.js?v=140',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',

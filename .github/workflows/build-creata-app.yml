@@ -165,6 +165,7 @@ jobs:
                       "            if (this.bridge != null && this.bridge.getWebView() != null) {\n"
                       "                this.bridge.getWebView().clearCache(true);\n"
                       "                this.bridge.getWebView().getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);\n"
+                      "                this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);\n"
                       "                this.bridge.getWebView().addJavascriptInterface(new AndroidPdfBridge(), \"AndroidPdfBridge\");\n"
                       "            }\n"
                       "        } catch (Exception ignored) {}\n"
