@@ -5776,6 +5776,27 @@ label {
     font-size: 10.5px !important;
 }
 
+.sku-video-scope-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #e6cfa3;
+    cursor: pointer;
+    user-select: none;
+    line-height: 1.25;
+}
+
+.sku-video-scope-wrap input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: #a38251;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
 .sku-video-feedback {
     font-size: 10px;
     font-weight: 700;

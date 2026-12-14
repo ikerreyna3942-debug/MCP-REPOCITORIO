@@ -14019,33 +14019,93 @@ function handleFotosSaveProductVideo_(body) {
     const op = String(b.op || 'SAVE').trim().toUpperCase();
     const productName = String(b.productName || b.name || rawSku).trim().slice(0, 140);
 
-    if (op === 'DELETE') {
-      const delRes = handleInvProductOverrideSave_({
-        authToken: b.authToken || '',
-        advisorEmail: b.advisorEmail || actorEmail,
-        accessKey: b.accessKey || '',
-        sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
-        sku: ovKey,
-        op: 'DELETE',
-        name: productName,
-        category: 'PRODUCT_VIDEO',
-        price: '',
-        note: ''
+    const targetEntries = [];
+    const seenTargetSkus = {};
+    const pushTargetEntry = function (skRaw, nameRaw) {
+      const cleanSk = String(skRaw || '').trim().toUpperCase().replace(/^VVID:/i, '');
+      if (!cleanSk || cleanSk.length > 70 || seenTargetSkus[cleanSk]) return;
+      if (targetEntries.length >= 60) return;
+      seenTargetSkus[cleanSk] = true;
+      const cleanNm = String(nameRaw || productName || cleanSk).trim().slice(0, 140) || cleanSk;
+      targetEntries.push({
+        sku: cleanSk,
+        ovKey: 'VVID:' + cleanSk,
+        name: cleanNm
       });
-      if (!delRes || !delRes.ok) {
-        return { ok: false, error: (delRes && delRes.error) || 'No se pudo quitar el video del producto.' };
+    };
+    pushTargetEntry(rawSku, productName);
+    if (Array.isArray(b.targetItems)) {
+      for (let ti = 0; ti < b.targetItems.length; ti++) {
+        const itObj = b.targetItems[ti];
+        if (!itObj) continue;
+        if (typeof itObj === 'string') {
+          pushTargetEntry(itObj, '');
+        } else if (typeof itObj === 'object') {
+          pushTargetEntry(itObj.sku, itObj.productName || itObj.name || '');
+        }
       }
-      const nextRevDel = bumpFotosInboxRev_();
-      return {
-        ok: true,
-        deleted: true,
-        rev: nextRevDel,
-        sku: rawSku,
-        overrideKey: ovKey,
-        videoUrl: '',
-        override: delRes.override,
-        timestamp: formatCancunNow_()
-      };
+    }
+    if (Array.isArray(b.skus)) {
+      for (let si = 0; si < b.skus.length; si++) {
+        pushTargetEntry(b.skus[si], '');
+      }
+    }
+
+    if (op === 'DELETE') {
+      const delLockState = acquireScriptLockSafe_(15000);
+      if (!delLockState.ok) {
+        return {
+          ok: false,
+          retryable: true,
+          error: 'Otro guardado está en curso, reintentando...'
+        };
+      }
+      const delLock = delLockState.lock;
+      try {
+        let primaryDelOverride = null;
+        const deletedSkus = [];
+        const deletedOverrides = {};
+        for (let di = 0; di < targetEntries.length; di++) {
+          const entry = targetEntries[di];
+          const delRes = handleInvProductOverrideSave_({
+            authToken: b.authToken || '',
+            advisorEmail: b.advisorEmail || actorEmail,
+            accessKey: b.accessKey || '',
+            sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+            sku: entry.ovKey,
+            op: 'DELETE',
+            name: entry.name,
+            category: 'PRODUCT_VIDEO',
+            price: '',
+            note: ''
+          }, { skipLock: true });
+          if (!delRes || !delRes.ok) {
+            if (di === 0) {
+              return { ok: false, error: (delRes && delRes.error) || 'No se pudo quitar el video del producto.' };
+            }
+            continue;
+          }
+          if (di === 0) primaryDelOverride = delRes.override || null;
+          deletedSkus.push(entry.sku);
+          if (delRes.override) deletedOverrides[entry.ovKey] = delRes.override;
+        }
+        const nextRevDel = bumpFotosInboxRev_();
+        return {
+          ok: true,
+          deleted: true,
+          rev: nextRevDel,
+          sku: rawSku,
+          skus: deletedSkus,
+          count: deletedSkus.length,
+          overrideKey: ovKey,
+          videoUrl: '',
+          override: primaryDelOverride,
+          overrides: deletedOverrides,
+          timestamp: formatCancunNow_()
+        };
+      } finally {
+        try { delLock.releaseLock(); } catch (eRelDel) {}
+      }
     }
 
     const rawLink = String(b.videoUrl || b.driveUrl || b.link || '').trim();
@@ -14080,6 +14140,7 @@ function handleFotosSaveProductVideo_(body) {
         try {
           createdUploadFile.setDescription(
             'Video producto SKU: ' + rawSku +
+            (targetEntries.length > 1 ? (' (+' + (targetEntries.length - 1) + ' módulos)') : '') +
             ' | Producto: ' + productName +
             ' | Subido por: ' + actorEmail +
             ' | Fecha: ' + formatCancunNow_()
@@ -14132,29 +14193,41 @@ function handleFotosSaveProductVideo_(body) {
     }
     const lock = lockState.lock;
     try {
-      const saveRes = handleInvProductOverrideSave_({
-        authToken: b.authToken || '',
-        advisorEmail: b.advisorEmail || actorEmail,
-        accessKey: b.accessKey || '',
-        sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
-        sku: ovKey,
-        op: 'RESTORE',
-        name: productName,
-        category: 'PRODUCT_VIDEO',
-        price: '',
-        note: finalVideoUrl
-      }, { skipLock: true });
+      let primaryOverride = null;
+      const savedSkus = [];
+      const savedOverrides = {};
+      for (let ti = 0; ti < targetEntries.length; ti++) {
+        const entry = targetEntries[ti];
+        const saveRes = handleInvProductOverrideSave_({
+          authToken: b.authToken || '',
+          advisorEmail: b.advisorEmail || actorEmail,
+          accessKey: b.accessKey || '',
+          sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+          sku: entry.ovKey,
+          op: 'RESTORE',
+          name: entry.name,
+          category: 'PRODUCT_VIDEO',
+          price: '',
+          note: finalVideoUrl
+        }, { skipLock: true });
 
-      if (!saveRes || !saveRes.ok) {
-        if (createdUploadFile) {
-          try { createdUploadFile.setTrashed(true); } catch (eRollback2) {}
+        if (!saveRes || !saveRes.ok) {
+          if (ti === 0) {
+            if (createdUploadFile) {
+              try { createdUploadFile.setTrashed(true); } catch (eRollback2) {}
+            }
+            return {
+              ok: false,
+              fileId: finalFileId,
+              videoUrl: finalVideoUrl,
+              error: (saveRes && saveRes.error) || 'No se pudo guardar el vínculo del video.'
+            };
+          }
+          continue;
         }
-        return {
-          ok: false,
-          fileId: finalFileId,
-          videoUrl: finalVideoUrl,
-          error: (saveRes && saveRes.error) || 'No se pudo guardar el vínculo del video.'
-        };
+        if (ti === 0) primaryOverride = saveRes.override || null;
+        savedSkus.push(entry.sku);
+        if (saveRes.override) savedOverrides[entry.ovKey] = saveRes.override;
       }
 
       const nextRev = bumpFotosInboxRev_();
@@ -14162,11 +14235,14 @@ function handleFotosSaveProductVideo_(body) {
         ok: true,
         rev: nextRev,
         sku: rawSku,
+        skus: savedSkus,
+        count: savedSkus.length,
         overrideKey: ovKey,
         fileId: finalFileId,
         fileName: finalFileName,
         videoUrl: finalVideoUrl,
-        override: saveRes.override,
+        override: primaryOverride,
+        overrides: savedOverrides,
         timestamp: formatCancunNow_()
       };
     } finally {

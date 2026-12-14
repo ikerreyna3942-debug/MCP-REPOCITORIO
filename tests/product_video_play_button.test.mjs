@@ -288,4 +288,220 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(invJs, /const isDirectStream = !spec\.fileId;/, 'Direct MP4 streaming URLs must play synchronously on tap without waiting for full Blob download');
   const creataGs = fs.readFileSync(CREATA_GS, 'utf8');
   assert.match(creataGs, /function uploadVideoToGitHubPagesRepo_\(/, 'Apps Script must support automatic upload to creata-videos GitHub Pages repo');
+  assert.match(fotosHtml, /id="skuVideoModelScopeWrap"/);
+  assert.match(fotosHtml, /id="skuVideoModelScopeChk"/);
+  assert.match(fotosCss, /\.sku-video-scope-wrap\s*\{/);
+  assert.match(fotosJs, /function getSameModelSameFinishSiblingsInFotos\(/);
+  assert.match(fotosJs, /targetItems:\s*targetPayloadItems\.length > 1/);
 });
+
+for (const [label, scripts] of [
+  ['Creata', [CREATA_GS]],
+  ['Creata + Parche', [CREATA_GS, PARCHE_GS]]
+]) {
+  test(`Product video backend batch (${label}): uploads MP4 ONCE for all Lugano Drill Pear modules, leaves Lugano Drill Charcoal untouched, and batch-deletes cleanly`, () => {
+    const env = setupVideoGasEnv(scripts);
+    const fakeMp4Base64 = Buffer.from('00000018667479706d703432', 'hex').toString('base64');
+    const filesCountBefore = env.filesById.size;
+
+    const batchUp = callPost(env, {
+      ...KEVIN_AUTH,
+      action: 'fotos_save_product_video',
+      sku: 'LUG-PEAR-01',
+      productName: 'MODULO BRAZO IZQ LUGANO DRILL PEAR',
+      targetItems: [
+        { sku: 'LUG-PEAR-01', productName: 'MODULO BRAZO IZQ LUGANO DRILL PEAR' },
+        { sku: 'LUG-PEAR-02', productName: 'ESQUINERO LUGANO DRILL PEAR' },
+        { sku: 'LUG-PEAR-03', productName: 'CHAISE LUGANO DRILL PEAR' }
+      ],
+      fileName: 'lugano_drill_pear_360.mp4',
+      dataUrl: 'data:video/mp4;base64,' + fakeMp4Base64
+    });
+
+    assert.equal(batchUp.ok, true, `Expected batch MP4 upload ok: ${JSON.stringify(batchUp)}`);
+    assert.equal(batchUp.count, 3, 'All 3 Lugano Drill Pear modules must be saved');
+    assert.deepEqual(batchUp.skus, ['LUG-PEAR-01', 'LUG-PEAR-02', 'LUG-PEAR-03']);
+    assert.equal(env.filesById.size, filesCountBefore + 1, 'Must upload video file ONLY ONCE (zero duplicate MP4s)');
+    assert.ok(batchUp.fileId, 'Expected single uploaded Drive fileId');
+
+    const authToken = batchUp.renewedAuthToken;
+    const ovMapAfter = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'inv_product_overrides_get'
+    });
+    assert.equal(ovMapAfter.ok, true);
+    for (const sk of ['LUG-PEAR-01', 'LUG-PEAR-02', 'LUG-PEAR-03']) {
+      assert.equal(ovMapAfter.overrides['VVID:' + sk]?.status, 'VISIBLE', `${sk} must be VISIBLE`);
+      assert.equal(ovMapAfter.overrides['VVID:' + sk]?.note, batchUp.videoUrl, `${sk} must point to the single shared video URL`);
+    }
+    assert.equal(ovMapAfter.overrides['VVID:LUG-CHAR-01'], undefined, 'Lugano Drill Charcoal must NOT receive Lugano Drill Pear video');
+
+    // Batch delete removes all 3 modules atomically
+    const batchDel = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'fotos_save_product_video',
+      sku: 'LUG-PEAR-01',
+      targetItems: [
+        { sku: 'LUG-PEAR-01', productName: 'MODULO BRAZO IZQ LUGANO DRILL PEAR' },
+        { sku: 'LUG-PEAR-02', productName: 'ESQUINERO LUGANO DRILL PEAR' },
+        { sku: 'LUG-PEAR-03', productName: 'CHAISE LUGANO DRILL PEAR' }
+      ],
+      op: 'DELETE'
+    });
+    assert.equal(batchDel.ok, true);
+    assert.equal(batchDel.deleted, true);
+    assert.equal(batchDel.count, 3);
+
+    const ovMapAfterDel = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'inv_product_overrides_get'
+    });
+    for (const sk of ['LUG-PEAR-01', 'LUG-PEAR-02', 'LUG-PEAR-03']) {
+      assert.equal(ovMapAfterDel.overrides['VVID:' + sk]?.status, 'ELIMINADO', `${sk} must be marked ELIMINADO after batch delete`);
+    }
+  });
+}
+
+test('Frontend Model+Finish matcher: matches ALL Lugano Drill Pear modules (even different types or cached acabado) and strictly excludes Lugano Drill Charcoal, empty finish, and other models', async () => {
+  const vm = await import('node:vm');
+  const fotosHtmlSrc = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
+  const fotosAppSrc = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-app.js'), 'utf8');
+
+  const elements = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const cls = new Set();
+    return {
+      id,
+      tagName: tag.toUpperCase(),
+      value: '',
+      checked: false,
+      disabled: false,
+      textContent: '',
+      innerHTML: '',
+      style: {},
+      dataset: {},
+      classList: {
+        add(...c) { c.forEach((x) => cls.add(x)); },
+        remove(...c) { c.forEach((x) => cls.delete(x)); },
+        toggle(x, f) { if (f === undefined) { cls.has(x) ? cls.delete(x) : cls.add(x); } else if (f) cls.add(x); else cls.delete(x); },
+        contains(x) { return cls.has(x); }
+      },
+      setAttribute() {},
+      getAttribute() { return null; },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; }
+    };
+  };
+  for (const m of fotosHtmlSrc.matchAll(/<([a-z0-9-]+)\b[^>]*\bid="([^"]+)"[^>]*>/gi)) {
+    const el = makeEl(m[2], m[1]);
+    if (/\bclass="[^"]*\bhidden\b/.test(m[0])) el.classList.add('hidden');
+    if (/\bchecked\b/.test(m[0])) el.checked = true;
+    elements.set(m[2], el);
+  }
+  const storage = new Map();
+  const win = {
+    location: { href: 'https://example.com/fotos-productos.html', origin: 'https://example.com', pathname: '/fotos-productos.html', search: '' },
+    navigator: { onLine: true, userAgent: 'NodeTest' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+    fetch: async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => '' })
+  };
+  const doc = {
+    readyState: 'loading',
+    body: makeEl('body', 'body'),
+    documentElement: makeEl('html', 'html'),
+    getElementById: (id) => elements.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: (t) => makeEl('', t),
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const ctx = vm.createContext({
+    window: win,
+    self: win,
+    document: doc,
+    localStorage: win.localStorage,
+    sessionStorage: win.sessionStorage,
+    navigator: win.navigator,
+    location: win.location,
+    fetch: win.fetch,
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: win.setInterval,
+    clearInterval: win.clearInterval,
+    Map,
+    Set
+  });
+  win.window = win;
+  win.document = doc;
+  vm.runInContext(fotosAppSrc, ctx);
+
+  const api = win.__CREATA_FOTOS_VISUAL_TEST__;
+  assert.ok(api && typeof api.getSameModelSameFinishSiblingsInFotos === 'function');
+
+  // Seed a VCOVP cover that also includes an Ottoman with slightly different model text
+  api.getVisualState().overridesMap = {
+    'VCOVP:SALAS_LUGANO': {
+      sku: 'VCOVP:SALAS_LUGANO',
+      status: 'VISIBLE',
+      note: JSON.stringify({ a: ['LUG-PEAR-01', 'LUG-PEAR-OTO', 'LUG-CHAR-01'] })
+    }
+  };
+
+  const catalog = [
+    { sku: 'LUG-PEAR-01', modelo: 'LUGANO', tipo: 'MODULO BRAZO IZQ', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'DRILL', ct: 'PEAR', md: '', cm: '', acabado: 'DRILL (PEAR)' },
+    { sku: 'LUG-PEAR-02', modelo: 'LUGANO', tipo: 'ESQUINERO', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'Drill', ct: 'Pear', md: '', cm: '', acabado: 'Drill (Pear)' },
+    // Fast-cache item where tl/ct are empty and only acabado string is cached
+    { sku: 'LUG-PEAR-03', modelo: 'LUGANO', tipo: 'CHAISE', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: '', ct: '', md: '', cm: '', acabado: 'DRILL (PEAR)' },
+    // Ottoman linked via VCOVP cover with same Drill Pear finish
+    { sku: 'LUG-PEAR-OTO', modelo: '', tipo: 'OTOMAN', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'DRILL', ct: 'PEAR', md: '', cm: '', acabado: 'DRILL (PEAR)' },
+    // MUST BE EXCLUDED: Lugano in Drill Charcoal (different color)
+    { sku: 'LUG-CHAR-01', modelo: 'LUGANO', tipo: 'MODULO BRAZO IZQ', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'DRILL', ct: 'CHARCOAL', md: '', cm: '', acabado: 'DRILL (CHARCOAL)' },
+    // MUST BE EXCLUDED: Lugano in Drill Pear + different wood finish
+    { sku: 'LUG-PEAR-WOOD', modelo: 'LUGANO', tipo: 'MODULO', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'DRILL', ct: 'PEAR', md: 'PAROTA', cm: 'NUEZ', acabado: 'DRILL (PEAR) · PAROTA NUEZ' },
+    // MUST BE EXCLUDED: Lugano with no finish info (fail-safe)
+    { sku: 'LUG-NOFIN-01', modelo: 'LUGANO', tipo: 'MODULO', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: '', ct: '', md: '', cm: '', acabado: '' },
+    // MUST BE EXCLUDED: Different model (ROMA) even with same Drill Pear finish
+    { sku: 'ROM-PEAR-01', modelo: 'ROMA', tipo: 'SALA', categoria: 'SALAS', destFolderId: 'F_SALAS', tl: 'DRILL', ct: 'PEAR', md: '', cm: '', acabado: 'DRILL (PEAR)' }
+  ];
+
+  const pearMatch = api.getSameModelSameFinishSiblingsInFotos(catalog[0], catalog);
+  const pearSkus = Array.from(pearMatch.items, (p) => p.sku);
+  assert.deepEqual(
+    pearSkus,
+    ['LUG-PEAR-01', 'LUG-PEAR-02', 'LUG-PEAR-03', 'LUG-PEAR-OTO'],
+    'Must match ONLY Lugano Drill Pear modules and exclude Drill Charcoal, wood mismatch, empty finish, and Roma'
+  );
+  assert.equal(pearMatch.modelLabel, 'LUGANO');
+  assert.equal(pearMatch.finishLabel, 'DRILL PEAR');
+
+  // Fail-safe check: selecting a product without finish must match ONLY itself
+  const noFinMatch = api.getSameModelSameFinishSiblingsInFotos(catalog[6], catalog);
+  assert.deepEqual(Array.from(noFinMatch.items, (p) => p.sku), ['LUG-NOFIN-01']);
+
+  // Charcoal selects ONLY Charcoal
+  const charMatch = api.getSameModelSameFinishSiblingsInFotos(catalog[4], catalog);
+  assert.deepEqual(Array.from(charMatch.items, (p) => p.sku), ['LUG-CHAR-01']);
+});
+
