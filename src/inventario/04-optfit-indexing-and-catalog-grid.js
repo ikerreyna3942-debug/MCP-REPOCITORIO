@@ -504,12 +504,9 @@
         }
     };
 
-    function buildThumbVideoPlayBtnHtml(videoSku) {
-        const sk = String(videoSku || '').trim().toUpperCase();
-        if (!sk || !getProductVideoUrlForSku(sk)) return '';
-        return '<button type="button" class="inv-video-play-btn inv-video-play-btn-card" data-inv-act="play-product-video" data-sku="' + escapeHtml(sk) + '" title="Reproducir video" aria-label="Reproducir video">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"></polygon></svg>' +
-        '</button>';
+    function buildThumbVideoPlayBtnHtml() {
+        // El botón de reproducción se muestra únicamente dentro de la ficha del producto al seleccionarlo
+        return '';
     }
 
     function buildThumbHtml(it, opts) {
@@ -517,10 +514,7 @@
         const url = photoUrlForItem(it);
         const fid = it ? extractDriveFileId(it.f) : '';
         const rev = it ? extractDrivePhotoRev(it.f) : '';
-        const videoSku = (o.card && o.showVideoBadge !== false)
-            ? (o.videoSku !== undefined ? o.videoSku : (it && it.s ? it.s : ''))
-            : '';
-        const videoBtnHtml = videoSku ? buildThumbVideoPlayBtnHtml(videoSku) : '';
+        const videoBtnHtml = '';
         if (!url || (fid && failedDrivePhotoIds.has(fid))) {
             return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div>' + videoBtnHtml + '</div>';
         }

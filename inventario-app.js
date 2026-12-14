@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-13.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -259,13 +259,13 @@
         const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(u) : '') || '';
         if (fid) {
             return {
-                mode: 'iframe',
+                mode: 'video',
                 fileId: fid,
-                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview',
-                openUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/view'
+                src: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
+                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview?autoplay=1&mute=1'
             };
         }
-        return { mode: 'video', fileId: '', src: u, openUrl: u };
+        return { mode: 'video', fileId: '', src: u, embedUrl: '' };
     }
 
     function parseProductInfoOverrideNote(noteRaw) {
@@ -4718,12 +4718,9 @@
         }
     };
 
-    function buildThumbVideoPlayBtnHtml(videoSku) {
-        const sk = String(videoSku || '').trim().toUpperCase();
-        if (!sk || !getProductVideoUrlForSku(sk)) return '';
-        return '<button type="button" class="inv-video-play-btn inv-video-play-btn-card" data-inv-act="play-product-video" data-sku="' + escapeHtml(sk) + '" title="Reproducir video" aria-label="Reproducir video">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"></polygon></svg>' +
-        '</button>';
+    function buildThumbVideoPlayBtnHtml() {
+        // El botón de reproducción se muestra únicamente dentro de la ficha del producto al seleccionarlo
+        return '';
     }
 
     function buildThumbHtml(it, opts) {
@@ -4731,10 +4728,7 @@
         const url = photoUrlForItem(it);
         const fid = it ? extractDriveFileId(it.f) : '';
         const rev = it ? extractDrivePhotoRev(it.f) : '';
-        const videoSku = (o.card && o.showVideoBadge !== false)
-            ? (o.videoSku !== undefined ? o.videoSku : (it && it.s ? it.s : ''))
-            : '';
-        const videoBtnHtml = videoSku ? buildThumbVideoPlayBtnHtml(videoSku) : '';
+        const videoBtnHtml = '';
         if (!url || (fid && failedDrivePhotoIds.has(fid))) {
             return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div>' + videoBtnHtml + '</div>';
         }
@@ -22420,7 +22414,7 @@
 
         // Abrir inventario.html aun sin internet (solo controla esta página; Catálogo/Admin no se tocan)
         if ('serviceWorker' in navigator && window.isSecureContext) {
-            const CURRENT_RELEASE_TAG = '2026-12-13-notif-count-v19';
+            const CURRENT_RELEASE_TAG = '2026-12-13-vid-zoom-sec-v20';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
             let invSwReloading = false;
             let pendingInvSwReload = false;
@@ -24012,6 +24006,135 @@
         }
     };
 
+    const _visLightboxZoom = { scale: 1, x: 0, y: 0, bound: false, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, pinchDist: 0, pinchScale: 1, lastTapMs: 0 };
+
+    function applyVisualLightboxZoomTransform() {
+        const img = document.getElementById('visualPhotoLightboxImg');
+        const stage = document.getElementById('visualPhotoLightboxStage');
+        const pctEl = document.getElementById('visualPhotoLightboxZoomPct');
+        const sc = Math.max(1, Math.min(4, Math.round(_visLightboxZoom.scale * 100) / 100));
+        _visLightboxZoom.scale = sc;
+        if (sc <= 1.01) {
+            _visLightboxZoom.scale = 1;
+            _visLightboxZoom.x = 0;
+            _visLightboxZoom.y = 0;
+        } else if (stage) {
+            const maxX = Math.max(80, ((stage.clientWidth || 320) * (sc - 1)) / 2 + 40);
+            const maxY = Math.max(80, ((stage.clientHeight || 320) * (sc - 1)) / 2 + 40);
+            _visLightboxZoom.x = Math.max(-maxX, Math.min(maxX, _visLightboxZoom.x));
+            _visLightboxZoom.y = Math.max(-maxY, Math.min(maxY, _visLightboxZoom.y));
+        }
+        if (img && img.style) {
+            img.style.transform = 'translate3d(' + _visLightboxZoom.x + 'px,' + _visLightboxZoom.y + 'px,0) scale(' + _visLightboxZoom.scale + ')';
+        }
+        if (stage && stage.classList) {
+            stage.classList.toggle('is-zoomed', _visLightboxZoom.scale > 1.01);
+        }
+        if (pctEl) pctEl.textContent = Math.round(_visLightboxZoom.scale * 100) + '%';
+    }
+
+    window.resetVisualLightboxZoom = function () {
+        _visLightboxZoom.scale = 1;
+        _visLightboxZoom.x = 0;
+        _visLightboxZoom.y = 0;
+        applyVisualLightboxZoomTransform();
+    };
+
+    window.stepVisualLightboxZoom = function (delta) {
+        const next = Math.max(1, Math.min(4, (_visLightboxZoom.scale || 1) + (Number(delta) || 0)));
+        _visLightboxZoom.scale = next;
+        applyVisualLightboxZoomTransform();
+    };
+
+    function bindVisualLightboxZoomGesturesOnce() {
+        if (_visLightboxZoom.bound) return;
+        const stage = document.getElementById('visualPhotoLightboxStage');
+        if (!stage || typeof stage.addEventListener !== 'function') return;
+        _visLightboxZoom.bound = true;
+        const touchDist = (t) => Math.hypot((t[0].clientX - t[1].clientX), (t[0].clientY - t[1].clientY));
+
+        stage.addEventListener('wheel', function (e) {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            const step = (e && e.deltaY < 0) ? 0.35 : -0.35;
+            window.stepVisualLightboxZoom(step);
+        }, { passive: false });
+
+        stage.addEventListener('dblclick', function (e) {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            if (_visLightboxZoom.scale > 1.05) window.resetVisualLightboxZoom();
+            else { _visLightboxZoom.scale = 2.5; applyVisualLightboxZoomTransform(); }
+        });
+
+        stage.addEventListener('mousedown', function (e) {
+            if (!e || e.button !== 0 || _visLightboxZoom.scale <= 1.01) return;
+            _visLightboxZoom.dragging = true;
+            _visLightboxZoom.startX = e.clientX;
+            _visLightboxZoom.startY = e.clientY;
+            _visLightboxZoom.origX = _visLightboxZoom.x;
+            _visLightboxZoom.origY = _visLightboxZoom.y;
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+        });
+
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('mousemove', function (e) {
+                if (!_visLightboxZoom.dragging) return;
+                _visLightboxZoom.x = _visLightboxZoom.origX + (e.clientX - _visLightboxZoom.startX);
+                _visLightboxZoom.y = _visLightboxZoom.origY + (e.clientY - _visLightboxZoom.startY);
+                applyVisualLightboxZoomTransform();
+            });
+            window.addEventListener('mouseup', function () {
+                _visLightboxZoom.dragging = false;
+            });
+        }
+
+        stage.addEventListener('touchstart', function (e) {
+            if (!e || !e.touches) return;
+            if (e.touches.length === 2) {
+                _visLightboxZoom.dragging = false;
+                _visLightboxZoom.pinchDist = touchDist(e.touches);
+                _visLightboxZoom.pinchScale = _visLightboxZoom.scale;
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+            } else if (e.touches.length === 1) {
+                const now = Date.now();
+                if (now - _visLightboxZoom.lastTapMs < 280) {
+                    _visLightboxZoom.lastTapMs = 0;
+                    if (_visLightboxZoom.scale > 1.05) window.resetVisualLightboxZoom();
+                    else { _visLightboxZoom.scale = 2.5; applyVisualLightboxZoomTransform(); }
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                    return;
+                }
+                _visLightboxZoom.lastTapMs = now;
+                if (_visLightboxZoom.scale > 1.01) {
+                    _visLightboxZoom.dragging = true;
+                    _visLightboxZoom.startX = e.touches[0].clientX;
+                    _visLightboxZoom.startY = e.touches[0].clientY;
+                    _visLightboxZoom.origX = _visLightboxZoom.x;
+                    _visLightboxZoom.origY = _visLightboxZoom.y;
+                }
+            }
+        }, { passive: false });
+
+        stage.addEventListener('touchmove', function (e) {
+            if (!e || !e.touches) return;
+            if (e.touches.length === 2 && _visLightboxZoom.pinchDist > 0) {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                const ratio = touchDist(e.touches) / _visLightboxZoom.pinchDist;
+                _visLightboxZoom.scale = _visLightboxZoom.pinchScale * ratio;
+                applyVisualLightboxZoomTransform();
+            } else if (e.touches.length === 1 && _visLightboxZoom.dragging && _visLightboxZoom.scale > 1.01) {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                _visLightboxZoom.x = _visLightboxZoom.origX + (e.touches[0].clientX - _visLightboxZoom.startX);
+                _visLightboxZoom.y = _visLightboxZoom.origY + (e.touches[0].clientY - _visLightboxZoom.startY);
+                applyVisualLightboxZoomTransform();
+            }
+        }, { passive: false });
+
+        stage.addEventListener('touchend', function (e) {
+            if (!e || !e.touches || e.touches.length < 2) _visLightboxZoom.pinchDist = 0;
+            if (!e || !e.touches || e.touches.length === 0) _visLightboxZoom.dragging = false;
+        });
+    }
+
     window.openVisualPhotoLightbox = function (rawUrl, caption) {
         const src = resolveVisualImgSrc(rawUrl, 1200) || (typeof resolveDriveOrImgUrl === 'function' ? resolveDriveOrImgUrl(rawUrl) : '');
         if (!src) return;
@@ -24020,6 +24143,8 @@
         const modal = document.getElementById('visualPhotoLightboxModal');
         const img = document.getElementById('visualPhotoLightboxImg');
         const cap = document.getElementById('visualPhotoLightboxCaption');
+        bindVisualLightboxZoomGesturesOnce();
+        window.resetVisualLightboxZoom();
         if (img) {
             img.setAttribute('data-fb-step', '0');
             img.setAttribute('data-fallback-w', '1200');
@@ -24046,6 +24171,7 @@
         const modal = document.getElementById('visualPhotoLightboxModal');
         const img = document.getElementById('visualPhotoLightboxImg');
         if (modal) modal.classList.remove('open');
+        window.resetVisualLightboxZoom();
         if (img) img.src = '';
     };
 
@@ -24062,6 +24188,8 @@
             if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('hidden');
         }
     }
+
+    let _invVideoFallbackTimer = null;
 
     window.openProductVideoModal = function (skuOrUrl, caption) {
         const rawArg = cleanStr(skuOrUrl);
@@ -24080,22 +24208,59 @@
         const modal = document.getElementById('productVideoModal');
         const stage = document.getElementById('productVideoModalStage');
         const cap = document.getElementById('productVideoModalCaption');
-        const openLink = document.getElementById('productVideoModalOpenLink');
         if (!modal || !stage) return;
+        if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
         let titleText = cleanStr(caption);
         if (!titleText && sku) {
             const found = (typeof findItemBySku === 'function') ? findItemBySku(sku) : null;
             titleText = found ? (sku + ' · ' + cleanStr(found.n || '')) : ('Video · ' + sku);
         }
         if (cap) cap.textContent = titleText || 'Video del producto';
-        if (openLink) {
-            openLink.href = spec.openUrl || url;
-            openLink.classList.remove('hidden');
-        }
-        if (spec.mode === 'iframe') {
-            stage.innerHTML = '<iframe class="inv-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>';
-        } else {
-            stage.innerHTML = '<video class="inv-video-modal-video" src="' + escapeHtml(spec.src) + '" controls autoplay loop playsinline></video>';
+
+        const renderIframeFallback = function () {
+            if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
+            if (!spec.embedUrl || !modal.classList.contains('open')) return;
+            stage.innerHTML =
+                '<iframe class="inv-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>' +
+                '<div class="inv-video-iframe-shield" aria-hidden="true" oncontextmenu="return false"></div>';
+        };
+
+        if (spec.src) {
+            stage.innerHTML =
+                '<video class="inv-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline controls ' +
+                'controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            const vidEl = stage.querySelector ? stage.querySelector('video') : null;
+            if (vidEl) {
+                vidEl.muted = true;
+                vidEl.defaultMuted = true;
+                try { vidEl.volume = 0; } catch (eVol) {}
+                let ready = false;
+                const markReady = function () {
+                    ready = true;
+                    if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
+                    try {
+                        vidEl.muted = true;
+                        const p = vidEl.play && vidEl.play();
+                        if (p && typeof p.catch === 'function') p.catch(function () {});
+                    } catch (ePl) {}
+                };
+                vidEl.onloadeddata = markReady;
+                vidEl.oncanplay = markReady;
+                vidEl.onerror = function () {
+                    if (!ready && spec.embedUrl) renderIframeFallback();
+                };
+                try {
+                    const p0 = vidEl.play && vidEl.play();
+                    if (p0 && typeof p0.catch === 'function') p0.catch(function () {});
+                } catch (ePlay0) {}
+                if (spec.embedUrl) {
+                    _invVideoFallbackTimer = setTimeout(function () {
+                        if (!ready && vidEl.readyState < 2) renderIframeFallback();
+                    }, 4500);
+                }
+            }
+        } else if (spec.embedUrl) {
+            renderIframeFallback();
         }
         modal.classList.add('open');
         notifyInvBackStatePush('product_video_modal');
@@ -24110,6 +24275,7 @@
     };
 
     window.closeProductVideoModal = function () {
+        if (_invVideoFallbackTimer) { clearTimeout(_invVideoFallbackTimer); _invVideoFallbackTimer = null; }
         const modal = document.getElementById('productVideoModal');
         const stage = document.getElementById('productVideoModalStage');
         if (modal) modal.classList.remove('open');
@@ -24813,17 +24979,17 @@
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-back-nav.js?v=2',
-                    './creata-guard.js?v=3',
+                    './creata-guard.js?v=4',
                     './creata-live-alerts.js?v=3',
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-app.js?v=134',
+                    './inventario-app.js?v=135',
                     './crear-catalogo-app.js?v=23',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=42',
+                    './inventario-ui.css?v=43',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);

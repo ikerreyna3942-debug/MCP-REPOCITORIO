@@ -24,8 +24,8 @@
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <style id="fotosCriticalFailsafe">.hidden{display:none!important}body{background:#14161a;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;margin:0}svg{max-width:24px;max-height:24px}</style>
-    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=32">
-    <script src="./creata-guard.js?v=3"></script>
+    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=33">
+    <script src="./creata-guard.js?v=4"></script>
 </head>
 <body class="fotos-studio-v2">
 
@@ -557,8 +557,15 @@
     </div>
 
     <div id="photoLightbox" class="lightbox-backdrop hidden" onclick="closePhotoLightbox()">
+        <div class="fotos-lightbox-zoom-bar" onclick="event.stopPropagation()">
+            <button type="button" class="fotos-lightbox-zoom-btn" onclick="stepFotosLightboxZoom(-0.5)" aria-label="Alejar foto" title="Alejar">−</button>
+            <button type="button" id="fotosLightboxZoomPct" class="fotos-lightbox-zoom-btn" onclick="resetFotosLightboxZoom()" aria-label="Restablecer zoom" title="Restablecer">100%</button>
+            <button type="button" class="fotos-lightbox-zoom-btn" onclick="stepFotosLightboxZoom(0.5)" aria-label="Acercar foto" title="Acercar">+</button>
+        </div>
         <button type="button" id="btnClosePhotoLightbox" class="lightbox-close-btn" aria-label="Cerrar vista previa" onclick="event.stopPropagation(); closePhotoLightbox()">✕ Cerrar</button>
-        <img id="photoLightboxImg" alt="Vista" width="800" height="600" fetchpriority="high" decoding="async" style="width:auto;height:auto;" referrerpolicy="no-referrer" draggable="false" data-drive-id="" onerror="if(window.handlePhotoImgError)handlePhotoImgError(this)" onclick="event.stopPropagation()">
+        <div id="photoLightboxStage" class="fotos-lightbox-stage" onclick="event.stopPropagation()">
+            <img id="photoLightboxImg" alt="Vista" width="800" height="600" fetchpriority="high" decoding="async" style="width:auto;height:auto;" referrerpolicy="no-referrer" draggable="false" data-drive-id="" onerror="if(window.handlePhotoImgError)handlePhotoImgError(this)">
+        </div>
     </div>
 
     <div id="fotosVideoModal" class="lightbox-backdrop fotos-video-modal-backdrop hidden" onclick="closeProductVideoModalInFotos()">
@@ -566,7 +573,6 @@
             <div class="fotos-video-modal-head">
                 <span id="fotosVideoModalTitle" class="fotos-video-modal-title">Video del producto</span>
                 <div class="fotos-video-modal-actions">
-                    <a id="fotosVideoModalOpenLink" href="#" target="_blank" rel="noopener noreferrer" class="hdr-btn is-neutral stage-action-btn hidden">Abrir ↗</a>
                     <button type="button" id="btnCloseFotosVideoModal" class="hdr-btn is-neutral stage-action-btn" aria-label="Cerrar video" onclick="closeProductVideoModalInFotos()">✕</button>
                 </div>
             </div>
@@ -581,7 +587,7 @@
     <script src="./inventario-data-3.js?v=45"></script>
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
-    <script src="./fotos-productos-app.js?v=43"></script>
+    <script src="./fotos-productos-app.js?v=44"></script>
     <script>
     (function () {
         function isMainCssLoaded() {
@@ -602,7 +608,7 @@
                 try {
                     const retryLink = document.createElement('link');
                     retryLink.rel = 'stylesheet';
-                    retryLink.href = './fotos-productos-styles.css?v=32&retry=' + Date.now();
+                    retryLink.href = './fotos-productos-styles.css?v=33&retry=' + Date.now();
                     document.head.appendChild(retryLink);
                 } catch (e) {}
             }

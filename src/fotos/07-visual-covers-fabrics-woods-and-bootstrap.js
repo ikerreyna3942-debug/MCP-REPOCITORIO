@@ -3125,14 +3125,14 @@
         const fid = extractDriveFileId(u) || (/^[A-Za-z0-9_-]{20,}$/.test(u) ? u : '');
         if (fid) {
             return {
-                mode: 'iframe',
+                mode: 'video',
                 fileId: fid,
-                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview',
-                openUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/view'
+                src: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid),
+                embedUrl: 'https://drive.google.com/file/d/' + encodeURIComponent(fid) + '/preview?autoplay=1&mute=1'
             };
         }
         if (/^https?:\/\//i.test(u)) {
-            return { mode: 'video', fileId: '', src: u, openUrl: u };
+            return { mode: 'video', fileId: '', src: u, embedUrl: '' };
         }
         return null;
     }
@@ -3407,6 +3407,8 @@
         }
     };
 
+    let _fotosVideoFallbackTimer = null;
+
     window.openProductVideoModalInFotos = function (skuRaw) {
         const cleanSku = cleanStr(skuRaw || state.selectedSku).toUpperCase();
         const url = getProductVideoUrlInFotos(cleanSku);
@@ -3415,24 +3417,62 @@
         if (!spec) return;
         const modal = document.getElementById('fotosVideoModal');
         const titleEl = document.getElementById('fotosVideoModalTitle');
-        const openLink = document.getElementById('fotosVideoModalOpenLink');
         const stage = document.getElementById('fotosVideoModalStage');
         if (!modal || !stage) return;
+        if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
         const prod = state.productBySku.get(cleanSku);
         if (titleEl) titleEl.textContent = (prod && (prod.colBName || prod.displayName)) ? (cleanSku + ' · ' + (prod.colBName || prod.displayName)) : ('Video · ' + cleanSku);
-        if (openLink) {
-            openLink.href = spec.openUrl || url;
-            openLink.classList.remove('hidden');
-        }
-        if (spec.mode === 'iframe') {
-            stage.innerHTML = '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>';
-        } else {
-            stage.innerHTML = '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" controls autoplay loop playsinline></video>';
+
+        const renderIframeFallback = function () {
+            if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
+            if (!spec.embedUrl || modal.classList.contains('hidden')) return;
+            stage.innerHTML =
+                '<iframe class="fotos-video-modal-iframe" src="' + escapeHtml(spec.embedUrl) + '" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>' +
+                '<div class="fotos-video-iframe-shield" aria-hidden="true" oncontextmenu="return false"></div>';
+        };
+
+        if (spec.src) {
+            stage.innerHTML =
+                '<video class="fotos-video-modal-video" src="' + escapeHtml(spec.src) + '" autoplay muted loop playsinline controls ' +
+                'controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            const vidEl = stage.querySelector ? stage.querySelector('video') : null;
+            if (vidEl) {
+                vidEl.muted = true;
+                vidEl.defaultMuted = true;
+                try { vidEl.volume = 0; } catch (eVol) {}
+                let ready = false;
+                const markReady = function () {
+                    ready = true;
+                    if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
+                    try {
+                        vidEl.muted = true;
+                        const p = vidEl.play && vidEl.play();
+                        if (p && typeof p.catch === 'function') p.catch(function () {});
+                    } catch (ePl) {}
+                };
+                vidEl.onloadeddata = markReady;
+                vidEl.oncanplay = markReady;
+                vidEl.onerror = function () {
+                    if (!ready && spec.embedUrl) renderIframeFallback();
+                };
+                try {
+                    const p0 = vidEl.play && vidEl.play();
+                    if (p0 && typeof p0.catch === 'function') p0.catch(function () {});
+                } catch (ePlay0) {}
+                if (spec.embedUrl) {
+                    _fotosVideoFallbackTimer = setTimeout(function () {
+                        if (!ready && vidEl.readyState < 2) renderIframeFallback();
+                    }, 4500);
+                }
+            }
+        } else if (spec.embedUrl) {
+            renderIframeFallback();
         }
         modal.classList.remove('hidden');
     };
 
     window.closeProductVideoModalInFotos = function () {
+        if (_fotosVideoFallbackTimer) { clearTimeout(_fotosVideoFallbackTimer); _fotosVideoFallbackTimer = null; }
         const modal = document.getElementById('fotosVideoModal');
         const stage = document.getElementById('fotosVideoModalStage');
         if (stage) stage.innerHTML = '';

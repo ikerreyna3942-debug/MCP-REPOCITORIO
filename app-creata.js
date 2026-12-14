@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-13.4';
+    const CREATA_APP_VERSION = 'shell-2026-12-13.5';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1161,17 +1161,17 @@
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=9',
                 './creata-back-nav.js?v=2',
-                './creata-guard.js?v=3',
+                './creata-guard.js?v=4',
                 './creata-live-alerts.js?v=3',
                 './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
-                './inventario-app.js?v=134',
+                './inventario-app.js?v=135',
                 './crear-catalogo-app.js?v=23',
                 './seguimiento-app.js?v=17',
                 './historial-app.js?v=26',
                 './creata-modules.css?v=14',
-                './inventario-ui.css?v=42'
+                './inventario-ui.css?v=43'
             ]);
             const collectFromDoc = (d) => {
                 if (!d || typeof d.querySelectorAll !== 'function') return;

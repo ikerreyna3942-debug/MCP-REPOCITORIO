@@ -190,6 +190,10 @@ function createWindow() {
     }
   });
 
+  try {
+    win.setContentProtection(true);
+  } catch (_) {}
+
   appWindows.add(win);
   mainWindow = win;
   win.on('focus', () => { mainWindow = win; });

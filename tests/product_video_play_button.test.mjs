@@ -200,38 +200,52 @@ for (const [label, scripts] of [
   });
 }
 
-test('Frontend wiring: discreet bottom-right Play button only when SKU has video, accepts all video formats, and has ZERO queue deadlock', () => {
+test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit player, photo zoom, and silent anti-download/screenshot guards', () => {
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
   const invCss = fs.readFileSync(path.join(REPO_ROOT, 'inventario-ui.css'), 'utf8');
   const invJs = fs.readFileSync(path.join(REPO_ROOT, 'inventario-app.js'), 'utf8');
   const fotosHtml = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
   const fotosCss = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-styles.css'), 'utf8');
   const fotosJs = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos-app.js'), 'utf8');
+  const guardJs = fs.readFileSync(path.join(REPO_ROOT, 'creata-guard.js'), 'utf8');
+  const electronMain = fs.readFileSync(path.join(REPO_ROOT, 'native-app', 'electron', 'main.js'), 'utf8');
+  const androidWf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'build-creata-app.yml'), 'utf8');
 
-  // inventario.html: detail photo corner wrapper + hidden Play button + video modal
+  // inventario.html: detail photo corner wrapper + hidden Play button + video modal (NO external download link) + zoomable photo lightbox
   assert.match(invHtml, /class="inv-det-photo-corner-br"/);
   assert.match(invHtml, /id="detPlayVideoBtn"[^>]*class="inv-video-play-btn inv-video-play-btn-det hidden"/);
   assert.match(invHtml, /id="productVideoModal"/);
-  assert.match(invCss, /\.inv-video-play-btn-card[\s\S]*right:\s*6px;[\s\S]*bottom:\s*6px;/);
+  assert.doesNotMatch(invHtml, /productVideoModalOpenLink/, 'External Abrir link must be removed from productVideoModal to block downloads');
+  assert.match(invHtml, /id="visualPhotoLightboxStage"/);
+  assert.match(invHtml, /stepVisualLightboxZoom\(/);
   assert.match(invCss, /\.inv-det-photo-corner-br[\s\S]*right:\s*6px;[\s\S]*bottom:\s*6px;/);
+  assert.match(invCss, /\.inv-video-play-btn-det\s*\{\s*width:\s*21px;\s*height:\s*21px;/, 'Detail play button must be 30% smaller (21x21px)');
+  assert.match(invCss, /\.inv-video-modal-video[\s\S]*object-fit:\s*contain;/, 'Video player must adapt cleanly to screen');
 
-  // inventario-app.js: conditional play button rendering + video modal + Back-Nav + click isolation
+  // inventario-app.js: detail-only play button (no card button), instant muted autoplay + nodownload + photo zoom
   assert.match(invJs, /function getProductVideoUrlForSku\(/);
-  assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(/);
+  assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(\)\s*\{[\s\S]*?return '';/);
   assert.match(invJs, /function refreshDetailProductVideoButton\(/);
   assert.match(invJs, /window\.openProductVideoModal\s*=/);
+  assert.match(invJs, /autoplay muted loop playsinline controls/);
+  assert.match(invJs, /controlsList="nodownload noplaybackrate noremoteplayback"/);
+  assert.match(invJs, /window\.stepVisualLightboxZoom\s*=/);
+  assert.match(invJs, /window\.resetVisualLightboxZoom\s*=/);
   assert.match(invJs, /id:\s*'product_video_modal'/);
   assert.match(invJs, /act === 'play-product-video'/);
 
-  // fotos-productos.html: upload file input accepts all video/* formats + Drive link input + remove button + video modal
+  // fotos-productos.html: upload file input accepts all video/* formats + zoomable lightbox + NO external video link
   assert.match(fotosHtml, /id="skuVideoBar"/);
   assert.match(fotosHtml, /id="skuVideoFileInput"[^>]*accept="video\/\*[^"]*\.mkv[^"]*\.avi[^"]*\.3gp[^"]*\.wmv/);
   assert.match(fotosHtml, /id="skuVideoLinkInput"/);
   assert.match(fotosHtml, /id="btnRemoveSkuVideo"/);
   assert.match(fotosHtml, /id="fotosVideoModal"/);
-  assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*right:\s*7px;[\s\S]*bottom:\s*7px;/);
+  assert.doesNotMatch(fotosHtml, /fotosVideoModalOpenLink/, 'External Abrir link must be removed from fotosVideoModal to block downloads');
+  assert.match(fotosHtml, /id="photoLightboxStage"/);
+  assert.match(fotosHtml, /stepFotosLightboxZoom\(/);
+  assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*width:\s*18px;[\s\S]*height:\s*18px;/, 'Fotos play button must be 30% smaller (18x18px)');
 
-  // fotos-productos-app.js: video save/upload/delete + all video format helpers + ZERO re-entrant queue deadlock
+  // fotos-productos-app.js: video save/upload/delete + muted screen-fit playback + photo zoom + ZERO re-entrant queue deadlock
   assert.match(fotosJs, /function getProductVideoUrlInFotos\(/);
   assert.match(fotosJs, /function isAnyVideoFileInFotos\(/);
   assert.match(fotosJs, /function normalizeVideoDataUrlInFotos\(/);
@@ -239,10 +253,20 @@ test('Frontend wiring: discreet bottom-right Play button only when SKU has video
   assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
+  assert.match(fotosJs, /window\.stepFotosLightboxZoom\s*=/);
+  assert.match(fotosJs, /autoplay muted loop playsinline controls/);
   assert.match(fotosJs, /data-fotos-act="play-sku-video"/);
   assert.doesNotMatch(
     fotosJs,
     /enqueueFotosWriteTask\(\s*\(\)\s*=>\s*callWebAppPost\(/,
     'Video/photo actions must NEVER double-wrap callWebAppPost inside enqueueFotosWriteTask (causes infinite FIFO deadlock)'
   );
+
+  // Silent anti-download & anti-screenshot protections across Web (creata-guard.js), Electron, and Android APK
+  assert.match(guardJs, /tag === 'VIDEO' \|\| tag === 'IFRAME'/);
+  assert.match(guardJs, /function isScreenshotShortcut\(/);
+  assert.match(guardJs, /creata-capture-blank/);
+  assert.match(guardJs, /@media print\{html,body\{display:none!important/);
+  assert.match(electronMain, /win\.setContentProtection\(true\)/);
+  assert.match(androidWf, /WindowManager\.LayoutParams\.FLAG_SECURE/);
 });

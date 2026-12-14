@@ -1155,8 +1155,8 @@ main#invMainView.inv-main {
 }
 
 .inv-visual-lightbox-card {
-  width: min(560px, 94vw);
-  max-height: 88dvh;
+  width: min(680px, 95vw);
+  max-height: 90dvh;
   background: #1A1816;
   border: 1px solid rgba(196, 155, 95, 0.45);
   border-radius: 16px;
@@ -1170,8 +1170,8 @@ main#invMainView.inv-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 8px 12px;
   background: #252C32;
   color: #F8FAFC;
 }
@@ -1184,27 +1184,77 @@ main#invMainView.inv-main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.inv-visual-lightbox-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.inv-lightbox-zoom-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-size: var(--inv-ui-font);
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.inv-lightbox-zoom-btn:hover {
+  background: rgba(163, 130, 81, 0.45);
 }
 
 .inv-visual-lightbox-stage {
   flex: 1 1 auto;
-  min-height: 220px;
-  max-height: 76dvh;
+  position: relative;
+  min-height: 240px;
+  max-height: 78dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
   background: #11161D;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: zoom-in;
+}
+
+.inv-visual-lightbox-stage.is-zoomed {
+  cursor: grab;
+}
+
+.inv-visual-lightbox-stage.is-zoomed:active {
+  cursor: grabbing;
 }
 
 .inv-visual-lightbox-stage img {
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 72dvh;
+  max-height: 74dvh;
   border-radius: 10px;
   object-fit: contain;
   display: block;
+  transform-origin: center center;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 
 #detVariantsList .inv-row.inv-variant-card {
@@ -5563,24 +5613,25 @@ select,
 }
 
 .inv-video-play-btn-det {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
+  width: 21px;
+  height: 21px;
+  min-width: 21px;
+  min-height: 21px;
 }
 
 .inv-video-play-btn-det svg {
-  width: 13px;
-  height: 13px;
+  width: 9px;
+  height: 9px;
   display: block;
   margin-left: 1px;
 }
 
 .inv-video-modal-card {
-  width: min(760px, 96vw);
+  width: min(860px, 96vw);
+  max-height: 90dvh;
   border-radius: 14px;
   overflow: hidden;
-  background: #FFFFFF;
+  background: #000000;
   border: 1px solid #E1DBC5;
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
   display: flex;
@@ -5598,7 +5649,7 @@ select,
 }
 
 .inv-video-modal-caption {
-  font-size: 12px;
+  font-size: var(--inv-ui-title-font);
   font-weight: 800;
   color: #FFFFFF;
   overflow: hidden;
@@ -5613,38 +5664,52 @@ select,
   flex-shrink: 0;
 }
 
-.inv-video-modal-open-link {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #E8D5B5;
-  text-decoration: none;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(232, 213, 181, 0.35);
-}
-
-.inv-video-modal-open-link:hover {
-  background: rgba(163, 130, 81, 0.25);
-  color: #FFFFFF;
-}
-
 .inv-video-modal-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: 76vh;
+  min-height: 220px;
+  max-height: 82dvh;
   background: #000000;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.inv-video-modal-iframe,
 .inv-video-modal-video {
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
+  max-height: 82dvh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
   border: 0;
   display: block;
   background: #000000;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.inv-video-modal-iframe {
+  width: 100%;
+  height: min(78dvh, 56.25vw);
+  min-height: 260px;
+  max-height: 82dvh;
+  border: 0;
+  display: block;
+  background: #000000;
+}
+
+.inv-video-iframe-shield {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 64px;
+  height: 64px;
+  z-index: 4;
+  background: transparent;
+  pointer-events: auto;
 }
 
