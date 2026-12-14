@@ -2408,20 +2408,80 @@ function handleFotosUploadVisualOverride_(body) {
 
 function parseUploadVideoDataUrl_(dataUrl, rawNameInput, fallbackStem) {
   const s = String(dataUrl || '').trim();
-  const m = s.match(/^data:(video\/(?:mp4|webm|quicktime|x-m4v|ogg));base64,(.+)$/i);
+  const m = s.match(/^data:([^;,]*);base64,(.+)$/i);
   if (!m) {
-    return { ok: false, error: 'Formato de video inválido. Usa MP4, WebM o MOV.' };
+    return { ok: false, error: 'Archivo de video inválido. Selecciona un video o pega un link de Google Drive.' };
   }
-  const mime = String(m[1] || 'video/mp4').toLowerCase();
+  const extMimeMap = {
+    mp4: 'video/mp4',
+    m4v: 'video/x-m4v',
+    mov: 'video/quicktime',
+    qt: 'video/quicktime',
+    webm: 'video/webm',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    '3gp': 'video/3gpp',
+    '3g2': 'video/3gpp2',
+    wmv: 'video/x-ms-wmv',
+    asf: 'video/x-ms-asf',
+    flv: 'video/x-flv',
+    f4v: 'video/x-f4v',
+    mpeg: 'video/mpeg',
+    mpg: 'video/mpeg',
+    mpe: 'video/mpeg',
+    mp2: 'video/mpeg',
+    m2v: 'video/mpeg',
+    ogv: 'video/ogg',
+    ogg: 'video/ogg',
+    ts: 'video/mp2t',
+    mts: 'video/mp2t',
+    m2ts: 'video/mp2t',
+    vob: 'video/x-ms-vob',
+    divx: 'video/divx',
+    xvid: 'video/x-xvid',
+    hevc: 'video/hevc',
+    h264: 'video/h264',
+    h265: 'video/h265',
+    rm: 'video/vnd.rn-realvideo',
+    rmvb: 'video/vnd.rn-realvideo',
+    mxf: 'video/mp4',
+    gifv: 'video/mp4'
+  };
+  const cleanRaw = String(rawNameInput || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const extMatch = cleanRaw.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+  const nameExt = extMatch ? extMatch[1] : '';
+  const rawMime = String(m[1] || '').trim().toLowerCase();
+  const isVideoMime = /^video\/[a-z0-9.+_-]+$/i.test(rawMime);
+  const isGenericMime = !rawMime || rawMime === 'application/octet-stream' || rawMime === 'binary/octet-stream' || rawMime === 'application/mxf';
+  let mime = '';
+  if (isVideoMime) {
+    mime = rawMime;
+  } else if (isGenericMime && nameExt && extMimeMap[nameExt]) {
+    mime = extMimeMap[nameExt];
+  } else {
+    return { ok: false, error: 'Formato no reconocido como video. Sube cualquier archivo de video o pega un link de Google Drive.' };
+  }
   const base64Body = m[2];
   // Límite seguro para carga directa en Apps Script (~35 MB decodificados)
   if (base64Body.length > 48000000) {
     return { ok: false, error: 'El video supera el límite de subida directa (35 MB). Súbelo a Google Drive y pega el link aquí.' };
   }
-  const ext = mime.indexOf('webm') !== -1
-    ? 'webm'
-    : (mime.indexOf('quicktime') !== -1 ? 'mov' : (mime.indexOf('ogg') !== -1 ? 'ogv' : 'mp4'));
-  const cleanRaw = String(rawNameInput || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let ext = nameExt && extMimeMap[nameExt] ? nameExt : '';
+  if (!ext) {
+    if (mime.indexOf('webm') !== -1) ext = 'webm';
+    else if (mime.indexOf('quicktime') !== -1) ext = 'mov';
+    else if (mime.indexOf('matroska') !== -1) ext = 'mkv';
+    else if (mime.indexOf('msvideo') !== -1 || mime.indexOf('/avi') !== -1) ext = 'avi';
+    else if (mime.indexOf('3gpp2') !== -1) ext = '3g2';
+    else if (mime.indexOf('3gpp') !== -1) ext = '3gp';
+    else if (mime.indexOf('wmv') !== -1) ext = 'wmv';
+    else if (mime.indexOf('flv') !== -1) ext = 'flv';
+    else if (mime.indexOf('mp2t') !== -1) ext = 'ts';
+    else if (mime.indexOf('mpeg') !== -1) ext = 'mpeg';
+    else if (mime.indexOf('ogg') !== -1) ext = 'ogv';
+    else if (mime.indexOf('m4v') !== -1) ext = 'm4v';
+    else ext = 'mp4';
+  }
   const baseName = cleanRaw || ((fallbackStem || ('video-' + Date.now())) + '.' + ext);
   const finalName = /\.[a-z0-9]{2,5}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
   const bytes = Utilities.base64Decode(base64Body);

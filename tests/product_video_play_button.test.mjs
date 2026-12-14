@@ -145,7 +145,42 @@ for (const [label, scripts] of [
     const uploadedFile = env.filesById.get(upRes.fileId);
     assert.ok(uploadedFile && uploadedFile._state.parentIds.has(vidFolder.getId()), 'Uploaded MP4 must live in VIDEOS PRODUCTOS');
 
-    // 4) Delete/unlink video cleanly
+    // 4) Upload diverse video formats (.mkv, .avi, .3gp, .wmv with octet-stream, .mov with empty MIME) and reject non-video (.pdf)
+    const sampleCases = [
+      { fileName: 'clip.mkv', dataUrl: 'data:video/x-matroska;base64,' + fakeMp4Base64, wantMime: 'video/x-matroska' },
+      { fileName: 'clip.avi', dataUrl: 'data:video/x-msvideo;base64,' + fakeMp4Base64, wantMime: 'video/x-msvideo' },
+      { fileName: 'clip.3gp', dataUrl: 'data:video/3gpp;base64,' + fakeMp4Base64, wantMime: 'video/3gpp' },
+      { fileName: 'clip.wmv', dataUrl: 'data:application/octet-stream;base64,' + fakeMp4Base64, wantMime: 'video/x-ms-wmv' },
+      { fileName: 'iphone_clip.mov', dataUrl: 'data:;base64,' + fakeMp4Base64, wantMime: 'video/quicktime' }
+    ];
+    for (const tc of sampleCases) {
+      const r = callPost(env, {
+        ...KEVIN_AUTH,
+        authToken,
+        action: 'fotos_save_product_video',
+        sku: 'BUF-BEJUCO-01',
+        productName: 'BUFETERA BEJUCO NUEZ',
+        fileName: tc.fileName,
+        dataUrl: tc.dataUrl
+      });
+      assert.equal(r.ok, true, `Expected ${tc.fileName} upload ok: ${JSON.stringify(r)}`);
+      assert.equal(r.fileName, tc.fileName);
+      const savedFile = env.filesById.get(r.fileId);
+      assert.ok(savedFile, `Expected Drive file for ${tc.fileName}`);
+      assert.equal(savedFile.getMimeType(), tc.wantMime);
+    }
+
+    const badRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken,
+      action: 'fotos_save_product_video',
+      sku: 'BUF-BEJUCO-01',
+      fileName: 'manual.pdf',
+      dataUrl: 'data:application/pdf;base64,' + fakeMp4Base64
+    });
+    assert.equal(badRes.ok, false, 'Non-video PDF must still be rejected');
+
+    // 5) Delete/unlink video cleanly
     const delRes = callPost(env, {
       ...KEVIN_AUTH,
       authToken,
@@ -165,7 +200,7 @@ for (const [label, scripts] of [
   });
 }
 
-test('Frontend wiring: discreet bottom-right Play button only when SKU has video, plus upload/link bar in fotos-productos', () => {
+test('Frontend wiring: discreet bottom-right Play button only when SKU has video, accepts all video formats, and has ZERO queue deadlock', () => {
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');
   const invCss = fs.readFileSync(path.join(REPO_ROOT, 'inventario-ui.css'), 'utf8');
   const invJs = fs.readFileSync(path.join(REPO_ROOT, 'inventario-app.js'), 'utf8');
@@ -188,19 +223,26 @@ test('Frontend wiring: discreet bottom-right Play button only when SKU has video
   assert.match(invJs, /id:\s*'product_video_modal'/);
   assert.match(invJs, /act === 'play-product-video'/);
 
-  // fotos-productos.html: upload file input + Drive link input + remove button + video modal
+  // fotos-productos.html: upload file input accepts all video/* formats + Drive link input + remove button + video modal
   assert.match(fotosHtml, /id="skuVideoBar"/);
-  assert.match(fotosHtml, /id="skuVideoFileInput"/);
+  assert.match(fotosHtml, /id="skuVideoFileInput"[^>]*accept="video\/\*[^"]*\.mkv[^"]*\.avi[^"]*\.3gp[^"]*\.wmv/);
   assert.match(fotosHtml, /id="skuVideoLinkInput"/);
   assert.match(fotosHtml, /id="btnRemoveSkuVideo"/);
   assert.match(fotosHtml, /id="fotosVideoModal"/);
   assert.match(fotosCss, /\.sku-photo-video-play-btn[\s\S]*right:\s*7px;[\s\S]*bottom:\s*7px;/);
 
-  // fotos-productos-app.js: video save/upload/delete + bottom-right play button + live broadcast
+  // fotos-productos-app.js: video save/upload/delete + all video format helpers + ZERO re-entrant queue deadlock
   assert.match(fotosJs, /function getProductVideoUrlInFotos\(/);
+  assert.match(fotosJs, /function isAnyVideoFileInFotos\(/);
+  assert.match(fotosJs, /function normalizeVideoDataUrlInFotos\(/);
   assert.match(fotosJs, /window\.uploadSelectedSkuVideoFile\s*=/);
   assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
   assert.match(fotosJs, /data-fotos-act="play-sku-video"/);
+  assert.doesNotMatch(
+    fotosJs,
+    /enqueueFotosWriteTask\(\s*\(\)\s*=>\s*callWebAppPost\(/,
+    'Video/photo actions must NEVER double-wrap callWebAppPost inside enqueueFotosWriteTask (causes infinite FIFO deadlock)'
+  );
 });

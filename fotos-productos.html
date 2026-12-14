@@ -312,9 +312,9 @@
                                         <span id="skuVideoStatusBadge" class="sku-video-status-badge">Sin video</span>
                                     </div>
                                     <div class="sku-video-bar-controls">
-                                        <label id="btnUploadSkuVideoLabel" class="sku-video-upload-btn" title="Subir archivo de video (.mp4 / .webm / .mov) a Drive">
+                                        <label id="btnUploadSkuVideoLabel" class="sku-video-upload-btn" title="Subir cualquier archivo de video a Drive">
                                             ⬆ Subir video
-                                            <input type="file" id="skuVideoFileInput" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="sr-only-file-input" onchange="uploadSelectedSkuVideoFile(this)">
+                                            <input type="file" id="skuVideoFileInput" accept="video/*,.mp4,.m4v,.mov,.qt,.webm,.mkv,.avi,.3gp,.3g2,.wmv,.asf,.flv,.f4v,.mpeg,.mpg,.mpe,.mp2,.m2v,.ogv,.ogg,.ts,.mts,.m2ts,.vob,.divx,.xvid,.hevc,.h264,.h265,.rm,.rmvb,.mxf" class="sr-only-file-input" onchange="uploadSelectedSkuVideoFile(this)">
                                         </label>
                                         <input type="url" id="skuVideoLinkInput" class="sku-video-link-input" placeholder="O pega el link de Google Drive del video..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSelectedSkuVideoLink();}">
                                         <button type="button" id="btnSaveSkuVideoLink" class="hdr-btn is-gold stage-action-btn" onclick="saveSelectedSkuVideoLink()" title="Guardar link de video">Guardar</button>
@@ -581,7 +581,7 @@
     <script src="./inventario-data-3.js?v=45"></script>
     <script src="./creata-back-nav.js?v=2"></script>
     <script src="./creata-live-alerts.js"></script>
-    <script src="./fotos-productos-app.js?v=42"></script>
+    <script src="./fotos-productos-app.js?v=43"></script>
     <script>
     (function () {
         function isMainCssLoaded() {

@@ -12425,6 +12425,77 @@
         });
     }
 
+    const FOTOS_VIDEO_EXT_MIME_MAP = {
+        mp4: 'video/mp4',
+        m4v: 'video/x-m4v',
+        mov: 'video/quicktime',
+        qt: 'video/quicktime',
+        webm: 'video/webm',
+        mkv: 'video/x-matroska',
+        avi: 'video/x-msvideo',
+        '3gp': 'video/3gpp',
+        '3g2': 'video/3gpp2',
+        wmv: 'video/x-ms-wmv',
+        asf: 'video/x-ms-asf',
+        flv: 'video/x-flv',
+        f4v: 'video/x-f4v',
+        mpeg: 'video/mpeg',
+        mpg: 'video/mpeg',
+        mpe: 'video/mpeg',
+        mp2: 'video/mpeg',
+        m2v: 'video/mpeg',
+        ogv: 'video/ogg',
+        ogg: 'video/ogg',
+        ts: 'video/mp2t',
+        mts: 'video/mp2t',
+        m2ts: 'video/mp2t',
+        vob: 'video/x-ms-vob',
+        divx: 'video/divx',
+        xvid: 'video/x-xvid',
+        hevc: 'video/hevc',
+        h264: 'video/h264',
+        h265: 'video/h265',
+        rm: 'video/vnd.rn-realvideo',
+        rmvb: 'video/vnd.rn-realvideo',
+        mxf: 'application/mxf',
+        gifv: 'video/mp4'
+    };
+
+    function getFileExtLowerInFotos(nameStr) {
+        const m = String(nameStr || '').trim().toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+        return m ? m[1] : '';
+    }
+
+    function isAnyVideoFileInFotos(file) {
+        if (!file) return false;
+        const rawType = String(file.type || '').trim().toLowerCase();
+        if (/^video\/[a-z0-9.+_-]+$/i.test(rawType)) return true;
+        const ext = getFileExtLowerInFotos(file.name);
+        return Boolean(ext && Object.prototype.hasOwnProperty.call(FOTOS_VIDEO_EXT_MIME_MAP, ext));
+    }
+
+    function guessVideoMimeFromFileInFotos(file) {
+        const rawType = String((file && file.type) || '').trim().toLowerCase();
+        if (/^video\/[a-z0-9.+_-]+$/i.test(rawType)) return rawType;
+        const ext = getFileExtLowerInFotos(file && file.name);
+        if (ext && FOTOS_VIDEO_EXT_MIME_MAP[ext]) {
+            const mapped = FOTOS_VIDEO_EXT_MIME_MAP[ext];
+            return /^video\//i.test(mapped) ? mapped : 'video/mp4';
+        }
+        return 'video/mp4';
+    }
+
+    function normalizeVideoDataUrlInFotos(rawDataUrl, file) {
+        const s = String(rawDataUrl || '').trim();
+        const m = s.match(/^data:([^;,]*);base64,(.+)$/i);
+        if (!m) return s;
+        const curMime = String(m[1] || '').trim().toLowerCase();
+        const targetMime = /^video\/[a-z0-9.+_-]+$/i.test(curMime)
+            ? curMime
+            : guessVideoMimeFromFileInFotos(file);
+        return 'data:' + targetMime + ';base64,' + m[2];
+    }
+
     window.uploadSelectedSkuVideoFile = async function (inputEl) {
         const file = inputEl && inputEl.files && inputEl.files[0];
         if (inputEl) { try { inputEl.value = ''; } catch (e) {} }
@@ -12435,11 +12506,8 @@
             return;
         }
         if (_fotosVideoBusy) return;
-        const rawType = String(file.type || '').toLowerCase();
-        const rawName = String(file.name || '').toLowerCase();
-        const isVideoFile = /^video\/(?:mp4|webm|quicktime|x-m4v|ogg)$/i.test(rawType) || /\.(?:mp4|webm|mov|m4v|ogv)$/i.test(rawName);
-        if (!isVideoFile) {
-            setSkuVideoFeedbackInFotos('Formato no compatible. Sube un video .mp4, .webm o .mov.', 'err');
+        if (!isAnyVideoFileInFotos(file)) {
+            setSkuVideoFeedbackInFotos('El archivo seleccionado no parece ser un video válido.', 'err');
             return;
         }
         if (file.size > FOTOS_VIDEO_MAX_UPLOAD_BYTES) {
@@ -12450,14 +12518,16 @@
         renderSelectedSkuVideoControls(prod);
         setSkuVideoFeedbackInFotos('Subiendo video a Drive…', 'info');
         try {
-            const dataUrl = await readFileAsDataUrlInFotos(file);
+            const rawDataUrl = await readFileAsDataUrlInFotos(file);
+            const dataUrl = normalizeVideoDataUrlInFotos(rawDataUrl, file);
             const auth = buildOwnerAuthPayload();
-            const res = await enqueueFotosWriteTask(() => callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
+            const res = await callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
                 sku: prod.sku,
                 productName: prod.colBName || prod.displayName || prod.sku,
                 fileName: file.name || (prod.sku + '_video.mp4'),
+                mimeType: guessVideoMimeFromFileInFotos(file),
                 dataUrl: dataUrl
-            }), 180000));
+            }), 180000);
             if (res && res.ok) {
                 const ov = res.override || {
                     sku: getProductVideoOverrideKeyInFotos(prod.sku),
@@ -12468,6 +12538,8 @@
                 };
                 applySavedProductVideoLocallyInFotos(prod.sku, ov, false);
                 setSkuVideoFeedbackInFotos('Video guardado y listo para reproducir.', 'ok');
+            } else if (res && res.unavailable) {
+                setSkuVideoFeedbackInFotos('Sin respuesta del servidor (revisa conexión, que Apps Script esté actualizado o si el video es muy pesado pega su link de Drive).', 'err');
             } else {
                 setSkuVideoFeedbackInFotos((res && res.error) || 'No se pudo subir el video.', 'err');
             }
@@ -12497,11 +12569,11 @@
         setSkuVideoFeedbackInFotos('Guardando link de video…', 'info');
         try {
             const auth = buildOwnerAuthPayload();
-            const res = await enqueueFotosWriteTask(() => callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
+            const res = await callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
                 sku: prod.sku,
                 productName: prod.colBName || prod.displayName || prod.sku,
                 videoUrl: rawLink
-            }), 30000));
+            }), 30000);
             if (res && res.ok) {
                 const ov = res.override || {
                     sku: getProductVideoOverrideKeyInFotos(prod.sku),
@@ -12512,6 +12584,8 @@
                 };
                 applySavedProductVideoLocallyInFotos(prod.sku, ov, false);
                 setSkuVideoFeedbackInFotos('Video vinculado correctamente.', 'ok');
+            } else if (res && res.unavailable) {
+                setSkuVideoFeedbackInFotos('Sin respuesta del servidor (verifica conexión o si Apps Script ya está publicado).', 'err');
             } else {
                 setSkuVideoFeedbackInFotos((res && res.error) || 'No se pudo guardar el link del video.', 'err');
             }
@@ -12531,14 +12605,16 @@
         setSkuVideoFeedbackInFotos('Quitando video…', 'info');
         try {
             const auth = buildOwnerAuthPayload();
-            const res = await enqueueFotosWriteTask(() => callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
+            const res = await callWebAppPost('fotos_save_product_video', Object.assign({}, auth, {
                 sku: prod.sku,
                 productName: prod.colBName || prod.displayName || prod.sku,
                 op: 'DELETE'
-            }), 25000));
+            }), 25000);
             if (res && res.ok) {
                 applySavedProductVideoLocallyInFotos(prod.sku, null, true);
                 setSkuVideoFeedbackInFotos('Video quitado del producto.', 'ok');
+            } else if (res && res.unavailable) {
+                setSkuVideoFeedbackInFotos('Sin respuesta del servidor al quitar el video.', 'err');
             } else {
                 setSkuVideoFeedbackInFotos((res && res.error) || 'No se pudo quitar el video.', 'err');
             }
@@ -12602,6 +12678,9 @@
         getProductVideoOverrideKeyInFotos: getProductVideoOverrideKeyInFotos,
         getProductVideoUrlInFotos: getProductVideoUrlInFotos,
         buildPlayableVideoSpecInFotos: buildPlayableVideoSpecInFotos,
+        isAnyVideoFileInFotos: isAnyVideoFileInFotos,
+        guessVideoMimeFromFileInFotos: guessVideoMimeFromFileInFotos,
+        normalizeVideoDataUrlInFotos: normalizeVideoDataUrlInFotos,
         buildFallbackVisualTargetsFromProducts: buildFallbackVisualTargetsFromProducts,
         findMatchingUploadedFabricForProduct: findMatchingUploadedFabricForProduct,
         findMatchingUploadedWoodForProduct: findMatchingUploadedWoodForProduct,
