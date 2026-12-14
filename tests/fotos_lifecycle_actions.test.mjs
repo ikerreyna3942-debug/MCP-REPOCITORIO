@@ -348,3 +348,110 @@ test('Frontend Fotos UI: exposes Archivadas tab, removes hard 140/160 cap (progr
   assert.match(js, /removeSkuFromSelectedVisualCover/, 'Frontend must wire cover piece removal');
   assert.match(js, /op:\s*'DELETE'/, 'Cover delete must send op: DELETE so backend marks ELIMINADO');
 });
+
+test('Backend Cotizacipón allowlist & hybrid return_to_inbox: copies backup folders preserving exact name + SKU/product metadata, moves active folders, blocks Project B & external folders in both GAS modes', () => {
+  const COTIZACION_ROOT = '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg';
+  const FONDO_BLANCO = '1wRhGgjmvRdRG-uVM8WgULScn6hBDmksm';
+  const MUEBLES_FALTANTES = '1h0EYNwxabLWFeWt_KECi18WMmdDGwSeh';
+  const PROVEEDORES = '1SonCsCEzZvtIuhbwwRrQ_9WnhLe8DHc9';
+  const PROV_SUB = 'prov_sub_001';
+  const EXTERNAL_OTHER = 'external_unrelated_folder_999';
+
+  for (const modeScripts of [[CREATA_GS], [CREATA_GS, PARCHE_GS]]) {
+    const env = setupLifecycleGasEnv(modeScripts);
+
+    // Mount real Cotizacipón hierarchy + unrelated external folder
+    env.makeFolder(COTIZACION_ROOT, 'Cotizacipón');
+    env.makeFolder(FONDO_BLANCO, 'FONDO BLANCO Y SISTEMA', { parentId: COTIZACION_ROOT });
+    env.makeFolder(MUEBLES_FALTANTES, 'MUEBLES FALTANTES ODOO', { parentId: COTIZACION_ROOT });
+    env.makeFolder(PROVEEDORES, 'PROVEEDORES', { parentId: COTIZACION_ROOT });
+    env.makeFolder(PROV_SUB, 'PROVEEDOR_DEMO', { parentId: PROVEEDORES });
+    env.makeFolder(EXTERNAL_OTHER, 'CARPETA_EXTERNA_AJENA');
+
+    env.makeFile('file_fondo_blanco_01', 'BUF_BEJUCO_NUEZ_ORIG.jpg', { parentId: FONDO_BLANCO });
+    env.makeFile('file_prov_nested_01', 'SILLON_PROV_ORIG.jpg', { parentId: PROV_SUB });
+    env.makeFile('file_external_01', 'AJENA_BLOQUEADA.jpg', { parentId: EXTERNAL_OTHER });
+
+    const sh1 = env.spreadsheetsById.get(IDS.SHEET_CONTROL).getSheetByName('1');
+    sh1._grid.push(['SKU-FB-01', 'BUFETERA BEJUCO NUEZ', '', 'https://drive.google.com/file/d/file_fondo_blanco_01/view?usp=sharing', '', '']);
+    sh1._grid.push(['SKU-PRV-01', 'SILLON PROVEEDOR GRIS', '', 'https://drive.google.com/file/d/file_prov_nested_01/view?usp=sharing', '', '']);
+    sh1._grid.push(['SKU-EXT-01', 'PRODUCTO EXTERNO', '', 'https://drive.google.com/file/d/file_external_01/view?usp=sharing', '', '']);
+
+    // 1) return_to_inbox from FONDO BLANCO Y SISTEMA (inside Cotizacipón, outside FOTOS NUEVAS CARGADO):
+    //    MUST succeed, COPY to SUBIR PREN keeping exact filename, leave original intact, clear Col D, and write SKU+Product in Drive description
+    const retFb = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'return_to_inbox',
+      sku: 'SKU-FB-01',
+      driveFileId: 'file_fondo_blanco_01',
+      source: 'LOADED'
+    }, KEVIN_AUTH));
+    assert.equal(retFb.ok, true, 'return_to_inbox from FONDO BLANCO Y SISTEMA must succeed: ' + JSON.stringify(retFb));
+    assert.equal(retFb.copiedFromBackup, true, 'must mark copiedFromBackup=true for historical Cotizacipón backup folder');
+    assert.equal(retFb.fileName, 'BUF_BEJUCO_NUEZ_ORIG.jpg', 'must preserve exact original filename');
+    assert.equal(retFb.productName, 'BUFETERA BEJUCO NUEZ', 'must return assigned product name');
+    assert.ok(retFb.fileId && retFb.fileId !== 'file_fondo_blanco_01', 'must create a separate copy in SUBIR PREN');
+    assert.ok(env.foldersById.get(FONDO_BLANCO)._state.fileIds.has('file_fondo_blanco_01'), 'original file in FONDO BLANCO Y SISTEMA must remain intact');
+    assert.ok(env.foldersById.get(IDS.SUBIR_PREN)._state.fileIds.has(retFb.fileId), 'copied file must be placed in SUBIR PREN');
+    const fbCopy = env.filesById.get(retFb.fileId);
+    assert.equal(fbCopy.getName(), 'BUF_BEJUCO_NUEZ_ORIG.jpg', 'copied file in SUBIR PREN must have exact original filename');
+    assert.match(fbCopy.getDescription(), /SKU: SKU-FB-01/, 'copied file Drive description must contain SKU');
+    assert.match(fbCopy.getDescription(), /Producto: BUFETERA BEJUCO NUEZ/, 'copied file Drive description must contain product name');
+    assert.equal(sh1._grid[5][3], '', 'Hoja "1" Col D must be cleared for SKU-FB-01');
+
+    // 2) Nested subfolder inside PROVEEDORES (inside Cotizacipón): also succeeds with backup copy + exact name + metadata
+    const retProv = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'return_to_inbox',
+      sku: 'SKU-PRV-01',
+      driveFileId: 'file_prov_nested_01',
+      source: 'LOADED'
+    }, KEVIN_AUTH));
+    assert.equal(retProv.ok, true, 'return_to_inbox from nested PROVEEDORES must succeed: ' + JSON.stringify(retProv));
+    assert.equal(retProv.copiedFromBackup, true);
+    assert.ok(env.foldersById.get(PROV_SUB)._state.fileIds.has('file_prov_nested_01'), 'original in PROVEEDORES subfolder must remain intact');
+    assert.equal(env.filesById.get(retProv.fileId).getName(), 'SILLON_PROV_ORIG.jpg');
+    assert.match(env.filesById.get(retProv.fileId).getDescription(), /SKU: SKU-PRV-01/);
+    assert.match(env.filesById.get(retProv.fileId).getDescription(), /Producto: SILLON PROVEEDOR GRIS/);
+
+    // 3) Active working folder (FOTOS SALAS inside CATEGORIAS MUEBLES Y ACCESORIOS): STILL moves (not copies) and writes metadata
+    const retActive = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'return_to_inbox',
+      sku: 'SKU-SALA-01',
+      driveFileId: 'file_sala_001',
+      source: 'LOADED'
+    }, KEVIN_AUTH));
+    assert.equal(retActive.ok, true, 'return_to_inbox from FOTOS SALAS must succeed');
+    assert.equal(retActive.copiedFromBackup, false, 'active working folder must MOVE rather than copy');
+    assert.equal(retActive.fileId, 'file_sala_001', 'moved file keeps same Drive fileId');
+    assert.ok(env.foldersById.get(IDS.SUBIR_PREN)._state.fileIds.has('file_sala_001'), 'moved file is now in SUBIR PREN');
+    assert.ok(!env.foldersById.get(IDS.FOTOS_SALAS)._state.fileIds.has('file_sala_001'), 'moved file removed from FOTOS SALAS');
+    assert.equal(env.filesById.get('file_sala_001').getName(), 'SALA_MILAN_GRIS_ORIG.jpg');
+    assert.match(env.filesById.get('file_sala_001').getDescription(), /SKU: SKU-SALA-01/);
+    assert.match(env.filesById.get('file_sala_001').getDescription(), /Producto: SALA MILAN MODULAR/);
+
+    // 4) Unrelated external folder outside Cotizacipón & Project A remains strictly blocked
+    const badExt = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'return_to_inbox',
+      sku: 'SKU-EXT-01',
+      driveFileId: 'file_external_01',
+      source: 'LOADED'
+    }, KEVIN_AUTH));
+    assert.equal(badExt.ok, false, 'Unrelated external folder must remain blocked');
+    assert.equal(badExt.forbiddenFolder, true);
+
+    // 5) Project B folder remains strictly blocked
+    const badB = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'return_to_inbox',
+      sku: 'SKU-SALA-01',
+      driveFileId: 'file_propt_forbidden',
+      source: 'LOADED'
+    }, KEVIN_AUTH));
+    assert.equal(badB.ok, false, 'Project B SUBIR PROPT must remain strictly blocked');
+    assert.equal(badB.forbiddenFolder, true);
+  }
+});
+

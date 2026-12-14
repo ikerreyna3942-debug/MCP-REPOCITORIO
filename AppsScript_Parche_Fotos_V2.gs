@@ -3524,6 +3524,148 @@ function handleFotosDelete_(body) {
   }
 }
 
+function isFileInProjectAFolderSet_(file, includeCotizacionRoot, precomputedInboxMap, ancestorMemo) {
+  if (!file) return false;
+  try {
+    const selfId = String((file.getId && file.getId()) || '').trim();
+    if (isForbiddenProjectBFolderId_(selfId)) return false;
+    const cotizacionRootId = (typeof COTIZACION_ROOT_FOLDER_ID_ !== 'undefined' && COTIZACION_ROOT_FOLDER_ID_)
+      ? COTIZACION_ROOT_FOLDER_ID_
+      : '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg';
+    const inboxMap = precomputedInboxMap || ((resolveSubirInboxFolders_(ancestorMemo) || {}).folderIdsMap) || {};
+    const allowMemo = (ancestorMemo && typeof ancestorMemo === 'object') ? ancestorMemo : null;
+    const memoPrefix = includeCotizacionRoot ? '__allow__' : '__active__';
+    const isMatchedFolderId = function (fid) {
+      return !!(
+        fid === SUBIR_INBOX_FOLDER_ID_ ||
+        inboxMap[fid] ||
+        isDestCategoryFolderId_(fid) ||
+        fid === FOTOS_NUEVAS_CARGADO_FOLDER_ID_ ||
+        (includeCotizacionRoot && fid === cotizacionRootId)
+      );
+    };
+    const pIt = file.getParents();
+    let hasAllowedParent = false;
+    const nestedToCheck = [];
+    while (pIt && pIt.hasNext()) {
+      const pf = pIt.next();
+      const pid = String((pf && pf.getId && pf.getId()) || '').trim();
+      if (!pid) continue;
+      if (isForbiddenProjectBFolderId_(pid)) return false;
+      if (isFolderOrAncestorForbiddenProjectB_(pf, 8, ancestorMemo)) return false;
+      if (isMatchedFolderId(pid)) {
+        hasAllowedParent = true;
+      } else {
+        nestedToCheck.push({ folder: pf, pid: pid });
+      }
+    }
+    if (hasAllowedParent || nestedToCheck.length === 0) {
+      return hasAllowedParent;
+    }
+    for (let i = 0; i < nestedToCheck.length; i++) {
+      const rootItem = nestedToCheck[i];
+      const memoKey = memoPrefix + rootItem.pid;
+      if (allowMemo && Object.prototype.hasOwnProperty.call(allowMemo, memoKey)) {
+        if (allowMemo[memoKey]) return true;
+        continue;
+      }
+      const visited = {};
+      const queue = [{ folder: rootItem.folder, depth: 0 }];
+      let foundAllowed = false;
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const cf = cur.folder;
+        const cid = String((cf && cf.getId && cf.getId()) || '').trim();
+        if (!cid || visited[cid]) continue;
+        visited[cid] = true;
+        if (isForbiddenProjectBFolderId_(cid)) {
+          if (allowMemo) allowMemo[memoKey] = false;
+          return false;
+        }
+        if (isMatchedFolderId(cid)) {
+          foundAllowed = true;
+          break;
+        }
+        if (cur.depth < 8) {
+          try {
+            const gpIt = cf.getParents && cf.getParents();
+            while (gpIt && gpIt.hasNext()) {
+              const gpf = gpIt.next();
+              if (gpf) queue.push({ folder: gpf, depth: cur.depth + 1 });
+            }
+          } catch (eGpWalk) {}
+        }
+      }
+      if (allowMemo) allowMemo[memoKey] = foundAllowed;
+      if (foundAllowed) return true;
+    }
+    return false;
+  } catch (eAllow) {
+    return false; // Fail closed if getParents() throws
+  }
+}
+
+function isFileInProjectAActiveWorkingFolders_(file, precomputedInboxMap, ancestorMemo) {
+  return isFileInProjectAFolderSet_(file, false, precomputedInboxMap, ancestorMemo);
+}
+
+function isFileInProjectAAllowedFolders_(file, precomputedInboxMap, ancestorMemo) {
+  return isFileInProjectAFolderSet_(file, true, precomputedInboxMap, ancestorMemo);
+}
+
+function validateProjectASourceFile_(srcFile, contextLabel) {
+  if (!srcFile) {
+    return { ok: false, error: 'Archivo no encontrado.' };
+  }
+  const errForbiddenB = 'Aislamiento Proyecto A/B: no se permite operar sobre archivos pertenecientes a carpetas exclusivas de Prompts/Odoo (SUBIR PROPT / SUBIDA DE FOTOS / fotos odoo / TELAS / MADERAS).';
+  const errOutsideA = 'Aislamiento Proyecto A: el archivo no pertenece a carpetas permitidas de App #9 (SUBIR PREN, Cotizacipón, CATEGORIAS MUEBLES Y ACCESORIOS o FOTOS NUEVAS CARGADO).';
+
+  if (isFileInForbiddenProjectBFolder_(srcFile)) {
+    return { ok: false, forbiddenFolder: true, error: errForbiddenB };
+  }
+  if (!isFileInProjectAAllowedFolders_(srcFile)) {
+    return { ok: false, forbiddenFolder: true, error: errOutsideA };
+  }
+
+  let mimeLower = '';
+  try {
+    mimeLower = String((srcFile.getMimeType && srcFile.getMimeType()) || '').toLowerCase();
+  } catch (eMime) {
+    return { ok: false, forbiddenFolder: true, error: 'No se pudo validar el tipo MIME del archivo (' + String(contextLabel || 'Proyecto A') + ').' };
+  }
+
+  if (mimeLower === 'application/vnd.google-apps.shortcut') {
+    let targetFile = null;
+    try {
+      const targetId = String((srcFile.getTargetId && srcFile.getTargetId()) || '').trim();
+      if (!targetId) {
+        return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: acceso directo sin destino válido bloqueado.' };
+      }
+      if (isForbiddenProjectBFolderId_(targetId)) {
+        return { ok: false, forbiddenFolder: true, error: errForbiddenB };
+      }
+      targetFile = DriveApp.getFileById(targetId);
+    } catch (eScTarget) {
+      return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: acceso directo roto o inaccesible bloqueado.' };
+    }
+    if (!targetFile || (targetFile.isTrashed && targetFile.isTrashed())) {
+      return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: el destino del acceso directo está en papelera o no es válido.' };
+    }
+    const targetMime = String((targetFile.getMimeType && targetFile.getMimeType()) || '').toLowerCase();
+    if (targetMime === 'application/vnd.google-apps.shortcut') {
+      return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: accesos directos encadenados no están permitidos.' };
+    }
+    if (isFileInForbiddenProjectBFolder_(targetFile)) {
+      return { ok: false, forbiddenFolder: true, error: errForbiddenB };
+    }
+    if (!isFileInProjectAAllowedFolders_(targetFile)) {
+      return { ok: false, forbiddenFolder: true, error: errOutsideA };
+    }
+  }
+
+  return { ok: true };
+}
+
 function handleFotosPhotoAction_(body) {
   try {
     const b = body || {};
@@ -3662,6 +3804,7 @@ function handleFotosPhotoAction_(body) {
     const rowsToClear = [];
     const clearedRows = [];
     let previousUrl = '';
+    let assignedProductName = String(b.productName || b.name || '').trim();
     let usedByOtherSku = false;
     let usedByVisualOverride = false;
 
@@ -3672,14 +3815,18 @@ function handleFotosPhotoAction_(body) {
         for (let i = 2; i < vals1.length; i++) {
           const rowNum = i + 1;
           const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
+          const cellName = String(vals1[i][1] || '').trim();
           const cellUrl = String(vals1[i][3] || '').trim();
-          if (cellSku === skuUpper && cellUrl) {
-            if (!previousUrl) previousUrl = cellUrl;
-            if (!driveFileId) {
-              const mId = cellUrl.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || cellUrl.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
-              if (mId && mId[1]) driveFileId = mId[1];
+          if (cellSku === skuUpper) {
+            if (!assignedProductName && cellName) assignedProductName = cellName;
+            if (cellUrl) {
+              if (!previousUrl) previousUrl = cellUrl;
+              if (!driveFileId) {
+                const mId = cellUrl.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || cellUrl.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+                if (mId && mId[1]) driveFileId = mId[1];
+              }
+              rowsToClear.push(rowNum);
             }
-            rowsToClear.push(rowNum);
           }
         }
       }
@@ -3695,16 +3842,27 @@ function handleFotosPhotoAction_(body) {
       }
     }
 
-    if (isVisualKey && !driveFileId) {
+    if (isVisualKey) {
       try {
         const ovMapLookup = readProductOverridesMap_(ss);
         const curVisRec = ovMapLookup[skuUpper];
-        const curVisNote = curVisRec ? String(curVisRec.note || '').trim() : '';
-        if (curVisNote) {
-          const mVis = curVisNote.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || curVisNote.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
-          if (mVis && mVis[1]) driveFileId = mVis[1];
+        if (!assignedProductName && curVisRec && curVisRec.name) {
+          assignedProductName = String(curVisRec.name || '').trim();
+        }
+        if (!driveFileId) {
+          const curVisNote = curVisRec ? String(curVisRec.note || '').trim() : '';
+          if (curVisNote) {
+            const mVis = curVisNote.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || curVisNote.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+            if (mVis && mVis[1]) driveFileId = mVis[1];
+          }
         }
       } catch (eVisFid) {}
+    }
+    if (!assignedProductName && skuUpper && !isVisualKey && typeof lookupInvMetaFast_ === 'function') {
+      try {
+        const invMetaFast = lookupInvMetaFast_(ss, skuUpper);
+        if (invMetaFast && invMetaFast.nombre) assignedProductName = String(invMetaFast.nombre || '').trim();
+      } catch (eInvMetaAct) {}
     }
 
     if (!driveFileId) {
@@ -3899,7 +4057,12 @@ function handleFotosPhotoAction_(body) {
 
       let returnedFile = null;
       const isShared = !!(usedByOtherSku || usedByVisualOverride);
-      if (isShared) {
+      const isInActiveWorkingFolder = (typeof isFileInProjectAActiveWorkingFolders_ === 'function')
+        ? isFileInProjectAActiveWorkingFolders_(srcFile)
+        : true;
+      const preserveCotizacionBackup = !isInActiveWorkingFolder;
+      const shouldCopyToInbox = !!(isShared || preserveCotizacionBackup);
+      if (shouldCopyToInbox) {
         returnedFile = srcFile.makeCopy(origName, inboxFld);
         ensurePublicSharingItem_(returnedFile);
       } else {
@@ -3907,14 +4070,29 @@ function handleFotosPhotoAction_(body) {
         returnedFile = mvRet.file;
       }
 
+      if ((skuUpper || assignedProductName) && returnedFile && typeof returnedFile.setDescription === 'function') {
+        try {
+          const metaParts = ['CREATA · Origen App #9'];
+          if (skuUpper) metaParts.push('SKU: ' + skuUpper);
+          if (assignedProductName) metaParts.push('Producto: ' + assignedProductName);
+          metaParts.push('Archivo: ' + origName);
+          returnedFile.setDescription(metaParts.join(' · '));
+        } catch (eRetDesc) {}
+      }
+
       invalidateLoadedFileNamesCache_();
       const nextRev = bumpFotosInboxRev_();
-      const recentUploads = isShared ? readFotosRecentUploads_() : removeFotosRecentUploadByFileId_(driveFileId);
+      const recentUploads = shouldCopyToInbox ? readFotosRecentUploads_() : removeFotosRecentUploadByFileId_(driveFileId);
       const retDto = (typeof buildDriveFileItemDto_ === 'function')
         ? buildDriveFileItemDto_(returnedFile, { id: SUBIR_INBOX_FOLDER_ID_, name: 'SUBIR PREN' })
         : { id: String(returnedFile.getId() || ''), name: origName };
 
       try {
+        const retAnalisis = isShared
+          ? 'Otro SKU/Portada seguía usando la foto: se conservó y se colocó ejemplar original en SUBIR PREN.'
+          : (preserveCotizacionBackup
+            ? 'Foto de carpeta de respaldo en Cotizacipón: se conservó el original intacto y se creó copia con el mismo nombre en SUBIR PREN.'
+            : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.');
         registrarEventoHistorial_(ss, {
           clasificacion: 'MOVIMIENTO',
           modulo: 'AppsScript · Gestor Fotos Hoja "1"',
@@ -3923,8 +4101,10 @@ function handleFotosPhotoAction_(body) {
           usuario: actorName + ' (' + actorEmail + ')',
           sucursal: 'ADMINISTRACIÓN GENERAL',
           referencia: skuUpper || origName,
-          detalle: 'Regresada a SUBIR PREN conservando nombre original "' + origName + '"' + (skuUpper ? (' y desvinculada de SKU ' + skuUpper) : '') + '.',
-          analisis: isShared ? 'Otro SKU seguía usando la foto: se conservó en categoría y se colocó ejemplar original en SUBIR PREN.' : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.'
+          detalle: 'Regresada a SUBIR PREN conservando nombre original "' + origName + '"' +
+            (skuUpper ? (' y desvinculada de ' + skuUpper) : '') +
+            (assignedProductName ? (' (' + assignedProductName + ')') : '') + '.',
+          analisis: retAnalisis
         });
       } catch (eHistRet) {}
 
@@ -3935,10 +4115,12 @@ function handleFotosPhotoAction_(body) {
         recentUploads: recentUploads,
         fileId: String(returnedFile.getId() || ''),
         fileName: origName,
+        productName: assignedProductName,
         inboxFolderId: SUBIR_INBOX_FOLDER_ID_,
         clearedSku: skuUpper,
         clearedRows: clearedRows,
         keptCopyForOtherSku: isShared,
+        copiedFromBackup: preserveCotizacionBackup,
         file: retDto,
         timestamp: formatCancunNow_()
       };
