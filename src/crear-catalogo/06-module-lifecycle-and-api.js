@@ -120,9 +120,6 @@
       if (!_mountedRoot || !_ctx) return;
       const liveScope = getAdvisorStoreScopeInfoSafe();
       state.scopeSig = liveScope ? String(liveScope.sig || '') : '';
-      if (!liveScope && state.availabilityFilter === 'mine') {
-        state.availabilityFilter = 'all';
-      }
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       render();

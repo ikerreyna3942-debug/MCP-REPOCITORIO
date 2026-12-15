@@ -1545,7 +1545,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=25',
+                    './app-creata.js?v=26',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-guard.js?v=4',
@@ -1554,8 +1554,8 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=146',
-                    './crear-catalogo-app.js?v=26',
+                    './inventario-app.js?v=147',
+                    './crear-catalogo-app.js?v=27',
                     './seguimiento-app.js?v=18',
                     './historial-app.js?v=28',
                     './creata-modules.css?v=14',

@@ -67,8 +67,21 @@ function createFakeDom() {
         }
         return child;
       },
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener(ev, fn) {
+        if (!node._listeners) node._listeners = new Map();
+        if (!node._listeners.has(ev)) node._listeners.set(ev, []);
+        node._listeners.get(ev).push(fn);
+      },
+      removeEventListener(ev, fn) {
+        if (!node._listeners || !node._listeners.has(ev)) return;
+        const arr = node._listeners.get(ev);
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+      },
+      dispatchEvent(evObj) {
+        const list = (node._listeners && node._listeners.get(evObj.type)) || [];
+        list.forEach((fn) => fn(evObj));
+      },
       querySelector() { return null; },
       querySelectorAll() { return []; }
     };
@@ -152,7 +165,7 @@ function loadCrearCatalogoModule({ userAgent = 'Mozilla/5.0 (Windows NT 10.0; Wi
   return { mod: sandbox.CreataCrearCatalogoModule, sandbox, doc, ls, ss, winListeners };
 }
 
-test('Ronda 10 — Crear Catálogo 2 buttons: Playa+CEDIS default, Admin hides Button 1, light-red Todas las bodegas, preserves pickedSkus/selectedIds, live scopeSig refresh', () => {
+test('Ronda 10 — Crear Catálogo single green/red toggle button: Green = Store + CEDIS + LPPT, Red = Todas las bodegas (4 stores + CEDIS + LPPT), preserves pickedSkus, live scopeSig refresh', () => {
   const { mod, doc } = loadCrearCatalogoModule();
   const root = doc.createElement('div');
   let activeScope = { key: 'PLAYA', displayLabel: 'Playa + CEDIS', shortLabel: 'PLAYA', sig: 'PLAYA+CEDIS' };
@@ -161,46 +174,81 @@ test('Ronda 10 — Crear Catálogo 2 buttons: Playa+CEDIS default, Admin hides B
   const makeItems = () => [
     {
       sku: 'PLAYA-01', name: 'Sofá Playa', mainCategory: 'SALAS', subCategory: 'SOFÁS',
-      priceNum: 15000, qty: 4, scopeQty: activeScope && activeScope.key === 'PLAYA' ? 2 : 0,
+      priceNum: 15000, qty: 4, scopeQty: activeScope && activeScope.key === 'PLAYA' ? 2 : 0, cedisQty: 0, lpptQty: 0,
       image: 'https://lh3.googleusercontent.com/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaa=w400'
     },
     {
       sku: 'CEDIS-02', name: 'Mesa CEDIS', mainCategory: 'COMEDORES', subCategory: 'MESAS',
-      priceNum: 9000, qty: 3, scopeQty: activeScope ? 3 : 0,
+      priceNum: 9000, qty: 3, scopeQty: activeScope ? 3 : 0, cedisQty: 3, lpptQty: 0,
       image: 'https://lh3.googleusercontent.com/d/1bbbbbbbbbbbbbbbbbbbbbbbbbbb=w400'
     },
     {
+      sku: 'LPPT-ONLY-04', name: 'Consola LPPT', mainCategory: 'COMEDORES', subCategory: 'MESAS',
+      priceNum: 11000, qty: 2, scopeQty: 0, cedisQty: 0, lpptQty: 2,
+      image: 'https://lh3.googleusercontent.com/d/1ddddddddddddddddddddddddddd=w400'
+    },
+    {
       sku: 'PTC-ONLY-03', name: 'Silla Solo PTC', mainCategory: 'COMEDORES', subCategory: 'SILLAS',
-      priceNum: 4500, qty: 5, scopeQty: activeScope && activeScope.key === 'PUERTO CANCUN' ? 5 : 0,
+      priceNum: 4500, qty: 5, scopeQty: activeScope && activeScope.key === 'PUERTO CANCUN' ? 5 : 0, cedisQty: 0, lpptQty: 0,
       image: 'https://lh3.googleusercontent.com/d/1ccccccccccccccccccccccccccc=w400'
     }
   ];
 
-  // 1) Advisor (Playa) boots -> defaults to 'mine' (Playa + CEDIS = 2 items), both buttons rendered, Todas las bodegas has light-red class
+  let lastToggleBtn = null;
+  root.querySelectorAll = (sel) => {
+    if (sel === '[data-ccat-action]' && root.innerHTML.includes('data-ccat-action="toggle-stock-scope"')) {
+      const btn = doc.createElement('button');
+      btn.setAttribute('id', 'ccatScopeToggleBtn');
+      btn.setAttribute('data-ccat-action', 'toggle-stock-scope');
+      lastToggleBtn = btn;
+      return [btn];
+    }
+    return [];
+  };
+
+  // 1) Advisor (Playa) boots -> defaults to GREEN ('mine': Playa + CEDIS + LPPT = 3 items, excludes PTC-ONLY-03)
   mod.mount(root, {
     getAdvisorStoreScopeInfo: () => activeScope,
     getCotizadorStoreScope: () => cotScope,
     getCatalogBuilderItems: makeItems
   });
 
+  const clickToggleScope = () => {
+    assert.ok(lastToggleBtn, '#ccatScopeToggleBtn must be bound via bindEvents');
+    lastToggleBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+  };
+
   let snap = mod.getStateSnapshot();
   assert.equal(snap.availabilityFilter, 'mine');
-  assert.equal(snap.matchedCount, 2, 'Playa advisor must see only Playa + CEDIS items (2/3)');
-  assert.ok(root.innerHTML.includes('id="ccatScopeMineBtn"'), 'Button 1 (Mi tienda + CEDIS) must render for advisor/manager');
-  assert.ok(root.innerHTML.includes('Playa + CEDIS'), 'Button 1 must show active store + CEDIS label');
-  assert.ok(root.innerHTML.includes('id="ccatScopeAllBtn"'), 'Button 2 (Todas las bodegas) must render');
-  assert.ok(root.innerHTML.includes('ccat-scope-btn-all'), 'Button 2 must carry light-red class');
-  assert.ok(root.innerHTML.includes('Stock: 2'), 'Editor card must display scoped stock (2) when Mi tienda + CEDIS is active');
+  assert.equal(snap.matchedCount, 3, 'Playa advisor in green mode must see Playa + CEDIS + LPPT (3/4, excluding PTC-ONLY-03)');
+  assert.ok(root.innerHTML.includes('id="ccatScopeToggleBtn"'), 'Single green/red toggle button must render');
+  assert.ok(root.innerHTML.includes('ccat-scope-btn-mine'), 'Active store+CEDIS+LPPT button must use green class');
+  assert.ok(root.innerHTML.includes('Playa + CEDIS + LPPT'), 'Green button must label active store + CEDIS + LPPT');
+  assert.ok(root.innerHTML.includes('Stock: 2'), 'Editor card must display scoped stock + LPPT when green mode is active');
+
+  // 1b) Advisor clicks green button -> turns RED ('all': Todas las bodegas = 4/4) -> clicks again -> turns GREEN ('mine' = 3/4)
+  clickToggleScope();
+  snap = mod.getStateSnapshot();
+  assert.equal(snap.availabilityFilter, 'all', 'Clicking green toggle must switch advisor to all warehouses (red)');
+  assert.equal(snap.matchedCount, 4, 'Red mode must show all 4 items across all 4 stores + CEDIS + LPPT');
+  assert.ok(root.innerHTML.includes('ccat-scope-btn-all'));
+  assert.ok(root.innerHTML.includes('Todas las bodegas'));
+
+  clickToggleScope();
+  snap = mod.getStateSnapshot();
+  assert.equal(snap.availabilityFilter, 'mine', 'Clicking red toggle must return advisor to green store + CEDIS + LPPT');
+  assert.equal(snap.matchedCount, 3);
+  assert.ok(root.innerHTML.includes('ccat-scope-btn-mine'));
 
   // 2) Manager switches active branch to Puerto Cancún -> scopeSig changes -> refresh updates items automatically!
   activeScope = { key: 'PUERTO CANCUN', displayLabel: 'Puerto Cancún + CEDIS', shortLabel: 'PTC', sig: 'PUERTO CANCUN+CEDIS' };
   mod.refresh();
   snap = mod.getStateSnapshot();
   assert.equal(snap.scopeSig, 'PUERTO CANCUN+CEDIS');
-  assert.equal(snap.matchedCount, 2, 'Puerto Cancún + CEDIS must match CEDIS-02 and PTC-ONLY-03');
-  assert.ok(root.innerHTML.includes('Puerto Cancún + CEDIS'));
+  assert.equal(snap.matchedCount, 3, 'Puerto Cancún + CEDIS + LPPT must match CEDIS-02, LPPT-ONLY-04, and PTC-ONLY-03');
+  assert.ok(root.innerHTML.includes('Puerto Cancún + CEDIS + LPPT'));
 
-  // 3) Admin without preview (scopeInfo === null) -> Button 1 hidden, defaults to 'all' (3/3 items)
+  // 3) Admin without preview (scopeInfo === null) -> starts RED ('all': Todas las bodegas = 4/4 items) and toggles to GREEN ('mine': CEDIS + LPPT = 2/4)
   activeScope = null;
   mod.unmount();
   mod.mount(root, {
@@ -210,11 +258,29 @@ test('Ronda 10 — Crear Catálogo 2 buttons: Playa+CEDIS default, Admin hides B
   });
   snap = mod.getStateSnapshot();
   assert.equal(snap.availabilityFilter, 'all');
-  assert.equal(snap.matchedCount, 3, 'Admin must see all 3 items');
-  assert.ok(!root.innerHTML.includes('id="ccatScopeMineBtn"'), 'Admin without preview must NOT see Button 1');
-  assert.ok(root.innerHTML.includes('id="ccatScopeAllBtn"'), 'Admin still sees Todas las bodegas button');
+  assert.equal(snap.matchedCount, 4, 'Admin in red mode must see all 4 items across all stores + CEDIS + LPPT');
+  assert.ok(root.innerHTML.includes('id="ccatScopeToggleBtn"'));
+  assert.ok(root.innerHTML.includes('ccat-scope-btn-all'), 'Red mode must use light-red class');
+  assert.ok(root.innerHTML.includes('Todas las bodegas'));
 
-  // 4) Coming from Cotizador with pickedSkus + activeStoreScope === 'ALL' -> inherits 'all', AND picked item with 0 local stock is NEVER dropped!
+  clickToggleScope();
+  snap = mod.getStateSnapshot();
+  assert.equal(snap.availabilityFilter, 'mine', 'Admin clicking red toggle must switch to green CEDIS + LPPT');
+  assert.equal(snap.matchedCount, 2, 'Admin green mode must filter to CEDIS + LPPT (CEDIS-02 + LPPT-ONLY-04)');
+  assert.ok(root.innerHTML.includes('ccat-scope-btn-mine'));
+  assert.ok(root.innerHTML.includes('CEDIS + LPPT'));
+
+  // Refresh while Admin is in green mode must preserve manual green toggle
+  mod.refresh();
+  snap = mod.getStateSnapshot();
+  assert.equal(snap.availabilityFilter, 'mine', 'refresh() must preserve Admin manual green toggle');
+
+  clickToggleScope();
+  snap = mod.getStateSnapshot();
+  assert.equal(snap.availabilityFilter, 'all', 'Admin clicking green toggle must return to red Todas las bodegas');
+  assert.equal(snap.matchedCount, 4);
+
+  // 4) Coming from Cotizador with pickedSkus + activeStoreScope === 'ALL' -> inherits RED ('all')
   activeScope = { key: 'PLAYA', displayLabel: 'Playa + CEDIS', shortLabel: 'PLAYA', sig: 'PLAYA+CEDIS' };
   cotScope = 'ALL';
   mod.unmount();
@@ -225,10 +291,10 @@ test('Ronda 10 — Crear Catálogo 2 buttons: Playa+CEDIS default, Admin hides B
     getCatalogBuilderItems: makeItems
   });
   snap = mod.getStateSnapshot();
-  assert.equal(snap.availabilityFilter, 'all', 'Picks with Cotizador scope ALL must inherit ALL');
+  assert.equal(snap.availabilityFilter, 'all', 'Picks with Cotizador scope ALL must inherit ALL (red)');
   assert.equal(snap.includedCount, 1, 'Picked SKU from Cotizador must remain included');
 
-  // 5) Coming with picks when Cotizador scope === 'MINE' -> inherits 'mine', still preserves picked PTC-ONLY-03 in included & matched!
+  // 5) Coming with picks when Cotizador scope === 'MINE' -> inherits GREEN ('mine'), still preserves picked PTC-ONLY-03!
   cotScope = 'MINE';
   mod.unmount();
   mod.mount(root, {
@@ -238,9 +304,9 @@ test('Ronda 10 — Crear Catálogo 2 buttons: Playa+CEDIS default, Admin hides B
     getCatalogBuilderItems: makeItems
   });
   snap = mod.getStateSnapshot();
-  assert.equal(snap.availabilityFilter, 'mine', 'Picks with Cotizador scope MINE must inherit MINE');
-  assert.equal(snap.includedCount, 1, 'Picked SKU must NEVER be unselected under Mi tienda + CEDIS');
-  assert.equal(snap.matchedCount, 3, 'Picked SKU remains visible alongside Playa + CEDIS items');
+  assert.equal(snap.availabilityFilter, 'mine', 'Picks with Cotizador scope MINE must inherit MINE (green)');
+  assert.equal(snap.includedCount, 1, 'Picked SKU must NEVER be unselected under green mode');
+  assert.equal(snap.matchedCount, 4, 'Picked SKU remains visible alongside Playa + CEDIS + LPPT items');
 });
 
 test('Ronda 10 — Shared in-app catalog viewer builds URL strictly from validated CAT ID, uses position:relative iframe, handles Escape postMessage and revokes blob URLs', () => {

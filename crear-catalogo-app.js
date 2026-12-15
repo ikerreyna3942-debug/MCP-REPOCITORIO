@@ -1123,10 +1123,28 @@
     return 'mine';
   }
 
+  function getCatalogMineScopeLabel() {
+    const scopeInfo = getAdvisorStoreScopeInfoSafe();
+    if (scopeInfo && scopeInfo.displayLabel) {
+      return scopeInfo.displayLabel + ' + LPPT';
+    }
+    return 'CEDIS + LPPT';
+  }
+
+  function getCatalogMineScopeItemQty(it) {
+    if (!it) return 0;
+    const lp = Math.max(0, Number(it.lpptQty) || 0);
+    if (getAdvisorStoreScopeInfoSafe()) {
+      return Math.max(0, Number(it.scopeQty) || 0) + lp;
+    }
+    const cedisBase = Number(it.cedisQty) > 0 ? Number(it.cedisQty) : (Number(it.bodegaQty) || 0);
+    return Math.max(0, cedisBase) + lp;
+  }
+
   function getEditorCardStockQty(it) {
     if (!it) return 0;
-    if (state.availabilityFilter === 'mine' && getAdvisorStoreScopeInfoSafe()) {
-      return Math.max(0, Number(it.scopeQty) || 0);
+    if (state.availabilityFilter === 'mine') {
+      return getCatalogMineScopeItemQty(it);
     }
     return Math.max(0, Number(it.qty) || 0);
   }
@@ -1135,7 +1153,7 @@
     const minQ = Math.max(1, Number(state.minStockQty) || 1);
     let locQty = it.qty;
     switch (state.availabilityFilter) {
-      case 'mine': locQty = getAdvisorStoreScopeInfoSafe() ? (Number(it.scopeQty) || 0) : it.qty; break;
+      case 'mine': locQty = getCatalogMineScopeItemQty(it); break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
       case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
       case 'piso': locQty = it.pisoQty; break;
@@ -3180,11 +3198,21 @@
         transition: all 0.14s ease;
         text-align: center;
       }
+      .ccat-scope-btn-mine {
+        background: #ECFDF5;
+        border-color: #6EE7B7;
+        color: #065F46;
+      }
+      .ccat-scope-btn-mine:hover {
+        background: #D1FAE5;
+        border-color: #34D399;
+        color: #064E3B;
+      }
       .ccat-scope-btn-mine.is-on {
-        background: #252C32;
-        border-color: #252C32;
-        color: #FFFFFF;
-        box-shadow: 0 2px 6px rgba(37, 44, 50, 0.18);
+        background: #D1FAE5;
+        border-color: #10B981;
+        color: #064E3B;
+        box-shadow: 0 2px 8px rgba(16, 185, 129, 0.22);
       }
       .ccat-scope-btn-all {
         background: #FEF2F2;
@@ -4022,16 +4050,15 @@
             </div>
           </div>
 
-          <!-- 2 botones de alcance de bodegas (Mi tienda + CEDIS / Todas las bodegas en rojo claro) -->
+          <!-- Botón único verde/rojo de alcance de bodegas (Verde: Tienda + CEDIS + LPPT ↔ Rojo claro: Todas las bodegas) -->
           ${(function () {
-            const scopeInfo = getAdvisorStoreScopeInfoSafe();
-            const isMineOn = Boolean(scopeInfo && state.availabilityFilter === 'mine');
-            const isAllOn = !isMineOn;
-            const mineLabel = scopeInfo ? (scopeInfo.displayLabel || 'Mi tienda + CEDIS') : '';
+            const isMineOn = state.availabilityFilter === 'mine';
+            const mineLabel = getCatalogMineScopeLabel();
+            const btnClass = isMineOn ? 'ccat-scope-btn ccat-scope-btn-mine is-on' : 'ccat-scope-btn ccat-scope-btn-all is-on';
+            const btnLabel = isMineOn ? mineLabel : 'Todas las bodegas';
             return `
               <div class="ccat-scope-bar" role="group" aria-label="Filtro de bodegas">
-                ${scopeInfo ? `<button type="button" id="ccatScopeMineBtn" class="ccat-scope-btn ccat-scope-btn-mine ${isMineOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="mine">${escapeHtml(mineLabel)}</button>` : ''}
-                <button type="button" id="ccatScopeAllBtn" class="ccat-scope-btn ccat-scope-btn-all ${isAllOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="all">Todas las bodegas</button>
+                <button type="button" id="ccatScopeToggleBtn" class="${btnClass}" data-ccat-action="toggle-stock-scope" data-scope-mode="${isMineOn ? 'mine' : 'all'}" aria-pressed="${isMineOn ? 'true' : 'false'}">${escapeHtml(btnLabel)}</button>
               </div>
             `;
           })()}
@@ -5911,9 +5938,6 @@
         _ccatScopeSyncing = true;
         try {
           state.scopeSig = liveSig;
-          if (!liveScope && state.availabilityFilter === 'mine') {
-            state.availabilityFilter = 'all';
-          }
           if (typeof _ctx.getCatalogBuilderItems === 'function') {
             state.allItems = normalizeBuilderItems(_ctx.getCatalogBuilderItems());
           }
@@ -6552,10 +6576,15 @@
       render();
       return;
     }
+    if (act === 'toggle-stock-scope') {
+      state.availabilityFilter = (state.availabilityFilter === 'mine') ? 'all' : 'mine';
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
     if (act === 'set-stock-scope') {
       const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
-      const scopeInfo = getAdvisorStoreScopeInfoSafe();
-      state.availabilityFilter = (reqScope === 'mine' && scopeInfo) ? 'mine' : 'all';
+      state.availabilityFilter = (reqScope === 'mine') ? 'mine' : 'all';
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       return;
@@ -7214,9 +7243,6 @@
       if (!_mountedRoot || !_ctx) return;
       const liveScope = getAdvisorStoreScopeInfoSafe();
       state.scopeSig = liveScope ? String(liveScope.sig || '') : '';
-      if (!liveScope && state.availabilityFilter === 'mine') {
-        state.availabilityFilter = 'all';
-      }
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       render();

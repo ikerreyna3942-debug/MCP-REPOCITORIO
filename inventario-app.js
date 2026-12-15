@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.8'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.9'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -26176,7 +26176,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=25',
+                    './app-creata.js?v=26',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-guard.js?v=4',
@@ -26185,8 +26185,8 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=146',
-                    './crear-catalogo-app.js?v=26',
+                    './inventario-app.js?v=147',
+                    './crear-catalogo-app.js?v=27',
                     './seguimiento-app.js?v=18',
                     './historial-app.js?v=28',
                     './creata-modules.css?v=14',

@@ -8,9 +8,6 @@
         _ccatScopeSyncing = true;
         try {
           state.scopeSig = liveSig;
-          if (!liveScope && state.availabilityFilter === 'mine') {
-            state.availabilityFilter = 'all';
-          }
           if (typeof _ctx.getCatalogBuilderItems === 'function') {
             state.allItems = normalizeBuilderItems(_ctx.getCatalogBuilderItems());
           }
@@ -649,10 +646,15 @@
       render();
       return;
     }
+    if (act === 'toggle-stock-scope') {
+      state.availabilityFilter = (state.availabilityFilter === 'mine') ? 'all' : 'mine';
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
     if (act === 'set-stock-scope') {
       const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
-      const scopeInfo = getAdvisorStoreScopeInfoSafe();
-      state.availabilityFilter = (reqScope === 'mine' && scopeInfo) ? 'mine' : 'all';
+      state.availabilityFilter = (reqScope === 'mine') ? 'mine' : 'all';
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       return;

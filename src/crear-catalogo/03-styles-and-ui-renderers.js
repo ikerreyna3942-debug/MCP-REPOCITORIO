@@ -531,11 +531,21 @@
         transition: all 0.14s ease;
         text-align: center;
       }
+      .ccat-scope-btn-mine {
+        background: #ECFDF5;
+        border-color: #6EE7B7;
+        color: #065F46;
+      }
+      .ccat-scope-btn-mine:hover {
+        background: #D1FAE5;
+        border-color: #34D399;
+        color: #064E3B;
+      }
       .ccat-scope-btn-mine.is-on {
-        background: #252C32;
-        border-color: #252C32;
-        color: #FFFFFF;
-        box-shadow: 0 2px 6px rgba(37, 44, 50, 0.18);
+        background: #D1FAE5;
+        border-color: #10B981;
+        color: #064E3B;
+        box-shadow: 0 2px 8px rgba(16, 185, 129, 0.22);
       }
       .ccat-scope-btn-all {
         background: #FEF2F2;
@@ -1373,16 +1383,15 @@
             </div>
           </div>
 
-          <!-- 2 botones de alcance de bodegas (Mi tienda + CEDIS / Todas las bodegas en rojo claro) -->
+          <!-- Botón único verde/rojo de alcance de bodegas (Verde: Tienda + CEDIS + LPPT ↔ Rojo claro: Todas las bodegas) -->
           ${(function () {
-            const scopeInfo = getAdvisorStoreScopeInfoSafe();
-            const isMineOn = Boolean(scopeInfo && state.availabilityFilter === 'mine');
-            const isAllOn = !isMineOn;
-            const mineLabel = scopeInfo ? (scopeInfo.displayLabel || 'Mi tienda + CEDIS') : '';
+            const isMineOn = state.availabilityFilter === 'mine';
+            const mineLabel = getCatalogMineScopeLabel();
+            const btnClass = isMineOn ? 'ccat-scope-btn ccat-scope-btn-mine is-on' : 'ccat-scope-btn ccat-scope-btn-all is-on';
+            const btnLabel = isMineOn ? mineLabel : 'Todas las bodegas';
             return `
               <div class="ccat-scope-bar" role="group" aria-label="Filtro de bodegas">
-                ${scopeInfo ? `<button type="button" id="ccatScopeMineBtn" class="ccat-scope-btn ccat-scope-btn-mine ${isMineOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="mine">${escapeHtml(mineLabel)}</button>` : ''}
-                <button type="button" id="ccatScopeAllBtn" class="ccat-scope-btn ccat-scope-btn-all ${isAllOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="all">Todas las bodegas</button>
+                <button type="button" id="ccatScopeToggleBtn" class="${btnClass}" data-ccat-action="toggle-stock-scope" data-scope-mode="${isMineOn ? 'mine' : 'all'}" aria-pressed="${isMineOn ? 'true' : 'false'}">${escapeHtml(btnLabel)}</button>
               </div>
             `;
           })()}

@@ -1107,10 +1107,28 @@
     return 'mine';
   }
 
+  function getCatalogMineScopeLabel() {
+    const scopeInfo = getAdvisorStoreScopeInfoSafe();
+    if (scopeInfo && scopeInfo.displayLabel) {
+      return scopeInfo.displayLabel + ' + LPPT';
+    }
+    return 'CEDIS + LPPT';
+  }
+
+  function getCatalogMineScopeItemQty(it) {
+    if (!it) return 0;
+    const lp = Math.max(0, Number(it.lpptQty) || 0);
+    if (getAdvisorStoreScopeInfoSafe()) {
+      return Math.max(0, Number(it.scopeQty) || 0) + lp;
+    }
+    const cedisBase = Number(it.cedisQty) > 0 ? Number(it.cedisQty) : (Number(it.bodegaQty) || 0);
+    return Math.max(0, cedisBase) + lp;
+  }
+
   function getEditorCardStockQty(it) {
     if (!it) return 0;
-    if (state.availabilityFilter === 'mine' && getAdvisorStoreScopeInfoSafe()) {
-      return Math.max(0, Number(it.scopeQty) || 0);
+    if (state.availabilityFilter === 'mine') {
+      return getCatalogMineScopeItemQty(it);
     }
     return Math.max(0, Number(it.qty) || 0);
   }
@@ -1119,7 +1137,7 @@
     const minQ = Math.max(1, Number(state.minStockQty) || 1);
     let locQty = it.qty;
     switch (state.availabilityFilter) {
-      case 'mine': locQty = getAdvisorStoreScopeInfoSafe() ? (Number(it.scopeQty) || 0) : it.qty; break;
+      case 'mine': locQty = getCatalogMineScopeItemQty(it); break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
       case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
       case 'piso': locQty = it.pisoQty; break;
