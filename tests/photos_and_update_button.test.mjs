@@ -470,3 +470,185 @@ test('U1-U4 Runtime: Update watcher starts at boot, checkInventarioUpdate prunes
   assert.match(rOn.notifBtn.textContent, /4\/4 Reiniciando/, 'Notification modal Actualizar button must mirror step progress');
   assert.match(rOn.getReplacedUrl(), /inventario\.html\?r=\d+/);
 });
+
+test('Reset link actualizar.html: wipes SW/CacheStorage/IndexedDB/storage, preloads fresh server assets dynamically, and protects offline state', async () => {
+  const html = readRepoFile('actualizar.html');
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'actualizar.html must contain inline reset script');
+  const inlineScript = scriptMatches[scriptMatches.length - 1][1];
+
+  function createStorage(seed = {}) {
+    const map = new Map(Object.entries(seed));
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => { map.set(String(k), String(v)); },
+      removeItem: (k) => { map.delete(k); },
+      clear: () => { map.clear(); },
+      get size() { return map.size; }
+    };
+  }
+
+  function runResetHarness({ online, androidBridge = null }) {
+    const classSet = new Set();
+    const els = {
+      resetLogoImg: { src: '' },
+      resetStatus: { textContent: '' },
+      resetBar: { style: { width: '' } },
+      resetActions: {
+        classList: {
+          add: (c) => classSet.add(c),
+          remove: (c) => classSet.delete(c),
+          contains: (c) => classSet.has(c)
+        }
+      }
+    };
+    const localStore = createStorage({ creata_inv_session_v1: 'old-token', creata_old_cache: '1' });
+    const sessionStore = createStorage({ old_session_key: 'stale' });
+    const deletedCaches = [];
+    const deletedDbs = [];
+    let swUnregistered = 0;
+    const fetchedReloadUrls = [];
+    const consumedAssetUrls = [];
+    let replacedUrl = '';
+    const scheduledTimeouts = [];
+
+    const mockCaches = {
+      keys: async () => ['creata-app4-shell-v25', 'creata-inventario-offline-v22'],
+      delete: async (k) => { deletedCaches.push(k); return true; }
+    };
+    const mockIndexedDB = {
+      databases: async () => [{ name: 'creata_custom_db' }],
+      deleteDatabase: (name) => {
+        deletedDbs.push(name);
+        const req = {};
+        queueMicrotask(() => { if (typeof req.onsuccess === 'function') req.onsuccess(); });
+        return req;
+      }
+    };
+    const loc = {
+      origin: 'https://ikerreyna3942-debug.github.io',
+      href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/actualizar.html',
+      replace: (u) => { replacedUrl = String(u); }
+    };
+    const mockFetch = async (url, opts = {}) => {
+      const s = String(url);
+      if (opts && opts.cache === 'reload') fetchedReloadUrls.push(s);
+      if (s.endsWith('/app-creata.html')) {
+        return {
+          ok: true,
+          text: async () => '<script src="./app-creata.js?v=99"></script>',
+          arrayBuffer: async () => { consumedAssetUrls.push(s); return new ArrayBuffer(8); }
+        };
+      }
+      if (s.endsWith('/inventario.html')) {
+        return {
+          ok: true,
+          text: async () => '<link rel="stylesheet" href="./inventario-ui.css?v=99"><script src="./inventario-app.js?v=199"></script><script src="./inventario-data-1.js"></script><script src="https://external.example.com/skip.js"></script>',
+          arrayBuffer: async () => { consumedAssetUrls.push(s); return new ArrayBuffer(8); }
+        };
+      }
+      return {
+        ok: true,
+        arrayBuffer: async () => { consumedAssetUrls.push(s); return new ArrayBuffer(8); }
+      };
+    };
+
+    const sandbox = {
+      console,
+      URL,
+      Set,
+      Promise,
+      AbortController,
+      Date,
+      Math,
+      String,
+      Array,
+      setTimeout: (fn, ms) => {
+        if (ms === 350) {
+          scheduledTimeouts.push(fn);
+          return 1;
+        }
+        return setTimeout(fn, ms);
+      },
+      clearTimeout,
+      localStorage: localStore,
+      sessionStorage: sessionStore,
+      caches: mockCaches,
+      indexedDB: mockIndexedDB,
+      fetch: mockFetch,
+      navigator: {
+        onLine: online,
+        serviceWorker: {
+          getRegistrations: async () => [{ unregister: async () => { swUnregistered++; return true; } }]
+        }
+      },
+      document: {
+        getElementById: (id) => els[id] || null
+      }
+    };
+    sandbox.window = {
+      CREATA_LOGO_B64: 'data:image/png;base64,AAA',
+      location: loc,
+      caches: mockCaches,
+      navigator: sandbox.navigator,
+      AndroidPdfBridge: androidBridge,
+      parent: null,
+      top: null
+    };
+    sandbox.window.parent = sandbox.window;
+    sandbox.window.top = sandbox.window;
+
+    vm.runInNewContext(inlineScript, sandbox, { filename: 'actualizar_inline.js' });
+    return {
+      els,
+      localStore,
+      sessionStore,
+      deletedCaches,
+      deletedDbs,
+      getSwUnregistered: () => swUnregistered,
+      fetchedReloadUrls,
+      consumedAssetUrls,
+      getReplacedUrl: () => replacedUrl,
+      flushRedirect: () => scheduledTimeouts.forEach((fn) => fn())
+    };
+  }
+
+  // Case A: Offline -> must NOT delete caches, SW, IndexedDB, or localStorage
+  const off = runResetHarness({ online: false });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(off.deletedCaches.length, 0, 'Offline reset must NOT wipe CacheStorage');
+  assert.equal(off.getSwUnregistered(), 0, 'Offline reset must NOT unregister Service Workers');
+  assert.equal(off.deletedDbs.length, 0, 'Offline reset must NOT delete IndexedDB');
+  assert.equal(off.localStore.getItem('creata_inv_session_v1'), 'old-token', 'Offline reset must NOT wipe localStorage');
+  assert.ok(off.els.resetActions.classList.contains('show'), 'Offline reset must show Reintentar button');
+
+  // Case B: Online web/PWA -> wipes everything, preloads fresh same-origin assets dynamically, skips external & inventario-data-1.js, redirects to app-creata.html?_r=...
+  const web = runResetHarness({ online: true });
+  await new Promise((r) => setTimeout(r, 40));
+  web.flushRedirect();
+  assert.ok(web.getSwUnregistered() >= 2, 'Online reset must unregister Service Workers (initial + final sweep)');
+  assert.ok(web.deletedCaches.includes('creata-app4-shell-v25') && web.deletedCaches.includes('creata-inventario-offline-v22'), 'Online reset must wipe all CacheStorage entries');
+  assert.ok(web.deletedDbs.includes('creata_custom_db') && web.deletedDbs.includes('creata_fotos_offline_v1'), 'Online reset must wipe known + discovered IndexedDB databases');
+  assert.equal(web.localStore.size, 0, 'Online reset must clear localStorage completely');
+  assert.equal(web.sessionStore.getItem('old_session_key'), null, 'Online reset must clear previous sessionStorage keys');
+  assert.ok(web.sessionStore.getItem('creata_just_updated_ts'), 'Online reset must mark creata_just_updated_ts');
+  assert.ok(web.consumedAssetUrls.some((u) => u.includes('app-creata.js?v=99')), 'Must dynamically download fresh app-creata.js');
+  assert.ok(web.consumedAssetUrls.some((u) => u.includes('inventario-app.js?v=199')), 'Must dynamically download fresh inventario-app.js');
+  assert.ok(web.consumedAssetUrls.some((u) => u.includes('inventario-ui.css?v=99')), 'Must dynamically download fresh inventario-ui.css');
+  assert.ok(!web.fetchedReloadUrls.some((u) => u.includes('inventario-data-1.js')), 'Must skip heavy legacy inventario-data-*.js seed files');
+  assert.ok(!web.fetchedReloadUrls.some((u) => u.includes('external.example.com')), 'Must only preload same-origin assets');
+  assert.match(web.getReplacedUrl(), /^https:\/\/ikerreyna3942-debug\.github\.io\/MCP-REPOCITORIO\/app-creata\.html\?_r=\d+$/);
+
+  // Case C: Inside Android APK -> invokes native bridge clearAllDownloadsCacheAndRestart with fresh URL
+  let androidRestartUrl = '';
+  const apk = runResetHarness({
+    online: true,
+    androidBridge: {
+      clearAllDownloadsCacheAndRestart: (u) => { androidRestartUrl = String(u); }
+    }
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.match(androidRestartUrl, /^https:\/\/ikerreyna3942-debug\.github\.io\/MCP-REPOCITORIO\/app-creata\.html\?_r=\d+$/);
+  assert.equal(apk.getReplacedUrl(), '', 'Android bridge restart should handle reload instead of window.location.replace');
+});
+

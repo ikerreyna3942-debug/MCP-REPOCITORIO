@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="theme-color" content="#252C32">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>CREATA Muebles — Actualizando</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="./inventario-icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./inventario-apple-icon.png">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            min-height: 100dvh;
+            background: #252C32;
+            color: #FFFFFF;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .card {
+            width: 100%;
+            max-width: 380px;
+            background: #1D2328;
+            border: 1.5px solid #A38251;
+            border-radius: 18px;
+            padding: 26px 22px;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+        }
+        .logo {
+            height: 44px;
+            width: auto;
+            display: block;
+            margin: 0 auto 16px;
+            filter: brightness(0) invert(1);
+            object-fit: contain;
+        }
+        .status {
+            font-size: 13px;
+            font-weight: 700;
+            color: #F8FAFC;
+            min-height: 20px;
+        }
+        .bar-track {
+            margin: 14px 0 6px;
+            width: 100%;
+            height: 7px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.14);
+            overflow: hidden;
+        }
+        .bar-fill {
+            width: 8%;
+            height: 100%;
+            border-radius: 999px;
+            background: #A38251;
+            transition: width 0.25s ease;
+        }
+        .actions {
+            margin-top: 16px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .actions.show { display: flex; }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            min-height: 44px;
+            padding: 10px 16px;
+            border-radius: 11px;
+            font-size: 13px;
+            font-weight: 800;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            background: #A38251;
+            color: #FFFFFF;
+        }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <img id="resetLogoImg" data-creata-logo src="" alt="CREATA MUEBLES" class="logo" draggable="false">
+        <div id="resetStatus" class="status">Limpiando datos anteriores...</div>
+        <div class="bar-track" aria-hidden="true">
+            <div id="resetBar" class="bar-fill"></div>
+        </div>
+        <div id="resetActions" class="actions">
+            <button type="button" id="btnRetryReset" class="btn" onclick="runCreataFullReset()">Reintentar</button>
+        </div>
+    </main>
+
+    <script src="./creata-logo.js?v=4"></script>
+    <script>
+        if (window.CREATA_LOGO_B64) {
+            var logoEl = document.getElementById('resetLogoImg');
+            if (logoEl) logoEl.src = window.CREATA_LOGO_B64;
+        }
+
+        (function () {
+            'use strict';
+
+            var statusEl = document.getElementById('resetStatus');
+            var barEl = document.getElementById('resetBar');
+            var actionsEl = document.getElementById('resetActions');
+
+            function setProgress(pct, msg) {
+                if (barEl) barEl.style.width = Math.max(5, Math.min(100, pct)) + '%';
+                if (statusEl && msg) statusEl.textContent = msg;
+            }
+
+            async function wipeServiceWorkers() {
+                if (!('serviceWorker' in navigator)) return;
+                try {
+                    var regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map(function (r) {
+                        return r.unregister().catch(function () {});
+                    }));
+                } catch (e) {}
+            }
+
+            async function wipeCacheStorage() {
+                if (!('caches' in window)) return;
+                try {
+                    var keys = await caches.keys();
+                    await Promise.all(keys.map(function (k) {
+                        return caches.delete(k).catch(function () {});
+                    }));
+                } catch (e) {}
+            }
+
+            async function wipeIndexedDb() {
+                if (typeof indexedDB === 'undefined' || !indexedDB) return;
+                var names = new Set([
+                    'creata_fotos_offline_v1',
+                    'creata_fotos_outbox_v1',
+                    'creata_offline_db',
+                    'creata_inv_db'
+                ]);
+                try {
+                    if (typeof indexedDB.databases === 'function') {
+                        var list = await indexedDB.databases();
+                        if (Array.isArray(list)) {
+                            list.forEach(function (db) {
+                                if (db && db.name) names.add(db.name);
+                            });
+                        }
+                    }
+                } catch (e) {}
+                await Promise.all(Array.from(names).map(function (dbName) {
+                    return new Promise(function (resolve) {
+                        var settled = false;
+                        var timer = setTimeout(finish, 1500);
+                        function finish() {
+                            if (settled) return;
+                            settled = true;
+                            clearTimeout(timer);
+                            resolve();
+                        }
+                        try {
+                            var req = indexedDB.deleteDatabase(dbName);
+                            req.onsuccess = finish;
+                            req.onerror = finish;
+                            req.onblocked = finish;
+                        } catch (e2) {
+                            finish();
+                        }
+                    });
+                }));
+            }
+
+            function wipeWebStorage() {
+                try { localStorage.clear(); } catch (e1) {}
+                try { sessionStorage.clear(); } catch (e2) {}
+            }
+
+            function extractSameOriginAssets(htmlText, baseHref) {
+                var urls = [];
+                if (!htmlText) return urls;
+                var re = /<(?:script|link)\b[^>]*?(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+                var m;
+                while ((m = re.exec(htmlText)) !== null) {
+                    var raw = String(m[1] || '').trim();
+                    if (!raw || /^(?:data:|blob:|mailto:|javascript:)/i.test(raw)) continue;
+                    if (/inventario-data-\d+\.js/i.test(raw)) continue;
+                    try {
+                        var u = new URL(raw, baseHref);
+                        if (u.origin === window.location.origin && /\.(?:js|css|json)$/i.test(u.pathname)) {
+                            urls.push(u.href);
+                        }
+                    } catch (e) {}
+                }
+                return urls;
+            }
+
+            async function fetchFreshWithTimeout(url, timeoutMs) {
+                var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 9000) : null;
+                try {
+                    var opts = { cache: 'reload' };
+                    if (ctrl) opts.signal = ctrl.signal;
+                    var res = await fetch(url, opts);
+                    if (res && res.ok) {
+                        try {
+                            if (typeof res.arrayBuffer === 'function') await res.arrayBuffer();
+                            else if (typeof res.text === 'function') await res.text();
+                        } catch (eBody) {}
+                    }
+                    return res;
+                } catch (eFetch) {
+                    return null;
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+
+            async function fetchHtmlTextFresh(url) {
+                var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 9000) : null;
+                try {
+                    var opts = { cache: 'reload' };
+                    if (ctrl) opts.signal = ctrl.signal;
+                    var res = await fetch(url, opts);
+                    if (res && res.ok && typeof res.text === 'function') {
+                        return await res.text();
+                    }
+                } catch (e) {} finally {
+                    if (timer) clearTimeout(timer);
+                }
+                return '';
+            }
+
+            function findNativeBridge(name) {
+                var wins = [window];
+                try { if (window.parent && window.parent !== window) wins.push(window.parent); } catch (e1) {}
+                try { if (window.top && window.top !== window) wins.push(window.top); } catch (e2) {}
+                for (var i = 0; i < wins.length; i++) {
+                    try {
+                        if (wins[i] && wins[i][name]) return wins[i][name];
+                    } catch (e3) {}
+                }
+                return null;
+            }
+
+            window.runCreataFullReset = async function () {
+                if (actionsEl) actionsEl.classList.remove('show');
+                if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                    setProgress(10, 'Sin conexión a internet. Conéctate e intenta de nuevo.');
+                    if (actionsEl) actionsEl.classList.add('show');
+                    return;
+                }
+
+                try {
+                    setProgress(18, '1/4 Eliminando archivos y datos anteriores...');
+                    await wipeServiceWorkers();
+                    await wipeCacheStorage();
+                    await wipeIndexedDb();
+                    wipeWebStorage();
+
+                    setProgress(45, '2/4 Descargando versión más reciente...');
+                    var baseDir = new URL('./', window.location.href).href;
+                    var shellHtml = await fetchHtmlTextFresh(baseDir + 'app-creata.html');
+                    var invHtml = await fetchHtmlTextFresh(baseDir + 'inventario.html');
+
+                    var assetSet = new Set([
+                        baseDir + 'app-creata.html',
+                        baseDir + 'inventario.html',
+                        baseDir + 'fotos-productos.html'
+                    ]);
+                    extractSameOriginAssets(shellHtml, baseDir).forEach(function (u) { assetSet.add(u); });
+                    extractSameOriginAssets(invHtml, baseDir).forEach(function (u) { assetSet.add(u); });
+
+                    var assetList = Array.from(assetSet);
+                    var completed = 0;
+                    await Promise.all(assetList.map(function (assetUrl) {
+                        return fetchFreshWithTimeout(assetUrl, 9000).then(function () {
+                            completed++;
+                            var pct = 45 + Math.round((completed / Math.max(1, assetList.length)) * 38);
+                            setProgress(pct, '2/4 Descargando archivos nuevos (' + completed + '/' + assetList.length + ')...');
+                        });
+                    }));
+
+                    setProgress(88, '3/4 Limpiando memoria residual...');
+                    await wipeCacheStorage();
+                    await wipeServiceWorkers();
+                    try {
+                        sessionStorage.setItem('creata_just_updated_ts', String(Date.now()));
+                    } catch (eMark) {}
+
+                    var freshTargetUrl = baseDir + 'app-creata.html?_r=' + Date.now();
+                    setProgress(100, '4/4 Abriendo app actualizada...');
+
+                    var androidBridge = findNativeBridge('AndroidPdfBridge');
+                    if (androidBridge) {
+                        if (typeof androidBridge.clearAllDownloadsCacheAndRestart === 'function') {
+                            androidBridge.clearAllDownloadsCacheAndRestart(freshTargetUrl);
+                            return;
+                        }
+                        if (typeof androidBridge.clearCacheAndReload === 'function') {
+                            androidBridge.clearCacheAndReload(freshTargetUrl);
+                            return;
+                        }
+                    }
+
+                    var desktopNative = findNativeBridge('creataNative');
+                    if (desktopNative && typeof desktopNative.clearCacheAndReload === 'function') {
+                        desktopNative.clearCacheAndReload(freshTargetUrl);
+                        return;
+                    }
+
+                    setTimeout(function () {
+                        window.location.replace(freshTargetUrl);
+                    }, 350);
+                } catch (err) {
+                    setProgress(15, 'No se pudo completar la limpieza. Toca Reintentar.');
+                    if (actionsEl) actionsEl.classList.add('show');
+                }
+            };
+
+            window.runCreataFullReset();
+        })();
+    </script>
+</body>
+</html>
