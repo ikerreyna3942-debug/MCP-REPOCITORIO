@@ -2924,6 +2924,10 @@
             refreshDetailManagerPhotoControls(currentDetailItem, true);
         }
 
+        if (typeof syncStoreScopeForSessionChange === 'function') {
+            syncStoreScopeForSessionChange();
+        }
+
         if (!bar) return;
         if (!isAuthed) {
             bar.classList.add('hidden');

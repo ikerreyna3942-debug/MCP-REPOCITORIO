@@ -1010,6 +1010,20 @@
     return pairs;
   }
 
+  function collectCompactRecuadroSpecPairs(it) {
+    const f = state.fields;
+    const pairs = [];
+    if (!it) return pairs;
+    if (f.medidas) pairs.push(['Medidas', formatUniversalMeasures(it)]);
+    if (f.acabados) pairs.push(['Acabados', formatUniversalAcabados(it)]);
+    if (f.sku && hasVal(it.sku)) pairs.push(['Código', it.sku]);
+    if (f.cantidad && state.qtyMode !== 'hide') {
+      const qTxt = formatQty(it.qty);
+      if (qTxt) pairs.push(['Disponibilidad', qTxt]);
+    }
+    return pairs;
+  }
+
   function buildFullSheetPreviewItems(previewItems, countNeeded) {
     const fallbackSamples = [
       {
@@ -1059,41 +1073,47 @@
     return out;
   }
 
-  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba a la derecha + productos)
+  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba + productos)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
     const normTpl = normalizeTemplateId(tplId);
-    const needed = normTpl === 'recuadro' ? 6 : (normTpl === 'editorial' ? 3 : 4);
+    const isRecuadro = normTpl === 'recuadro';
+    const needed = isRecuadro ? 12 : (normTpl === 'editorial' ? 3 : 4);
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const maxSpecs = isExpanded ? 3 : 2;
-    const fsTitle = isExpanded ? '9.5px' : '6.8px';
-    const fsSmall = isExpanded ? '8.5px' : '6px';
+    const maxSpecs = isRecuadro ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
+    const fsTitle = isRecuadro ? (isExpanded ? '7.5px' : '5.4px') : (isExpanded ? '9.5px' : '6.8px');
+    const fsSmall = isRecuadro ? (isExpanded ? '6.6px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
     const logoSrc = getSafeLogoSrc();
 
-    const sheetHeaderHtml = `
-      <div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
-        ${logoSrc
-          ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
-          : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-      </div>`;
+    const sheetHeaderHtml = isRecuadro
+      ? `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '5px' : '2.5px'};flex-shrink:0;">
+          ${logoSrc
+            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '14px' : '8px'};max-width:${isExpanded ? '62px' : '36px'};object-fit:contain;">`
+            : `<strong style="font-size:${isExpanded ? '8px' : '5.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
+        </div>`
+      : `<div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
+          ${logoSrc
+            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
+            : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
+        </div>`;
 
     function miniMetaLine(it) {
-      const pairs = collectItemSpecPairs(it).slice(0, maxSpecs);
+      const pairs = (isRecuadro ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
-    if (normTpl === 'recuadro') {
+    if (isRecuadro) {
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px' : '2.5px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:2px;overflow:hidden;">
+            return `<div style="border:1px solid #E6E1D8;border-radius:4px;padding:${isExpanded ? '3.5px' : '1.8px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFF;border-radius:2.5px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;">
                 <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:2px;min-width:0;flex-shrink:0;">
+              <div style="margin-top:1.5px;min-width:0;flex-shrink:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -1757,7 +1777,7 @@
     // 2) Vista previa ampliada de 1 hoja completa de plantilla (sin texto descriptivo debajo)
     if (state.templatePreviewId) {
       const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(state.templatePreviewId); }) || TEMPLATE_OPTIONS[0];
-      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, 6);
+      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, tpl.id === 'recuadro' ? 12 : 6);
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
           <div class="ccat-modal" style="max-width:560px;" onclick="event.stopPropagation()">

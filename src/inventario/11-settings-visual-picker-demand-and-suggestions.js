@@ -1525,12 +1525,12 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=140',
-                    './crear-catalogo-app.js?v=23',
+                    './inventario-app.js?v=142',
+                    './crear-catalogo-app.js?v=24',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=45',
+                    './inventario-ui.css?v=46',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);

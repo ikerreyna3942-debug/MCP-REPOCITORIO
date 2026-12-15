@@ -1024,8 +1024,29 @@
                     category: activeCategory,
                     subCategory: activeSubCategory,
                     finish: activeAdvFinish,
-                    size: activeAdvSize
+                    size: activeAdvSize,
+                    storeScope: activeStoreScope,
+                    searchStoreKey: activeSearchStoreKey
                 };
+            },
+            getWarehouseLocationsList: getWarehouseLocationsList,
+            normalizeStoreLocationName: normalizeStoreLocationName,
+            resolveAdvisorStoreChipInfo: resolveAdvisorStoreChipInfo,
+            getEffectiveStoreScopeInfo: getEffectiveStoreScopeInfo,
+            getItemStoreScopeStock: getItemStoreScopeStock,
+            extractStoreFilterFromSearchQuery: extractStoreFilterFromSearchQuery,
+            rebuildCollidingStoreAliases: rebuildCollidingStoreAliases,
+            syncStoreScopeForSessionChange: syncStoreScopeForSessionChange,
+            getCategoryBarStats: getCategoryBarStats,
+            getFilteredGroupsSnapshot: function () { return filteredGroups.slice(); },
+            setActiveAdvisorSessionForAudit: function (sess) {
+                activeAdvisorSession = sess || null;
+                syncStoreScopeForSessionChange();
+            },
+            loadItemsForAudit: function (rawItems) {
+                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
+                indexItemsAndGroups();
+                applyFilter('');
             },
             buildFabricSwatchOverrideKey: buildFabricSwatchOverrideKey,
             buildWoodSwatchOverrideKey: buildWoodSwatchOverrideKey,

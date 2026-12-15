@@ -3621,6 +3621,20 @@
     return pairs;
   }
 
+  function collectCompactRecuadroSpecPairs(it) {
+    const f = state.fields;
+    const pairs = [];
+    if (!it) return pairs;
+    if (f.medidas) pairs.push(['Medidas', formatUniversalMeasures(it)]);
+    if (f.acabados) pairs.push(['Acabados', formatUniversalAcabados(it)]);
+    if (f.sku && hasVal(it.sku)) pairs.push(['Código', it.sku]);
+    if (f.cantidad && state.qtyMode !== 'hide') {
+      const qTxt = formatQty(it.qty);
+      if (qTxt) pairs.push(['Disponibilidad', qTxt]);
+    }
+    return pairs;
+  }
+
   function buildFullSheetPreviewItems(previewItems, countNeeded) {
     const fallbackSamples = [
       {
@@ -3670,41 +3684,47 @@
     return out;
   }
 
-  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba a la derecha + productos)
+  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba + productos)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
     const normTpl = normalizeTemplateId(tplId);
-    const needed = normTpl === 'recuadro' ? 6 : (normTpl === 'editorial' ? 3 : 4);
+    const isRecuadro = normTpl === 'recuadro';
+    const needed = isRecuadro ? 12 : (normTpl === 'editorial' ? 3 : 4);
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const maxSpecs = isExpanded ? 3 : 2;
-    const fsTitle = isExpanded ? '9.5px' : '6.8px';
-    const fsSmall = isExpanded ? '8.5px' : '6px';
+    const maxSpecs = isRecuadro ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
+    const fsTitle = isRecuadro ? (isExpanded ? '7.5px' : '5.4px') : (isExpanded ? '9.5px' : '6.8px');
+    const fsSmall = isRecuadro ? (isExpanded ? '6.6px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
     const logoSrc = getSafeLogoSrc();
 
-    const sheetHeaderHtml = `
-      <div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
-        ${logoSrc
-          ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
-          : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-      </div>`;
+    const sheetHeaderHtml = isRecuadro
+      ? `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '5px' : '2.5px'};flex-shrink:0;">
+          ${logoSrc
+            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '14px' : '8px'};max-width:${isExpanded ? '62px' : '36px'};object-fit:contain;">`
+            : `<strong style="font-size:${isExpanded ? '8px' : '5.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
+        </div>`
+      : `<div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
+          ${logoSrc
+            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
+            : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
+        </div>`;
 
     function miniMetaLine(it) {
-      const pairs = collectItemSpecPairs(it).slice(0, maxSpecs);
+      const pairs = (isRecuadro ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
-    if (normTpl === 'recuadro') {
+    if (isRecuadro) {
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px' : '2.5px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:2px;overflow:hidden;">
+            return `<div style="border:1px solid #E6E1D8;border-radius:4px;padding:${isExpanded ? '3.5px' : '1.8px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFF;border-radius:2.5px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;">
                 <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:2px;min-width:0;flex-shrink:0;">
+              <div style="margin-top:1.5px;min-width:0;flex-shrink:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -4368,7 +4388,7 @@
     // 2) Vista previa ampliada de 1 hoja completa de plantilla (sin texto descriptivo debajo)
     if (state.templatePreviewId) {
       const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(state.templatePreviewId); }) || TEMPLATE_OPTIONS[0];
-      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, 6);
+      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, tpl.id === 'recuadro' ? 12 : 6);
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
           <div class="ccat-modal" style="max-width:560px;" onclick="event.stopPropagation()">
@@ -4393,12 +4413,56 @@
     return '';
   }
 
-  // Generación del documento PDF estrictamente NO interactivo: únicamente logotipo CREATA en esquina superior derecha y los productos
+  // Generación del documento PDF estrictamente NO interactivo: únicamente logotipo CREATA arriba y los productos
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
+    const normTpl = normalizeTemplateId(state.templateId);
+    const isRecuadro = normTpl === 'recuadro';
+    const f = state.fields;
     const logoSrc = getSafeLogoSrc();
     const pdfFileTitle = buildCatalogPdfFileBase();
-    const catalogBodyHtml = renderCatalogItemsByTemplate(included);
+
+    function buildRecuadroPrintPagesHtml(list) {
+      const chunks = [];
+      for (let i = 0; i < list.length; i += 12) {
+        chunks.push(list.slice(i, i + 12));
+      }
+      if (!chunks.length) chunks.push([]);
+      return chunks.map(function (pageItems, pIdx) {
+        const isLast = pIdx === chunks.length - 1;
+        return `<section class="pdf-page${isLast ? ' pdf-page-last' : ''}">
+          <header class="pdf-cat-head">
+            ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:14mm;max-width:44mm;object-fit:contain;">` : '<strong style="font-size:15pt;letter-spacing:0.18em;color:#252C32;">CREATA</strong>'}
+          </header>
+          <div class="ccat-grid-recuadro-12">
+            ${pageItems.map(function (it) {
+              const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
+              return `<article class="ccat-item-card-12">
+                <div class="ccat-item-stage-12">
+                  <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                </div>
+                <div class="ccat-item-body-12">
+                  <div class="ccat-item-name-12">${escapeHtml(it.name)}</div>
+                  ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-item-price-12">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                  ${pairs.map(function (pair) {
+                    return `<div class="ccat-item-spec-12"><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
+                  }).join('')}
+                </div>
+              </article>`;
+            }).join('')}
+          </div>
+        </section>`;
+      }).join('');
+    }
+
+    const bodySectionsHtml = isRecuadro
+      ? buildRecuadroPrintPagesHtml(included)
+      : `<section class="pdf-catalog-start">
+          <header class="pdf-cat-head">
+            ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:84px;max-width:70%;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
+          </header>
+          ${renderCatalogItemsByTemplate(included)}
+        </section>`;
 
     return `<!DOCTYPE html>
 <html lang="es">
@@ -4408,14 +4472,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
   <style>
-    @page { size: letter; margin: 12mm; }
+    @page { size: letter; margin: ${isRecuadro ? '8mm' : '12mm'}; }
     * { box-sizing: border-box; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #1A1816; }
     body { margin: 0; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     h1, h2, h3, h4, .ccat-title-sz { font-size: 12px; }
-    .pdf-cat-head {
-      display: flex; align-items: center; justify-content: center;
-      margin-bottom: 14px;
-    }
+    .pdf-page { break-after: page; page-break-after: always; }
+    .pdf-page.pdf-page-last { break-after: auto; page-break-after: auto; }
+    .pdf-cat-head { display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+    .pdf-page .pdf-cat-head { height: 14mm; margin-bottom: 3mm; }
+    .ccat-grid-recuadro-12 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm; }
+    .ccat-item-card-12 { height: 58mm; border: 0.3mm solid #E6E1D8; border-radius: 2.5mm; overflow: hidden; background: #FAF7F3; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-item-stage-12 { height: 34mm; padding: 1.5mm; background: #FFFFFF; border-bottom: 0.25mm solid #EFECE6; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .ccat-item-stage-12 img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-item-body-12 { padding: 1.5mm 2.2mm; display: flex; flex-direction: column; gap: 0.6mm; overflow: hidden; flex: 1; }
+    .ccat-item-name-12 { font-size: 7pt; line-height: 1.18; font-weight: 800; color: #1A1816; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-item-price-12 { font-size: 6.5pt; line-height: 1.15; font-weight: 800; color: #A38251; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-item-spec-12 { font-size: 5.8pt; line-height: 1.18; color: #4A453F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-item-spec-12 strong { font-size: 5.8pt; font-weight: 700; color: #36322D; }
     .ccat-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .ccat-item-card { border: 1px solid #E6E1D8; border-radius: 8px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
     .ccat-item-stage { height: 145px; padding: 8px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; }
@@ -4439,12 +4512,7 @@
   </style>
 </head>
 <body>
-  <section class="pdf-catalog-start">
-    <header class="pdf-cat-head">
-      ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:84px;max-width:70%;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
-    </header>
-    ${catalogBodyHtml}
-  </section>
+  ${bodySectionsHtml}
   <script>window.onload = function () { setTimeout(function () { window.focus(); window.print(); }, 320); };<\/script>
 </body>
 </html>`;
@@ -4694,18 +4762,20 @@
     const items = Array.isArray(includedOpt) ? includedOpt : getIncludedItems();
     const f = state.fields;
     const normTpl = normalizeTemplateId(state.templateId);
+    const isRecuadro = normTpl === 'recuadro';
     const logoSrc = getSafeLogoSrc();
     const fileName = buildCatalogPdfFileBase() + '.pdf';
 
     // Precarga paralela (lotes de 10 con caché LRU en memoria) de logotipo + fotos de productos
     const logoPromise = logoSrc ? loadLogoForPdf(logoSrc) : Promise.resolve(null);
     const imgMap = {};
+    const imgCapPx = isRecuadro ? 480 : 560;
     const batchSize = 10;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
       await Promise.all(slice.map(async function (it) {
         if (it.image && !imgMap[it.id]) {
-          imgMap[it.id] = await loadImageForPdf(it.image, 560);
+          imgMap[it.id] = await loadImageForPdf(it.image, imgCapPx);
         }
       }));
       if (i + batchSize < items.length) {
@@ -4717,13 +4787,41 @@
     const pdf = new JsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
     const pageW = pdf.internal.pageSize.getWidth();   // 215.9 mm
     const pageH = pdf.internal.pageSize.getHeight();  // 279.4 mm
-    const margin = 12;
+    const margin = isRecuadro ? 8 : 12;
     const contentW = pageW - margin * 2;
     const maxY = pageH - margin;
 
-    // Encabezado minimalista: únicamente el logotipo en la esquina derecha arriba
+    function fitPdfSingleLine(text, maxW) {
+      const clean = pdfSafeText(text);
+      if (!clean) return '';
+      const lines = pdf.splitTextToSize(clean, maxW);
+      if (lines.length <= 1) return lines[0] || clean;
+      let base = String(lines[0] || clean).trim();
+      const canMeasure = typeof pdf.getTextWidth === 'function';
+      if (canMeasure) {
+        while (base.length > 3 && pdf.getTextWidth(base + '...') > maxW) {
+          base = base.slice(0, -1).trimEnd();
+        }
+      } else if (base.length > 4) {
+        base = base.slice(0, -3).trimEnd();
+      }
+      return base + '...';
+    }
+
+    // Encabezado minimalista: logotipo CREATA compacto arriba
     function drawTopRightLogoOnly() {
       const y = margin;
+      if (isRecuadro) {
+        if (logoImg) {
+          drawPdfImageContain(pdf, logoImg, (pageW - 44) / 2, y, 44, 14);
+        } else {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(37, 44, 50);
+          pdf.setFontSize(15);
+          pdf.text('CREATA', pageW / 2, y + 10, { align: 'center' });
+        }
+        return y + 17; // 8 + 14 + 3 = 25 mm
+      }
       if (logoImg) {
         drawPdfImageContain(pdf, logoImg, (pageW - 70) / 2, y, 70, 24);
       } else {
@@ -4743,12 +4841,13 @@
       cursorY = drawTopRightLogoOnly();
     }
 
-    if (normTpl === 'recuadro') {
+    if (isRecuadro) {
+      // 3 columnas × 4 filas = 12 fichas por hoja Carta (25 + 4*58 + 3*3 = 266 mm <= 271.4 mm)
       const cols = 3;
-      const gap = 4;
-      const cardW = (contentW - gap * (cols - 1)) / cols;
-      const cardH = 77;
-      const stageH = 38;
+      const gap = 3;
+      const cardW = (contentW - gap * (cols - 1)) / cols; // ~64.63 mm
+      const cardH = 58;
+      const stageH = 34;
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + cardH > maxY) startNewCatalogPage();
@@ -4756,44 +4855,44 @@
           const it = items[i + c];
           const cx = margin + c * (cardW + gap);
           const cy = cursorY;
-          const pairs = collectItemSpecPairs(it).slice(0, 5);
+          const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
 
           pdf.setFillColor(250, 247, 243);
           pdf.setDrawColor(230, 225, 216);
-          pdf.setLineWidth(0.3);
-          pdf.roundedRect(cx, cy, cardW, cardH, 3, 3, 'FD');
+          pdf.setLineWidth(0.28);
+          pdf.roundedRect(cx, cy, cardW, cardH, 2.5, 2.5, 'FD');
 
-          // Foto
-          drawPdfImageContain(pdf, imgMap[it.id], cx + 2.5, cy + 2.5, cardW - 5, stageH - 5);
+          // Foto con margen interior compacto de 1.5 mm (caja ~61.6 × 31 mm)
+          drawPdfImageContain(pdf, imgMap[it.id], cx + 1.5, cy + 1.5, cardW - 3, stageH - 3);
           pdf.setDrawColor(239, 236, 230);
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
-          // Cuerpo de datos
-          let ty = cy + stageH + 4;
+          // Cuerpo de datos compacto (máx. 12 fichas por hoja)
+          let ty = cy + stageH + 3.4;
+          const textW = cardW - 4.4;
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(7.5);
+          pdf.setFontSize(7);
           pdf.setTextColor(26, 24, 22);
-          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), cardW - 5).slice(0, 2);
-          pdf.text(nameLines, cx + 2.5, ty);
-          ty += nameLines.length * 3.1 + 0.6;
+          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
+          pdf.text(nameLines, cx + 2.2, ty);
+          ty += nameLines.length * 2.9 + 0.4;
 
           if (f.precio && Number(it.priceNum) > 0) {
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(7.2);
+            pdf.setFontSize(6.5);
             pdf.setTextColor(163, 130, 81);
-            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), cardW - 5).slice(0, 2);
-            pdf.text(pLines, cx + 2.5, ty);
-            ty += pLines.length * 3.1 + 0.5;
+            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), textW).slice(0, 2);
+            pdf.text(pLines, cx + 2.2, ty);
+            ty += pLines.length * 2.8 + 0.4;
           }
 
           pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(6.4);
+          pdf.setFontSize(5.8);
           pdf.setTextColor(74, 69, 63);
-          for (let s = 0; s < pairs.length && ty < cy + cardH - 2.5; s++) {
-            const line = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
-            const split = pdf.splitTextToSize(line, cardW - 5).slice(0, 1);
-            pdf.text(split, cx + 2.5, ty);
-            ty += 2.9;
+          for (let s = 0; s < pairs.length && ty < cy + cardH - 2.0; s++) {
+            const line = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], textW);
+            pdf.text(line, cx + 2.2, ty);
+            ty += 2.65;
           }
         }
         cursorY += cardH + gap;

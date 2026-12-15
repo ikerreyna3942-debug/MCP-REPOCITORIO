@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.3'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -5466,6 +5466,7 @@
 
         allSingleGroups.sort(compareCommercialGroupOrder);
         allGroups.sort(compareCommercialGroupOrder);
+        if (typeof rebuildCollidingStoreAliases === 'function') rebuildCollidingStoreAliases();
 
         // Publicar índice compacto de modelos (Portadas) y telas/colores (VFAB) para la App de Subida de Fotos
         try {
@@ -5651,9 +5652,18 @@
         return grp.items.length + ' variantes';
     }
 
-    function buildFilteredGroupView(baseGrp, matchedItems) {
+    function buildFilteredGroupView(baseGrp, matchedItems, scopeInfoOpt) {
         if (!baseGrp || !matchedItems || matchedItems.length === 0) return null;
-        if (matchedItems.length === baseGrp.items.length) return baseGrp;
+        const scopedTotal = scopeInfoOpt
+            ? matchedItems.reduce((acc, x) => acc + getItemStoreScopeStock(x, scopeInfoOpt), 0)
+            : matchedItems.reduce((acc, x) => acc + getBodegaPisoStock(x), 0);
+        if (matchedItems.length === baseGrp.items.length) {
+            if (!scopeInfoOpt || scopedTotal === baseGrp.totalStock) return baseGrp;
+            return Object.assign({}, baseGrp, {
+                totalStock: scopedTotal,
+                _storeScopeSig: scopeInfoOpt.sig || ''
+            });
+        }
         let multiTitle = baseGrp.title;
         if (matchedItems.length > 1 && baseGrp.typeKey === 'CAMA_CONJUNTO' && baseGrp.mo) {
             const narrowPrefix = resolveBedUnifiedTitlePrefix(matchedItems);
@@ -5674,8 +5684,9 @@
             bedSizeCount: countDistinctBedSizesForGroup(baseGrp.typeKey, matchedItems),
             bedColorCount: countDistinctBedColorsForGroup(baseGrp.typeKey, matchedItems),
             bedWoodOnly: !!(baseGrp.typeKey && BED_GROUPABLE_TYPE_KEYS.has(baseGrp.typeKey) && isBedGroupWoodOnly(matchedItems)),
-            totalStock: matchedItems.reduce((acc, x) => acc + getBodegaPisoStock(x), 0),
+            totalStock: scopedTotal,
             lpptStock: matchedItems.reduce((acc, x) => acc + getLpptStock(x), 0),
+            _storeScopeSig: scopeInfoOpt ? (scopeInfoOpt.sig || '') : '',
             _hasPhoto: (getGroupVisualCoverPhotoUrl(baseGrp.key) || firstPhotoItem(matchedItems)) ? 1 : 0,
             _mainRank: matchedItems.reduce((m, x) => Math.min(m, typeof x._mainRank === 'number' ? x._mainRank : 99), 99),
             _subRank: matchedItems.reduce((m, x) => Math.min(m, typeof x._subRank === 'number' ? x._subRank : 999), 999),
@@ -5684,8 +5695,8 @@
     }
 
     // Vista individual por pieza para el botón STOCK: toma únicamente la cantidad física en Bodega + Piso (sin contar LPPT)
-    function buildSinglePieceStockView(baseGrp, it) {
-        const ownQty = getBodegaPisoStock(it);
+    function buildSinglePieceStockView(baseGrp, it, scopeInfoOpt) {
+        const ownQty = scopeInfoOpt ? getItemStoreScopeStock(it, scopeInfoOpt) : getBodegaPisoStock(it);
         if (!it || ownQty < 1) return null;
         const skuKey = String(it.s || '').trim().toUpperCase();
         const pieceTitle = (
@@ -5703,6 +5714,7 @@
             items: [it],
             totalStock: ownQty,
             lpptStock: 0,
+            _storeScopeSig: scopeInfoOpt ? (scopeInfoOpt.sig || '') : '',
             _hasPhoto: it._hasPhoto ? 1 : 0,
             _mainRank: it._mainRank,
             _subRank: it._subRank,
@@ -5883,14 +5895,439 @@
         return { min: min, max: max, label: 'Desde ' + formatPrice(min) };
     }
 
-    function getAvailableWarehousesForItems(itemsOrItem) {
+    // ------------------------------------------------------------------------
+    // FILTRO POR TIENDA / BODEGA (CHIP ROJO CLARO MI TIENDA+CEDIS, ENGRANAJE Y BUSCADOR)
+    // ------------------------------------------------------------------------
+    const STORE_LOCATION_META = {
+        'CEDIS': { label: 'CEDIS', shortLabel: 'CEDIS', aliases: ['cedis'] },
+        'CASA CREATA': { label: 'Casa Creata', shortLabel: 'CASA CREATA', aliases: ['casa creata', 'bonampak'] },
+        'PUERTO CANCUN': { label: 'Puerto Cancún', shortLabel: 'PTO. CANCÚN', aliases: ['puerto cancun', 'pto cancun', 'ptc'] },
+        'COLOSIO': { label: 'Colosio', shortLabel: 'COLOSIO', aliases: ['colosio', 'colocio', 'outlet'] },
+        'PLAYA': { label: 'Playa', shortLabel: 'PLAYA', aliases: ['playa'] }
+    };
+    const STORE_ALIAS_GENERIC_BLOCKLIST = new Set([
+        'piso', 'bodega', 'casa', 'tienda', 'sucursal', 'stock', 'lppt', 'llpt', 'todos', 'creata', 'living', 'interior', 'exterior'
+    ]);
+
+    let activeStoreScope = 'ALL'; // 'ALL' | 'MINE' | 'WH:<LOCATION>'
+    let activeSearchStoreKey = '';
+    let _warehouseLocsCacheKey = '';
+    let _warehouseLocsCache = [];
+    let _collidingStoreAliases = new Set();
+    let _lastSessionStoreChipSig = '__INIT__';
+
+    function stripStoreAccentsUpper(txt) {
+        return String(txt || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function normalizeWarehouseBaseKey(whName) {
+        const up = stripStoreAccentsUpper(whName);
+        if (!up) return '';
+        const cleaned = up
+            .replace(/\s*\((?:BODEGA|PISO)\)\s*$/i, '')
+            .replace(/\s+(?:BODEGA|PISO)\s*$/i, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!cleaned) return '';
+        if (cleaned === 'COLOCIO' || cleaned === 'OUTLET COLOSIO' || cleaned === 'CREATA LIVING COLOSIO') return 'COLOSIO';
+        if (cleaned === 'CREATA LIVING PLAYA' || cleaned === 'PLAYA DEL CARMEN') return 'PLAYA';
+        if (cleaned === 'CREATA PUERTO CANCUN' || cleaned === 'PTC' || cleaned === 'PTO CANCUN' || cleaned === 'PTO. CANCUN') return 'PUERTO CANCUN';
+        if (cleaned === 'CASA CREATA BONAMPAK' || cleaned === 'BONAMPAK') return 'CASA CREATA';
+        return cleaned;
+    }
+
+    function getWarehouseLocationsList() {
+        const whArr = Array.isArray(WAREHOUSES) ? WAREHOUSES : [];
+        const cacheKey = whArr.join('|');
+        if (_warehouseLocsCacheKey === cacheKey && _warehouseLocsCache.length > 0) {
+            return _warehouseLocsCache;
+        }
+        const byKey = new Map();
+        for (let i = 0; i < whArr.length; i++) {
+            const whName = String(whArr[i] || '').trim();
+            if (!whName || isLpptWarehouse(whName)) continue;
+            const locKey = normalizeWarehouseBaseKey(whName);
+            if (!locKey) continue;
+            if (!byKey.has(locKey)) {
+                const meta = STORE_LOCATION_META[locKey];
+                const fallbackLabel = locKey.charAt(0) + locKey.slice(1).toLowerCase();
+                byKey.set(locKey, {
+                    key: locKey,
+                    label: meta ? meta.label : fallbackLabel,
+                    shortLabel: meta ? meta.shortLabel : locKey,
+                    indices: []
+                });
+            }
+            byKey.get(locKey).indices.push(i);
+        }
+        _warehouseLocsCache = Array.from(byKey.values());
+        _warehouseLocsCacheKey = cacheKey;
+        return _warehouseLocsCache;
+    }
+
+    function getWarehouseLocationEntry(locKey) {
+        if (!locKey) return null;
+        const list = getWarehouseLocationsList();
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].key === locKey) return list[i];
+        }
+        return null;
+    }
+
+    function normalizeStoreLocationName(rawStore) {
+        const up = stripStoreAccentsUpper(rawStore);
+        if (!up) return '';
+        if (up.indexOf('SOLO LECTURA') !== -1 || up.indexOf('INVITADO') !== -1 || up.indexOf('CUENTAS ADMINISTRATIVAS') !== -1 || up === 'ADMINISTRADOR' || up === 'ADMIN') {
+            return '';
+        }
+        if (up.indexOf('PROYECTO') !== -1) return 'CEDIS';
+        if (up.indexOf('PLAYA') !== -1) return 'PLAYA';
+        if (up.indexOf('COLOSIO') !== -1 || up.indexOf('COLOCIO') !== -1 || up.indexOf('OUTLET') !== -1) return 'COLOSIO';
+        if (up.indexOf('PUERTO CANCUN') !== -1 || up === 'PTC' || /\bPTC\b/.test(up) || up.indexOf('PTO CANCUN') !== -1 || up.indexOf('PTO. CANCUN') !== -1) return 'PUERTO CANCUN';
+        if (up.indexOf('CASA CREATA') !== -1 || up.indexOf('BONAMPAK') !== -1) return 'CASA CREATA';
+        if (up.indexOf('CEDIS') !== -1) return 'CEDIS';
+        const base = normalizeWarehouseBaseKey(up);
+        return getWarehouseLocationEntry(base) ? base : '';
+    }
+
+    function resolveAdvisorStoreChipInfo() {
+        if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) return null;
+        if (typeof isGuestSession === 'function' && isGuestSession()) return null;
+        if (typeof isEffectiveAdminSession === 'function' && isEffectiveAdminSession()) return null;
+
+        const isPreview = (typeof isKevinAdvisorPreviewActive === 'function' && isKevinAdvisorPreviewActive());
+        const rawStore = isPreview
+            ? (typeof getKevinAdvisorPreviewStore === 'function' ? getKevinAdvisorPreviewStore() : '')
+            : cleanStr(activeAdvisorSession.erpStore || activeAdvisorSession.branchLabel || activeAdvisorSession.sheetTab);
+
+        const locKey = normalizeStoreLocationName(rawStore);
+        if (!locKey) return null;
+
+        const locEntry = getWarehouseLocationEntry(locKey);
+        const cedisEntry = getWarehouseLocationEntry('CEDIS');
+        const idxSet = new Set();
+        if (locEntry && Array.isArray(locEntry.indices)) {
+            locEntry.indices.forEach(idx => idxSet.add(idx));
+        }
+        if (cedisEntry && Array.isArray(cedisEntry.indices)) {
+            cedisEntry.indices.forEach(idx => idxSet.add(idx));
+        }
+        const indices = Array.from(idxSet).sort((a, b) => a - b);
+        if (indices.length === 0) return null;
+
+        const isCedisOnly = locKey === 'CEDIS' || !locEntry;
+        const shortLabel = isCedisOnly
+            ? 'CEDIS'
+            : (locEntry.shortLabel + (cedisEntry ? ' + CEDIS' : ''));
+        const displayLabel = isCedisOnly
+            ? 'CEDIS'
+            : (locEntry.label + (cedisEntry ? ' + CEDIS' : ''));
+
+        return {
+            source: 'mine',
+            scopeValue: 'MINE',
+            locationKey: locKey,
+            includeCedis: !isCedisOnly && !!cedisEntry,
+            indices: indices,
+            shortLabel: shortLabel,
+            displayLabel: displayLabel,
+            sig: 'MINE:' + locKey + ':' + indices.join(',')
+        };
+    }
+
+    function getEffectiveStoreScopeInfo() {
+        if (activeSearchStoreKey) {
+            const loc = getWarehouseLocationEntry(activeSearchStoreKey);
+            if (loc && loc.indices.length > 0) {
+                return {
+                    source: 'search',
+                    scopeValue: 'WH:' + loc.key,
+                    locationKey: loc.key,
+                    indices: loc.indices,
+                    shortLabel: loc.shortLabel,
+                    displayLabel: loc.label,
+                    sig: 'SEARCH:' + loc.key + ':' + loc.indices.join(',')
+                };
+            }
+        }
+        if (activeStoreScope === 'MINE') {
+            return resolveAdvisorStoreChipInfo();
+        }
+        if (activeStoreScope && activeStoreScope.indexOf('WH:') === 0) {
+            const locKey = activeStoreScope.slice(3);
+            const loc = getWarehouseLocationEntry(locKey);
+            if (loc && loc.indices.length > 0) {
+                return {
+                    source: 'gear',
+                    scopeValue: 'WH:' + loc.key,
+                    locationKey: loc.key,
+                    indices: loc.indices,
+                    shortLabel: loc.shortLabel,
+                    displayLabel: loc.label,
+                    sig: 'WH:' + loc.key + ':' + loc.indices.join(',')
+                };
+            }
+        }
+        return null;
+    }
+
+    function getItemStoreScopeStock(it, scopeInfo) {
+        if (!it || !Array.isArray(it.st)) return 0;
+        if (!scopeInfo || !Array.isArray(scopeInfo.indices) || scopeInfo.indices.length === 0) {
+            return getBodegaPisoStock(it);
+        }
+        let sum = 0;
+        for (let i = 0; i < scopeInfo.indices.length; i++) {
+            const idx = scopeInfo.indices[i];
+            if (idx < 0 || idx >= it.st.length) continue;
+            const q = Number(it.st[idx]) || 0;
+            if (q > 0) sum += Math.round(q);
+        }
+        return sum;
+    }
+
+    function itemMatchesStoreScope(it, scopeInfo) {
+        if (!it) return false;
+        if (!scopeInfo) return true;
+        return getItemStoreScopeStock(it, scopeInfo) >= 1;
+    }
+
+    function getStoreAliasCandidateEntries() {
+        const locs = getWarehouseLocationsList();
+        const out = [];
+        const seen = new Set();
+        for (let i = 0; i < locs.length; i++) {
+            const loc = locs[i];
+            const meta = STORE_LOCATION_META[loc.key];
+            const aliasList = [];
+            if (meta && Array.isArray(meta.aliases)) {
+                meta.aliases.forEach(a => aliasList.push(a));
+            }
+            const dynAlias = normSearch(loc.key);
+            if (dynAlias) aliasList.push(dynAlias);
+            for (let j = 0; j < aliasList.length; j++) {
+                const aNorm = normSearch(aliasList[j]);
+                if (!aNorm || STORE_ALIAS_GENERIC_BLOCKLIST.has(aNorm)) continue;
+                const k = aNorm + '::' + loc.key;
+                if (seen.has(k)) continue;
+                seen.add(k);
+                out.push({
+                    alias: aNorm,
+                    words: aNorm.split(/\s+/).filter(Boolean),
+                    locationKey: loc.key
+                });
+            }
+        }
+        out.sort((a, b) => (b.words.length - a.words.length) || (b.alias.length - a.alias.length));
+        return out;
+    }
+
+    function rebuildCollidingStoreAliases() {
+        const colliding = new Set();
+        const candidates = getStoreAliasCandidateEntries();
+        if (!Array.isArray(allItems) || allItems.length === 0 || candidates.length === 0) {
+            _collidingStoreAliases = colliding;
+            return colliding;
+        }
+        for (let i = 0; i < allItems.length; i++) {
+            const it = allItems[i];
+            if (!it) continue;
+            const hay = ' ' + normSearch([it.n, it.mo, it.tp, it.tl, it.md, it.cm, it.ct].filter(Boolean).join(' ')) + ' ';
+            if (hay.length <= 2) continue;
+            for (let c = 0; c < candidates.length; c++) {
+                const alias = candidates[c].alias;
+                if (colliding.has(alias)) continue;
+                if (hay.indexOf(' ' + alias + ' ') !== -1) {
+                    colliding.add(alias);
+                }
+            }
+            if (colliding.size >= candidates.length) break;
+        }
+        _collidingStoreAliases = colliding;
+        return colliding;
+    }
+
+    function tokenizeQueryWithSpans(rawStr) {
+        const src = String(rawStr || '');
+        const tokens = [];
+        const re = /\S+/g;
+        let m;
+        while ((m = re.exec(src)) !== null) {
+            const raw = m[0];
+            tokens.push({
+                raw: raw,
+                norm: normSearch(raw),
+                start: m.index,
+                end: m.index + raw.length
+            });
+        }
+        return tokens;
+    }
+
+    function spliceQueryWithoutSpan(rawStr, startIdx, endIdx) {
+        const before = String(rawStr || '').slice(0, startIdx);
+        const after = String(rawStr || '').slice(endIdx);
+        return (before + ' ' + after).replace(/\s+/g, ' ').trim();
+    }
+
+    function extractStoreFilterFromSearchQuery(rawQuery) {
+        const rawTrim = String(rawQuery || '').trim();
+        if (!rawTrim) return { hadMatch: false, storeKey: '', remainingQuery: '', matchedPhrase: '', viaPrefix: false };
+        const upperTrim = rawTrim.toUpperCase();
+        if (bySkuMap && bySkuMap.has(upperTrim)) {
+            return { hadMatch: false, storeKey: '', remainingQuery: rawTrim, matchedPhrase: '', viaPrefix: false };
+        }
+        const candidates = getStoreAliasCandidateEntries();
+        if (candidates.length === 0) {
+            return { hadMatch: false, storeKey: '', remainingQuery: rawTrim, matchedPhrase: '', viaPrefix: false };
+        }
+        const tokens = tokenizeQueryWithSpans(rawTrim);
+        if (tokens.length === 0) {
+            return { hadMatch: false, storeKey: '', remainingQuery: rawTrim, matchedPhrase: '', viaPrefix: false };
+        }
+
+        // 1) Formas explícitas con prefijo (funcionan incluso para alias con colisión en catálogo):
+        //    @playa, tienda:playa, sucursal:playa, en playa, en puerto cancun, tienda casa creata
+        for (let t = 0; t < tokens.length; t++) {
+            const rawLow = tokens[t].raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const inlineMatch = rawLow.match(/^(?:@|tienda:|sucursal:)(.+)$/);
+            if (inlineMatch) {
+                const restNorm = normSearch(inlineMatch[1]);
+                for (let c = 0; c < candidates.length; c++) {
+                    const cand = candidates[c];
+                    if (cand.words.length === 1 && restNorm === cand.words[0]) {
+                        return {
+                            hadMatch: true,
+                            storeKey: cand.locationKey,
+                            remainingQuery: spliceQueryWithoutSpan(rawTrim, tokens[t].start, tokens[t].end),
+                            matchedPhrase: tokens[t].raw,
+                            viaPrefix: true
+                        };
+                    }
+                    if (cand.words.length > 1 && restNorm === cand.words[0] && t + cand.words.length - 1 < tokens.length) {
+                        let ok = true;
+                        for (let w = 1; w < cand.words.length; w++) {
+                            if (tokens[t + w].norm !== cand.words[w]) { ok = false; break; }
+                        }
+                        if (ok) {
+                            const spanEnd = tokens[t + cand.words.length - 1].end;
+                            return {
+                                hadMatch: true,
+                                storeKey: cand.locationKey,
+                                remainingQuery: spliceQueryWithoutSpan(rawTrim, tokens[t].start, spanEnd),
+                                matchedPhrase: rawTrim.slice(tokens[t].start, spanEnd),
+                                viaPrefix: true
+                            };
+                        }
+                    }
+                }
+            }
+            const isPrefixWord = (tokens[t].norm === 'en' || tokens[t].norm === 'tienda' || tokens[t].norm === 'sucursal');
+            if (isPrefixWord && t + 1 < tokens.length) {
+                for (let c = 0; c < candidates.length; c++) {
+                    const cand = candidates[c];
+                    if (t + cand.words.length >= tokens.length) continue;
+                    let ok = true;
+                    for (let w = 0; w < cand.words.length; w++) {
+                        if (tokens[t + 1 + w].norm !== cand.words[w]) { ok = false; break; }
+                    }
+                    if (ok) {
+                        const spanEnd = tokens[t + cand.words.length].end;
+                        return {
+                            hadMatch: true,
+                            storeKey: cand.locationKey,
+                            remainingQuery: spliceQueryWithoutSpan(rawTrim, tokens[t].start, spanEnd),
+                            matchedPhrase: rawTrim.slice(tokens[t].start, spanEnd),
+                            viaPrefix: true
+                        };
+                    }
+                }
+            }
+        }
+
+        // 2) Alias sueltos (solo si NO chocan con un modelo/producto existente en el catálogo ni están en la blocklist genérica)
+        for (let c = 0; c < candidates.length; c++) {
+            const cand = candidates[c];
+            if (_collidingStoreAliases.has(cand.alias)) continue;
+            if (STORE_ALIAS_GENERIC_BLOCKLIST.has(cand.alias)) continue;
+            const len = cand.words.length;
+            for (let t = 0; t + len <= tokens.length; t++) {
+                let ok = true;
+                for (let w = 0; w < len; w++) {
+                    if (tokens[t + w].norm !== cand.words[w]) { ok = false; break; }
+                }
+                if (ok) {
+                    const spanEnd = tokens[t + len - 1].end;
+                    return {
+                        hadMatch: true,
+                        storeKey: cand.locationKey,
+                        remainingQuery: spliceQueryWithoutSpan(rawTrim, tokens[t].start, spanEnd),
+                        matchedPhrase: rawTrim.slice(tokens[t].start, spanEnd),
+                        viaPrefix: false
+                    };
+                }
+            }
+        }
+
+        return { hadMatch: false, storeKey: '', remainingQuery: rawTrim, matchedPhrase: '', viaPrefix: false };
+    }
+
+    function stripStoreTokenFromSearchInputIfPresent() {
+        const inp = document.getElementById('invSearchInput');
+        if (!inp || !inp.value) return false;
+        const parsed = extractStoreFilterFromSearchQuery(inp.value);
+        if (!parsed.hadMatch) return false;
+        inp.value = parsed.remainingQuery;
+        activeSearchStoreKey = '';
+        return true;
+    }
+
+    function syncStoreScopeForSessionChange() {
+        const myChip = resolveAdvisorStoreChipInfo();
+        const nextSig = myChip ? myChip.sig : 'NONE';
+        if (nextSig === _lastSessionStoreChipSig) return;
+        const prevSig = _lastSessionStoreChipSig;
+        _lastSessionStoreChipSig = nextSig;
+        _catBarStatsCache = null;
+
+        if (activeStoreScope === 'MINE' && !myChip) {
+            activeStoreScope = 'ALL';
+            const inp = document.getElementById('invSearchInput');
+            if (typeof applyFilter === 'function' && allGroups.length > 0) {
+                applyFilter(inp ? inp.value : '', true);
+                return;
+            }
+        } else if (activeStoreScope === 'MINE' && myChip && prevSig !== '__INIT__') {
+            const inp = document.getElementById('invSearchInput');
+            if (typeof applyFilter === 'function' && allGroups.length > 0) {
+                applyFilter(inp ? inp.value : '', true);
+                return;
+            }
+        }
+        if (allGroups.length > 0) {
+            renderCategoryBar();
+            syncCatalogFilterGearUi();
+        }
+    }
+
+    function getAvailableWarehousesForItems(itemsOrItem, scopeInfoOpt) {
         const list = Array.isArray(itemsOrItem) ? itemsOrItem : (itemsOrItem ? [itemsOrItem] : []);
         if (list.length === 0) return [];
+        const scopeInfo = (scopeInfoOpt !== undefined) ? scopeInfoOpt : getEffectiveStoreScopeInfo();
+        const allowedIdxSet = (scopeInfo && Array.isArray(scopeInfo.indices) && scopeInfo.indices.length > 0)
+            ? new Set(scopeInfo.indices)
+            : null;
         const sums = new Array(WAREHOUSES.length).fill(0);
         for (let i = 0; i < list.length; i++) {
             const it = list[i];
             if (!it || !Array.isArray(it.st)) continue;
             for (let w = 0; w < WAREHOUSES.length; w++) {
+                if (allowedIdxSet && !allowedIdxSet.has(w)) continue;
                 const q = Math.max(0, Math.round(Number(it.st[w]) || 0));
                 if (q > 0) sums[w] += q;
             }
@@ -5959,19 +6396,26 @@
     };
 
     function hasNonCategoryAdvancedFiltersOrSort() {
-        return activeCatalogSort !== 'DEFAULT' || activeAdvFinish !== 'ALL' || activeAdvSize !== 'ALL';
+        return activeCatalogSort !== 'DEFAULT' ||
+            activeAdvFinish !== 'ALL' ||
+            activeAdvSize !== 'ALL' ||
+            activeStoreScope !== 'ALL' ||
+            Boolean(activeSearchStoreKey);
     }
 
     function resetNonCategoryAdvancedStateVars() {
         activeCatalogSort = 'DEFAULT';
         activeAdvFinish = 'ALL';
         activeAdvSize = 'ALL';
+        activeStoreScope = 'ALL';
+        activeSearchStoreKey = '';
         advFinishSearchText = '';
         const fSearch = document.getElementById('invAdvFinishSearch');
         if (fSearch) fSearch.value = '';
     }
 
     function clearNonCategoryAdvancedFiltersAndSort() {
+        stripStoreTokenFromSearchInputIfPresent();
         resetNonCategoryAdvancedStateVars();
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
@@ -6212,6 +6656,46 @@
             szSel.value = activeAdvSize || 'ALL';
         }
 
+        const storeSel = document.getElementById('invAdvFilterStore');
+        if (storeSel) {
+            const myChip = resolveAdvisorStoreChipInfo();
+            const whLocs = getWarehouseLocationsList();
+            const countGroupsForScope = (scopeIndices) => {
+                if (!Array.isArray(scopeIndices) || scopeIndices.length === 0) return 0;
+                const fakeScope = { indices: scopeIndices };
+                let cnt = 0;
+                for (let g = 0; g < allGroups.length; g++) {
+                    const grp = allGroups[g];
+                    if (!grp || !Array.isArray(grp.items)) continue;
+                    for (let j = 0; j < grp.items.length; j++) {
+                        const it = grp.items[j];
+                        if (itemMatchesActiveFilter(it, activeCategory, activeSubCategory) && itemMatchesStoreScope(it, fakeScope)) {
+                            cnt++;
+                            break;
+                        }
+                    }
+                }
+                return cnt;
+            };
+            const effScope = getEffectiveStoreScopeInfo();
+            const selectedVal = activeSearchStoreKey
+                ? ('WH:' + activeSearchStoreKey)
+                : (activeStoreScope || 'ALL');
+            const storeOpts = ['<option value="ALL"' + (selectedVal === 'ALL' ? ' selected' : '') + '>Todas las tiendas</option>'];
+            if (myChip) {
+                const mineCnt = countGroupsForScope(myChip.indices);
+                storeOpts.push('<option value="MINE"' + (selectedVal === 'MINE' ? ' selected' : '') + '>' + escapeHtml('Mi tienda: ' + myChip.displayLabel + ' (' + mineCnt + ')') + '</option>');
+            }
+            for (let i = 0; i < whLocs.length; i++) {
+                const loc = whLocs[i];
+                const locVal = 'WH:' + loc.key;
+                const locCnt = countGroupsForScope(loc.indices);
+                storeOpts.push('<option value="' + escapeHtml(locVal) + '"' + (selectedVal === locVal ? ' selected' : '') + '>' + escapeHtml(loc.label + ' (' + locCnt + ')') + '</option>');
+            }
+            storeSel.innerHTML = storeOpts.join('');
+            storeSel.value = effScope ? effScope.scopeValue : 'ALL';
+        }
+
         const applyTxt = document.getElementById('btnAdvFilterApplyText');
         if (applyTxt) {
             const total = Array.isArray(filteredGroups) ? filteredGroups.length : 0;
@@ -6220,8 +6704,10 @@
     }
 
     function syncCatalogFilterGearUi() {
+        const effStore = getEffectiveStoreScopeInfo();
         let activeCount = 0;
         if (activeCatalogSort !== 'DEFAULT') activeCount++;
+        if (effStore) activeCount++;
         if (activeAdvFinish && activeAdvFinish !== 'ALL') activeCount++;
         if (activeAdvSize && activeAdvSize !== 'ALL') activeCount++;
 
@@ -6236,6 +6722,9 @@
         const bar = document.getElementById('invActiveAdvFiltersBar');
         if (bar) {
             const chips = [];
+            if (effStore) {
+                chips.push('<button type="button" class="inv-adv-chip inv-adv-chip-store" onclick="clearCatalogStoreFilter()" title="Quitar filtro de tienda">Tienda: ' + escapeHtml(effStore.displayLabel) + ' <span aria-hidden="true">✕</span></button>');
+            }
             if (activeCatalogSort !== 'DEFAULT') {
                 chips.push('<button type="button" class="inv-adv-chip" onclick="setCatalogSortMode(\'DEFAULT\')" title="Quitar orden">Orden: ' + escapeHtml(CATALOG_SORT_LABELS[activeCatalogSort] || activeCatalogSort) + ' <span aria-hidden="true">✕</span></button>');
             }
@@ -6288,6 +6777,41 @@
         if (activeCatalogSort !== 'DEFAULT') notifyInvBackStatePush('inv_adv_filters');
     };
 
+    window.toggleMyStoreScopeFilter = function () {
+        const myChip = resolveAdvisorStoreChipInfo();
+        if (!myChip) return;
+        const wasMineActive = (activeStoreScope === 'MINE' && !activeSearchStoreKey);
+        stripStoreTokenFromSearchInputIfPresent();
+        activeStoreScope = wasMineActive ? 'ALL' : 'MINE';
+        const inp = document.getElementById('invSearchInput');
+        applyFilter(inp ? inp.value : '');
+        if (activeStoreScope !== 'ALL') notifyInvBackStatePush('inv_adv_filters');
+    };
+
+    window.setCatalogAdvStore = function (val) {
+        const cleanVal = cleanStr(val) || 'ALL';
+        stripStoreTokenFromSearchInputIfPresent();
+        if (cleanVal === 'MINE') {
+            activeStoreScope = resolveAdvisorStoreChipInfo() ? 'MINE' : 'ALL';
+        } else if (cleanVal.indexOf('WH:') === 0) {
+            const locKey = cleanVal.slice(3);
+            activeStoreScope = getWarehouseLocationEntry(locKey) ? ('WH:' + locKey) : 'ALL';
+        } else {
+            activeStoreScope = 'ALL';
+        }
+        const inp = document.getElementById('invSearchInput');
+        applyFilter(inp ? inp.value : '');
+        if (activeStoreScope !== 'ALL') notifyInvBackStatePush('inv_adv_filters');
+    };
+
+    window.clearCatalogStoreFilter = function () {
+        stripStoreTokenFromSearchInputIfPresent();
+        activeStoreScope = 'ALL';
+        activeSearchStoreKey = '';
+        const inp = document.getElementById('invSearchInput');
+        applyFilter(inp ? inp.value : '');
+    };
+
     window.setCatalogAdvCategory = function (cat) {
         activeCategory = cat || 'ALL';
         activeSubCategory = 'ALL';
@@ -6323,6 +6847,7 @@
     };
 
     window.resetCatalogAdvancedFilters = function () {
+        stripStoreTokenFromSearchInputIfPresent();
         resetNonCategoryAdvancedStateVars();
         activeCategory = 'ALL';
         activeSubCategory = 'ALL';
@@ -6345,29 +6870,34 @@
             clearBtn.classList.toggle('hidden', !rawTrim);
         }
 
-        isMainCoverActive = (!rawTrim && activeCategory === 'ALL' && !hasNonCategoryAdvancedFiltersOrSort());
+        const parsedStoreSearch = extractStoreFilterFromSearchQuery(rawTrim);
+        activeSearchStoreKey = parsedStoreSearch.hadMatch ? parsedStoreSearch.storeKey : '';
+        const effectiveQuery = parsedStoreSearch.hadMatch ? parsedStoreSearch.remainingQuery : rawTrim;
+        const effectiveStoreScope = getEffectiveStoreScopeInfo();
+
+        isMainCoverActive = (!effectiveQuery && activeCategory === 'ALL' && !hasNonCategoryAdvancedFiltersOrSort());
         activeFilteredGroupsByKey.clear();
 
-        const exactSkuUpper = rawTrim ? rawTrim.toUpperCase() : '';
+        const exactSkuUpper = effectiveQuery ? effectiveQuery.toUpperCase() : '';
         const exactHitItem = exactSkuUpper ? bySkuMap.get(exactSkuUpper) : null;
         const isExactSkuHit = !!(exactHitItem && isQuotableItem(exactHitItem));
         const scoreByKey = new Map();
         const isMainCatSeparated = !!SUBCATEGORIES_BY_MAIN[activeCategory];
 
         if (activeCategory === 'ALL') {
-            if (!rawTrim) {
+            if (!effectiveQuery) {
                 filteredGroups = getMainCoverGroups().slice();
             } else if (exactHitItem && !isQuotableItem(exactHitItem)) {
                 filteredGroups = [];
             } else if (isExactSkuHit && singleBySkuMap.has(exactSkuUpper)) {
                 filteredGroups = [singleBySkuMap.get(exactSkuUpper)];
             } else {
-                const searchedGroups = searchGroupCollection(allGroups, rawTrim, scoreByKey);
+                const searchedGroups = searchGroupCollection(allGroups, effectiveQuery, scoreByKey);
                 const nextFiltered = [];
                 for (let i = 0; i < searchedGroups.length; i++) {
                     const grp = searchedGroups[i];
-                    const matchedItems = filterItemsMatchingSearchIfSubset(grp.items, rawTrim);
-                    const viewGrp = buildFilteredGroupView(grp, matchedItems);
+                    const matchedItems = filterItemsMatchingSearchIfSubset(grp.items, effectiveQuery);
+                    const viewGrp = buildFilteredGroupView(grp, matchedItems, effectiveStoreScope);
                     if (viewGrp) {
                         activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
                         nextFiltered.push(viewGrp);
@@ -6408,7 +6938,7 @@
                             }
                             const multiCols = byColor.size > 1;
                             byColor.forEach((bucket) => {
-                                const viewGrp = buildFilteredGroupView(grp, bucket.items);
+                                const viewGrp = buildFilteredGroupView(grp, bucket.items, effectiveStoreScope);
                                 if (viewGrp) {
                                     if (multiCols) {
                                         viewGrp.key = grp.key + '::COL::' + bucket.key;
@@ -6422,7 +6952,7 @@
                                 }
                             });
                         } else {
-                            const viewGrp = buildFilteredGroupView(grp, matchedItems);
+                            const viewGrp = buildFilteredGroupView(grp, matchedItems, effectiveStoreScope);
                             if (viewGrp) {
                                 activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
                                 catPool.push(viewGrp);
@@ -6439,16 +6969,16 @@
                         }
                     }
                 }
-                if (!rawTrim) {
+                if (!effectiveQuery) {
                     filteredGroups = catPool;
                 } else {
-                    const searchedPool = searchGroupCollection(catPool, rawTrim, scoreByKey);
+                    const searchedPool = searchGroupCollection(catPool, effectiveQuery, scoreByKey);
                     const nextFiltered = [];
                     for (let i = 0; i < searchedPool.length; i++) {
                         const grp = searchedPool[i];
                         if (grp.items.length > 1) {
-                            const matchedItems = filterItemsMatchingSearchIfSubset(grp.items, rawTrim);
-                            const viewGrp = buildFilteredGroupView(grp, matchedItems);
+                            const matchedItems = filterItemsMatchingSearchIfSubset(grp.items, effectiveQuery);
+                            const viewGrp = buildFilteredGroupView(grp, matchedItems, effectiveStoreScope);
                             if (viewGrp) {
                                 activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
                                 nextFiltered.push(viewGrp);
@@ -6459,7 +6989,7 @@
                     }
                     filteredGroups = nextFiltered;
                 }
-            } else if (!rawTrim) {
+            } else if (!effectiveQuery) {
                 filteredGroups = allSingleGroups.filter(grp =>
                     itemMatchesActiveFilter(grp.items[0], activeCategory, activeSubCategory)
                 );
@@ -6467,11 +6997,11 @@
                 const catSingles = allSingleGroups.filter(grp =>
                     itemMatchesActiveFilter(grp.items[0], activeCategory, activeSubCategory)
                 );
-                filteredGroups = searchGroupCollection(catSingles, rawTrim, scoreByKey);
+                filteredGroups = searchGroupCollection(catSingles, effectiveQuery, scoreByKey);
             }
         } else {
             let baseGroups = [];
-            if (!rawTrim) {
+            if (!effectiveQuery) {
                 baseGroups = allGroups;
             } else if (exactHitItem && !isQuotableItem(exactHitItem)) {
                 baseGroups = [];
@@ -6480,7 +7010,7 @@
             } else if (isExactSkuHit && groupsByKey.has(exactHitItem._groupKey)) {
                 baseGroups = [groupsByKey.get(exactHitItem._groupKey)];
             } else {
-                baseGroups = searchGroupCollection(allGroups, rawTrim, scoreByKey);
+                baseGroups = searchGroupCollection(allGroups, effectiveQuery, scoreByKey);
             }
 
             if (!isExactSkuHit) {
@@ -6491,10 +7021,10 @@
                         const grp = baseGroups[i];
                         let matchedItems = grp.items.filter(it => itemMatchesActiveFilter(it, 'STOCK', activeSubCategory));
                         if (matchedItems.length > 0) {
-                            matchedItems = filterItemsMatchingSearchIfSubset(matchedItems, rawTrim);
+                            matchedItems = filterItemsMatchingSearchIfSubset(matchedItems, effectiveQuery);
                             const parentScore = scoreByKey.get(grp.key);
                             for (let j = 0; j < matchedItems.length; j++) {
-                                const pieceView = buildSinglePieceStockView(grp, matchedItems[j]);
+                                const pieceView = buildSinglePieceStockView(grp, matchedItems[j], effectiveStoreScope);
                                 if (pieceView) {
                                     if (parentScore) scoreByKey.set(pieceView.key, parentScore);
                                     nextFiltered.push(pieceView);
@@ -6507,10 +7037,10 @@
                         const grp = baseGroups[i];
                         let matchedItems = grp.items.filter(it => itemMatchesActiveFilter(it, activeCategory, activeSubCategory));
                         if (matchedItems.length > 0) {
-                            if (rawTrim) {
-                                matchedItems = filterItemsMatchingSearchIfSubset(matchedItems, rawTrim);
+                            if (effectiveQuery) {
+                                matchedItems = filterItemsMatchingSearchIfSubset(matchedItems, effectiveQuery);
                             }
-                            const viewGrp = buildFilteredGroupView(grp, matchedItems);
+                            const viewGrp = buildFilteredGroupView(grp, matchedItems, effectiveStoreScope);
                             if (viewGrp) {
                                 activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
                                 nextFiltered.push(viewGrp);
@@ -6524,21 +7054,22 @@
             }
         }
 
-        // Aplicar filtros adicionales del engranaje (Color de tela/acabado y Tamaño)
-        if ((activeAdvFinish && activeAdvFinish !== 'ALL') || (activeAdvSize && activeAdvSize !== 'ALL')) {
+        // Aplicar filtro de tienda/bodega (excluyendo LPPT) + filtros adicionales del engranaje
+        const hasStoreFilter = Boolean(effectiveStoreScope);
+        const hasLegacyAdvFilter = Boolean((activeAdvFinish && activeAdvFinish !== 'ALL') || (activeAdvSize && activeAdvSize !== 'ALL'));
+        if (hasStoreFilter || hasLegacyAdvFilter) {
             const advNext = [];
             for (let i = 0; i < filteredGroups.length; i++) {
                 const grp = filteredGroups[i];
-                const matched = grp.items.filter(it => itemMatchesAdvancedFilters(it, grp));
+                const matched = grp.items.filter(it =>
+                    (!hasStoreFilter || itemMatchesStoreScope(it, effectiveStoreScope)) &&
+                    (!hasLegacyAdvFilter || itemMatchesAdvancedFilters(it, grp))
+                );
                 if (matched.length === 0) continue;
-                if (matched.length === grp.items.length) {
-                    advNext.push(grp);
-                } else {
-                    const viewGrp = buildFilteredGroupView(grp, matched);
-                    if (viewGrp) {
-                        activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
-                        advNext.push(viewGrp);
-                    }
+                const viewGrp = buildFilteredGroupView(grp, matched, effectiveStoreScope);
+                if (viewGrp) {
+                    if (viewGrp !== grp) activeFilteredGroupsByKey.set(viewGrp.key, viewGrp);
+                    advNext.push(viewGrp);
                 }
             }
             filteredGroups = advNext;
@@ -6574,7 +7105,7 @@
                     String(a.key || '').localeCompare(String(b.key || ''));
             });
         } else if (activeCategory === 'STOCK' && !isExactSkuHit) {
-            if (rawTrim && scoreByKey.size > 0) {
+            if (effectiveQuery && scoreByKey.size > 0) {
                 filteredGroups.sort((a, b) => {
                     const sa = scoreByKey.get(a.key) || { matched: 0, score: 0 };
                     const sb = scoreByKey.get(b.key) || { matched: 0, score: 0 };
@@ -6593,7 +7124,7 @@
                     String(a.key || '').localeCompare(String(b.key || ''))
                 );
             }
-        } else if (rawTrim && !isExactSkuHit && scoreByKey.size > 0) {
+        } else if (effectiveQuery && !isExactSkuHit && scoreByKey.size > 0) {
             filteredGroups.sort((a, b) => {
                 const sa = scoreByKey.get(a.key) || { matched: 0, score: 0 };
                 const sb = scoreByKey.get(b.key) || { matched: 0, score: 0 };
@@ -6848,7 +7379,9 @@
     let _catBarStatsCache = null;
 
     function getCategoryBarStats() {
-        const sigKey = String(lastLiveSignature || '') + '|' + allGroups.length;
+        const effScope = getEffectiveStoreScopeInfo();
+        const myChip = resolveAdvisorStoreChipInfo();
+        const sigKey = String(lastLiveSignature || '') + '|' + allGroups.length + '|' + (effScope ? effScope.sig : 'ALL') + '|' + (myChip ? myChip.sig : 'NONE');
         if (_catBarStatsCache && _catBarStatsCache.groupsRef === allGroups && _catBarStatsCache.sigKey === sigKey) {
             return _catBarStatsCache;
         }
@@ -6859,22 +7392,64 @@
         const stockMainCounts = new Map();
         let stockPieceCount = 0;
         let lpptGroupCount = 0;
+        let totalGroupsInScope = 0;
+        let myStoreGroupCount = 0;
 
         for (let i = 0; i < allGroups.length; i++) {
             const g = allGroups[i];
-            if (g.avails) {
-                g.avails.forEach(a => {
-                    if (a && a !== 'STOCK' && a !== 'LPPT') availCounts.set(a, (availCounts.get(a) || 0) + 1);
-                });
+            const itemsArr = Array.isArray(g.items) ? g.items : [];
+
+            if (myChip) {
+                for (let m = 0; m < itemsArr.length; m++) {
+                    if (itemMatchesStoreScope(itemsArr[m], myChip)) {
+                        myStoreGroupCount++;
+                        break;
+                    }
+                }
             }
-            if ((Number(g.lpptStock) || 0) >= 1) {
-                lpptGroupCount++;
+
+            const scopedItems = effScope
+                ? itemsArr.filter(it => itemMatchesStoreScope(it, effScope))
+                : itemsArr;
+            if (effScope && scopedItems.length === 0) continue;
+            totalGroupsInScope++;
+
+            if (effScope) {
+                const scopedAvails = new Set();
+                const scopedLpptBuckets = new Set();
+                let groupHasLppt = false;
+                for (let j = 0; j < scopedItems.length; j++) {
+                    const it = scopedItems[j];
+                    if (it._avail && it._avail !== 'STOCK' && it._avail !== 'LPPT') scopedAvails.add(it._avail);
+                    if (getLpptStock(it) >= 1) {
+                        groupHasLppt = true;
+                        if (it._lpptBucket) scopedLpptBuckets.add(it._lpptBucket);
+                    }
+                }
+                scopedAvails.forEach(a => availCounts.set(a, (availCounts.get(a) || 0) + 1));
+                if (groupHasLppt) lpptGroupCount++;
+                scopedLpptBuckets.forEach(b => lpptRangeCounts.set(b, (lpptRangeCounts.get(b) || 0) + 1));
+            } else {
+                if (g.avails) {
+                    g.avails.forEach(a => {
+                        if (a && a !== 'STOCK' && a !== 'LPPT') availCounts.set(a, (availCounts.get(a) || 0) + 1);
+                    });
+                }
+                if ((Number(g.lpptStock) || 0) >= 1) {
+                    lpptGroupCount++;
+                }
+                if (g.lpptBuckets) {
+                    g.lpptBuckets.forEach(b => {
+                        if (b) lpptRangeCounts.set(b, (lpptRangeCounts.get(b) || 0) + 1);
+                    });
+                }
             }
-            if (Array.isArray(g.items)) {
+
+            if (scopedItems.length > 0) {
                 const groupedCatsInGroup = new Set();
                 let hasAnyRecamarasItem = false;
-                for (let j = 0; j < g.items.length; j++) {
-                    const it = g.items[j];
+                for (let j = 0; j < scopedItems.length; j++) {
+                    const it = scopedItems[j];
                     const isRecMain = it._main === 'RECÁMARAS';
                     if (isRecMain) hasAnyRecamarasItem = true;
                     const isGroupedSub = !!(it._cat && GROUPED_SUBCATEGORIES.has(it._cat));
@@ -6888,7 +7463,8 @@
                             subCounts.set(it._cat, (subCounts.get(it._cat) || 0) + 1);
                         }
                     }
-                    if (getBodegaPisoStock(it) >= 1) {
+                    const physStock = effScope ? getItemStoreScopeStock(it, effScope) : getBodegaPisoStock(it);
+                    if (physStock >= 1) {
                         stockPieceCount++;
                         if (it._main) {
                             stockMainCounts.set(it._main, (stockMainCounts.get(it._main) || 0) + 1);
@@ -6910,8 +7486,8 @@
                         if (mCat && SUBCATEGORIES_BY_MAIN[mCat]) {
                             if (mCat === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
                                 const colKeys = new Set();
-                                for (let j2 = 0; j2 < g.items.length; j2++) {
-                                    const it2 = g.items[j2];
+                                for (let j2 = 0; j2 < scopedItems.length; j2++) {
+                                    const it2 = scopedItems[j2];
                                     if (it2._cat === catName) {
                                         const cInfo = resolveItemBedColorOrFinish(it2, g);
                                         colKeys.add((cInfo && cInfo.key) || 'ESTANDAR');
@@ -6925,11 +7501,6 @@
                     });
                 }
             }
-            if (g.lpptBuckets) {
-                g.lpptBuckets.forEach(b => {
-                    if (b) lpptRangeCounts.set(b, (lpptRangeCounts.get(b) || 0) + 1);
-                });
-            }
         }
         availCounts.set('STOCK', stockPieceCount);
         availCounts.set('LPPT', lpptGroupCount);
@@ -6937,6 +7508,8 @@
         _catBarStatsCache = {
             groupsRef: allGroups,
             sigKey: sigKey,
+            totalGroupsInScope: totalGroupsInScope,
+            myStoreGroupCount: myStoreGroupCount,
             mainCounts: mainCounts,
             subCounts: subCounts,
             availCounts: availCounts,
@@ -6970,13 +7543,23 @@
         const lpptRangeCounts = stats.lpptRangeCounts;
         const stockMainCounts = stats.stockMainCounts;
         const stockPieceCount = stats.stockPieceCount;
+        const myChip = resolveAdvisorStoreChipInfo();
+        const effScope = getEffectiveStoreScopeInfo();
+        const isMyChipActive = !!(myChip && effScope && effScope.source === 'mine');
 
         const pill = (cls, attr, val, label, isActive) =>
             '<button type="button" class="' + cls + (isActive ? ' active' : '') + '" ' + attr + '="' + escapeHtml(val) + '">' + escapeHtml(label) + '</button>';
 
         const pills = [
-            pill('inv-cat-pill', 'data-cat', 'ALL', 'TODOS (' + allGroups.length + ')', activeCategory === 'ALL')
+            pill('inv-cat-pill', 'data-cat', 'ALL', 'TODOS (' + stats.totalGroupsInScope + ')', activeCategory === 'ALL')
         ];
+        if (myChip) {
+            pills.push(
+                '<button type="button" id="invMyStoreChip" class="inv-cat-pill inv-store-pill' + (isMyChipActive ? ' active' : '') + '" data-store-chip="MINE" aria-pressed="' + (isMyChipActive ? 'true' : 'false') + '" onclick="toggleMyStoreScopeFilter()">' +
+                escapeHtml(myChip.shortLabel + ' (' + stats.myStoreGroupCount + ')') +
+                '</button>'
+            );
+        }
         MAIN_CATEGORY_ORDER.forEach(c => {
             const cnt = mainCounts.get(c) || 0;
             pills.push(pill('inv-cat-pill', 'data-cat', c, c + ' (' + cnt + ')', activeCategory === c));
@@ -6989,6 +7572,10 @@
         bar.querySelectorAll('.inv-cat-pill[data-cat]').forEach(btn => {
             btn.onclick = function () { setInvCategory(btn.getAttribute('data-cat')); };
         });
+        const myStoreBtn = bar.querySelector('#invMyStoreChip');
+        if (myStoreBtn) {
+            myStoreBtn.onclick = function () { window.toggleMyStoreScopeFilter(); };
+        }
         syncActivePillInStrip(bar, prevMainScroll, mainCatChanged, animateMain);
 
         if (!subBar) return;
@@ -7120,12 +7707,14 @@
                 const inp = document.getElementById('invSearchInput');
                 const curQ = cleanStr(inp && inp.value);
                 const filterLbl = formatActiveFilterLabel();
+                const effStore = getEffectiveStoreScopeInfo();
                 container.innerHTML =
                     '<div class="rounded-xl border px-4 py-6 text-center text-[11px] font-semibold space-y-1.5" ' +
                     'style="grid-column: 1 / -1; border-color:#E6E1D8; color:#1A1816; background:#FFFFFF;">' +
                     '<div>Sin resultados' +
                         (curQ ? (' para <strong>“' + escapeHtml(curQ) + '”</strong>') : '') +
                         (activeCategory !== 'ALL' ? (' en <strong>' + escapeHtml(filterLbl) + '</strong>') : '') +
+                        (effStore ? (' · <strong>' + escapeHtml(effStore.displayLabel) + '</strong>') : '') +
                     '.</div>' +
                     '</div>';
             }
@@ -13958,6 +14547,10 @@
 
         if (currentDetailItem && typeof refreshDetailManagerPhotoControls === 'function') {
             refreshDetailManagerPhotoControls(currentDetailItem, true);
+        }
+
+        if (typeof syncStoreScopeForSessionChange === 'function') {
+            syncStoreScopeForSessionChange();
         }
 
         if (!bar) return;
@@ -25497,12 +26090,12 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=140',
-                    './crear-catalogo-app.js?v=23',
+                    './inventario-app.js?v=142',
+                    './crear-catalogo-app.js?v=24',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
-                    './inventario-ui.css?v=45',
+                    './inventario-ui.css?v=46',
                     './fotos-productos.html?embed=1',
                     './fotos-productos.html'
                 ]);
@@ -28286,8 +28879,29 @@
                     category: activeCategory,
                     subCategory: activeSubCategory,
                     finish: activeAdvFinish,
-                    size: activeAdvSize
+                    size: activeAdvSize,
+                    storeScope: activeStoreScope,
+                    searchStoreKey: activeSearchStoreKey
                 };
+            },
+            getWarehouseLocationsList: getWarehouseLocationsList,
+            normalizeStoreLocationName: normalizeStoreLocationName,
+            resolveAdvisorStoreChipInfo: resolveAdvisorStoreChipInfo,
+            getEffectiveStoreScopeInfo: getEffectiveStoreScopeInfo,
+            getItemStoreScopeStock: getItemStoreScopeStock,
+            extractStoreFilterFromSearchQuery: extractStoreFilterFromSearchQuery,
+            rebuildCollidingStoreAliases: rebuildCollidingStoreAliases,
+            syncStoreScopeForSessionChange: syncStoreScopeForSessionChange,
+            getCategoryBarStats: getCategoryBarStats,
+            getFilteredGroupsSnapshot: function () { return filteredGroups.slice(); },
+            setActiveAdvisorSessionForAudit: function (sess) {
+                activeAdvisorSession = sess || null;
+                syncStoreScopeForSessionChange();
+            },
+            loadItemsForAudit: function (rawItems) {
+                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
+                indexItemsAndGroups();
+                applyFilter('');
             },
             buildFabricSwatchOverrideKey: buildFabricSwatchOverrideKey,
             buildWoodSwatchOverrideKey: buildWoodSwatchOverrideKey,

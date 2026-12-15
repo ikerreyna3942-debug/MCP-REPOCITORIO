@@ -1114,13 +1114,18 @@
             if (!it) continue;
             parts.push(
                 (it.id || '') + '|' +
+                (it.shortcutId || '') + '|' +
                 (it.name || it.fileName || '') + '|' +
                 (it.sku || '') + '|' +
                 (it.viewUrl || '') + '|' +
+                (it.url || '') + '|' +
                 (it.shortFolder || '') + '|' +
+                (it.subfolder || '') + '|' +
+                (it._sizeText || '') + '|' +
                 (it.unlinkedInDrive ? '1' : '0') + '|' +
                 (it.isOfflinePending ? '1' : '0') + '|' +
                 (it._suggestedSku || '') + '|' +
+                (it.thumbDataUrl ? String(it.thumbDataUrl.length) : '') + '|' +
                 (it.localDataUrl ? String(it.localDataUrl.length) : '')
             );
         }

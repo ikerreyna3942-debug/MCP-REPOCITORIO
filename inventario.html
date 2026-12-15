@@ -33,7 +33,7 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="./inventario-tailwind.css?v=1">
     <link rel="stylesheet" href="./creata-modules.css?v=14">
-    <link rel="stylesheet" href="./inventario-ui.css?v=45">
+    <link rel="stylesheet" href="./inventario-ui.css?v=46">
 </head>
 <body>
 
@@ -1666,11 +1666,11 @@
         </div>
     </div>
 
-    <!-- MODAL DE ORDENAMIENTO DE PRODUCTOS (ENGRANAJE JUNTO A BUSCADOR) -->
+    <!-- MODAL DE ORDENAMIENTO Y FILTRO POR TIENDA (ENGRANAJE JUNTO A BUSCADOR) -->
     <div id="catalogFilterModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="catalogFilterModalTitle">
         <div class="inv-modal-card inv-adv-filter-card">
             <div class="inv-modal-head inv-adv-filter-head">
-                <h2 id="catalogFilterModalTitle" class="inv-modal-title">Ordenar productos</h2>
+                <h2 id="catalogFilterModalTitle" class="inv-modal-title">Ordenar y filtrar</h2>
                 <button type="button" class="inv-modal-close" aria-label="Cerrar" onclick="closeCatalogFilterModal()">✕</button>
             </div>
 
@@ -1684,6 +1684,12 @@
                         <button type="button" class="inv-adv-sort-pill" data-sort-val="PRICE_DESC" onclick="setCatalogSortMode('PRICE_DESC')">Mayor precio</button>
                         <button type="button" class="inv-adv-sort-pill" data-sort-val="PRICE_ASC" onclick="setCatalogSortMode('PRICE_ASC')">Menor precio</button>
                     </div>
+                </div>
+                <div class="inv-adv-filter-group">
+                    <label class="inv-adv-filter-label" for="invAdvFilterStore">Tienda / Bodega</label>
+                    <select id="invAdvFilterStore" class="inv-adv-select" onchange="setCatalogAdvStore(this.value)">
+                        <option value="ALL">Todas las tiendas</option>
+                    </select>
                 </div>
             </div>
 
@@ -1812,7 +1818,7 @@
     <script async src="./creata-live-alerts.js?v=4"></script>
     <link rel="creata-lazy-module" data-mod="seguimiento" href="./seguimiento-app.js?v=18">
     <link rel="creata-lazy-module" data-mod="historial" href="./historial-app.js?v=27">
-    <script async src="./crear-catalogo-app.js?v=23"></script>
-    <script src="inventario-app.js?v=141"></script>
+    <script async src="./crear-catalogo-app.js?v=24"></script>
+    <script src="inventario-app.js?v=142"></script>
 </body>
 </html>

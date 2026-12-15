@@ -1,0 +1,507 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+function makeElement(id) {
+  const clSet = new Set();
+  const attrs = new Map();
+  return {
+    id,
+    innerHTML: '',
+    textContent: '',
+    value: '',
+    style: {},
+    children: [],
+    scrollLeft: 0,
+    scrollWidth: 0,
+    clientWidth: 0,
+    classList: {
+      add(c) { clSet.add(c); },
+      remove(c) { clSet.delete(c); },
+      toggle(c, f) {
+        if (f === undefined) {
+          if (clSet.has(c)) clSet.delete(c); else clSet.add(c);
+        } else if (f) clSet.add(c); else clSet.delete(c);
+      },
+      contains(c) { return clSet.has(c); }
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : ''; },
+    addEventListener() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    appendChild() {},
+    remove() {}
+  };
+}
+
+function createInventarioStoreHarness() {
+  const src = fs.readFileSync('inventario-app.js', 'utf8');
+  const elements = new Map();
+  const document = {
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, makeElement(id));
+      return elements.get(id);
+    },
+    createElement(tag) { return makeElement(tag); },
+    createDocumentFragment() { return { appendChild() {} }; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    body: makeElement('body'),
+    documentElement: makeElement('html')
+  };
+  const lsStore = new Map();
+  const ssStore = new Map();
+  const makeStorage = (m) => ({
+    getItem(k) { return m.has(k) ? m.get(k) : null; },
+    setItem(k, v) { m.set(k, String(v)); },
+    removeItem(k) { m.delete(k); }
+  });
+  const sb = {
+    window: null,
+    document,
+    localStorage: makeStorage(lsStore),
+    sessionStorage: makeStorage(ssStore),
+    location: { href: 'https://example.com/inventario.html', search: '', pathname: '/inventario.html', hash: '' },
+    navigator: { userAgent: 'node-test' },
+    history: { pushState() {}, replaceState() {}, state: null },
+    console,
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
+    requestAnimationFrame: () => 0,
+    URL,
+    URLSearchParams,
+    innerWidth: 1280,
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    fetch: () => Promise.reject(new Error('offline'))
+  };
+  sb.window = sb;
+  sb.self = sb;
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(src, sb);
+  assert.ok(sb.__CREATA_INV_AUDIT__, 'inventario-app.js must expose __CREATA_INV_AUDIT__');
+  return { api: sb.__CREATA_INV_AUDIT__, win: sb, document, ssStore };
+}
+
+test('Alta de Fotos Round 6 polish: 90% upload framing (0.05 pad), background-safe yieldUiFrameFotos, bmp.close() in finally, full gallery signature', async () => {
+  const gallerySrc = fs.readFileSync('src/fotos/03-sku-list-stage-and-gallery-ui.js', 'utf8');
+  const uploadSrc = fs.readFileSync('src/fotos/04-upload-framing-local-folder-and-assign.js', 'utf8');
+  const bundleSrc = fs.readFileSync('fotos-productos-app.js', 'utf8');
+
+  // 1) Upload framing uses 0.05 padding (90% fill matching BUENA-ESPERO)
+  assert.match(uploadSrc, /const padX = Math\.round\(outSize \* 0\.05\);/, 'Studio upload framing must use 0.05 padX (90% fill)');
+  assert.match(uploadSrc, /const padY = Math\.round\(outSize \* 0\.05\);/, 'Studio upload framing must use 0.05 padY (90% fill)');
+  assert.match(bundleSrc, /const padX = Math\.round\(outSize \* 0\.05\);/, 'fotos-productos-app.js bundle must include 0.05 padding');
+
+  // 2) bmp.close() is inside a finally block so bitmap memory never leaks
+  assert.match(uploadSrc, /finally\s*\{\s*if\s*\(bmp\s*&&\s*typeof bmp\.close === 'function'\)\s*\{\s*try\s*\{\s*bmp\.close\(\);/, 'bmp.close() must run in finally');
+
+  // 3) computeInboxGallerySignature includes shortcutId, url, subfolder, _sizeText, thumbDataUrl
+  for (const field of ['shortcutId', 'url', 'subfolder', '_sizeText', 'thumbDataUrl']) {
+    assert.match(gallerySrc, new RegExp(`function computeInboxGallerySignature[\\s\\S]{0,900}${field}`), `computeInboxGallerySignature must include ${field}`);
+  }
+
+  // 4) Runtime verification: yieldUiFrameFotos resolves in <120ms even when requestAnimationFrame NEVER fires
+  const yieldStart = uploadSrc.indexOf('function yieldUiFrameFotos()');
+  assert.ok(yieldStart > 0, 'yieldUiFrameFotos must exist');
+  const nextFnIdx = uploadSrc.indexOf('async function ', yieldStart + 10);
+  const yieldSrc = uploadSrc.slice(yieldStart, nextFnIdx > yieldStart ? nextFnIdx : yieldStart + 900).trim();
+  const sb = {
+    setTimeout,
+    clearTimeout,
+    Promise,
+    requestAnimationFrame: () => 999 // never calls callback (simulates background tab / locked phone)
+  };
+  vm.createContext(sb);
+  const fn = vm.runInContext(`${yieldSrc}; yieldUiFrameFotos;`, sb);
+  const t0 = Date.now();
+  await fn();
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 120, `yieldUiFrameFotos must resolve quickly via timeout fallback even if rAF stalls (took ${elapsed}ms)`);
+});
+
+test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF pagination (12->1p, 13->2p, 25->3p), compact logo, priority specs, HTML fallback & preview', async () => {
+  const ccSrc = fs.readFileSync('crear-catalogo-app.js', 'utf8');
+  const uiSrc = fs.readFileSync('src/crear-catalogo/03-styles-and-ui-renderers.js', 'utf8');
+  const pdfSrc = fs.readFileSync('src/crear-catalogo/04-pdf-generator-and-sharing.js', 'utf8');
+
+  // Verify preview uses 12 slots (3x4) for recuadro and smaller logo
+  assert.match(uiSrc, /function collectCompactRecuadroSpecPairs\(/);
+  assert.match(uiSrc, /const needed = isRecuadro \? 12 :/);
+  assert.match(pdfSrc, /function fitPdfSingleLine\(/);
+
+  // Build lightweight runtime sandbox with fake jsPDF that records every addPage, roundedRect, addImage, text
+  const rootEl = makeElement('inAppCrearCatalogoRoot');
+  const document = {
+    getElementById(id) { return id === 'inAppCrearCatalogoRoot' ? rootEl : makeElement(id); },
+    createElement() { return makeElement('div'); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    head: { appendChild() {} },
+    body: { appendChild() {}, removeChild() {} }
+  };
+
+  function makeFakeJsPdf() {
+    const log = { pages: 1, roundedRects: [], images: [], texts: [], maxY: 0 };
+    function FakeJsPDF() {
+      this._pages = 1;
+      this.internal = {
+        pageSize: {
+          getWidth: () => 215.9,
+          getHeight: () => 279.4
+        }
+      };
+    }
+    FakeJsPDF.prototype.setFillColor = function () {};
+    FakeJsPDF.prototype.setDrawColor = function () {};
+    FakeJsPDF.prototype.setTextColor = function () {};
+    FakeJsPDF.prototype.setLineWidth = function () {};
+    FakeJsPDF.prototype.setFont = function () {};
+    FakeJsPDF.prototype.setFontSize = function () {};
+    FakeJsPDF.prototype.rect = function () {};
+    FakeJsPDF.prototype.line = function () {};
+    FakeJsPDF.prototype.roundedRect = function (x, y, w, h) {
+      log.roundedRects.push({ page: this._pages, x, y, w, h });
+      if (y + h > log.maxY) log.maxY = y + h;
+    };
+    FakeJsPDF.prototype.addImage = function (_data, _fmt, x, y, w, h) {
+      log.images.push({ page: this._pages, x, y, w, h });
+    };
+    FakeJsPDF.prototype.text = function (txt, x, y) {
+      log.texts.push({ page: this._pages, txt: Array.isArray(txt) ? txt.join(' ') : String(txt), x, y });
+    };
+    FakeJsPDF.prototype.getTextWidth = function (s) { return String(s || '').length * 1.3; };
+    FakeJsPDF.prototype.splitTextToSize = function (s) { return [String(s || '')]; };
+    FakeJsPDF.prototype.addPage = function () { this._pages++; log.pages = this._pages; };
+    FakeJsPDF.prototype.getNumberOfPages = function () { return this._pages; };
+    FakeJsPDF.prototype.output = function () { return { size: 4096, type: 'application/pdf' }; };
+    return { FakeJsPDF, log };
+  }
+
+  function makeProducts(n) {
+    const arr = [];
+    for (let i = 1; i <= n; i++) {
+      arr.push({
+        s: `SKU-${String(i).padStart(3, '0')}`,
+        n: `SILLÓN MODELO ${i}`,
+        tp: 'SILLÓN',
+        mo: `M${i}`,
+        c: 'SALAS',
+        m: '90x85x78 CM',
+        tl: 'LINO',
+        ct: 'BEIGE',
+        md: 'PAROTA',
+        cm: 'NATURAL',
+        pr: '$12,500',
+        st: [0, 3, 0, 0, 0, 0, 0, 0, 0, 2, 0]
+      });
+    }
+    return arr;
+  }
+
+  const fakeLogoB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  async function runPdfCountTest(count) {
+    const { FakeJsPDF, log } = makeFakeJsPdf();
+    const storageMap = new Map();
+    const sb = {
+      window: null,
+      document,
+      console,
+      setTimeout,
+      clearTimeout,
+      Promise,
+      URL: { createObjectURL: () => 'blob:fake', revokeObjectURL() {} },
+      localStorage: {
+        getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+        setItem(k, v) { storageMap.set(k, String(v)); },
+        removeItem(k) { storageMap.delete(k); }
+      },
+      CREATA_LOGO_B64: fakeLogoB64,
+      jspdf: { jsPDF: FakeJsPDF },
+      addEventListener() {},
+      removeEventListener() {}
+    };
+    sb.window = sb;
+    sb.self = sb;
+    sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(ccSrc, sb);
+
+    const mod = sb.CreataCrearCatalogoModule;
+    assert.ok(mod, 'CreataCrearCatalogoModule must initialize');
+    const items = makeProducts(count);
+    mod.mount(rootEl, {
+      getAllItems: () => items,
+      getSession: () => ({ nombre: 'Asesor Prueba', correo: 'a@creata.mx', erpStore: 'CREATA LIVING PLAYA' })
+    });
+
+    const payload = {
+      tp: 'recuadro',
+      dm: 'pdf',
+      f: ['precio', 'medidas', 'acabados', 'categoria', 'sku', 'cantidad'],
+      d: items.map((it) => [
+        it.s, it.n, 'SALAS', 'SILLONES', it.mo, it.m, it.tl, it.ct, it.md, it.cm, 12500, 5
+      ])
+    };
+
+    const res = await mod.openSavedCatalogPdf(payload, { title: 'Catálogo Prueba' }, { mode: 'view' });
+    return { res, log, mod };
+  }
+
+  // N=12 -> exact 1 page, 12 cards (3x4), maxY <= 271.4mm, Categoría omitted in favor of Medidas/Acabados/Código
+  const r12 = await runPdfCountTest(12);
+  assert.equal(r12.log.pages, 1, '12 items in recuadro must fit on exactly 1 Letter page');
+  assert.equal(r12.log.roundedRects.length, 12, 'Must draw 12 cards');
+  assert.ok(r12.log.maxY <= 271.4, `Bottom of row 4 (${r12.log.maxY}mm) must fit inside Letter page (271.4mm)`);
+  const allText12 = r12.log.texts.map(t => t.txt).join('\n');
+  assert.match(allText12, /Medidas:\s*90x85x78 CM/, 'Compact recuadro must show Medidas');
+  assert.match(allText12, /Acabados:\s*LINO/, 'Compact recuadro must show Acabados');
+  assert.match(allText12, /C[oó]digo:\s*SKU-001/, 'Compact recuadro must show Código');
+  assert.doesNotMatch(allText12, /Categor[ií]a:/, 'Compact recuadro must omit Categoría to keep 12 cards clean');
+
+  // N=13 -> exact 2 pages
+  const r13 = await runPdfCountTest(13);
+  assert.equal(r13.log.pages, 2, '13 items in recuadro must produce 2 Letter pages');
+  assert.equal(r13.log.roundedRects.filter(r => r.page === 1).length, 12, 'Page 1 must hold 12 cards');
+  assert.equal(r13.log.roundedRects.filter(r => r.page === 2).length, 1, 'Page 2 must hold 1 card');
+
+  // N=25 -> exact 3 pages (ceil(25/12) = 3)
+  const r25 = await runPdfCountTest(25);
+  assert.equal(r25.log.pages, 3, '25 items in recuadro must produce 3 Letter pages');
+
+  // Printable HTML fallback checks
+  const htmlFallback = r13.mod.buildPrintablePdfHtml();
+  assert.match(htmlFallback, /class="pdf-cat-head"/, 'Printable PDF HTML must preserve pdf-cat-head class');
+  assert.match(htmlFallback, /height:14mm;max-width:44mm/, 'Printable PDF HTML must render compact 14mm x 44mm logo');
+  assert.match(htmlFallback, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Printable PDF HTML must use 3-column grid');
+});
+
+test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Buscador por tienda con anti-colisión)', () => {
+  const invHtml = fs.readFileSync('inventario.html', 'utf8');
+  const invCss = fs.readFileSync('inventario-ui.css', 'utf8');
+
+  // Static markup & CSS contrast checks
+  assert.match(invHtml, /id="invAdvFilterStore"/, 'inventario.html must include #invAdvFilterStore inside #catalogFilterModal');
+  assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\s*\{[^}]*#FEF2F2/i, 'Light-red inactive chip must use #FEF2F2');
+  assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\.active\s*\{[^}]*#FECACA/i, 'Light-red active chip must use #FECACA');
+
+  const { api, win, document, ssStore } = createInventarioStoreHarness();
+
+  // WAREHOUSES indices:
+  // 0=LPPT, 1=CEDIS(BD), 2=CEDIS(PISO), 3=CASA CREATA(BD), 4=CASA CREATA(PISO),
+  // 5=PUERTO CANCUN(BD), 6=PUERTO CANCUN(PISO), 7=COLOSIO(BD), 8=COLOSIO(PISO), 9=PLAYA(BD), 10=PLAYA(PISO)
+  const catalog = [
+    {
+      s: 'SKU-LPPT-ONLY',
+      tp: 'SOFA',
+      mo: 'ORION',
+      n: 'SOFA ORION GRIS',
+      c: 'SALAS',
+      pr: '$25,000',
+      st: [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] // ONLY LPPT -> MUST be excluded by store filters!
+    },
+    {
+      s: 'SKU-PLAYA-AND-COL',
+      tp: 'SOFA',
+      mo: 'MILAN',
+      n: 'SOFA MILAN BEIGE',
+      c: 'SALAS',
+      pr: '$31,000',
+      st: [4, 0, 0, 0, 0, 0, 0, 10, 0, 1, 0] // LPPT=4, COLOSIO=10, PLAYA=1
+    },
+    {
+      s: 'SKU-CEDIS-ONLY',
+      tp: 'MESA DE COMEDOR',
+      mo: 'NORDICA',
+      n: 'MESA DE COMEDOR NORDICA',
+      c: 'COMEDORES',
+      pr: '$18,000',
+      st: [0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0] // CEDIS=3
+    },
+    {
+      s: 'SKU-PTC-ONLY',
+      tp: 'SILLA',
+      mo: 'VERONA',
+      n: 'SILLA VERONA',
+      c: 'COMEDORES',
+      pr: '$4,200',
+      st: [0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0] // PTC=3
+    },
+    {
+      s: 'SKU-CC-LAMP',
+      tp: 'LAMPARA DE PISO',
+      mo: 'LUZ',
+      n: 'LAMPARA DE PISO CASA LUZ',
+      c: 'ESPEJOS Y ACCESORIOS',
+      pr: '$3,500',
+      st: [0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0] // CASA CREATA=2
+    },
+    {
+      s: 'SKU-PLAYA-MODEL',
+      tp: 'SILLA',
+      mo: 'PLAYA',
+      n: 'SILLA PLAYA TECA',
+      c: 'EXTERIOR',
+      pr: '$5,800',
+      st: [0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0] // Name contains "PLAYA", stock ONLY in COLOSIO=4!
+    }
+  ];
+
+  // Hydrate catalog end-to-end via indexItemsAndGroups + rebuildCollidingStoreAliases + applyFilter
+  api.loadItemsForAudit(catalog);
+
+  // Verify dynamic warehouse resolution excludes LPPT and groups BODEGA+PISO
+  const whLocs = Array.from(api.getWarehouseLocationsList());
+  assert.deepEqual(whLocs.map(l => l.key), ['CEDIS', 'CASA CREATA', 'PUERTO CANCUN', 'COLOSIO', 'PLAYA']);
+  assert.deepEqual(Array.from(whLocs.find(l => l.key === 'PLAYA').indices), [9, 10]);
+  assert.deepEqual(Array.from(whLocs.find(l => l.key === 'CEDIS').indices), [1, 2]);
+
+  // Verify erpStore -> location mapping + roles
+  // 1) Real Admin (not in Vista Asesor) -> chip HIDDEN
+  api.setActiveAdvisorSessionForAudit({ correo: 'admin@creata.mx', isAdmin: true, erpStore: 'CREATA PUERTO CANCUN' });
+  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Real Admin must NOT see advisor red chip');
+  assert.doesNotMatch(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"/, 'Real Admin must not render #invMyStoreChip');
+
+  // 2) Guest -> chip HIDDEN
+  api.setActiveAdvisorSessionForAudit({ correo: 'inv@creata.mx', isGuest: true, erpStore: 'SOLO LECTURA' });
+  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Guest must NOT see advisor red chip');
+
+  // 3) Admin in Vista Asesor -> chip VISIBLE for simulated store!
+  ssStore.set('creata_inv_kevin_role_preview_v1', 'ASESOR');
+  ssStore.set('creata_inv_kevin_preview_store_v1', 'CREATA LIVING PLAYA');
+  api.setActiveAdvisorSessionForAudit({
+    correo: 'kevin.reyna@grupoanipa.com',
+    isAdmin: true,
+    erpStore: 'CREATA PUERTO CANCUN',
+    adminPermissions: { cambiarRol: true }
+  });
+  const previewChip = api.resolveAdvisorStoreChipInfo();
+  assert.ok(previewChip, 'Admin in Vista Asesor must see red chip for preview store');
+  assert.equal(previewChip.shortLabel, 'PLAYA + CEDIS');
+  assert.deepEqual(Array.from(previewChip.indices), [1, 2, 9, 10]);
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"[^>]*>PLAYA \+ CEDIS \(2\)/);
+  ssStore.delete('creata_inv_kevin_role_preview_v1');
+  ssStore.delete('creata_inv_kevin_preview_store_v1');
+
+  // 4) PROYECTOS ANIPA INTERIOR -> CEDIS only!
+  api.setActiveAdvisorSessionForAudit({ correo: 'proy@creata.mx', isAdmin: false, erpStore: 'PROYECTOS ANIPA INTERIOR' });
+  const proyChip = api.resolveAdvisorStoreChipInfo();
+  assert.ok(proyChip, 'PROYECTOS ANIPA INTERIOR must see CEDIS chip');
+  assert.equal(proyChip.shortLabel, 'CEDIS');
+  assert.deepEqual(Array.from(proyChip.indices), [1, 2]);
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"[^>]*>CEDIS \(1\)/);
+
+  // 5) OUTLET COLOSIO -> COLOSIO + CEDIS
+  api.setActiveAdvisorSessionForAudit({ correo: 'out@creata.mx', isAdmin: false, erpStore: 'OUTLET COLOSIO' });
+  const outChip = api.resolveAdvisorStoreChipInfo();
+  assert.equal(outChip.shortLabel, 'COLOSIO + CEDIS');
+  assert.deepEqual(Array.from(outChip.indices), [1, 2, 7, 8]);
+
+  // 6) PLAYA advisor -> starts OFF on boot, shows all 6 groups!
+  api.setActiveAdvisorSessionForAudit({ correo: 'playa@creata.mx', isAdmin: false, erpStore: 'CREATA LIVING PLAYA' });
+  assert.equal(api.getCatalogFilterState().storeScope, 'ALL', 'Store scope must start OFF (ALL) on boot');
+  assert.equal(api.getFilteredGroupsSnapshot().length, 6, 'All 6 items visible when store filter is OFF');
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(6\).*id="invMyStoreChip"[^>]*aria-pressed="false"[^>]*>PLAYA \+ CEDIS \(2\)/);
+
+  // Toggle light-red chip ON -> ONLY PLAYA + CEDIS (2 items: SKU-PLAYA-AND-COL + SKU-CEDIS-ONLY), LPPT-only EXCLUDED!
+  win.toggleMyStoreScopeFilter();
+  assert.equal(api.getCatalogFilterState().storeScope, 'MINE');
+  const mineGroups = Array.from(api.getFilteredGroupsSnapshot());
+  const mineSkus = mineGroups.map(g => g.items[0].s).sort();
+  assert.deepEqual(mineSkus, ['SKU-CEDIS-ONLY', 'SKU-PLAYA-AND-COL'], 'PLAYA + CEDIS must exclude LPPT-only and other-store items');
+  assert.equal(mineGroups.find(g => g.items[0].s === 'SKU-PLAYA-AND-COL').totalStock, 1, 'Scoped group totalStock must be 1 (Playa only), not 11');
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(2\).*id="invMyStoreChip"[^>]*aria-pressed="true"/, 'Category bar counts must reflect active store scope');
+  assert.match(document.getElementById('invActiveAdvFiltersBar').innerHTML, /Tienda: Playa \+ CEDIS/, 'Removable store chip must appear in #invActiveAdvFiltersBar');
+
+  // Scoped card warehouses (getAvailableWarehousesForItems) while MINE is active
+  const scopedCardWh = Array.from(api.getAvailableWarehousesForItems([catalog[1]]));
+  assert.equal(scopedCardWh.length, 1, 'Scoped card must only show warehouses inside PLAYA + CEDIS');
+  assert.equal(scopedCardWh[0].warehouse, 'PLAYA (BODEGA)');
+  assert.equal(scopedCardWh[0].qty, 1);
+
+  // Branch switch while MINE is active (PLAYA -> COLOSIO) dynamically re-filters to COLOSIO + CEDIS (3 items)
+  api.setActiveAdvisorSessionForAudit({ correo: 'playa@creata.mx', isAdmin: false, erpStore: 'CREATA LIVING COLOSIO' });
+  const colMineSkus = Array.from(api.getFilteredGroupsSnapshot()).map(g => g.items[0].s).sort();
+  assert.deepEqual(colMineSkus, ['SKU-CEDIS-ONLY', 'SKU-PLAYA-AND-COL', 'SKU-PLAYA-MODEL'], 'Branch switch must dynamically re-filter MINE to COLOSIO + CEDIS');
+
+  // Toggle light-red chip OFF -> back to all 6 items and unscoped card warehouses
+  win.toggleMyStoreScopeFilter();
+  assert.equal(api.getCatalogFilterState().storeScope, 'ALL');
+  assert.equal(api.getFilteredGroupsSnapshot().length, 6);
+  const unscopedCardWh = Array.from(api.getAvailableWarehousesForItems([catalog[1]]));
+  assert.equal(unscopedCardWh.length, 3, 'Unscoped card must show Colosio, Playa, and LPPT');
+
+  // Gear modal dropdown (#invAdvFilterStore): open modal, verify options, select WH:PUERTO CANCUN
+  win.openCatalogFilterModal();
+  const storeSelHtml = document.getElementById('invAdvFilterStore').innerHTML;
+  assert.match(storeSelHtml, /Todas las tiendas/);
+  assert.match(storeSelHtml, /value="MINE"/);
+  assert.match(storeSelHtml, /value="WH:CEDIS"[^>]*>CEDIS \(1\)/);
+  assert.match(storeSelHtml, /value="WH:PUERTO CANCUN"[^>]*>Puerto Cancún \(1\)/);
+  win.setCatalogAdvStore('WH:PUERTO CANCUN');
+  assert.deepEqual(Array.from(api.getFilteredGroupsSnapshot()).map(g => g.items[0].s), ['SKU-PTC-ONLY']);
+  assert.match(document.getElementById('invActiveAdvFiltersBar').innerHTML, /Tienda: Puerto Cancún/);
+  win.clearCatalogStoreFilter();
+  assert.equal(api.getFilteredGroupsSnapshot().length, 6);
+
+  // Search bar store alias parser + AUTO ANTI-COLLISION!
+  // 1) Generic words NEVER trigger store filter:
+  assert.equal(api.extractStoreFilterFromSearchQuery('lampara de piso').hadMatch, false, '"piso" alone must never trigger store filter');
+  assert.equal(api.extractStoreFilterFromSearchQuery('mesa casa').hadMatch, false, '"casa" alone must never trigger store filter');
+  assert.equal(api.extractStoreFilterFromSearchQuery('silla bodega').hadMatch, false, '"bodega" alone must never trigger store filter');
+
+  // 2) Non-colliding aliases work bare ("sofa cedis", "silla ptc", "mesa casa creata"):
+  const qCedis = api.extractStoreFilterFromSearchQuery('mesa cedis');
+  assert.equal(qCedis.hadMatch, true);
+  assert.equal(qCedis.storeKey, 'CEDIS');
+  assert.equal(qCedis.remainingQuery, 'mesa');
+
+  const qPtc = api.extractStoreFilterFromSearchQuery('silla ptc');
+  assert.equal(qPtc.hadMatch, true);
+  assert.equal(qPtc.storeKey, 'PUERTO CANCUN');
+  assert.equal(qPtc.remainingQuery, 'silla');
+
+  const qCC = api.extractStoreFilterFromSearchQuery('lampara casa creata');
+  assert.equal(qCC.hadMatch, true);
+  assert.equal(qCC.storeKey, 'CASA CREATA');
+  assert.equal(qCC.remainingQuery, 'lampara');
+
+  // 3) AUTO ANTI-COLLISION: catalog contains "SILLA PLAYA TECA" -> bare "silla playa" must NOT hijack as store!
+  const qBarePlaya = api.extractStoreFilterFromSearchQuery('silla playa');
+  assert.equal(qBarePlaya.hadMatch, false, 'Bare "playa" collides with product "SILLA PLAYA TECA" and must NOT hijack search');
+
+  // Explicit prefixed forms STILL trigger PLAYA store filter even with collision:
+  const qEnPlaya = api.extractStoreFilterFromSearchQuery('sofa en playa');
+  assert.equal(qEnPlaya.hadMatch, true);
+  assert.equal(qEnPlaya.storeKey, 'PLAYA');
+  assert.equal(qEnPlaya.remainingQuery, 'sofa');
+  assert.equal(qEnPlaya.viaPrefix, true);
+
+  const qAtPlaya = api.extractStoreFilterFromSearchQuery('@playa sofa');
+  assert.equal(qAtPlaya.hadMatch, true);
+  assert.equal(qAtPlaya.storeKey, 'PLAYA');
+  assert.equal(qAtPlaya.remainingQuery, 'sofa');
+
+  const qTiendaPlaya = api.extractStoreFilterFromSearchQuery('tienda:playa sofa');
+  assert.equal(qTiendaPlaya.hadMatch, true);
+  assert.equal(qTiendaPlaya.storeKey, 'PLAYA');
+  assert.equal(qTiendaPlaya.remainingQuery, 'sofa');
+
+  // End-to-end search bar -> chip -> clearCatalogStoreFilter strips store token and preserves product text!
+  const searchInp = document.getElementById('invSearchInput');
+  searchInp.value = 'mesa cedis';
+  win.setInvCategory('ALL'); // triggers applyFilter(inp.value)
+  assert.deepEqual(Array.from(api.getFilteredGroupsSnapshot()).map(g => g.items[0].s), ['SKU-CEDIS-ONLY']);
+  assert.match(document.getElementById('invActiveAdvFiltersBar').innerHTML, /Tienda: CEDIS/);
+  win.clearCatalogStoreFilter();
+  assert.equal(searchInp.value, 'mesa', 'Clearing store chip must strip "cedis" from #invSearchInput and keep "mesa"');
+});

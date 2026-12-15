@@ -4496,13 +4496,18 @@
             if (!it) continue;
             parts.push(
                 (it.id || '') + '|' +
+                (it.shortcutId || '') + '|' +
                 (it.name || it.fileName || '') + '|' +
                 (it.sku || '') + '|' +
                 (it.viewUrl || '') + '|' +
+                (it.url || '') + '|' +
                 (it.shortFolder || '') + '|' +
+                (it.subfolder || '') + '|' +
+                (it._sizeText || '') + '|' +
                 (it.unlinkedInDrive ? '1' : '0') + '|' +
                 (it.isOfflinePending ? '1' : '0') + '|' +
                 (it._suggestedSku || '') + '|' +
+                (it.thumbDataUrl ? String(it.thumbDataUrl.length) : '') + '|' +
                 (it.localDataUrl ? String(it.localDataUrl.length) : '')
             );
         }
@@ -5696,8 +5701,8 @@
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, outSize, outSize);
-            const padX = Math.round(outSize * 0.08);
-            const padY = Math.round(outSize * 0.08);
+            const padX = Math.round(outSize * 0.05);
+            const padY = Math.round(outSize * 0.05);
             const fitScale = Math.min((outSize - padX * 2) / sw, (outSize - padY * 2) / sh);
             const dw = Math.max(1, Math.round(sw * fitScale));
             const dh = Math.max(1, Math.round(sh * fitScale));
@@ -5740,10 +5745,21 @@
 
     function yieldUiFrameFotos() {
         return new Promise((resolve) => {
+            let done = false;
+            let rafId = null;
+            let timerId = null;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                if (timerId !== null) clearTimeout(timerId);
+                if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+                    try { cancelAnimationFrame(rafId); } catch (eCaf) {}
+                }
+                resolve();
+            };
+            timerId = setTimeout(finish, 32);
             if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(() => resolve());
-            } else {
-                setTimeout(resolve, 0);
+                rafId = requestAnimationFrame(finish);
             }
         });
     }
@@ -5794,12 +5810,17 @@
         const fileName = (file && file.name) || 'foto.jpg';
         const isHeic = isHeicImageFile(file);
         if (typeof createImageBitmap === 'function' && file) {
+            let bmp = null;
             try {
-                const bmp = await createImageBitmap(file);
+                bmp = await createImageBitmap(file);
                 const framed = await autoFrameStudioProductToDataUrlAsync(bmp, MAX_DIM, JPEG_Q);
-                if (bmp.close) bmp.close();
                 if (framed) return framed;
-            } catch (eBmp) {}
+            } catch (eBmp) {
+            } finally {
+                if (bmp && typeof bmp.close === 'function') {
+                    try { bmp.close(); } catch (eClose) {}
+                }
+            }
         }
 
         return new Promise((resolve, reject) => {
