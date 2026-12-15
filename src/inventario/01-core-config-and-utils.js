@@ -27,7 +27,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.10'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -52,6 +52,39 @@
     }
     function creataClientMeta(action) {
         return action === 'inv_login' ? { platform: creataDetectPlatform(), appVersion: CREATA_APP_VERSION } : {};
+    }
+
+    function isCreataFrameActive() {
+        try {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+            if (typeof window !== 'undefined' && typeof window.__CREATA_FRAME_ACTIVE === 'boolean') {
+                return window.__CREATA_FRAME_ACTIVE;
+            }
+            if (typeof window !== 'undefined' && window.frameElement) {
+                const attr = window.frameElement.getAttribute && window.frameElement.getAttribute('data-frame-active');
+                if (attr === '0') return false;
+                if (window.frameElement.classList && window.frameElement.classList.contains('hidden')) return false;
+            }
+        } catch (e) {}
+        return true;
+    }
+    window.isCreataFrameActive = isCreataFrameActive;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('message', function (ev) {
+            try {
+                if (!ev || !ev.data || ev.data.type !== 'CREATA_FRAME_ACTIVE') return;
+                if (ev.origin && window.location && window.location.origin && ev.origin !== window.location.origin) return;
+                const nextActive = Boolean(ev.data.active);
+                const prevActive = window.__CREATA_FRAME_ACTIVE;
+                window.__CREATA_FRAME_ACTIVE = nextActive;
+                if (prevActive !== nextActive && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('creata-frame-active-changed', {
+                        detail: { active: nextActive, moduleId: String(ev.data.moduleId || '') }
+                    }));
+                }
+            } catch (eFrameMsg) {}
+        });
     }
 
     const MONTHS_ES = [

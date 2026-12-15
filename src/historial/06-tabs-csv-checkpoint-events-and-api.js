@@ -1138,11 +1138,27 @@
 
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
-      if (mounted && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+      const frameActive = (typeof global.isCreataFrameActive === 'function')
+        ? global.isCreataFrameActive()
+        : (typeof document !== 'undefined' && document.visibilityState !== 'hidden');
+      if (mounted && frameActive) {
         sendHistPresenceHeartbeat(false);
         syncAllProjectHistory(true);
       }
     }, AUTO_REFRESH_MS);
+
+    if (typeof global.addEventListener === 'function') {
+      if (global._histFrameActiveListener && typeof global.removeEventListener === 'function') {
+        global.removeEventListener('creata-frame-active-changed', global._histFrameActiveListener);
+      }
+      global._histFrameActiveListener = (ev) => {
+        if (!mounted || !ev || !ev.detail || !ev.detail.active) return;
+        setTimeout(() => {
+          if (mounted) syncAllProjectHistory(true);
+        }, Math.floor(Math.random() * 1000));
+      };
+      global.addEventListener('creata-frame-active-changed', global._histFrameActiveListener);
+    }
 
     return true;
   }
@@ -1156,6 +1172,10 @@
     if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
     if (resizeDebounceTimer) { clearTimeout(resizeDebounceTimer); resizeDebounceTimer = null; }
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    if (global._histFrameActiveListener && typeof global.removeEventListener === 'function') {
+      global.removeEventListener('creata-frame-active-changed', global._histFrameActiveListener);
+      global._histFrameActiveListener = null;
+    }
 
     removeDelegatedListeners();
 

@@ -401,6 +401,37 @@ export function assembleBundle(bundle, rootDir = DEFAULT_ROOT) {
   };
 }
 
+export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
+  const invCorePath = path.join(rootDir, 'src/inventario/01-core-config-and-utils.js');
+  const shellPath = path.join(rootDir, 'app-creata.js');
+  const backNavPath = path.join(rootDir, 'creata-back-nav.js');
+  if (!fs.existsSync(invCorePath) || !fs.existsSync(shellPath) || !fs.existsSync(backNavPath)) {
+    return null;
+  }
+  const invSrc = fs.readFileSync(invCorePath, 'utf8');
+  const shellSrc = fs.readFileSync(shellPath, 'utf8');
+  const backSrc = fs.readFileSync(backNavPath, 'utf8');
+  const mInv = invSrc.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+  const mMinApk = invSrc.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+  const mShell = shellSrc.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+  const mBack = backSrc.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
+  if (!mInv || !mShell || !mBack) return null;
+  const manifestObj = {
+    invVersion: mInv[1],
+    shellVersion: mShell[1],
+    backNavBuild: mBack[1],
+    minApkCode: mMinApk ? Number(mMinApk[1]) : 0,
+  };
+  const content = JSON.stringify(manifestObj, null, 2) + '\n';
+  return {
+    outputFile: 'version.json',
+    manifest: manifestObj,
+    content,
+    bytes: Buffer.byteLength(content, 'utf8'),
+    sha256: sha256(content),
+  };
+}
+
 export function checkBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {}) {
   const rootCheck = validateRootDir(rootDir);
   if (!rootCheck.ok) {
@@ -484,9 +515,37 @@ export function checkBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
     });
   }
 
+  let versionManifest = null;
+  const verExpected = buildVersionManifest(rootDir);
+  if (verExpected) {
+    const verPath = path.join(rootDir, verExpected.outputFile);
+    if (!fs.existsSync(verPath)) {
+      const msg = `[version] Missing ${verExpected.outputFile}. Run: node scripts/build-bundles.mjs`;
+      errors.push(msg);
+      versionManifest = { outputFile: verExpected.outputFile, ok: false, bytes: verExpected.bytes, sha256: verExpected.sha256, errors: [msg] };
+    } else {
+      const diskVer = fs.readFileSync(verPath, 'utf8');
+      const okVer = diskVer === verExpected.content;
+      if (!okVer) {
+        const msg = `[version] Drift detected in ${verExpected.outputFile}. Run: node scripts/build-bundles.mjs`;
+        errors.push(msg);
+      }
+      versionManifest = {
+        outputFile: verExpected.outputFile,
+        ok: okVer,
+        bytes: verExpected.bytes,
+        diskBytes: Buffer.byteLength(diskVer, 'utf8'),
+        sha256: verExpected.sha256,
+        diskSha256: sha256(diskVer),
+        errors: okVer ? [] : [errors[errors.length - 1]],
+      };
+    }
+  }
+
   return {
     ok: errors.length === 0,
     results,
+    versionManifest,
     errors,
   };
 }
@@ -613,7 +672,18 @@ export function buildBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
     });
   }
 
-  return { ok: true, written };
+  let versionManifest = null;
+  const verExpected = buildVersionManifest(rootDir);
+  if (verExpected) {
+    fs.writeFileSync(path.join(rootDir, verExpected.outputFile), verExpected.content, 'utf8');
+    versionManifest = {
+      outputFile: verExpected.outputFile,
+      bytes: verExpected.bytes,
+      sha256: verExpected.sha256,
+    };
+  }
+
+  return { ok: true, written, versionManifest };
 }
 
 export function parseCliArgs(argv) {
@@ -687,6 +757,11 @@ function runCli(argv) {
         `BUILT: ${item.outputFile} (${item.moduleCount} modules, ${item.bytes} bytes, sha256=${item.sha256})`
       );
     }
+    if (built.versionManifest) {
+      console.log(
+        `BUILT: ${built.versionManifest.outputFile} (${built.versionManifest.bytes} bytes, sha256=${built.versionManifest.sha256})`
+      );
+    }
     process.exit(0);
   }
 
@@ -702,6 +777,16 @@ function runCli(argv) {
       } else {
         failed = true;
         for (const e of r.errors) console.error(`CHECK FAIL: ${e}`);
+      }
+    }
+    if (check.versionManifest) {
+      if (check.versionManifest.ok) {
+        console.log(
+          `CHECK OK: ${check.versionManifest.outputFile} (${check.versionManifest.bytes} bytes, sha256=${check.versionManifest.sha256})`
+        );
+      } else {
+        failed = true;
+        for (const e of check.versionManifest.errors) console.error(`CHECK FAIL: ${e}`);
       }
     }
   }

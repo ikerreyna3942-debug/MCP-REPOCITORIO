@@ -450,10 +450,34 @@
     presenceStateByKey = nextMap;
   }
 
-  async function fetchHistorialTailCsv() {
+  let histCursorRow = 0;
+  let histLastFullRepairMs = 0;
+  const LIVE_POLL_LEASE_KEY = 'creata_live_alerts_poll_lease_v1';
+  const LIVE_POLL_LEASE_TTL_MS = 45000;
+  const liveAlertTabId = 'la_' + Math.random().toString(36).slice(2, 10);
+
+  function acquireLivePollLease() {
+    try {
+      if (typeof localStorage === 'undefined') return true;
+      const now = Date.now();
+      const raw = localStorage.getItem(LIVE_POLL_LEASE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.tabId && parsed.tabId !== liveAlertTabId && (now - Number(parsed.ts || 0)) < LIVE_POLL_LEASE_TTL_MS) {
+          return false;
+        }
+      }
+      localStorage.setItem(LIVE_POLL_LEASE_KEY, JSON.stringify({ tabId: liveAlertTabId, ts: now }));
+    } catch (e) {}
+    return true;
+  }
+
+  async function fetchHistorialRangeCsv(rangeSpec) {
     if (typeof fetch !== 'function') return null;
     const url = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
-      '/gviz/tq?tqx=out:csv&headers=0&sheet=' + encodeURIComponent('HISTORIAL') + '&_t=' + Date.now();
+      '/gviz/tq?tqx=out:csv&headers=0&sheet=' + encodeURIComponent('HISTORIAL') +
+      (rangeSpec ? ('&range=' + encodeURIComponent(rangeSpec)) : '') +
+      '&_t=' + Date.now();
     try {
       const resp = await fetch(url, { cache: 'no-store' });
       if (!resp || !resp.ok) return null;
@@ -463,6 +487,32 @@
     } catch (e) {
       return null;
     }
+  }
+
+  async function fetchHistorialTailCsv() {
+    if (typeof fetch !== 'function') return null;
+    // Cursor de filas: tras la primera lectura completa, solo pedimos la cola nueva (A<start>:J<end>)
+    if (histCursorRow >= 25) {
+      const startRow = Math.max(1, histCursorRow - 20);
+      const endRow = histCursorRow + 300;
+      const tailRows = await fetchHistorialRangeCsv('A' + startRow + ':J' + endRow);
+      if (Array.isArray(tailRows) && tailRows.length > 0) {
+        const computedLast = startRow + tailRows.length - 1;
+        if (computedLast > histCursorRow) histCursorRow = computedLast;
+        // Prepend dummy header row so processHistorialRows (which skips index 0) reads every tail row
+        return [['FECHA_HORA', 'CLASIFICACION', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REF', 'DETALLE']].concat(tailRows);
+      }
+      // Reparación acotada (máximo 1 lectura completa cada 15 min si la cola devolvió vacío)
+      if ((Date.now() - histLastFullRepairMs) < 15 * 60 * 1000) {
+        return null;
+      }
+    }
+    const fullRows = await fetchHistorialRangeCsv('');
+    if (Array.isArray(fullRows) && fullRows.length > 0) {
+      histCursorRow = fullRows.length;
+      histLastFullRepairMs = Date.now();
+    }
+    return fullRows;
   }
 
   async function fetchLivePresenceForOwner(sess) {
@@ -578,9 +628,11 @@
 
   async function pollNow() {
     if (pollInFlight) return;
+    if (typeof global.isCreataFrameActive === 'function' && !global.isCreataFrameActive()) return;
     const sess = readExclusiveKevinSession();
     if (!sess) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!acquireLivePollLease()) return;
 
     pollInFlight = true;
     try {

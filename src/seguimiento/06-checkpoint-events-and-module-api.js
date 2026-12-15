@@ -340,6 +340,10 @@
         case 'submit-close':
           submitCloseQuote();
           break;
+        case 'load-more-quotes':
+          renderQuotes._limit = Math.max(80, Number(renderQuotes._limit || 80)) + 80;
+          renderQuotes();
+          break;
       }
     };
 
@@ -488,6 +492,16 @@
       }
     } catch (eBcInit) {}
 
+    let segResizeTimer = null;
+    const onResize = () => {
+      if (!mounted) return;
+      if (segResizeTimer) clearTimeout(segResizeTimer);
+      segResizeTimer = setTimeout(() => {
+        segResizeTimer = null;
+        if (mounted) renderQuotes();
+      }, 140);
+    };
+
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('change', onChange);
     rootEl.addEventListener('input', onInput);
@@ -495,6 +509,7 @@
     rootEl.addEventListener('keydown', onRootKeyDown);
     rootEl.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('scroll', onScroll, { passive: true });
+    global.addEventListener('resize', onResize, { passive: true });
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('beforeunload', onBeforeUnload);
     global.addEventListener('focus', onWindowFocus);
@@ -504,12 +519,14 @@
     document.addEventListener('keydown', onKeyDown);
 
     boundHandlers = {
-      onClick, onChange, onInput, onSearch, onRootKeyDown, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onOnline, onStorageSync, onKeyDown
+      onClick, onChange, onInput, onSearch, onRootKeyDown, onScroll, onResize, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onOnline, onStorageSync, onKeyDown,
+      clearResizeTimer: () => { if (segResizeTimer) { clearTimeout(segResizeTimer); segResizeTimer = null; } }
     };
   }
 
   function removeDelegatedListeners() {
     if (!boundHandlers) return;
+    if (typeof boundHandlers.clearResizeTimer === 'function') boundHandlers.clearResizeTimer();
     if (rootEl) {
       rootEl.removeEventListener('click', boundHandlers.onClick);
       rootEl.removeEventListener('change', boundHandlers.onChange);
@@ -519,6 +536,7 @@
       rootEl.removeEventListener('scroll', boundHandlers.onScroll);
     }
     global.removeEventListener('scroll', boundHandlers.onScroll);
+    global.removeEventListener('resize', boundHandlers.onResize);
     global.removeEventListener('pagehide', boundHandlers.onPageHide);
     global.removeEventListener('beforeunload', boundHandlers.onBeforeUnload);
     global.removeEventListener('focus', boundHandlers.onWindowFocus);
@@ -740,11 +758,27 @@
 
     if (pollIntervalId) clearInterval(pollIntervalId);
     pollIntervalId = setInterval(() => {
-      if (mounted && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+      const frameActive = (typeof global.isCreataFrameActive === 'function')
+        ? global.isCreataFrameActive()
+        : (typeof document !== 'undefined' && document.visibilityState !== 'hidden');
+      if (mounted && frameActive) {
         sendSegPresenceHeartbeat(false);
         fetchDeltaState({ background: true });
       }
     }, POLL_INTERVAL_MS);
+
+    if (typeof global.addEventListener === 'function') {
+      if (global._segFrameActiveListener && typeof global.removeEventListener === 'function') {
+        global.removeEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+      }
+      global._segFrameActiveListener = (ev) => {
+        if (!mounted || !ev || !ev.detail || !ev.detail.active) return;
+        setTimeout(() => {
+          if (mounted) fetchDeltaState({ background: true });
+        }, Math.floor(Math.random() * 1000));
+      };
+      global.addEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+    }
 
     return true;
   }
@@ -757,6 +791,10 @@
     if (scrollTimer) { clearTimeout(scrollTimer); scrollTimer = null; }
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
+    if (global._segFrameActiveListener && typeof global.removeEventListener === 'function') {
+      global.removeEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+      global._segFrameActiveListener = null;
+    }
 
     removeDelegatedListeners();
 

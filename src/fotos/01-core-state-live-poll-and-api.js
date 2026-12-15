@@ -21,9 +21,21 @@
     const RECENT_UPLOADS_STORAGE = 'creata_fotos_recent_uploads_v1';
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     const LIVE_INBOX_POLL_MS = 4000;
-    const LIVE_CATALOG_POLL_MS = 25000;
+    const LIVE_INBOX_IDLE_POLL_MS = 18000;
+    const LIVE_INBOX_ACTIVE_WINDOW_MS = 30000;
+    const LIVE_CATALOG_POLL_MS = 120000;
     const RATE_LIMIT_BACKOFF_MS = 15000;
     const pendingUploadPromises = new Map();
+
+    let _lastFotosUserActionMs = Date.now();
+    let _lastInboxTickAtMs = 0;
+    function markFotosUserActivity() {
+        _lastFotosUserActionMs = Date.now();
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('click', markFotosUserActivity, { passive: true });
+        document.addEventListener('change', markFotosUserActivity, { passive: true });
+    }
 
     let _fotosUiCheckpointRestoredOnce = false;
     let _fotosRestoringCheckpoint = false;
@@ -444,6 +456,39 @@
         }
     }
 
+    function isFotosFrameActive() {
+        try {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+            if (typeof window !== 'undefined' && typeof window.__CREATA_FRAME_ACTIVE === 'boolean') {
+                return window.__CREATA_FRAME_ACTIVE;
+            }
+            if (typeof window !== 'undefined' && window.frameElement) {
+                const attr = window.frameElement.getAttribute && window.frameElement.getAttribute('data-frame-active');
+                if (attr === '0') return false;
+                if (window.frameElement.classList && window.frameElement.classList.contains('hidden')) return false;
+            }
+        } catch (e) {}
+        return true;
+    }
+    window.isCreataFrameActive = isFotosFrameActive;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('message', function (ev) {
+            try {
+                if (!ev || !ev.data || ev.data.type !== 'CREATA_FRAME_ACTIVE') return;
+                if (ev.origin && window.location && window.location.origin && ev.origin !== window.location.origin) return;
+                const nextActive = Boolean(ev.data.active);
+                const prevActive = window.__CREATA_FRAME_ACTIVE;
+                window.__CREATA_FRAME_ACTIVE = nextActive;
+                if (nextActive && prevActive !== true && state.unlocked) {
+                    setTimeout(() => {
+                        if (isFotosFrameActive()) triggerThrottledLiveVisibilitySync();
+                    }, Math.floor(Math.random() * 1000));
+                }
+            } catch (eMsg) {}
+        });
+    }
+
     function startFotosLiveAutoSync() {
         stopFotosLiveAutoSync();
         setFotosLiveStatus(
@@ -454,8 +499,13 @@
                 stopFotosLiveAutoSync();
                 return;
             }
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            if (!isFotosFrameActive()) return;
+            const nowMs = Date.now();
+            const isRecentActivity = (nowMs - _lastFotosUserActionMs) <= LIVE_INBOX_ACTIVE_WINDOW_MS;
+            const requiredGap = isRecentActivity ? LIVE_INBOX_POLL_MS : LIVE_INBOX_IDLE_POLL_MS;
+            if ((nowMs - _lastInboxTickAtMs) < (requiredGap - 250)) return;
             if (!state.inboxLoading) {
+                _lastInboxTickAtMs = nowMs;
                 runSilentFotosLiveTick('inbox');
             }
         }, LIVE_INBOX_POLL_MS);
@@ -464,7 +514,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            if (!isFotosFrameActive()) return;
             if (!state.sheetsLoading) {
                 runSilentFotosLiveTick('catalog');
             }
@@ -472,7 +522,7 @@
     }
 
     function triggerThrottledLiveVisibilitySync() {
-        if (!state.unlocked) return;
+        if (!state.unlocked || !isFotosFrameActive()) return;
         const now = Date.now();
         if (now - _lastLiveVisibilitySyncMs < 3500) return;
         _lastLiveVisibilitySyncMs = now;
@@ -889,7 +939,7 @@
     function startFotosPresenceHeartbeatLoop() {
         stopFotosPresenceHeartbeatLoop();
         _fotosPresenceTimer = setInterval(() => {
-            if (state.unlocked && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+            if (state.unlocked && isFotosFrameActive()) {
                 sendFotosPresenceHeartbeat(false);
             }
         }, 60000);

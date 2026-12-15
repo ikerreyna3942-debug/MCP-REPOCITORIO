@@ -3305,9 +3305,27 @@
       return;
     }
 
+    const SEG_PAGE_SIZE = 80;
+    const filterKey = [ACTIVE_VIEW_MODE, filterSucursalKey, filterAsesor, filterUrgencia, search].join('|');
+    if (filterKey !== renderQuotes._lastFilterKey) {
+      renderQuotes._lastFilterKey = filterKey;
+      renderQuotes._limit = SEG_PAGE_SIZE;
+    }
+    const curLimit = Math.max(SEG_PAGE_SIZE, Number(renderQuotes._limit || SEG_PAGE_SIZE));
+    const visibleFiltered = filtered.slice(0, curLimit);
+    const hasMore = filtered.length > visibleFiltered.length;
+    const remainingCount = Math.max(0, filtered.length - visibleFiltered.length);
+
+    const hasRealViewport = (typeof global !== 'undefined' && typeof global.innerWidth === 'number' && global.innerWidth > 0);
+    const renderDesktop = !hasRealViewport || global.innerWidth >= 1024;
+    const renderMobile = !hasRealViewport || global.innerWidth < 1024;
+
     // Desktop Table (>= 1024px)
     if (tbody) {
-      tbody.innerHTML = filtered.map(q => {
+      if (!renderDesktop) {
+        tbody.innerHTML = '';
+      } else {
+      const desktopRowsHtml = visibleFiltered.map(q => {
         const sucRule = (APP_STATE.sucursales && APP_STATE.sucursales[q.Sucursal]) || {};
         const isClosedOrArch = Boolean(q.Cerrada || q.Archivada);
         const avisoTag = q.Fecha_Ultimo_Aviso
@@ -3380,11 +3398,19 @@
           </tr>
         `;
       }).join('');
+      const loadMoreRowHtml = hasMore
+        ? `<tr><td colspan="7" style="text-align:center;padding:10px;"><button type="button" class="cm-btn cm-btn-ghost" data-seg-action="load-more-quotes">Ver más (${remainingCount})</button></td></tr>`
+        : '';
+      tbody.innerHTML = desktopRowsHtml + loadMoreRowHtml;
+      }
     }
 
     // Mobile & Tablet Cards (< 1024px)
     if (mobileCards) {
-      mobileCards.innerHTML = filtered.map(q => {
+      if (!renderMobile) {
+        mobileCards.innerHTML = '';
+      } else {
+      const mobileCardsHtml = visibleFiltered.map(q => {
         const sucRule = (APP_STATE.sucursales && APP_STATE.sucursales[q.Sucursal]) || {};
         const isClosedOrArch = Boolean(q.Cerrada || q.Archivada);
         // EXACT #6 stamp identical on desktop AND mobile
@@ -3446,6 +3472,11 @@
           </article>
         `;
       }).join('');
+      const loadMoreMobileHtml = hasMore
+        ? `<div style="text-align:center;padding:10px 0;"><button type="button" class="cm-btn cm-btn-ghost" data-seg-action="load-more-quotes">Ver más (${remainingCount})</button></div>`
+        : '';
+      mobileCards.innerHTML = mobileCardsHtml + loadMoreMobileHtml;
+      }
     }
 
     applySilentImageProtection(rootEl);
@@ -4640,6 +4671,10 @@
         case 'submit-close':
           submitCloseQuote();
           break;
+        case 'load-more-quotes':
+          renderQuotes._limit = Math.max(80, Number(renderQuotes._limit || 80)) + 80;
+          renderQuotes();
+          break;
       }
     };
 
@@ -4788,6 +4823,16 @@
       }
     } catch (eBcInit) {}
 
+    let segResizeTimer = null;
+    const onResize = () => {
+      if (!mounted) return;
+      if (segResizeTimer) clearTimeout(segResizeTimer);
+      segResizeTimer = setTimeout(() => {
+        segResizeTimer = null;
+        if (mounted) renderQuotes();
+      }, 140);
+    };
+
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('change', onChange);
     rootEl.addEventListener('input', onInput);
@@ -4795,6 +4840,7 @@
     rootEl.addEventListener('keydown', onRootKeyDown);
     rootEl.addEventListener('scroll', onScroll, { passive: true });
     global.addEventListener('scroll', onScroll, { passive: true });
+    global.addEventListener('resize', onResize, { passive: true });
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('beforeunload', onBeforeUnload);
     global.addEventListener('focus', onWindowFocus);
@@ -4804,12 +4850,14 @@
     document.addEventListener('keydown', onKeyDown);
 
     boundHandlers = {
-      onClick, onChange, onInput, onSearch, onRootKeyDown, onScroll, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onOnline, onStorageSync, onKeyDown
+      onClick, onChange, onInput, onSearch, onRootKeyDown, onScroll, onResize, onPageHide, onBeforeUnload, onWindowFocus, onVisibilityChange, onOnline, onStorageSync, onKeyDown,
+      clearResizeTimer: () => { if (segResizeTimer) { clearTimeout(segResizeTimer); segResizeTimer = null; } }
     };
   }
 
   function removeDelegatedListeners() {
     if (!boundHandlers) return;
+    if (typeof boundHandlers.clearResizeTimer === 'function') boundHandlers.clearResizeTimer();
     if (rootEl) {
       rootEl.removeEventListener('click', boundHandlers.onClick);
       rootEl.removeEventListener('change', boundHandlers.onChange);
@@ -4819,6 +4867,7 @@
       rootEl.removeEventListener('scroll', boundHandlers.onScroll);
     }
     global.removeEventListener('scroll', boundHandlers.onScroll);
+    global.removeEventListener('resize', boundHandlers.onResize);
     global.removeEventListener('pagehide', boundHandlers.onPageHide);
     global.removeEventListener('beforeunload', boundHandlers.onBeforeUnload);
     global.removeEventListener('focus', boundHandlers.onWindowFocus);
@@ -5040,11 +5089,27 @@
 
     if (pollIntervalId) clearInterval(pollIntervalId);
     pollIntervalId = setInterval(() => {
-      if (mounted && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+      const frameActive = (typeof global.isCreataFrameActive === 'function')
+        ? global.isCreataFrameActive()
+        : (typeof document !== 'undefined' && document.visibilityState !== 'hidden');
+      if (mounted && frameActive) {
         sendSegPresenceHeartbeat(false);
         fetchDeltaState({ background: true });
       }
     }, POLL_INTERVAL_MS);
+
+    if (typeof global.addEventListener === 'function') {
+      if (global._segFrameActiveListener && typeof global.removeEventListener === 'function') {
+        global.removeEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+      }
+      global._segFrameActiveListener = (ev) => {
+        if (!mounted || !ev || !ev.detail || !ev.detail.active) return;
+        setTimeout(() => {
+          if (mounted) fetchDeltaState({ background: true });
+        }, Math.floor(Math.random() * 1000));
+      };
+      global.addEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+    }
 
     return true;
   }
@@ -5057,6 +5122,10 @@
     if (scrollTimer) { clearTimeout(scrollTimer); scrollTimer = null; }
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
+    if (global._segFrameActiveListener && typeof global.removeEventListener === 'function') {
+      global.removeEventListener('creata-frame-active-changed', global._segFrameActiveListener);
+      global._segFrameActiveListener = null;
+    }
 
     removeDelegatedListeners();
 

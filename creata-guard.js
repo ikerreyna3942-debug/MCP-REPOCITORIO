@@ -362,6 +362,25 @@
     return count;
   }
 
+  var _studioProbeCanvas = null;
+  var _studioProbeCtx = null;
+
+  function releaseContainerCanvases(containerEl) {
+    if (!containerEl) return;
+    try {
+      var list = (typeof containerEl.querySelectorAll === 'function')
+        ? containerEl.querySelectorAll('canvas')
+        : (containerEl.children || []);
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c && String(c.tagName || '').toUpperCase() === 'CANVAS') {
+          c.width = 0;
+          c.height = 0;
+        }
+      }
+    } catch (_) {}
+  }
+
   function detectCanvasStudioBounds(img) {
     var nw = img && img.naturalWidth ? img.naturalWidth : 0;
     var nh = img && img.naturalHeight ? img.naturalHeight : 0;
@@ -371,14 +390,16 @@
       var scale = Math.min(1, cap / Math.max(nw, nh));
       var dw = Math.max(16, Math.round(nw * scale));
       var dh = Math.max(16, Math.round(nh * scale));
-      var probe = document.createElement('canvas');
-      probe.width = dw;
-      probe.height = dh;
-      var pCtx = probe.getContext('2d', { willReadFrequently: true });
-      if (!pCtx) return null;
-      pCtx.clearRect(0, 0, dw, dh);
-      pCtx.drawImage(img, 0, 0, dw, dh);
-      var rgba = pCtx.getImageData(0, 0, dw, dh).data;
+      if (!_studioProbeCanvas) {
+        _studioProbeCanvas = document.createElement('canvas');
+        _studioProbeCtx = _studioProbeCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!_studioProbeCtx) return null;
+      if (_studioProbeCanvas.width !== dw) _studioProbeCanvas.width = dw;
+      if (_studioProbeCanvas.height !== dh) _studioProbeCanvas.height = dh;
+      _studioProbeCtx.clearRect(0, 0, dw, dh);
+      _studioProbeCtx.drawImage(img, 0, 0, dw, dh);
+      var rgba = _studioProbeCtx.getImageData(0, 0, dw, dh).data;
 
       var ring = (dw < 24 || dh < 24) ? 1 : 2;
       var bCount = 0, tCount = 0, sR = 0, sG = 0, sB = 0;
@@ -483,6 +504,7 @@
     var alt = String(altText || '').trim();
     var token = ++renderSeq;
     containerEl.__creataCanvasToken = token;
+    releaseContainerCanvases(containerEl);
     containerEl.textContent = '';
 
     if (!url) {
@@ -509,6 +531,7 @@
 
     function applyFallback(err) {
       if (containerEl.__creataCanvasToken !== token) return;
+      releaseContainerCanvases(containerEl);
       containerEl.textContent = '';
       var fallbackImg = document.createElement('img');
       fallbackImg.alt = alt;
@@ -601,7 +624,7 @@
         var boxW = rect && rect.width > 16 ? rect.width : nw;
         var boxH = rect && rect.height > 16 ? rect.height : nh;
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
-        var maxSide = 2400;
+        var maxSide = 1600;
 
         var studioBounds = opts.autoFrame ? detectCanvasStudioBounds(img) : null;
         var pxW, pxH, drawX, drawY, drawW, drawH;
@@ -614,6 +637,12 @@
           var stageH = rect && rect.height > 16 ? rect.height : Math.round(stageW * 0.75);
           pxW = Math.round(stageW * dpr);
           pxH = Math.round(stageH * dpr);
+          // Evitar escalar el recorte del producto más allá de su resolución real (fitScale <= 1)
+          var rawFitScale = Math.min((pxW * targetFill) / studioBounds.sw, (pxH * targetFill) / studioBounds.sh);
+          if (rawFitScale > 1) {
+            pxW = Math.max(1, Math.round(pxW / rawFitScale));
+            pxH = Math.max(1, Math.round(pxH / rawFitScale));
+          }
           if (pxW > maxSide || pxH > maxSide) {
             var clampStage = maxSide / Math.max(pxW, pxH);
             pxW = Math.max(1, Math.round(pxW * clampStage));
@@ -621,7 +650,7 @@
           }
           var innerW = pxW * targetFill;
           var innerH = pxH * targetFill;
-          var fitScale = Math.min(innerW / studioBounds.sw, innerH / studioBounds.sh);
+          var fitScale = Math.min(1, innerW / studioBounds.sw, innerH / studioBounds.sh);
           drawW = Math.max(1, Math.round(studioBounds.sw * fitScale));
           drawH = Math.max(1, Math.round(studioBounds.sh * fitScale));
           drawX = Math.round((pxW - drawW) / 2);
@@ -630,8 +659,8 @@
           var ratio = Math.min(boxW / nw, boxH / nh);
           var cssW = Math.max(1, Math.round(nw * ratio));
           var cssH = Math.max(1, Math.round(nh * ratio));
-          pxW = Math.round(cssW * dpr);
-          pxH = Math.round(cssH * dpr);
+          pxW = Math.min(nw, Math.round(cssW * dpr));
+          pxH = Math.min(nh, Math.round(cssH * dpr));
           if (pxW > maxSide || pxH > maxSide) {
             var clamp = maxSide / Math.max(pxW, pxH);
             pxW = Math.max(1, Math.round(pxW * clamp));
@@ -685,6 +714,7 @@
         }
         ctx.getImageData(0, 0, 1, 1);
 
+        releaseContainerCanvases(containerEl);
         containerEl.textContent = '';
         containerEl.appendChild(canvas);
       } catch (err) {

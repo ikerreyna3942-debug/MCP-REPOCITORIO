@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-13.10'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -56,6 +56,39 @@
     }
     function creataClientMeta(action) {
         return action === 'inv_login' ? { platform: creataDetectPlatform(), appVersion: CREATA_APP_VERSION } : {};
+    }
+
+    function isCreataFrameActive() {
+        try {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+            if (typeof window !== 'undefined' && typeof window.__CREATA_FRAME_ACTIVE === 'boolean') {
+                return window.__CREATA_FRAME_ACTIVE;
+            }
+            if (typeof window !== 'undefined' && window.frameElement) {
+                const attr = window.frameElement.getAttribute && window.frameElement.getAttribute('data-frame-active');
+                if (attr === '0') return false;
+                if (window.frameElement.classList && window.frameElement.classList.contains('hidden')) return false;
+            }
+        } catch (e) {}
+        return true;
+    }
+    window.isCreataFrameActive = isCreataFrameActive;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('message', function (ev) {
+            try {
+                if (!ev || !ev.data || ev.data.type !== 'CREATA_FRAME_ACTIVE') return;
+                if (ev.origin && window.location && window.location.origin && ev.origin !== window.location.origin) return;
+                const nextActive = Boolean(ev.data.active);
+                const prevActive = window.__CREATA_FRAME_ACTIVE;
+                window.__CREATA_FRAME_ACTIVE = nextActive;
+                if (prevActive !== nextActive && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('creata-frame-active-changed', {
+                        detail: { active: nextActive, moduleId: String(ev.data.moduleId || '') }
+                    }));
+                }
+            } catch (eFrameMsg) {}
+        });
     }
 
     const MONTHS_ES = [
@@ -12469,10 +12502,11 @@
             },
             openCatalogForEditOrReply: function (opts) {
                 if (typeof window.openInAppCrearCatalogo !== 'function') return false;
-                window.openInAppCrearCatalogo();
-                if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.loadExternalCatalogDraft === 'function') {
-                    window.CreataCrearCatalogoModule.loadExternalCatalogDraft(opts || {});
-                }
+                window.openInAppCrearCatalogo(function (modApi) {
+                    if (modApi && typeof modApi.loadExternalCatalogDraft === 'function') {
+                        modApi.loadExternalCatalogDraft(opts || {});
+                    }
+                });
                 return true;
             },
             clientApi: async function (action, payload) {
@@ -12717,26 +12751,113 @@
         } catch (e) {}
     };
 
+    const _lazyModuleBundlePromises = {};
+    const LAZY_MODULE_FALLBACK_URLS = {
+        seguimiento: './seguimiento-app.js?v=18',
+        historial: './historial-app.js?v=27'
+    };
+
+    function resolveLazyModuleBundleUrl(modKey) {
+        try {
+            if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+                const link = document.querySelector('link[rel="creata-lazy-module"][data-mod="' + modKey + '"]');
+                if (link) {
+                    const href = link.getAttribute('href');
+                    if (href) return href;
+                }
+            }
+        } catch (e) {}
+        return LAZY_MODULE_FALLBACK_URLS[modKey] || '';
+    }
+
+    function ensureInAppModuleBundle(modKey, globalProp, retryAttempt) {
+        if (window[globalProp] && typeof window[globalProp].mount === 'function') {
+            return Promise.resolve(window[globalProp]);
+        }
+        const url = resolveLazyModuleBundleUrl(modKey);
+        if (!url || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            return Promise.resolve(window[globalProp] || null);
+        }
+        if (_lazyModuleBundlePromises[modKey]) {
+            return _lazyModuleBundlePromises[modKey];
+        }
+        const attempt = Number(retryAttempt || 0);
+        const p = new Promise(function (resolve, reject) {
+            const sc = document.createElement('script');
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                try { if (sc.parentNode) sc.parentNode.removeChild(sc); } catch (eRm) {}
+                reject(new Error('timeout'));
+            }, 20000);
+            sc.async = true;
+            sc.src = attempt > 0 ? (url + (url.indexOf('?') !== -1 ? '&' : '?') + 'retry=' + Date.now()) : url;
+            sc.onload = function () {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(window[globalProp] || null);
+            };
+            sc.onerror = function () {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { if (sc.parentNode) sc.parentNode.removeChild(sc); } catch (eRm2) {}
+                reject(new Error('load_error'));
+            };
+            (document.body || document.head || document.documentElement).appendChild(sc);
+        }).catch(function () {
+            delete _lazyModuleBundlePromises[modKey];
+            if (attempt < 1) {
+                return ensureInAppModuleBundle(modKey, globalProp, attempt + 1);
+            }
+            return null;
+        });
+        _lazyModuleBundlePromises[modKey] = p;
+        return p;
+    }
+
+    (function preloadRequestedLazyModuleAtBoot() {
+        try {
+            const sp = new URLSearchParams(window.location.search || '');
+            const req = String(sp.get('openModule') || sp.get('module') || '').trim().toLowerCase();
+            if (req === 'seguimiento') ensureInAppModuleBundle('seguimiento', 'CreataSeguimientoModule', 0);
+            else if (req === 'historial') ensureInAppModuleBundle('historial', 'CreataHistorialModule', 0);
+        } catch (eBootLazy) {}
+    })();
+
     function mountInAppModuleWhenReady(modKey, globalProp, rootEl, loadingLabel, onMountedCb) {
-        let attempts = 0;
-        const tryMount = function () {
-            if (activeInAppModule !== modKey || !rootEl) return;
+        const mountIfStillActive = function () {
+            if (activeInAppModule !== modKey || !rootEl) return true;
             const modApi = window[globalProp];
             if (modApi && typeof modApi.mount === 'function') {
                 modApi.mount(rootEl, buildInAppModuleContext());
                 if (typeof onMountedCb === 'function') {
                     try { onMountedCb(modApi); } catch (eCb) {}
                 }
-                return;
+                return true;
             }
-            if (attempts === 0) {
-                rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
-            }
-            if (++attempts <= 40) {
+            return false;
+        };
+        if (mountIfStillActive()) return;
+        rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
+        if (LAZY_MODULE_FALLBACK_URLS[modKey]) {
+            ensureInAppModuleBundle(modKey, globalProp, 0).then(function () {
+                if (!mountIfStillActive() && activeInAppModule === modKey && rootEl) {
+                    rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">No se pudo cargar el módulo. Verifica tu conexión.</div>';
+                }
+            });
+            return;
+        }
+        let attempts = 0;
+        const tryMount = function () {
+            if (mountIfStillActive()) return;
+            if (++attempts <= 120) {
                 setTimeout(tryMount, 50);
             }
         };
-        tryMount();
+        setTimeout(tryMount, 50);
     }
 
     window.openInAppSeguimiento = function () {
@@ -12785,6 +12906,7 @@
     };
 
     window.openInAppHistorial = function () {
+        const onMountedOpt = arguments[0];
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
             pendingPostAuthModuleIntent = 'historial';
             openAuthModalForStartup();
@@ -12822,7 +12944,7 @@
         document.body.classList.add('inv-module-open');
         activeInAppModule = 'historial';
 
-        mountInAppModuleWhenReady('historial', 'CreataHistorialModule', histRoot, 'Cargando Historial...');
+        mountInAppModuleWhenReady('historial', 'CreataHistorialModule', histRoot, 'Cargando Historial...', onMountedOpt);
         if (!invWorkspaceRestoring) notifyInvBackStatePush('historial_module');
         window.scrollTo({ top: 0, behavior: 'auto' });
         sendInvPresenceHeartbeat(activeAdvisorSession, false);
@@ -12991,10 +13113,11 @@
     window.openInAppHistorialUsers = function () {
         if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
         if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
-        window.openInAppHistorial();
-        if (window.CreataHistorialModule && typeof window.CreataHistorialModule.selectTab === 'function') {
-            window.CreataHistorialModule.selectTab('users');
-        }
+        window.openInAppHistorial(function (modApi) {
+            if (modApi && typeof modApi.selectTab === 'function') {
+                modApi.selectTab('users');
+            }
+        });
     };
 
     function applyPostAuthRestoreFlow() {
@@ -15584,7 +15707,7 @@
         if (_invNotifPollInFlight || _invNotifLoading) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (typeof window.isCreataFrameActive === 'function' ? !window.isCreataFrameActive() : (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
         _invNotifPollInFlight = true;
         try {
             await window.refreshInvNotificationsAll(false);
@@ -15602,7 +15725,9 @@
             if (Array.isArray(allItems) && allItems.length > 0) {
                 window.seedBaselinePhysicalSkusForNotifications(allItems);
             }
-            window.refreshInvNotificationsAll(false);
+            if (typeof window.isCreataFrameActive !== 'function' || window.isCreataFrameActive()) {
+                window.refreshInvNotificationsAll(false);
+            }
         }, 1800);
         if (!_invNotifPollInterval && typeof setInterval === 'function') {
             _invNotifPollInterval = setInterval(pollCatalogRepliesForNotificationsQuietly, 35000);
@@ -15611,12 +15736,17 @@
             _invNotifAutoListenersBound = true;
             if (typeof document !== 'undefined' && document.addEventListener) {
                 document.addEventListener('visibilitychange', function () {
-                    if (document.visibilityState === 'visible') {
+                    if (typeof window.isCreataFrameActive === 'function' ? window.isCreataFrameActive() : (document.visibilityState === 'visible')) {
                         pollCatalogRepliesForNotificationsQuietly();
                     }
                 });
             }
             if (typeof window !== 'undefined' && window.addEventListener) {
+                window.addEventListener('creata-frame-active-changed', function (ev) {
+                    if (ev && ev.detail && ev.detail.active) {
+                        setTimeout(pollCatalogRepliesForNotificationsQuietly, Math.floor(Math.random() * 1200));
+                    }
+                });
                 window.addEventListener('online', function () {
                     pollCatalogRepliesForNotificationsQuietly();
                 });
@@ -15765,7 +15895,7 @@
             if (typeof syncProductOverridesFromCloud === 'function') {
                 tasks.push(syncProductOverridesFromCloud(true, { silent: true }).catch(function () { return null; }));
             }
-            if (typeof window.checkInventarioUpdate === 'function') {
+            if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
             const results = await Promise.all(tasks);
@@ -20825,6 +20955,20 @@
         return false;
     }
 
+    function quickLiveTextHash(txt) {
+        const s = String(txt || '');
+        let h = 2166136261;
+        const step = s.length > 40000 ? Math.floor(s.length / 20000) : 1;
+        for (let i = 0; i < s.length; i += step) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0).toString(36) + ':' + s.length;
+    }
+
+    let _lastLpptRawHash = '';
+    let _lastHoja1RawHash = '';
+
     async function fetchLiveLpptOrders() {
         restoreLpptOrdersFromLocalCache();
         if (!LPPT_SHEET_ID) return;
@@ -20834,8 +20978,13 @@
             const res = await fetch(url, { cache: 'no-store' });
             if (!res.ok) return;
             const text = await res.text();
+            const rawHash = quickLiveTextHash(text);
+            if (_lastLpptRawHash && rawHash === _lastLpptRawHash && liveLpptBySku.size > 0) {
+                return;
+            }
             const rows = parseCsvText(text);
             if (rows.length < 3) return;
+            _lastLpptRawHash = rawHash;
 
             const normUp = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
             const nextMap = new Map();
@@ -21333,15 +21482,27 @@
             const isModalOpen = modalEl && modalEl.classList.contains('open');
             if (isModalOpen) {
                 if (currentDetailItem) {
+                    const prevItem = currentDetailItem;
                     const refreshed = bySkuMap.get(String(currentDetailItem.s).toUpperCase());
                     if (refreshed) {
+                        const itemChanged = (
+                            prevItem.p !== refreshed.p ||
+                            prevItem.f !== refreshed.f ||
+                            prevItem.lt !== refreshed.lt ||
+                            prevItem.fe !== refreshed.fe ||
+                            prevItem.fcomp !== refreshed.fcomp ||
+                            prevItem.n !== refreshed.n ||
+                            JSON.stringify(prevItem.q || null) !== JSON.stringify(refreshed.q || null)
+                        );
                         currentDetailItem = refreshed;
                         if (currentGroup) {
                             const updatedGrp = resolveActiveGroup(refreshed._groupKey);
                             currentGroup = (updatedGrp && updatedGrp.items.length > 1) ? updatedGrp : null;
                         }
-                        const crumbVisible = !document.getElementById('detGroupCrumb').classList.contains('hidden');
-                        renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
+                        if (itemChanged) {
+                            const crumbVisible = !document.getElementById('detGroupCrumb').classList.contains('hidden');
+                            renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
+                        }
                     } else {
                         closeProductDetail();
                     }
@@ -21434,8 +21595,11 @@
             if (!resp || !resp.ok) return false;
             const csv = await resp.text();
             if (!csv || /^\s*</.test(csv)) return false;
+            const h1Hash = quickLiveTextHash(csv);
+            if (_lastHoja1RawHash && h1Hash === _lastHoja1RawHash) return false;
             const lines = csv.split(/\r?\n/);
             if (lines.length < 3) return false;
+            _lastHoja1RawHash = h1Hash;
             const photoBySku = new Map();
             for (let i = 2; i < lines.length; i++) {
                 const ln = lines[i];
@@ -21899,16 +22063,30 @@
             'quoteClientNameInput', 'quoteClientPhoneInput', 'quoteClientEmailInput',
             'quoteDeliveryDateInput', 'quoteNotesInput', 'quoteExtraDiscountInput'
         ];
+        let _quoteDraftMetaDebounceTimer = null;
+        function scheduleSaveQuoteDraftMeta() {
+            if (_quoteDraftMetaDebounceTimer) clearTimeout(_quoteDraftMetaDebounceTimer);
+            _quoteDraftMetaDebounceTimer = setTimeout(function () {
+                _quoteDraftMetaDebounceTimer = null;
+                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+            }, 400);
+        }
+        function flushSaveQuoteDraftMetaNow() {
+            if (_quoteDraftMetaDebounceTimer) {
+                clearTimeout(_quoteDraftMetaDebounceTimer);
+                _quoteDraftMetaDebounceTimer = null;
+            }
+            if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+        }
         quoteFieldIds.forEach(fid => {
             const el = document.getElementById(fid);
             if (!el) return;
             el.addEventListener('input', function () {
-                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+                scheduleSaveQuoteDraftMeta();
                 if (fid === 'quoteExtraDiscountInput') renderQuoteTotalsOnly();
             });
-            el.addEventListener('change', function () {
-                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
-            });
+            el.addEventListener('change', flushSaveQuoteDraftMetaNow);
+            el.addEventListener('blur', flushSaveQuoteDraftMetaNow);
         });
 
         NEW_ERP_CLIENT_FIELD_IDS.concat(['quoteErpClientSearchInput', 'detVisualDiscInput']).forEach(fid => {
@@ -22404,8 +22582,26 @@
                 try { startInvUpdateWatcher(); } catch (eUpW) {}
             }, 1500);
         }
+        window.creataHasActiveWork = function () {
+            try {
+                if (typeof cart !== 'undefined' && Array.isArray(cart) && cart.length > 0) return true;
+                if (typeof invOfflineOutbox !== 'undefined' && Array.isArray(invOfflineOutbox) && invOfflineOutbox.length > 0) return true;
+                const busyIds = ['cartModal', 'newErpClientModal', 'productDetailModal', 'uploadPhotoModal', 'seg_waModal', 'seg_closeModal'];
+                for (let i = 0; i < busyIds.length; i++) {
+                    const el = document.getElementById(busyIds[i]);
+                    if (el && el.classList && el.classList.contains('open')) return true;
+                }
+                const newCliName = document.getElementById('newCliNombre');
+                if (newCliName && String(newCliName.value || '').trim()) return true;
+            } catch (eBusy) {}
+            return false;
+        };
+
         function runSmartLivePollTick() {
-            if (document.visibilityState === 'visible') {
+            const active = (typeof window.isCreataFrameActive === 'function')
+                ? window.isCreataFrameActive()
+                : (document.visibilityState === 'visible');
+            if (active) {
                 if (activeInAppModule !== 'seguimiento') {
                     refreshLiveSheetNow(false);
                 }
@@ -22417,7 +22613,18 @@
             }
         }
         setInterval(runSmartLivePollTick, 60000);
+        let _frameCatchupTimer = null;
+        window.addEventListener('creata-frame-active-changed', function (ev) {
+            if (!ev || !ev.detail || !ev.detail.active) return;
+            if (_frameCatchupTimer) clearTimeout(_frameCatchupTimer);
+            const jitterMs = Math.floor(Math.random() * 1200);
+            _frameCatchupTimer = setTimeout(function () {
+                _frameCatchupTimer = null;
+                runSmartLivePollTick();
+            }, jitterMs);
+        });
         window.addEventListener('focus', function () {
+            if (typeof window.isCreataFrameActive === 'function' && !window.isCreataFrameActive()) return;
             if (activeInAppModule !== 'seguimiento') {
                 refreshLiveSheetNow(false);
             }
@@ -23562,8 +23769,19 @@
         return true;
     }
 
+    let _lastPeerMsgSig = '';
+    let _lastPeerMsgAt = 0;
+
     function handleIncomingFotosPeerMessageInCotizador(d) {
         if (!d || typeof d !== 'object') return;
+        const msgTs = d.ts || d.updatedAt || '';
+        if (msgTs) {
+            const sig = String(d.type || '') + '|' + String(d.overrideKey || d.sku || '') + '|' + String(msgTs);
+            const nowMs = Date.now();
+            if (sig === _lastPeerMsgSig && (nowMs - _lastPeerMsgAt) < 4000) return;
+            _lastPeerMsgSig = sig;
+            _lastPeerMsgAt = nowMs;
+        }
         if (d.type === 'CREATA_SPLIT_PHOTO_SAVED' && d.sku) {
             const nextUrl = d.deleted ? '' : (d.photoUrl || '');
             applyRealtimePhotoUpdateInCotizador(d.sku, nextUrl, d.fileId || '');
@@ -23756,7 +23974,14 @@
     function saveLocalProductOverridesMap(mapObj) {
         invProductOverridesMap = sanitizeProductOverridesMap(mapObj);
         _vfabIndexMapRef = null;
-        _lastOverridesFingerprintInv = computeOverridesFingerprintInv(invProductOverridesMap);
+        const nextFp = computeOverridesFingerprintInv(invProductOverridesMap);
+        const unchanged = Boolean(_lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
+        _lastOverridesFingerprintInv = nextFp;
+        if (unchanged) {
+            try {
+                if (localStorage.getItem(INV_PRODUCT_OVERRIDES_STORAGE)) return;
+            } catch (eChk) {}
+        }
         try {
             localStorage.setItem(INV_PRODUCT_OVERRIDES_STORAGE, JSON.stringify(invProductOverridesMap));
         } catch (e) {}
@@ -24284,13 +24509,20 @@
                     loader.referrerPolicy = 'no-referrer';
                     loader.crossOrigin = 'anonymous';
                     loader.onload = function () {
-                        if (hdSeq !== _visLightboxHdReqSeq) return;
-                        if (!modal || !modal.classList.contains('open')) return;
-                        if (img.getAttribute('data-fid') !== fid) return;
-                        img.src = targetUrl;
+                        const stillValid = hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open') && img.getAttribute('data-fid') === fid;
+                        if (stillValid) {
+                            img.src = targetUrl;
+                        }
+                        loader.onload = null;
+                        loader.onerror = null;
+                        try { loader.src = ''; } catch (eClr) {}
                     };
                     loader.onerror = function () {
-                        if (fallbackUrl && hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open')) {
+                        const shouldRetry = Boolean(fallbackUrl && hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open'));
+                        loader.onload = null;
+                        loader.onerror = null;
+                        try { loader.src = ''; } catch (eClr2) {}
+                        if (shouldRetry) {
                             tryUpgradeHd(fallbackUrl, '');
                         }
                     };
@@ -25036,6 +25268,7 @@
         if (forceManual) {
             paintInvUpdateBox('checking', '');
         } else {
+            if (typeof window.isCreataFrameActive === 'function' && !window.isCreataFrameActive()) return;
             const nowTs = Date.now();
             if (lastAutoUpdateCheckTs && (nowTs - lastAutoUpdateCheckTs) < 15000) return;
         }
@@ -25056,34 +25289,56 @@
                 if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
             }
             const fetchOpts = ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' };
-            const reqs = [
-                fetch('inventario-app.js?chk=' + ts, fetchOpts),
-                fetch('creata-back-nav.js?chk=' + ts, fetchOpts).catch(() => null),
-                isInsideShell ? fetch('app-creata.js?chk=' + ts, fetchOpts).catch(() => null) : Promise.resolve(null)
-            ];
-            const [rInv, rBack, rShell] = await Promise.all(reqs);
+
+            let pubInv = '';
+            let pubMinApkCode = 0;
+            let pubBackBuild = '';
+            let pubShellVer = '';
+
+            // Ruta primaria ligera (~250 bytes): evita descargar 1.42 MB de inventario-app.js en cada verificación
+            try {
+                const rVer = await fetch('version.json?chk=' + ts, fetchOpts);
+                if (rVer && rVer.ok) {
+                    const verTxt = await rVer.text();
+                    const verObj = JSON.parse(verTxt);
+                    if (verObj && typeof verObj.invVersion === 'string' && verObj.invVersion.trim()) {
+                        pubInv = verObj.invVersion.trim();
+                        pubMinApkCode = Number(verObj.minApkCode || 0);
+                        pubBackBuild = String(verObj.backNavBuild || '').trim();
+                        pubShellVer = String(verObj.shellVersion || '').trim();
+                    }
+                }
+            } catch (eVerJson) {}
+
+            // Respaldo clásico si version.json no existe o falló (garantiza 100% compatibilidad)
+            if (!pubInv) {
+                const reqs = [
+                    fetch('inventario-app.js?chk=' + ts, fetchOpts),
+                    fetch('creata-back-nav.js?chk=' + ts, fetchOpts).catch(() => null),
+                    isInsideShell ? fetch('app-creata.js?chk=' + ts, fetchOpts).catch(() => null) : Promise.resolve(null)
+                ];
+                const [rInv, rBack, rShell] = await Promise.all(reqs);
+                if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
+                const invTxt = await rInv.text();
+                const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+                if (!mInv) throw new Error('sin versión');
+                pubInv = mInv[1];
+                const mMinApk = invTxt.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+                pubMinApkCode = mMinApk ? Number(mMinApk[1]) : 0;
+
+                if (rBack && rBack.ok) {
+                    const backTxt = await rBack.text();
+                    const mBack = backTxt.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
+                    if (mBack) pubBackBuild = mBack[1];
+                }
+                if (rShell && rShell.ok) {
+                    const shellTxt = await rShell.text();
+                    const mShell = shellTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+                    if (mShell) pubShellVer = mShell[1];
+                }
+            }
             if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
             pruneUpdateCheckCacheEntries();
-            if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
-            const invTxt = await rInv.text();
-            const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
-            if (!mInv) throw new Error('sin versión');
-            const pubInv = mInv[1];
-            const mMinApk = invTxt.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
-            const pubMinApkCode = mMinApk ? Number(mMinApk[1]) : 0;
-
-            let pubBackBuild = '';
-            if (rBack && rBack.ok) {
-                const backTxt = await rBack.text();
-                const mBack = backTxt.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
-                if (mBack) pubBackBuild = mBack[1];
-            }
-            let pubShellVer = '';
-            if (rShell && rShell.ok) {
-                const shellTxt = await rShell.text();
-                const mShell = shellTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
-                if (mShell) pubShellVer = mShell[1];
-            }
 
             const staleParts = [];
             if (pubInv !== getEffectiveRunningVersion()) {

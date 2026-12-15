@@ -558,9 +558,27 @@
       return;
     }
 
+    const SEG_PAGE_SIZE = 80;
+    const filterKey = [ACTIVE_VIEW_MODE, filterSucursalKey, filterAsesor, filterUrgencia, search].join('|');
+    if (filterKey !== renderQuotes._lastFilterKey) {
+      renderQuotes._lastFilterKey = filterKey;
+      renderQuotes._limit = SEG_PAGE_SIZE;
+    }
+    const curLimit = Math.max(SEG_PAGE_SIZE, Number(renderQuotes._limit || SEG_PAGE_SIZE));
+    const visibleFiltered = filtered.slice(0, curLimit);
+    const hasMore = filtered.length > visibleFiltered.length;
+    const remainingCount = Math.max(0, filtered.length - visibleFiltered.length);
+
+    const hasRealViewport = (typeof global !== 'undefined' && typeof global.innerWidth === 'number' && global.innerWidth > 0);
+    const renderDesktop = !hasRealViewport || global.innerWidth >= 1024;
+    const renderMobile = !hasRealViewport || global.innerWidth < 1024;
+
     // Desktop Table (>= 1024px)
     if (tbody) {
-      tbody.innerHTML = filtered.map(q => {
+      if (!renderDesktop) {
+        tbody.innerHTML = '';
+      } else {
+      const desktopRowsHtml = visibleFiltered.map(q => {
         const sucRule = (APP_STATE.sucursales && APP_STATE.sucursales[q.Sucursal]) || {};
         const isClosedOrArch = Boolean(q.Cerrada || q.Archivada);
         const avisoTag = q.Fecha_Ultimo_Aviso
@@ -633,11 +651,19 @@
           </tr>
         `;
       }).join('');
+      const loadMoreRowHtml = hasMore
+        ? `<tr><td colspan="7" style="text-align:center;padding:10px;"><button type="button" class="cm-btn cm-btn-ghost" data-seg-action="load-more-quotes">Ver más (${remainingCount})</button></td></tr>`
+        : '';
+      tbody.innerHTML = desktopRowsHtml + loadMoreRowHtml;
+      }
     }
 
     // Mobile & Tablet Cards (< 1024px)
     if (mobileCards) {
-      mobileCards.innerHTML = filtered.map(q => {
+      if (!renderMobile) {
+        mobileCards.innerHTML = '';
+      } else {
+      const mobileCardsHtml = visibleFiltered.map(q => {
         const sucRule = (APP_STATE.sucursales && APP_STATE.sucursales[q.Sucursal]) || {};
         const isClosedOrArch = Boolean(q.Cerrada || q.Archivada);
         // EXACT #6 stamp identical on desktop AND mobile
@@ -699,6 +725,11 @@
           </article>
         `;
       }).join('');
+      const loadMoreMobileHtml = hasMore
+        ? `<div style="text-align:center;padding:10px 0;"><button type="button" class="cm-btn cm-btn-ghost" data-seg-action="load-more-quotes">Ver más (${remainingCount})</button></div>`
+        : '';
+      mobileCards.innerHTML = mobileCardsHtml + loadMoreMobileHtml;
+      }
     }
 
     applySilentImageProtection(rootEl);

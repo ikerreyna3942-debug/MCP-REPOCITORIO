@@ -1467,10 +1467,11 @@
             },
             openCatalogForEditOrReply: function (opts) {
                 if (typeof window.openInAppCrearCatalogo !== 'function') return false;
-                window.openInAppCrearCatalogo();
-                if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.loadExternalCatalogDraft === 'function') {
-                    window.CreataCrearCatalogoModule.loadExternalCatalogDraft(opts || {});
-                }
+                window.openInAppCrearCatalogo(function (modApi) {
+                    if (modApi && typeof modApi.loadExternalCatalogDraft === 'function') {
+                        modApi.loadExternalCatalogDraft(opts || {});
+                    }
+                });
                 return true;
             },
             clientApi: async function (action, payload) {
@@ -1715,26 +1716,113 @@
         } catch (e) {}
     };
 
+    const _lazyModuleBundlePromises = {};
+    const LAZY_MODULE_FALLBACK_URLS = {
+        seguimiento: './seguimiento-app.js?v=18',
+        historial: './historial-app.js?v=27'
+    };
+
+    function resolveLazyModuleBundleUrl(modKey) {
+        try {
+            if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+                const link = document.querySelector('link[rel="creata-lazy-module"][data-mod="' + modKey + '"]');
+                if (link) {
+                    const href = link.getAttribute('href');
+                    if (href) return href;
+                }
+            }
+        } catch (e) {}
+        return LAZY_MODULE_FALLBACK_URLS[modKey] || '';
+    }
+
+    function ensureInAppModuleBundle(modKey, globalProp, retryAttempt) {
+        if (window[globalProp] && typeof window[globalProp].mount === 'function') {
+            return Promise.resolve(window[globalProp]);
+        }
+        const url = resolveLazyModuleBundleUrl(modKey);
+        if (!url || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            return Promise.resolve(window[globalProp] || null);
+        }
+        if (_lazyModuleBundlePromises[modKey]) {
+            return _lazyModuleBundlePromises[modKey];
+        }
+        const attempt = Number(retryAttempt || 0);
+        const p = new Promise(function (resolve, reject) {
+            const sc = document.createElement('script');
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                try { if (sc.parentNode) sc.parentNode.removeChild(sc); } catch (eRm) {}
+                reject(new Error('timeout'));
+            }, 20000);
+            sc.async = true;
+            sc.src = attempt > 0 ? (url + (url.indexOf('?') !== -1 ? '&' : '?') + 'retry=' + Date.now()) : url;
+            sc.onload = function () {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(window[globalProp] || null);
+            };
+            sc.onerror = function () {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { if (sc.parentNode) sc.parentNode.removeChild(sc); } catch (eRm2) {}
+                reject(new Error('load_error'));
+            };
+            (document.body || document.head || document.documentElement).appendChild(sc);
+        }).catch(function () {
+            delete _lazyModuleBundlePromises[modKey];
+            if (attempt < 1) {
+                return ensureInAppModuleBundle(modKey, globalProp, attempt + 1);
+            }
+            return null;
+        });
+        _lazyModuleBundlePromises[modKey] = p;
+        return p;
+    }
+
+    (function preloadRequestedLazyModuleAtBoot() {
+        try {
+            const sp = new URLSearchParams(window.location.search || '');
+            const req = String(sp.get('openModule') || sp.get('module') || '').trim().toLowerCase();
+            if (req === 'seguimiento') ensureInAppModuleBundle('seguimiento', 'CreataSeguimientoModule', 0);
+            else if (req === 'historial') ensureInAppModuleBundle('historial', 'CreataHistorialModule', 0);
+        } catch (eBootLazy) {}
+    })();
+
     function mountInAppModuleWhenReady(modKey, globalProp, rootEl, loadingLabel, onMountedCb) {
-        let attempts = 0;
-        const tryMount = function () {
-            if (activeInAppModule !== modKey || !rootEl) return;
+        const mountIfStillActive = function () {
+            if (activeInAppModule !== modKey || !rootEl) return true;
             const modApi = window[globalProp];
             if (modApi && typeof modApi.mount === 'function') {
                 modApi.mount(rootEl, buildInAppModuleContext());
                 if (typeof onMountedCb === 'function') {
                     try { onMountedCb(modApi); } catch (eCb) {}
                 }
-                return;
+                return true;
             }
-            if (attempts === 0) {
-                rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
-            }
-            if (++attempts <= 40) {
+            return false;
+        };
+        if (mountIfStillActive()) return;
+        rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
+        if (LAZY_MODULE_FALLBACK_URLS[modKey]) {
+            ensureInAppModuleBundle(modKey, globalProp, 0).then(function () {
+                if (!mountIfStillActive() && activeInAppModule === modKey && rootEl) {
+                    rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">No se pudo cargar el módulo. Verifica tu conexión.</div>';
+                }
+            });
+            return;
+        }
+        let attempts = 0;
+        const tryMount = function () {
+            if (mountIfStillActive()) return;
+            if (++attempts <= 120) {
                 setTimeout(tryMount, 50);
             }
         };
-        tryMount();
+        setTimeout(tryMount, 50);
     }
 
     window.openInAppSeguimiento = function () {
@@ -1783,6 +1871,7 @@
     };
 
     window.openInAppHistorial = function () {
+        const onMountedOpt = arguments[0];
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
             pendingPostAuthModuleIntent = 'historial';
             openAuthModalForStartup();
@@ -1820,7 +1909,7 @@
         document.body.classList.add('inv-module-open');
         activeInAppModule = 'historial';
 
-        mountInAppModuleWhenReady('historial', 'CreataHistorialModule', histRoot, 'Cargando Historial...');
+        mountInAppModuleWhenReady('historial', 'CreataHistorialModule', histRoot, 'Cargando Historial...', onMountedOpt);
         if (!invWorkspaceRestoring) notifyInvBackStatePush('historial_module');
         window.scrollTo({ top: 0, behavior: 'auto' });
         sendInvPresenceHeartbeat(activeAdvisorSession, false);
@@ -1989,10 +2078,11 @@
     window.openInAppHistorialUsers = function () {
         if (typeof window.closeInitialQuestionModal === 'function') window.closeInitialQuestionModal();
         if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
-        window.openInAppHistorial();
-        if (window.CreataHistorialModule && typeof window.CreataHistorialModule.selectTab === 'function') {
-            window.CreataHistorialModule.selectTab('users');
-        }
+        window.openInAppHistorial(function (modApi) {
+            if (modApi && typeof modApi.selectTab === 'function') {
+                modApi.selectTab('users');
+            }
+        });
     };
 
     function applyPostAuthRestoreFlow() {
@@ -4582,7 +4672,7 @@
         if (_invNotifPollInFlight || _invNotifLoading) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (typeof window.isCreataFrameActive === 'function' ? !window.isCreataFrameActive() : (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
         _invNotifPollInFlight = true;
         try {
             await window.refreshInvNotificationsAll(false);
@@ -4600,7 +4690,9 @@
             if (Array.isArray(allItems) && allItems.length > 0) {
                 window.seedBaselinePhysicalSkusForNotifications(allItems);
             }
-            window.refreshInvNotificationsAll(false);
+            if (typeof window.isCreataFrameActive !== 'function' || window.isCreataFrameActive()) {
+                window.refreshInvNotificationsAll(false);
+            }
         }, 1800);
         if (!_invNotifPollInterval && typeof setInterval === 'function') {
             _invNotifPollInterval = setInterval(pollCatalogRepliesForNotificationsQuietly, 35000);
@@ -4609,12 +4701,17 @@
             _invNotifAutoListenersBound = true;
             if (typeof document !== 'undefined' && document.addEventListener) {
                 document.addEventListener('visibilitychange', function () {
-                    if (document.visibilityState === 'visible') {
+                    if (typeof window.isCreataFrameActive === 'function' ? window.isCreataFrameActive() : (document.visibilityState === 'visible')) {
                         pollCatalogRepliesForNotificationsQuietly();
                     }
                 });
             }
             if (typeof window !== 'undefined' && window.addEventListener) {
+                window.addEventListener('creata-frame-active-changed', function (ev) {
+                    if (ev && ev.detail && ev.detail.active) {
+                        setTimeout(pollCatalogRepliesForNotificationsQuietly, Math.floor(Math.random() * 1200));
+                    }
+                });
                 window.addEventListener('online', function () {
                     pollCatalogRepliesForNotificationsQuietly();
                 });
@@ -4763,7 +4860,7 @@
             if (typeof syncProductOverridesFromCloud === 'function') {
                 tasks.push(syncProductOverridesFromCloud(true, { silent: true }).catch(function () { return null; }));
             }
-            if (typeof window.checkInventarioUpdate === 'function') {
+            if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
             const results = await Promise.all(tasks);

@@ -453,6 +453,20 @@
         return false;
     }
 
+    function quickLiveTextHash(txt) {
+        const s = String(txt || '');
+        let h = 2166136261;
+        const step = s.length > 40000 ? Math.floor(s.length / 20000) : 1;
+        for (let i = 0; i < s.length; i += step) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0).toString(36) + ':' + s.length;
+    }
+
+    let _lastLpptRawHash = '';
+    let _lastHoja1RawHash = '';
+
     async function fetchLiveLpptOrders() {
         restoreLpptOrdersFromLocalCache();
         if (!LPPT_SHEET_ID) return;
@@ -462,8 +476,13 @@
             const res = await fetch(url, { cache: 'no-store' });
             if (!res.ok) return;
             const text = await res.text();
+            const rawHash = quickLiveTextHash(text);
+            if (_lastLpptRawHash && rawHash === _lastLpptRawHash && liveLpptBySku.size > 0) {
+                return;
+            }
             const rows = parseCsvText(text);
             if (rows.length < 3) return;
+            _lastLpptRawHash = rawHash;
 
             const normUp = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
             const nextMap = new Map();
@@ -961,15 +980,27 @@
             const isModalOpen = modalEl && modalEl.classList.contains('open');
             if (isModalOpen) {
                 if (currentDetailItem) {
+                    const prevItem = currentDetailItem;
                     const refreshed = bySkuMap.get(String(currentDetailItem.s).toUpperCase());
                     if (refreshed) {
+                        const itemChanged = (
+                            prevItem.p !== refreshed.p ||
+                            prevItem.f !== refreshed.f ||
+                            prevItem.lt !== refreshed.lt ||
+                            prevItem.fe !== refreshed.fe ||
+                            prevItem.fcomp !== refreshed.fcomp ||
+                            prevItem.n !== refreshed.n ||
+                            JSON.stringify(prevItem.q || null) !== JSON.stringify(refreshed.q || null)
+                        );
                         currentDetailItem = refreshed;
                         if (currentGroup) {
                             const updatedGrp = resolveActiveGroup(refreshed._groupKey);
                             currentGroup = (updatedGrp && updatedGrp.items.length > 1) ? updatedGrp : null;
                         }
-                        const crumbVisible = !document.getElementById('detGroupCrumb').classList.contains('hidden');
-                        renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
+                        if (itemChanged) {
+                            const crumbVisible = !document.getElementById('detGroupCrumb').classList.contains('hidden');
+                            renderDetailModal(currentDetailItem, crumbVisible && !!currentGroup);
+                        }
                     } else {
                         closeProductDetail();
                     }
@@ -1062,8 +1093,11 @@
             if (!resp || !resp.ok) return false;
             const csv = await resp.text();
             if (!csv || /^\s*</.test(csv)) return false;
+            const h1Hash = quickLiveTextHash(csv);
+            if (_lastHoja1RawHash && h1Hash === _lastHoja1RawHash) return false;
             const lines = csv.split(/\r?\n/);
             if (lines.length < 3) return false;
+            _lastHoja1RawHash = h1Hash;
             const photoBySku = new Map();
             for (let i = 2; i < lines.length; i++) {
                 const ln = lines[i];
@@ -1527,16 +1561,30 @@
             'quoteClientNameInput', 'quoteClientPhoneInput', 'quoteClientEmailInput',
             'quoteDeliveryDateInput', 'quoteNotesInput', 'quoteExtraDiscountInput'
         ];
+        let _quoteDraftMetaDebounceTimer = null;
+        function scheduleSaveQuoteDraftMeta() {
+            if (_quoteDraftMetaDebounceTimer) clearTimeout(_quoteDraftMetaDebounceTimer);
+            _quoteDraftMetaDebounceTimer = setTimeout(function () {
+                _quoteDraftMetaDebounceTimer = null;
+                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+            }, 400);
+        }
+        function flushSaveQuoteDraftMetaNow() {
+            if (_quoteDraftMetaDebounceTimer) {
+                clearTimeout(_quoteDraftMetaDebounceTimer);
+                _quoteDraftMetaDebounceTimer = null;
+            }
+            if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+        }
         quoteFieldIds.forEach(fid => {
             const el = document.getElementById(fid);
             if (!el) return;
             el.addEventListener('input', function () {
-                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
+                scheduleSaveQuoteDraftMeta();
                 if (fid === 'quoteExtraDiscountInput') renderQuoteTotalsOnly();
             });
-            el.addEventListener('change', function () {
-                if (typeof window.saveQuoteDraftMeta === 'function') window.saveQuoteDraftMeta();
-            });
+            el.addEventListener('change', flushSaveQuoteDraftMetaNow);
+            el.addEventListener('blur', flushSaveQuoteDraftMetaNow);
         });
 
         NEW_ERP_CLIENT_FIELD_IDS.concat(['quoteErpClientSearchInput', 'detVisualDiscInput']).forEach(fid => {
@@ -2032,8 +2080,26 @@
                 try { startInvUpdateWatcher(); } catch (eUpW) {}
             }, 1500);
         }
+        window.creataHasActiveWork = function () {
+            try {
+                if (typeof cart !== 'undefined' && Array.isArray(cart) && cart.length > 0) return true;
+                if (typeof invOfflineOutbox !== 'undefined' && Array.isArray(invOfflineOutbox) && invOfflineOutbox.length > 0) return true;
+                const busyIds = ['cartModal', 'newErpClientModal', 'productDetailModal', 'uploadPhotoModal', 'seg_waModal', 'seg_closeModal'];
+                for (let i = 0; i < busyIds.length; i++) {
+                    const el = document.getElementById(busyIds[i]);
+                    if (el && el.classList && el.classList.contains('open')) return true;
+                }
+                const newCliName = document.getElementById('newCliNombre');
+                if (newCliName && String(newCliName.value || '').trim()) return true;
+            } catch (eBusy) {}
+            return false;
+        };
+
         function runSmartLivePollTick() {
-            if (document.visibilityState === 'visible') {
+            const active = (typeof window.isCreataFrameActive === 'function')
+                ? window.isCreataFrameActive()
+                : (document.visibilityState === 'visible');
+            if (active) {
                 if (activeInAppModule !== 'seguimiento') {
                     refreshLiveSheetNow(false);
                 }
@@ -2045,7 +2111,18 @@
             }
         }
         setInterval(runSmartLivePollTick, 60000);
+        let _frameCatchupTimer = null;
+        window.addEventListener('creata-frame-active-changed', function (ev) {
+            if (!ev || !ev.detail || !ev.detail.active) return;
+            if (_frameCatchupTimer) clearTimeout(_frameCatchupTimer);
+            const jitterMs = Math.floor(Math.random() * 1200);
+            _frameCatchupTimer = setTimeout(function () {
+                _frameCatchupTimer = null;
+                runSmartLivePollTick();
+            }, jitterMs);
+        });
         window.addEventListener('focus', function () {
+            if (typeof window.isCreataFrameActive === 'function' && !window.isCreataFrameActive()) return;
             if (activeInAppModule !== 'seguimiento') {
                 refreshLiveSheetNow(false);
             }

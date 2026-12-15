@@ -554,8 +554,19 @@
         return true;
     }
 
+    let _lastPeerMsgSig = '';
+    let _lastPeerMsgAt = 0;
+
     function handleIncomingFotosPeerMessageInCotizador(d) {
         if (!d || typeof d !== 'object') return;
+        const msgTs = d.ts || d.updatedAt || '';
+        if (msgTs) {
+            const sig = String(d.type || '') + '|' + String(d.overrideKey || d.sku || '') + '|' + String(msgTs);
+            const nowMs = Date.now();
+            if (sig === _lastPeerMsgSig && (nowMs - _lastPeerMsgAt) < 4000) return;
+            _lastPeerMsgSig = sig;
+            _lastPeerMsgAt = nowMs;
+        }
         if (d.type === 'CREATA_SPLIT_PHOTO_SAVED' && d.sku) {
             const nextUrl = d.deleted ? '' : (d.photoUrl || '');
             applyRealtimePhotoUpdateInCotizador(d.sku, nextUrl, d.fileId || '');

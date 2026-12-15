@@ -36,7 +36,14 @@
     function saveLocalProductOverridesMap(mapObj) {
         invProductOverridesMap = sanitizeProductOverridesMap(mapObj);
         _vfabIndexMapRef = null;
-        _lastOverridesFingerprintInv = computeOverridesFingerprintInv(invProductOverridesMap);
+        const nextFp = computeOverridesFingerprintInv(invProductOverridesMap);
+        const unchanged = Boolean(_lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
+        _lastOverridesFingerprintInv = nextFp;
+        if (unchanged) {
+            try {
+                if (localStorage.getItem(INV_PRODUCT_OVERRIDES_STORAGE)) return;
+            } catch (eChk) {}
+        }
         try {
             localStorage.setItem(INV_PRODUCT_OVERRIDES_STORAGE, JSON.stringify(invProductOverridesMap));
         } catch (e) {}
@@ -564,13 +571,20 @@
                     loader.referrerPolicy = 'no-referrer';
                     loader.crossOrigin = 'anonymous';
                     loader.onload = function () {
-                        if (hdSeq !== _visLightboxHdReqSeq) return;
-                        if (!modal || !modal.classList.contains('open')) return;
-                        if (img.getAttribute('data-fid') !== fid) return;
-                        img.src = targetUrl;
+                        const stillValid = hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open') && img.getAttribute('data-fid') === fid;
+                        if (stillValid) {
+                            img.src = targetUrl;
+                        }
+                        loader.onload = null;
+                        loader.onerror = null;
+                        try { loader.src = ''; } catch (eClr) {}
                     };
                     loader.onerror = function () {
-                        if (fallbackUrl && hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open')) {
+                        const shouldRetry = Boolean(fallbackUrl && hdSeq === _visLightboxHdReqSeq && modal && modal.classList.contains('open'));
+                        loader.onload = null;
+                        loader.onerror = null;
+                        try { loader.src = ''; } catch (eClr2) {}
+                        if (shouldRetry) {
                             tryUpgradeHd(fallbackUrl, '');
                         }
                     };
@@ -1316,6 +1330,7 @@
         if (forceManual) {
             paintInvUpdateBox('checking', '');
         } else {
+            if (typeof window.isCreataFrameActive === 'function' && !window.isCreataFrameActive()) return;
             const nowTs = Date.now();
             if (lastAutoUpdateCheckTs && (nowTs - lastAutoUpdateCheckTs) < 15000) return;
         }
@@ -1336,34 +1351,56 @@
                 if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
             }
             const fetchOpts = ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' };
-            const reqs = [
-                fetch('inventario-app.js?chk=' + ts, fetchOpts),
-                fetch('creata-back-nav.js?chk=' + ts, fetchOpts).catch(() => null),
-                isInsideShell ? fetch('app-creata.js?chk=' + ts, fetchOpts).catch(() => null) : Promise.resolve(null)
-            ];
-            const [rInv, rBack, rShell] = await Promise.all(reqs);
+
+            let pubInv = '';
+            let pubMinApkCode = 0;
+            let pubBackBuild = '';
+            let pubShellVer = '';
+
+            // Ruta primaria ligera (~250 bytes): evita descargar 1.42 MB de inventario-app.js en cada verificación
+            try {
+                const rVer = await fetch('version.json?chk=' + ts, fetchOpts);
+                if (rVer && rVer.ok) {
+                    const verTxt = await rVer.text();
+                    const verObj = JSON.parse(verTxt);
+                    if (verObj && typeof verObj.invVersion === 'string' && verObj.invVersion.trim()) {
+                        pubInv = verObj.invVersion.trim();
+                        pubMinApkCode = Number(verObj.minApkCode || 0);
+                        pubBackBuild = String(verObj.backNavBuild || '').trim();
+                        pubShellVer = String(verObj.shellVersion || '').trim();
+                    }
+                }
+            } catch (eVerJson) {}
+
+            // Respaldo clásico si version.json no existe o falló (garantiza 100% compatibilidad)
+            if (!pubInv) {
+                const reqs = [
+                    fetch('inventario-app.js?chk=' + ts, fetchOpts),
+                    fetch('creata-back-nav.js?chk=' + ts, fetchOpts).catch(() => null),
+                    isInsideShell ? fetch('app-creata.js?chk=' + ts, fetchOpts).catch(() => null) : Promise.resolve(null)
+                ];
+                const [rInv, rBack, rShell] = await Promise.all(reqs);
+                if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
+                const invTxt = await rInv.text();
+                const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+                if (!mInv) throw new Error('sin versión');
+                pubInv = mInv[1];
+                const mMinApk = invTxt.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
+                pubMinApkCode = mMinApk ? Number(mMinApk[1]) : 0;
+
+                if (rBack && rBack.ok) {
+                    const backTxt = await rBack.text();
+                    const mBack = backTxt.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
+                    if (mBack) pubBackBuild = mBack[1];
+                }
+                if (rShell && rShell.ok) {
+                    const shellTxt = await rShell.text();
+                    const mShell = shellTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
+                    if (mShell) pubShellVer = mShell[1];
+                }
+            }
             if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
             pruneUpdateCheckCacheEntries();
-            if (!rInv || !rInv.ok) throw new Error('http ' + (rInv ? rInv.status : 'net'));
-            const invTxt = await rInv.text();
-            const mInv = invTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
-            if (!mInv) throw new Error('sin versión');
-            const pubInv = mInv[1];
-            const mMinApk = invTxt.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
-            const pubMinApkCode = mMinApk ? Number(mMinApk[1]) : 0;
-
-            let pubBackBuild = '';
-            if (rBack && rBack.ok) {
-                const backTxt = await rBack.text();
-                const mBack = backTxt.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
-                if (mBack) pubBackBuild = mBack[1];
-            }
-            let pubShellVer = '';
-            if (rShell && rShell.ok) {
-                const shellTxt = await rShell.text();
-                const mShell = shellTxt.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
-                if (mShell) pubShellVer = mShell[1];
-            }
 
             const staleParts = [];
             if (pubInv !== getEffectiveRunningVersion()) {

@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-13.10';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.1';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -376,6 +376,104 @@
         } catch (e) {}
     }
 
+    const frameLastActiveAt = {};
+
+    function frameHasActiveWork(fr) {
+        if (!fr) return false;
+        try {
+            const win = fr.contentWindow;
+            if (!win) return false;
+            if (typeof win.creataHasActiveWork === 'function') {
+                return Boolean(win.creataHasActiveWork());
+            }
+            const doc = win.document;
+            if (!doc) return false;
+            // Fotos: subidas en progreso o cola pendiente
+            if (win.__creataFotosUploadBusy) return true;
+            const openBusyModal = doc.querySelector('#cartModal.open, #newErpClientModal.open, #seg_waModal.open, #seg_closeModal.open, #uploadPhotoModal.open');
+            if (openBusyModal) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function hasAnyActiveWorkInFrames() {
+        const keys = Object.keys(framesByModule);
+        for (let i = 0; i < keys.length; i++) {
+            if (frameHasActiveWork(framesByModule[keys[i]])) return true;
+        }
+        return false;
+    }
+
+    function notifyFramesActiveState(reason) {
+        const docVisible = (typeof document === 'undefined') ? true : (document.visibilityState !== 'hidden');
+        const now = Date.now();
+        Object.keys(framesByModule).forEach((id) => {
+            const fr = framesByModule[id];
+            if (!fr) return;
+            const isActive = Boolean(docVisible && id === activeModuleId);
+            if (isActive) frameLastActiveAt[id] = now;
+            try { fr.setAttribute('data-frame-active', isActive ? '1' : '0'); } catch (eAttr) {}
+            try {
+                if (fr.contentWindow) {
+                    fr.contentWindow.__CREATA_FRAME_ACTIVE = isActive;
+                    if (typeof fr.contentWindow.postMessage === 'function') {
+                        fr.contentWindow.postMessage(
+                            { type: 'CREATA_FRAME_ACTIVE', active: isActive, moduleId: id, reason: reason || 'switch' },
+                            window.location.origin
+                        );
+                    }
+                }
+            } catch (eMsg) {}
+        });
+    }
+
+    const IDLE_FRAME_EVICT_MS = 10 * 60 * 1000;
+    const EVICTABLE_IDLE_MODULES = ['seguimiento', 'historial'];
+
+    function saveFrameCheckpointBeforeEvict(modId, fr) {
+        if (!fr) return;
+        try {
+            const win = fr.contentWindow;
+            if (!win) return;
+            if (modId === 'seguimiento' && win.CreataSeguimientoModule && typeof win.CreataSeguimientoModule.saveCheckpoint === 'function') {
+                win.CreataSeguimientoModule.saveCheckpoint();
+            }
+            if (modId === 'historial' && win.CreataHistorialModule && typeof win.CreataHistorialModule.saveCheckpoint === 'function') {
+                win.CreataHistorialModule.saveCheckpoint();
+            }
+            if (typeof win.saveInvWorkspaceCheckpointNow === 'function') {
+                win.saveInvWorkspaceCheckpointNow();
+            }
+        } catch (eCp) {}
+    }
+
+    function evictIdleHiddenFrames() {
+        const now = Date.now();
+        for (let i = 0; i < EVICTABLE_IDLE_MODULES.length; i++) {
+            const modId = EVICTABLE_IDLE_MODULES[i];
+            if (modId === activeModuleId) continue;
+            const fr = framesByModule[modId];
+            if (!fr) continue;
+            const lastAt = Number(frameLastActiveAt[modId] || 0);
+            if (!lastAt || (now - lastAt) < IDLE_FRAME_EVICT_MS) continue;
+            if (frameHasActiveWork(fr)) continue;
+            saveFrameCheckpointBeforeEvict(modId, fr);
+            try {
+                if (fr.parentNode) fr.parentNode.removeChild(fr);
+            } catch (eRm) {}
+            delete framesByModule[modId];
+            delete frameLastActiveAt[modId];
+        }
+    }
+
+    if (typeof setInterval === 'function') {
+        setInterval(evictIdleHiddenFrames, 60 * 1000);
+    }
+
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', () => notifyFramesActiveState('visibility'));
+    }
+
     function ensureModuleFrame(modId, initialUrl) {
         if (framesByModule[modId]) return framesByModule[modId];
         const mod = MODULES_BY_ID[modId];
@@ -386,11 +484,15 @@
         const iframe = document.createElement('iframe');
         iframe.className = 'module-frame hidden';
         iframe.setAttribute('data-frame-mod', modId);
+        iframe.setAttribute('data-frame-active', modId === activeModuleId ? '1' : '0');
         iframe.setAttribute('title', mod.label);
         iframe.setAttribute('allow', 'autoplay; clipboard-read; clipboard-write; camera; microphone; fullscreen');
         iframe.setAttribute('allowfullscreen', 'true');
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-        iframe.addEventListener('load', () => hideEmbeddedInstallButtons(iframe));
+        iframe.addEventListener('load', () => {
+            hideEmbeddedInstallButtons(iframe);
+            notifyFramesActiveState('load_' + modId);
+        });
         if (customUrl && customUrl !== mod.url) {
             iframe.setAttribute('data-cur-url', customUrl);
             iframe.src = withShellBust(customUrl);
@@ -400,6 +502,7 @@
         }
         workspace.appendChild(iframe);
         framesByModule[modId] = iframe;
+        frameLastActiveAt[modId] = Date.now();
         return iframe;
     }
 
@@ -417,6 +520,7 @@
         });
         if (targetFrame) targetFrame.classList.remove('hidden');
         updateActiveTabClasses();
+        notifyFramesActiveState('switch');
         return true;
     }
 
@@ -465,6 +569,7 @@
             const fr = framesByModule[id];
             if (fr && fr.parentNode) fr.parentNode.removeChild(fr);
             delete framesByModule[id];
+            delete frameLastActiveAt[id];
         });
         if (workspace) workspace.innerHTML = '';
     }
@@ -1240,17 +1345,52 @@
         }
     };
 
-    // Auto-actualización: compara el código publicado (HTML + JS + motor Atrás) contra el último que cargó este equipo.
-    // Si cambió, limpia cachés y recarga solo, sin intervención del usuario.
+    // Auto-actualización ligera: consulta version.json (~250B) con respaldo seguro.
+    // Si cambió, espera a que no haya cotización/subida activa y limita a 1 recarga cada 10 min por versión.
     (function autoUpdateCreataApp() {
         if (!window.location.protocol.startsWith('http') || typeof fetch !== 'function') return;
-        const HASH_KEY = 'creata_app4_code_hash_v1';
+        const HASH_KEY = 'creata_app4_code_hash_v2';
         const LAST_CHECK_KEY = 'creata_app4_code_check_ts';
+        const RELOAD_GUARD_KEY = 'creata_app4_autoreload_guard_v1';
         const hashText = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h) + ':' + t.length; };
         let busy = false;
         let firstLoadAfterUpdate = Boolean(SHELL_UPDATE_STAMP);
+        let pendingDeferredSig = '';
+
+        function canAutoReloadForSig(sig) {
+            try {
+                const raw = sessionStorage.getItem(RELOAD_GUARD_KEY);
+                if (raw) {
+                    const g = JSON.parse(raw);
+                    if (g && g.sig === sig && (Date.now() - Number(g.ts || 0)) < 10 * 60 * 1000) {
+                        return false;
+                    }
+                }
+            } catch (e) {}
+            return true;
+        }
+
+        function triggerSafeAutoReload(sig) {
+            if (!sig || !canAutoReloadForSig(sig)) return;
+            if (hasAnyActiveWorkInFrames()) {
+                pendingDeferredSig = sig;
+                return;
+            }
+            pendingDeferredSig = '';
+            try {
+                sessionStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({ sig: sig, ts: Date.now() }));
+            } catch (eG) {}
+            if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
+            else window.location.reload();
+        }
+
         async function check(force) {
             if (busy) return;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            if (pendingDeferredSig && !hasAnyActiveWorkInFrames()) {
+                triggerSafeAutoReload(pendingDeferredSig);
+                return;
+            }
             const now = Date.now();
             try {
                 const last = Number(sessionStorage.getItem(LAST_CHECK_KEY) || 0);
@@ -1261,13 +1401,25 @@
             try {
                 const base = window.location.href.split('#')[0].split('?')[0];
                 const dir = base.replace(/[^/]*$/, '');
-                const [rh, rj, rb] = await Promise.all([
-                    fetch(base + '?chk=' + now, { cache: 'no-store' }),
-                    fetch(dir + 'app-creata.js?chk=' + now, { cache: 'no-store' }),
-                    fetch(dir + 'creata-back-nav.js?chk=' + now, { cache: 'no-store' })
-                ]);
-                if (!rh.ok || !rj.ok || !rb.ok) return;
-                const sig = hashText((await rh.text()) + '|' + (await rj.text()) + '|' + (await rb.text()));
+                let sig = '';
+                try {
+                    const rv = await fetch(dir + 'version.json?chk=' + now, { cache: 'no-store' });
+                    if (rv && rv.ok) {
+                        const vObj = JSON.parse(await rv.text());
+                        if (vObj && vObj.shellVersion && vObj.invVersion) {
+                            sig = 'vjson:' + vObj.shellVersion + '|' + vObj.invVersion + '|' + (vObj.backNavBuild || '') + '|' + (vObj.minApkCode || 0);
+                        }
+                    }
+                } catch (eVj) {}
+                if (!sig) {
+                    const [rh, rj, rb] = await Promise.all([
+                        fetch(base + '?chk=' + now, { cache: 'no-store' }),
+                        fetch(dir + 'app-creata.js?chk=' + now, { cache: 'no-store' }),
+                        fetch(dir + 'creata-back-nav.js?chk=' + now, { cache: 'no-store' })
+                    ]);
+                    if (!rh.ok || !rj.ok || !rb.ok) return;
+                    sig = hashText((await rh.text()) + '|' + (await rj.text()) + '|' + (await rb.text()));
+                }
                 const prev = localStorage.getItem(HASH_KEY);
                 localStorage.setItem(HASH_KEY, sig);
                 if (firstLoadAfterUpdate) {
@@ -1275,8 +1427,7 @@
                     return;
                 }
                 if (prev && prev !== sig) {
-                    if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
-                    else window.location.reload();
+                    triggerSafeAutoReload(sig);
                 }
             } catch (e) {
             } finally {
@@ -1284,7 +1435,13 @@
             }
         }
         window.addEventListener('load', () => check(true));
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(false); });
+        document.addEventListener('visibilitychange', () => {
+            if (pendingDeferredSig && !hasAnyActiveWorkInFrames()) {
+                triggerSafeAutoReload(pendingDeferredSig);
+                return;
+            }
+            if (document.visibilityState === 'visible') check(false);
+        });
         window.addEventListener('online', () => check(true));
         window.addEventListener('focus', () => check(false));
         setInterval(() => check(false), 5 * 60 * 1000);
