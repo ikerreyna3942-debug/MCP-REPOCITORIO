@@ -125,6 +125,23 @@
                     undo: function () { window.closeVisualPhotoPicker(); },
                     escapeAllowed: true
                 },
+                // Priority 0c: Shared In-App Catalog Viewer Modal (Link + PDF, z-index: 120)
+                {
+                    id: 'shared_catalog_viewer_modal',
+                    isActive: function () {
+                        return Boolean(
+                            window.CreataCrearCatalogoModule &&
+                            typeof window.CreataCrearCatalogoModule.isCatalogViewerOpen === 'function' &&
+                            window.CreataCrearCatalogoModule.isCatalogViewerOpen()
+                        );
+                    },
+                    undo: function () {
+                        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.closeCatalogViewer === 'function') {
+                            window.CreataCrearCatalogoModule.closeCatalogViewer();
+                        }
+                    },
+                    escapeAllowed: true
+                },
                 // Priority 1: Barcode/QR Scanner Modal (z-index: 90)
                 {
                     id: 'scan_modal',

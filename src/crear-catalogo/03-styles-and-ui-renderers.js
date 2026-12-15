@@ -510,6 +510,49 @@
         padding: 0;
         line-height: 1;
       }
+      .ccat-scope-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .ccat-scope-btn {
+        flex: 1 1 150px;
+        min-height: 30px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1.5px solid var(--cc-border);
+        background: #FAF8F4;
+        color: var(--cc-dark);
+        font-family: inherit;
+        font-weight: 800;
+        cursor: pointer;
+        transition: all 0.14s ease;
+        text-align: center;
+      }
+      .ccat-scope-btn-mine.is-on {
+        background: #252C32;
+        border-color: #252C32;
+        color: #FFFFFF;
+        box-shadow: 0 2px 6px rgba(37, 44, 50, 0.18);
+      }
+      .ccat-scope-btn-all {
+        background: #FEF2F2;
+        border-color: #FCA5A5;
+        color: #991B1B;
+      }
+      .ccat-scope-btn-all:hover {
+        background: #FEE2E2;
+        border-color: #F87171;
+        color: #7F1D1D;
+      }
+      .ccat-scope-btn-all.is-on {
+        background: #FECACA;
+        border-color: #DC2626;
+        color: #7F1D1D;
+        box-shadow: 0 2px 8px rgba(220, 38, 38, 0.22);
+      }
       .ccat-photo-sim-btn {
         position: absolute;
         bottom: 6px;
@@ -1330,6 +1373,20 @@
             </div>
           </div>
 
+          <!-- 2 botones de alcance de bodegas (Mi tienda + CEDIS / Todas las bodegas en rojo claro) -->
+          ${(function () {
+            const scopeInfo = getAdvisorStoreScopeInfoSafe();
+            const isMineOn = Boolean(scopeInfo && state.availabilityFilter === 'mine');
+            const isAllOn = !isMineOn;
+            const mineLabel = scopeInfo ? (scopeInfo.displayLabel || 'Mi tienda + CEDIS') : '';
+            return `
+              <div class="ccat-scope-bar" role="group" aria-label="Filtro de bodegas">
+                ${scopeInfo ? `<button type="button" id="ccatScopeMineBtn" class="ccat-scope-btn ccat-scope-btn-mine ${isMineOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="mine">${escapeHtml(mineLabel)}</button>` : ''}
+                <button type="button" id="ccatScopeAllBtn" class="ccat-scope-btn ccat-scope-btn-all ${isAllOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="all">Todas las bodegas</button>
+              </div>
+            `;
+          })()}
+
           <!-- Buscador general único -->
           <div style="display:flex;gap:6px;margin-bottom:8px;">
             <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.liveSearchDraft)}">
@@ -1432,7 +1489,7 @@
                       ${specHint ? `<div class="ccat-photo-spec" style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:3px;margin-top:2px;">
                         <span style="font-weight:800;">${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</span>
-                        <span style="color:var(--cc-muted);font-weight:700;">Stock: ${it.qty}</span>
+                        <span style="color:var(--cc-muted);font-weight:700;">Stock: ${getEditorCardStockQty(it)}</span>
                       </div>
                     </div>
                   </article>

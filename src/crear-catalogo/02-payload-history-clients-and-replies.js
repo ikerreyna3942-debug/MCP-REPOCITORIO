@@ -701,7 +701,8 @@
         pdfPages: 0,
         pdfSizeKb: 0,
         reused: false,
-        updated: isEditing
+        updated: isEditing,
+        payloadObj: payloadObj
       };
       if (tipo === 'PDF') {
         preparePdfForResultModal(newId, inc);
@@ -927,7 +928,7 @@
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
             ${isUrl ? `
               <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
-                <a href="${escapeHtml(shortUrl)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</a>
+                <button type="button" data-ccat-action="result-open-url" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</button>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
@@ -1092,7 +1093,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;">
                 ${h.url && isUrl
-                  ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
+                  ? `<button type="button" data-ccat-action="hist-open-url" data-id="${escapeHtml(h.id)}" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;text-align:left;font-weight:800;color:#1D4ED8;text-decoration:underline;">🔗 ${escapeHtml(h.nombre || h.id)}</button>`
                   : `<strong>${escapeHtml(h.nombre || h.id)}</strong>`}
                 <span style="color:var(--cc-muted);">${escapeHtml(fmtHistDate(h.fechaRespuesta || h.fecha))} · ${Number(h.productos) || 0} prod.</span>
               </div>

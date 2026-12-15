@@ -452,6 +452,23 @@
         if (activeCatalogPdfState && activeCatalogPdfState.entry) {
           openCatalogPdfFromHistory(activeCatalogPdfState.entry, 'download');
         }
+      } else if (action === 'catalog-open-link') {
+        const cbox = $('hist_catalogsContainer');
+        const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
+        if (it) {
+          const creatorMod = global.CreataCrearCatalogoModule;
+          if (creatorMod && typeof creatorMod.openCatalogViewer === 'function') {
+            creatorMod.openCatalogViewer({
+              kind: 'link',
+              catalogId: it.id || '',
+              url: it.url || '',
+              title: it.nombre || it.id || 'Catálogo',
+              payloadObj: it.payload || null
+            });
+          } else if (it.url && typeof global.open === 'function') {
+            global.open(it.url, '_blank', 'noopener');
+          }
+        }
       } else if (action === 'catalog-copy') {
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
@@ -797,6 +814,9 @@
 
   function hasActiveOverlay() {
     if (!mounted) return false;
+    if (global.CreataCrearCatalogoModule && typeof global.CreataCrearCatalogoModule.isCatalogViewerOpen === 'function' && global.CreataCrearCatalogoModule.isCatalogViewerOpen()) {
+      return true;
+    }
     return isHistModalVisible('hist_push247Modal') ||
       isHistModalVisible('hist_userEditModal') ||
       isHistModalVisible('hist_kevinArchiveModal') ||
@@ -952,6 +972,12 @@
     const phase = options.phase || 'all';
 
     if (phase === 'overlay' || phase === 'all') {
+      if (global.CreataCrearCatalogoModule && typeof global.CreataCrearCatalogoModule.isCatalogViewerOpen === 'function' && global.CreataCrearCatalogoModule.isCatalogViewerOpen()) {
+        if (typeof global.CreataCrearCatalogoModule.closeCatalogViewer === 'function') {
+          global.CreataCrearCatalogoModule.closeCatalogViewer();
+        }
+        return { handled: true, action: 'shared_catalog_viewer_modal' };
+      }
       if (isHistModalVisible('hist_push247Modal')) {
         closeModal('push247');
         return { handled: true, action: 'hist_push247_modal' };

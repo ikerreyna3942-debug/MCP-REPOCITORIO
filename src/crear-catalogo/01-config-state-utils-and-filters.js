@@ -327,6 +327,7 @@
     woodToneQuery: '',
     selectedWoodsAndTones: [],
     availabilityFilter: 'all',
+    scopeSig: '',
     minStockQty: 1,
     activeMainCat: 'ALL',
     selectedSubs: [],
@@ -664,6 +665,7 @@
         colQty: colQ,
         plaQty: plaQ,
         outQty: outQ,
+        scopeQty: Number(r.scopeQty) || 0,
         branchStockText: branchParts.join(' · '),
         qty: qty,
         image: img,
@@ -1079,10 +1081,45 @@
     return false;
   }
 
+  function getAdvisorStoreScopeInfoSafe() {
+    try {
+      if (_ctx && typeof _ctx.getAdvisorStoreScopeInfo === 'function') {
+        const info = _ctx.getAdvisorStoreScopeInfo();
+        if (info && typeof info === 'object') return info;
+      }
+    } catch (eSc) {}
+    return null;
+  }
+
+  function getDefaultCatalogAvailabilityFilter() {
+    return getAdvisorStoreScopeInfoSafe() ? 'mine' : 'all';
+  }
+
+  function getInheritedCatalogAvailabilityFilterForPicks() {
+    if (!getAdvisorStoreScopeInfoSafe()) return 'all';
+    try {
+      if (_ctx && typeof _ctx.getCotizadorStoreScope === 'function') {
+        const cotScope = String(_ctx.getCotizadorStoreScope() || '').trim().toUpperCase();
+        if (cotScope === 'ALL') return 'all';
+        if (cotScope === 'MINE') return 'mine';
+      }
+    } catch (eCot) {}
+    return 'mine';
+  }
+
+  function getEditorCardStockQty(it) {
+    if (!it) return 0;
+    if (state.availabilityFilter === 'mine' && getAdvisorStoreScopeInfoSafe()) {
+      return Math.max(0, Number(it.scopeQty) || 0);
+    }
+    return Math.max(0, Number(it.qty) || 0);
+  }
+
   function itemMatchesStockFilter(it) {
     const minQ = Math.max(1, Number(state.minStockQty) || 1);
     let locQty = it.qty;
     switch (state.availabilityFilter) {
+      case 'mine': locQty = getAdvisorStoreScopeInfoSafe() ? (Number(it.scopeQty) || 0) : it.qty; break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
       case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
       case 'piso': locQty = it.pisoQty; break;

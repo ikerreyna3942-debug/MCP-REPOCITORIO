@@ -787,26 +787,227 @@
     }
   }
 
+  const SHARED_CATALOG_VIEWER_ID = 'ccatSharedCatalogViewerModal';
+  let _sharedViewerOverlay = null;
+  let _sharedViewerIframe = null;
+  let _sharedViewerOwnedBlobUrl = '';
+  let _sharedViewerMsgBound = false;
+
+  function extractValidCatalogIdForPreview(catalogIdOpt, rawUrlOpt) {
+    const direct = String(catalogIdOpt || '').trim();
+    if (/^CAT-\d{8}-\d{4}$/.test(direct)) return direct;
+    const raw = String(rawUrlOpt || '').trim();
+    if (raw) {
+      const m = raw.match(/(?:^|[?&#])(?:id|cat)=(CAT-\d{8}-\d{4})(?:&|$)/i);
+      if (m && m[1]) return m[1].toUpperCase();
+    }
+    return '';
+  }
+
+  function buildSafeCatalogPreviewUrl(catalogIdOpt, rawUrlOpt) {
+    const validId = extractValidCatalogIdForPreview(catalogIdOpt, rawUrlOpt);
+    if (!validId) return '';
+    return './catalogo-cliente.html?id=' + encodeURIComponent(validId) + '&preview=1';
+  }
+
+  function isCatalogViewerOpen() {
+    if (_sharedViewerOverlay && _sharedViewerOverlay.parentNode) return true;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      return Boolean(document.getElementById(SHARED_CATALOG_VIEWER_ID));
+    }
+    return false;
+  }
+
+  function closeCatalogViewer() {
+    if (_sharedViewerOwnedBlobUrl) {
+      try {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(_sharedViewerOwnedBlobUrl);
+        }
+      } catch (eRev) {}
+      _sharedViewerOwnedBlobUrl = '';
+    }
+    if (_sharedViewerOverlay) {
+      try {
+        if (_sharedViewerOverlay.parentNode) _sharedViewerOverlay.parentNode.removeChild(_sharedViewerOverlay);
+      } catch (eRm) {}
+      _sharedViewerOverlay = null;
+    } else if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const stale = document.getElementById(SHARED_CATALOG_VIEWER_ID);
+      if (stale && stale.parentNode) {
+        try { stale.parentNode.removeChild(stale); } catch (eRm2) {}
+      }
+    }
+    _sharedViewerIframe = null;
+    return true;
+  }
+
+  function bindSharedViewerMessageListener() {
+    if (_sharedViewerMsgBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    _sharedViewerMsgBound = true;
+    window.addEventListener('message', function (ev) {
+      if (!ev || !ev.data || ev.data.type !== 'creata:catalog-viewer-close') return;
+      if (typeof window.location !== 'undefined' && window.location.origin && ev.origin !== window.location.origin) return;
+      if (!_sharedViewerIframe || ev.source !== _sharedViewerIframe.contentWindow) return;
+      closeCatalogViewer();
+    });
+  }
+
+  function openCatalogViewer(opts) {
+    const o = opts || {};
+    const kind = o.kind === 'pdf' ? 'pdf' : 'link';
+
+    if (kind === 'pdf' && o.blob) {
+      const androidBridge = getCatalogAndroidPdfBridge();
+      if (androidBridge && typeof androidBridge.viewPdf === 'function') {
+        const fn = o.fileName || (buildCatalogPdfFileBase() + '.pdf');
+        blobToBase64(o.blob).then(function (b64) {
+          if (b64) androidBridge.viewPdf(b64, fn);
+        });
+        return { ok: true, method: 'android_view' };
+      }
+    }
+
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+      return { ok: false, error: 'DOM no disponible' };
+    }
+
+    let iframeSrc = '';
+    let iframeSrcdoc = '';
+    let ownedBlobUrl = '';
+
+    if (kind === 'link') {
+      const validId = extractValidCatalogIdForPreview(o.catalogId, o.url);
+      iframeSrc = buildSafeCatalogPreviewUrl(validId, o.url);
+      if (!iframeSrc) {
+        showModuleToast('No se pudo abrir el catálogo (ID inválido).');
+        return { ok: false, error: 'ID de catálogo inválido' };
+      }
+      if (o.payloadObj && validId) {
+        try {
+          if (typeof sessionStorage !== 'undefined' && typeof sessionStorage.setItem === 'function') {
+            sessionStorage.setItem('cc_payload_v1_' + validId, JSON.stringify({ ts: Date.now(), payload: o.payloadObj }));
+          }
+        } catch (eSeed) {}
+      }
+    } else {
+      const isIos = isCatalogIosDevice();
+      const htmlDoc = String(o.html || '').trim();
+      let blobUrl = String(o.blobUrl || '').trim();
+      if (!blobUrl && o.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          blobUrl = URL.createObjectURL(o.blob);
+          ownedBlobUrl = blobUrl;
+        } catch (eBlob) {}
+      } else if (blobUrl && o.revokeBlobUrlOnClose) {
+        ownedBlobUrl = blobUrl;
+      }
+      if (isIos && htmlDoc) {
+        iframeSrcdoc = htmlDoc;
+        if (ownedBlobUrl) {
+          try { URL.revokeObjectURL(ownedBlobUrl); } catch (eRevIos) {}
+          ownedBlobUrl = '';
+        }
+      } else if (blobUrl) {
+        iframeSrc = blobUrl;
+      } else if (htmlDoc) {
+        iframeSrcdoc = htmlDoc;
+      } else {
+        showModuleToast('Vista previa PDF no disponible; usa Descargar PDF.');
+        return { ok: false, error: 'PDF sin contenido visible' };
+      }
+    }
+
+    closeCatalogViewer();
+    bindSharedViewerMessageListener();
+    _sharedViewerOwnedBlobUrl = ownedBlobUrl;
+
+    const overlay = document.createElement('div');
+    overlay.id = SHARED_CATALOG_VIEWER_ID;
+    overlay.className = 'ccat-no-print';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;background:#F8F6F2;width:100%;height:100%;';
+
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;background:#252C32;color:#FFFFFF;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,0.12);';
+
+    const leftWrap = document.createElement('div');
+    leftWrap.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;';
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'ccatSharedViewerBackBtn';
+    backBtn.textContent = '← Regresar a la app';
+    backBtn.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #A38251;background:#A38251;color:#FFFFFF;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+    backBtn.onclick = function () { closeCatalogViewer(); };
+
+    const titleEl = document.createElement('div');
+    titleEl.textContent = String(o.title || (kind === 'pdf' ? 'Catálogo PDF' : 'Catálogo')).trim();
+    titleEl.style.cssText = 'font-size:12px;font-weight:800;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;';
+
+    leftWrap.appendChild(backBtn);
+    leftWrap.appendChild(titleEl);
+    header.appendChild(leftWrap);
+
+    if (kind === 'pdf' && typeof o.onDownload === 'function') {
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.id = 'ccatSharedViewerDownloadBtn';
+      dlBtn.textContent = '⬇️ Descargar PDF';
+      dlBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#FFFFFF;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+      dlBtn.onclick = function () { o.onDownload(); };
+      header.appendChild(dlBtn);
+    }
+
+    const bodyWrap = document.createElement('div');
+    bodyWrap.style.cssText = 'flex:1;min-height:0;position:relative;width:100%;height:100%;overflow:hidden;background:#F8F6F2;';
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'ccatSharedViewerIframe';
+    iframe.title = titleEl.textContent;
+    // CRÍTICO: position:relative (NUNCA fixed) para que getDeepestEmbeddedBackController en app-creata.js detecte offsetParent !== null
+    iframe.style.cssText = 'position:relative;display:block;width:100%;height:100%;border:0;background:#FFFFFF;';
+    if (iframeSrcdoc) {
+      iframe.srcdoc = iframeSrcdoc;
+    } else {
+      iframe.src = iframeSrc;
+    }
+
+    bodyWrap.appendChild(iframe);
+    overlay.appendChild(header);
+    overlay.appendChild(bodyWrap);
+    document.body.appendChild(overlay);
+
+    _sharedViewerOverlay = overlay;
+    _sharedViewerIframe = iframe;
+
+    try {
+      if (_ctx && typeof _ctx.onBackStatePush === 'function') {
+        _ctx.onBackStatePush('catalog_viewer_modal');
+      } else if (typeof window !== 'undefined' && typeof window.notifyInvBackStatePush === 'function') {
+        window.notifyInvBackStatePush('catalog_viewer_modal');
+      }
+    } catch (ePush) {}
+
+    return { ok: true, method: 'in_app_viewer', src: iframeSrc, usesSrcdoc: Boolean(iframeSrcdoc) };
+  }
+
   function viewReadyCatalogPdf() {
     const rm = state.resultModal;
     if (!rm || !rm.pdfBlob) return false;
-    const androidBridge = getCatalogAndroidPdfBridge();
-    if (androidBridge && typeof androidBridge.viewPdf === 'function') {
-      const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
-      blobToBase64(rm.pdfBlob).then(function (b64) {
-        if (b64) androidBridge.viewPdf(b64, fn);
-      });
-      return true;
-    }
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const url = URL.createObjectURL(rm.pdfBlob);
-      if (typeof window !== 'undefined' && typeof window.open === 'function') {
-        window.open(url, '_blank');
-      }
-      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
-      return true;
-    }
-    return false;
+    const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
+    let htmlFallback = '';
+    try { htmlFallback = buildPrintablePdfHtmlDocument(); } catch (eH) {}
+    const res = openCatalogViewer({
+      kind: 'pdf',
+      blob: rm.pdfBlob,
+      html: htmlFallback,
+      fileName: fn,
+      title: rm.docName || fn,
+      onDownload: function () { downloadRealCatalogPdf({ shareWhatsApp: false }); }
+    });
+    return Boolean(res && res.ok);
   }
 
   function dispatchReadyPdfSync(blob, fileName, opts) {

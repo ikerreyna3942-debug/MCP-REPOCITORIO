@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.7'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.8'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -13143,9 +13143,31 @@
                 }
                 return map;
             },
+            getAdvisorStoreScopeInfo: function () {
+                return (typeof resolveAdvisorStoreChipInfo === 'function') ? resolveAdvisorStoreChipInfo() : null;
+            },
+            getCotizadorStoreScope: function () {
+                return (typeof activeStoreScope !== 'undefined' && activeStoreScope) ? String(activeStoreScope) : 'ALL';
+            },
             getCatalogBuilderItems: function () {
                 const list = [];
                 if (!Array.isArray(allItems)) return list;
+                const advisorScope = (typeof resolveAdvisorStoreChipInfo === 'function') ? resolveAdvisorStoreChipInfo() : null;
+                const whLocs = (typeof getWarehouseLocationsList === 'function') ? getWarehouseLocationsList() : [];
+                const locByKey = {};
+                for (let li = 0; li < whLocs.length; li++) {
+                    if (whLocs[li] && whLocs[li].key) locByKey[whLocs[li].key] = whLocs[li];
+                }
+                const sumLocIdx = function (stArr, locKey) {
+                    const entry = locByKey[locKey];
+                    if (!entry || !Array.isArray(entry.indices) || !entry.indices.length) return null;
+                    let total = 0;
+                    for (let idx = 0; idx < entry.indices.length; idx++) {
+                        total += Number(stArr[entry.indices[idx]]) || 0;
+                    }
+                    return total;
+                };
+                const scopeSig = advisorScope ? String(advisorScope.sig || '') : '';
                 for (let i = 0; i < allItems.length; i++) {
                     const it = allItems[i];
                     if (!it || !it.s) continue;
@@ -13165,17 +13187,42 @@
                     const plaPis = Number(st[10]) || 0;
                     const outBod = Number(it.out_bod !== undefined ? it.out_bod : st[11]) || 0;
                     const outPis = Number(it.out_pis !== undefined ? it.out_pis : st[12]) || 0;
-                    const bodegaQty = cedisBod + casaBod + ptcBod + colBod + plaBod + outBod;
-                    const pisoQty = cedisPis + casaPis + ptcPis + colPis + plaPis + outPis;
+                    const hasDynWh = whLocs.length > 0;
+                    const cedisDyn = hasDynWh ? sumLocIdx(st, 'CEDIS') : null;
+                    const casaDyn = hasDynWh ? sumLocIdx(st, 'CASA CREATA') : null;
+                    const ptcDyn = hasDynWh ? sumLocIdx(st, 'PUERTO CANCUN') : null;
+                    const colDyn = hasDynWh ? sumLocIdx(st, 'COLOSIO') : null;
+                    const plaDyn = hasDynWh ? sumLocIdx(st, 'PLAYA') : null;
+                    const cedisQtyVal = cedisDyn !== null ? cedisDyn : (cedisBod + cedisPis);
+                    const casaQtyVal = casaDyn !== null ? casaDyn : (casaBod + casaPis);
+                    const ptcQtyVal = ptcDyn !== null ? ptcDyn : (ptcBod + ptcPis);
+                    const colQtyVal = colDyn !== null ? colDyn : (colBod + colPis + outBod + outPis);
+                    const plaQtyVal = plaDyn !== null ? plaDyn : (plaBod + plaPis);
+                    const outQtyVal = outBod + outPis;
+                    const bpTotal = (typeof getBodegaPisoStock === 'function') ? (Number(getBodegaPisoStock(it)) || 0) : (cedisBod + cedisPis + casaBod + casaPis + ptcBod + ptcPis + colBod + colPis + plaBod + plaPis + outBod + outPis);
+                    const bodegaQty = hasDynWh ? Math.max(0, bpTotal) : (cedisBod + casaBod + ptcBod + colBod + plaBod + outBod);
+                    const pisoQty = hasDynWh ? 0 : (cedisPis + casaPis + ptcPis + colPis + plaPis + outPis);
                     const lpptQty = typeof getLpptStock === 'function' ? (Number(getLpptStock(it)) || 0) : 0;
-                    const totalQty = (bodegaQty + pisoQty) > 0 ? (bodegaQty + pisoQty + lpptQty) : lpptQty;
+                    const totalQty = bpTotal > 0 ? (bpTotal + lpptQty) : lpptQty;
+                    const scopeQty = (advisorScope && typeof getItemStoreScopeStock === 'function')
+                        ? (Number(getItemStoreScopeStock(it, advisorScope)) || 0)
+                        : 0;
                     const chips = [];
-                    if (cedisBod > 0) chips.push({ label: 'Cedis Bd: ' + cedisBod, type: 'green' });
-                    if (cedisPis > 0) chips.push({ label: 'Cedis Piso: ' + cedisPis, type: 'green' });
-                    if (casaBod + casaPis > 0) chips.push({ label: 'C.Creata: ' + (casaBod + casaPis), type: 'green' });
-                    if (ptcBod + ptcPis > 0) chips.push({ label: 'Ptc: ' + (ptcBod + ptcPis), type: 'green' });
-                    if (colBod + colPis > 0) chips.push({ label: 'Col: ' + (colBod + colPis), type: 'green' });
-                    if (plaBod + plaPis > 0) chips.push({ label: 'Pla: ' + (plaBod + plaPis), type: 'green' });
+                    if (hasDynWh) {
+                        for (let wi = 0; wi < whLocs.length; wi++) {
+                            const loc = whLocs[wi];
+                            if (!loc || !loc.key) continue;
+                            const qLoc = sumLocIdx(st, loc.key) || 0;
+                            if (qLoc > 0) chips.push({ label: (loc.label || loc.key) + ': ' + qLoc, type: 'green' });
+                        }
+                    } else {
+                        if (cedisBod > 0) chips.push({ label: 'Cedis Bd: ' + cedisBod, type: 'green' });
+                        if (cedisPis > 0) chips.push({ label: 'Cedis Piso: ' + cedisPis, type: 'green' });
+                        if (casaBod + casaPis > 0) chips.push({ label: 'C.Creata: ' + (casaBod + casaPis), type: 'green' });
+                        if (ptcBod + ptcPis > 0) chips.push({ label: 'Ptc: ' + (ptcBod + ptcPis), type: 'green' });
+                        if (colBod + colPis + outBod + outPis > 0) chips.push({ label: 'Col: ' + (colBod + colPis + outBod + outPis), type: 'green' });
+                        if (plaBod + plaPis > 0) chips.push({ label: 'Pla: ' + (plaBod + plaPis), type: 'green' });
+                    }
                     if (lpptQty > 0) chips.push({ label: 'Lppt: ' + lpptQty, type: 'amber' });
 
                     const imgUrl = typeof photoUrlForItem === 'function' ? (photoUrlForItem(it) || '') : '';
@@ -13219,12 +13266,14 @@
                         lpptQty: lpptQty,
                         cedisBod: cedisBod,
                         cedisPis: cedisPis,
-                        cedisQty: cedisBod + cedisPis,
-                        casaQty: casaBod + casaPis,
-                        ptcQty: ptcBod + ptcPis,
-                        colQty: colBod + colPis,
-                        plaQty: plaBod + plaPis,
-                        outQty: outBod + outPis,
+                        cedisQty: cedisQtyVal,
+                        casaQty: casaQtyVal,
+                        ptcQty: ptcQtyVal,
+                        colQty: colQtyVal,
+                        plaQty: plaQtyVal,
+                        outQty: outQtyVal,
+                        scopeQty: scopeQty,
+                        scopeSig: scopeSig,
                         qty: totalQty,
                         stockChips: chips,
                         image: imgUrl,
@@ -13344,7 +13393,7 @@
     const _lazyModuleBundlePromises = {};
     const LAZY_MODULE_FALLBACK_URLS = {
         seguimiento: './seguimiento-app.js?v=18',
-        historial: './historial-app.js?v=27'
+        historial: './historial-app.js?v=28'
     };
 
     function resolveLazyModuleBundleUrl(modKey) {
@@ -23964,6 +24013,23 @@
                     undo: function () { window.closeVisualPhotoPicker(); },
                     escapeAllowed: true
                 },
+                // Priority 0c: Shared In-App Catalog Viewer Modal (Link + PDF, z-index: 120)
+                {
+                    id: 'shared_catalog_viewer_modal',
+                    isActive: function () {
+                        return Boolean(
+                            window.CreataCrearCatalogoModule &&
+                            typeof window.CreataCrearCatalogoModule.isCatalogViewerOpen === 'function' &&
+                            window.CreataCrearCatalogoModule.isCatalogViewerOpen()
+                        );
+                    },
+                    undo: function () {
+                        if (window.CreataCrearCatalogoModule && typeof window.CreataCrearCatalogoModule.closeCatalogViewer === 'function') {
+                            window.CreataCrearCatalogoModule.closeCatalogViewer();
+                        }
+                    },
+                    escapeAllowed: true
+                },
                 // Priority 1: Barcode/QR Scanner Modal (z-index: 90)
                 {
                     id: 'scan_modal',
@@ -26110,7 +26176,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=24',
+                    './app-creata.js?v=25',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-guard.js?v=4',
@@ -26119,10 +26185,10 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=145',
-                    './crear-catalogo-app.js?v=25',
+                    './inventario-app.js?v=146',
+                    './crear-catalogo-app.js?v=26',
                     './seguimiento-app.js?v=18',
-                    './historial-app.js?v=27',
+                    './historial-app.js?v=28',
                     './creata-modules.css?v=14',
                     './inventario-ui.css?v=46',
                     './fotos-productos.html?embed=1',

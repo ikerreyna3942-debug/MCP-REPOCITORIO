@@ -5,7 +5,7 @@
     state.selectedFabrics = [];
     state.woodToneQuery = '';
     state.selectedWoodsAndTones = [];
-    state.availabilityFilter = 'all';
+    state.availabilityFilter = getInheritedCatalogAvailabilityFilterForPicks();
     state.minStockQty = 1;
     state.activeMainCat = 'ALL';
     state.selectedSubs = [];
@@ -20,6 +20,8 @@
       _mountedRoot = rootEl;
       _ctx = ctx || {};
       loadSavedPrefs();
+      const initialScope = getAdvisorStoreScopeInfoSafe();
+      state.scopeSig = initialScope ? String(initialScope.sig || '') : '';
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       initCatalogDraftsSystem();
@@ -39,6 +41,8 @@
           }
         });
         syncActiveCatalogDraft();
+      } else {
+        state.availabilityFilter = getDefaultCatalogAvailabilityFilter();
       }
       state.step = 'questions';
       state.histModal = null;
@@ -97,6 +101,7 @@
       }
     },
     unmount: function () {
+      closeCatalogViewer();
       syncActiveCatalogDraft();
       if (_toastTimer) {
         clearTimeout(_toastTimer);
@@ -113,18 +118,28 @@
     },
     refresh: function () {
       if (!_mountedRoot || !_ctx) return;
+      const liveScope = getAdvisorStoreScopeInfoSafe();
+      state.scopeSig = liveScope ? String(liveScope.sig || '') : '';
+      if (!liveScope && state.availabilityFilter === 'mine') {
+        state.availabilityFilter = 'all';
+      }
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       render();
     },
     getBackDepthWeight: function () {
-      if (!_mountedRoot) return 0;
+      if (!_mountedRoot) return isCatalogViewerOpen() ? 1 : 0;
       let w = 1;
+      if (isCatalogViewerOpen()) w += 1;
       if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
       if (state.histModal && state.histModal.selectedGroupKey) w += 1;
       return w;
     },
     handleBackAction: function () {
+      if (isCatalogViewerOpen()) {
+        closeCatalogViewer();
+        return { handled: true };
+      }
       if (!_mountedRoot) return { handled: false };
       if (state.similarEditorModal) {
         state.similarEditorModal = null;
@@ -165,6 +180,18 @@
     buildShareUrl: function () {
       return buildShareableClientCatalogUrl();
     },
+    buildSafeCatalogPreviewUrl: function (catalogIdOpt, rawUrlOpt) {
+      return buildSafeCatalogPreviewUrl(catalogIdOpt, rawUrlOpt);
+    },
+    openCatalogViewer: function (opts) {
+      return openCatalogViewer(opts);
+    },
+    closeCatalogViewer: function () {
+      return closeCatalogViewer();
+    },
+    isCatalogViewerOpen: function () {
+      return isCatalogViewerOpen();
+    },
     buildPrintablePdfHtml: function () {
       return buildPrintablePdfHtmlDocument();
     },
@@ -177,6 +204,9 @@
     getStateSnapshot: function () {
       return {
         step: state.step,
+        availabilityFilter: state.availabilityFilter,
+        scopeSig: state.scopeSig,
+        catalogViewerOpen: isCatalogViewerOpen(),
         deliveryMode: state.deliveryMode,
         templateId: normalizeTemplateId(state.templateId),
         includeIntroLogoPages: false,

@@ -343,6 +343,7 @@
     woodToneQuery: '',
     selectedWoodsAndTones: [],
     availabilityFilter: 'all',
+    scopeSig: '',
     minStockQty: 1,
     activeMainCat: 'ALL',
     selectedSubs: [],
@@ -680,6 +681,7 @@
         colQty: colQ,
         plaQty: plaQ,
         outQty: outQ,
+        scopeQty: Number(r.scopeQty) || 0,
         branchStockText: branchParts.join(' · '),
         qty: qty,
         image: img,
@@ -1095,10 +1097,45 @@
     return false;
   }
 
+  function getAdvisorStoreScopeInfoSafe() {
+    try {
+      if (_ctx && typeof _ctx.getAdvisorStoreScopeInfo === 'function') {
+        const info = _ctx.getAdvisorStoreScopeInfo();
+        if (info && typeof info === 'object') return info;
+      }
+    } catch (eSc) {}
+    return null;
+  }
+
+  function getDefaultCatalogAvailabilityFilter() {
+    return getAdvisorStoreScopeInfoSafe() ? 'mine' : 'all';
+  }
+
+  function getInheritedCatalogAvailabilityFilterForPicks() {
+    if (!getAdvisorStoreScopeInfoSafe()) return 'all';
+    try {
+      if (_ctx && typeof _ctx.getCotizadorStoreScope === 'function') {
+        const cotScope = String(_ctx.getCotizadorStoreScope() || '').trim().toUpperCase();
+        if (cotScope === 'ALL') return 'all';
+        if (cotScope === 'MINE') return 'mine';
+      }
+    } catch (eCot) {}
+    return 'mine';
+  }
+
+  function getEditorCardStockQty(it) {
+    if (!it) return 0;
+    if (state.availabilityFilter === 'mine' && getAdvisorStoreScopeInfoSafe()) {
+      return Math.max(0, Number(it.scopeQty) || 0);
+    }
+    return Math.max(0, Number(it.qty) || 0);
+  }
+
   function itemMatchesStockFilter(it) {
     const minQ = Math.max(1, Number(state.minStockQty) || 1);
     let locQty = it.qty;
     switch (state.availabilityFilter) {
+      case 'mine': locQty = getAdvisorStoreScopeInfoSafe() ? (Number(it.scopeQty) || 0) : it.qty; break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
       case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
       case 'piso': locQty = it.pisoQty; break;
@@ -2011,7 +2048,8 @@
         pdfPages: 0,
         pdfSizeKb: 0,
         reused: false,
-        updated: isEditing
+        updated: isEditing,
+        payloadObj: payloadObj
       };
       if (tipo === 'PDF') {
         preparePdfForResultModal(newId, inc);
@@ -2237,7 +2275,7 @@
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
             ${isUrl ? `
               <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
-                <a href="${escapeHtml(shortUrl)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</a>
+                <button type="button" data-ccat-action="result-open-url" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</button>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
@@ -2402,7 +2440,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;">
                 ${h.url && isUrl
-                  ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener" style="font-weight:800;color:#1D4ED8;text-decoration:underline;">🔗 ${escapeHtml(h.nombre || h.id)}</a>`
+                  ? `<button type="button" data-ccat-action="hist-open-url" data-id="${escapeHtml(h.id)}" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;text-align:left;font-weight:800;color:#1D4ED8;text-decoration:underline;">🔗 ${escapeHtml(h.nombre || h.id)}</button>`
                   : `<strong>${escapeHtml(h.nombre || h.id)}</strong>`}
                 <span style="color:var(--cc-muted);">${escapeHtml(fmtHistDate(h.fechaRespuesta || h.fecha))} · ${Number(h.productos) || 0} prod.</span>
               </div>
@@ -3120,6 +3158,49 @@
         cursor: pointer;
         padding: 0;
         line-height: 1;
+      }
+      .ccat-scope-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .ccat-scope-btn {
+        flex: 1 1 150px;
+        min-height: 30px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1.5px solid var(--cc-border);
+        background: #FAF8F4;
+        color: var(--cc-dark);
+        font-family: inherit;
+        font-weight: 800;
+        cursor: pointer;
+        transition: all 0.14s ease;
+        text-align: center;
+      }
+      .ccat-scope-btn-mine.is-on {
+        background: #252C32;
+        border-color: #252C32;
+        color: #FFFFFF;
+        box-shadow: 0 2px 6px rgba(37, 44, 50, 0.18);
+      }
+      .ccat-scope-btn-all {
+        background: #FEF2F2;
+        border-color: #FCA5A5;
+        color: #991B1B;
+      }
+      .ccat-scope-btn-all:hover {
+        background: #FEE2E2;
+        border-color: #F87171;
+        color: #7F1D1D;
+      }
+      .ccat-scope-btn-all.is-on {
+        background: #FECACA;
+        border-color: #DC2626;
+        color: #7F1D1D;
+        box-shadow: 0 2px 8px rgba(220, 38, 38, 0.22);
       }
       .ccat-photo-sim-btn {
         position: absolute;
@@ -3941,6 +4022,20 @@
             </div>
           </div>
 
+          <!-- 2 botones de alcance de bodegas (Mi tienda + CEDIS / Todas las bodegas en rojo claro) -->
+          ${(function () {
+            const scopeInfo = getAdvisorStoreScopeInfoSafe();
+            const isMineOn = Boolean(scopeInfo && state.availabilityFilter === 'mine');
+            const isAllOn = !isMineOn;
+            const mineLabel = scopeInfo ? (scopeInfo.displayLabel || 'Mi tienda + CEDIS') : '';
+            return `
+              <div class="ccat-scope-bar" role="group" aria-label="Filtro de bodegas">
+                ${scopeInfo ? `<button type="button" id="ccatScopeMineBtn" class="ccat-scope-btn ccat-scope-btn-mine ${isMineOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="mine">${escapeHtml(mineLabel)}</button>` : ''}
+                <button type="button" id="ccatScopeAllBtn" class="ccat-scope-btn ccat-scope-btn-all ${isAllOn ? 'is-on' : ''}" data-ccat-action="set-stock-scope" data-scope="all">Todas las bodegas</button>
+              </div>
+            `;
+          })()}
+
           <!-- Buscador general único -->
           <div style="display:flex;gap:6px;margin-bottom:8px;">
             <input type="search" id="ccatFreeSearchInput" class="ccat-input" placeholder="" value="${escapeHtml(state.liveSearchDraft)}">
@@ -4043,7 +4138,7 @@
                       ${specHint ? `<div class="ccat-photo-spec" style="color:var(--cc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(specHint)}</div>` : ''}
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:3px;margin-top:2px;">
                         <span style="font-weight:800;">${escapeHtml(formatCurrencyMXN(effectiveUnitPrice(it)))}</span>
-                        <span style="color:var(--cc-muted);font-weight:700;">Stock: ${it.qty}</span>
+                        <span style="color:var(--cc-muted);font-weight:700;">Stock: ${getEditorCardStockQty(it)}</span>
                       </div>
                     </div>
                   </article>
@@ -5202,26 +5297,227 @@
     }
   }
 
+  const SHARED_CATALOG_VIEWER_ID = 'ccatSharedCatalogViewerModal';
+  let _sharedViewerOverlay = null;
+  let _sharedViewerIframe = null;
+  let _sharedViewerOwnedBlobUrl = '';
+  let _sharedViewerMsgBound = false;
+
+  function extractValidCatalogIdForPreview(catalogIdOpt, rawUrlOpt) {
+    const direct = String(catalogIdOpt || '').trim();
+    if (/^CAT-\d{8}-\d{4}$/.test(direct)) return direct;
+    const raw = String(rawUrlOpt || '').trim();
+    if (raw) {
+      const m = raw.match(/(?:^|[?&#])(?:id|cat)=(CAT-\d{8}-\d{4})(?:&|$)/i);
+      if (m && m[1]) return m[1].toUpperCase();
+    }
+    return '';
+  }
+
+  function buildSafeCatalogPreviewUrl(catalogIdOpt, rawUrlOpt) {
+    const validId = extractValidCatalogIdForPreview(catalogIdOpt, rawUrlOpt);
+    if (!validId) return '';
+    return './catalogo-cliente.html?id=' + encodeURIComponent(validId) + '&preview=1';
+  }
+
+  function isCatalogViewerOpen() {
+    if (_sharedViewerOverlay && _sharedViewerOverlay.parentNode) return true;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      return Boolean(document.getElementById(SHARED_CATALOG_VIEWER_ID));
+    }
+    return false;
+  }
+
+  function closeCatalogViewer() {
+    if (_sharedViewerOwnedBlobUrl) {
+      try {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(_sharedViewerOwnedBlobUrl);
+        }
+      } catch (eRev) {}
+      _sharedViewerOwnedBlobUrl = '';
+    }
+    if (_sharedViewerOverlay) {
+      try {
+        if (_sharedViewerOverlay.parentNode) _sharedViewerOverlay.parentNode.removeChild(_sharedViewerOverlay);
+      } catch (eRm) {}
+      _sharedViewerOverlay = null;
+    } else if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const stale = document.getElementById(SHARED_CATALOG_VIEWER_ID);
+      if (stale && stale.parentNode) {
+        try { stale.parentNode.removeChild(stale); } catch (eRm2) {}
+      }
+    }
+    _sharedViewerIframe = null;
+    return true;
+  }
+
+  function bindSharedViewerMessageListener() {
+    if (_sharedViewerMsgBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    _sharedViewerMsgBound = true;
+    window.addEventListener('message', function (ev) {
+      if (!ev || !ev.data || ev.data.type !== 'creata:catalog-viewer-close') return;
+      if (typeof window.location !== 'undefined' && window.location.origin && ev.origin !== window.location.origin) return;
+      if (!_sharedViewerIframe || ev.source !== _sharedViewerIframe.contentWindow) return;
+      closeCatalogViewer();
+    });
+  }
+
+  function openCatalogViewer(opts) {
+    const o = opts || {};
+    const kind = o.kind === 'pdf' ? 'pdf' : 'link';
+
+    if (kind === 'pdf' && o.blob) {
+      const androidBridge = getCatalogAndroidPdfBridge();
+      if (androidBridge && typeof androidBridge.viewPdf === 'function') {
+        const fn = o.fileName || (buildCatalogPdfFileBase() + '.pdf');
+        blobToBase64(o.blob).then(function (b64) {
+          if (b64) androidBridge.viewPdf(b64, fn);
+        });
+        return { ok: true, method: 'android_view' };
+      }
+    }
+
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+      return { ok: false, error: 'DOM no disponible' };
+    }
+
+    let iframeSrc = '';
+    let iframeSrcdoc = '';
+    let ownedBlobUrl = '';
+
+    if (kind === 'link') {
+      const validId = extractValidCatalogIdForPreview(o.catalogId, o.url);
+      iframeSrc = buildSafeCatalogPreviewUrl(validId, o.url);
+      if (!iframeSrc) {
+        showModuleToast('No se pudo abrir el catálogo (ID inválido).');
+        return { ok: false, error: 'ID de catálogo inválido' };
+      }
+      if (o.payloadObj && validId) {
+        try {
+          if (typeof sessionStorage !== 'undefined' && typeof sessionStorage.setItem === 'function') {
+            sessionStorage.setItem('cc_payload_v1_' + validId, JSON.stringify({ ts: Date.now(), payload: o.payloadObj }));
+          }
+        } catch (eSeed) {}
+      }
+    } else {
+      const isIos = isCatalogIosDevice();
+      const htmlDoc = String(o.html || '').trim();
+      let blobUrl = String(o.blobUrl || '').trim();
+      if (!blobUrl && o.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          blobUrl = URL.createObjectURL(o.blob);
+          ownedBlobUrl = blobUrl;
+        } catch (eBlob) {}
+      } else if (blobUrl && o.revokeBlobUrlOnClose) {
+        ownedBlobUrl = blobUrl;
+      }
+      if (isIos && htmlDoc) {
+        iframeSrcdoc = htmlDoc;
+        if (ownedBlobUrl) {
+          try { URL.revokeObjectURL(ownedBlobUrl); } catch (eRevIos) {}
+          ownedBlobUrl = '';
+        }
+      } else if (blobUrl) {
+        iframeSrc = blobUrl;
+      } else if (htmlDoc) {
+        iframeSrcdoc = htmlDoc;
+      } else {
+        showModuleToast('Vista previa PDF no disponible; usa Descargar PDF.');
+        return { ok: false, error: 'PDF sin contenido visible' };
+      }
+    }
+
+    closeCatalogViewer();
+    bindSharedViewerMessageListener();
+    _sharedViewerOwnedBlobUrl = ownedBlobUrl;
+
+    const overlay = document.createElement('div');
+    overlay.id = SHARED_CATALOG_VIEWER_ID;
+    overlay.className = 'ccat-no-print';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;background:#F8F6F2;width:100%;height:100%;';
+
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;background:#252C32;color:#FFFFFF;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,0.12);';
+
+    const leftWrap = document.createElement('div');
+    leftWrap.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;';
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'ccatSharedViewerBackBtn';
+    backBtn.textContent = '← Regresar a la app';
+    backBtn.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #A38251;background:#A38251;color:#FFFFFF;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+    backBtn.onclick = function () { closeCatalogViewer(); };
+
+    const titleEl = document.createElement('div');
+    titleEl.textContent = String(o.title || (kind === 'pdf' ? 'Catálogo PDF' : 'Catálogo')).trim();
+    titleEl.style.cssText = 'font-size:12px;font-weight:800;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;';
+
+    leftWrap.appendChild(backBtn);
+    leftWrap.appendChild(titleEl);
+    header.appendChild(leftWrap);
+
+    if (kind === 'pdf' && typeof o.onDownload === 'function') {
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.id = 'ccatSharedViewerDownloadBtn';
+      dlBtn.textContent = '⬇️ Descargar PDF';
+      dlBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#FFFFFF;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+      dlBtn.onclick = function () { o.onDownload(); };
+      header.appendChild(dlBtn);
+    }
+
+    const bodyWrap = document.createElement('div');
+    bodyWrap.style.cssText = 'flex:1;min-height:0;position:relative;width:100%;height:100%;overflow:hidden;background:#F8F6F2;';
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'ccatSharedViewerIframe';
+    iframe.title = titleEl.textContent;
+    // CRÍTICO: position:relative (NUNCA fixed) para que getDeepestEmbeddedBackController en app-creata.js detecte offsetParent !== null
+    iframe.style.cssText = 'position:relative;display:block;width:100%;height:100%;border:0;background:#FFFFFF;';
+    if (iframeSrcdoc) {
+      iframe.srcdoc = iframeSrcdoc;
+    } else {
+      iframe.src = iframeSrc;
+    }
+
+    bodyWrap.appendChild(iframe);
+    overlay.appendChild(header);
+    overlay.appendChild(bodyWrap);
+    document.body.appendChild(overlay);
+
+    _sharedViewerOverlay = overlay;
+    _sharedViewerIframe = iframe;
+
+    try {
+      if (_ctx && typeof _ctx.onBackStatePush === 'function') {
+        _ctx.onBackStatePush('catalog_viewer_modal');
+      } else if (typeof window !== 'undefined' && typeof window.notifyInvBackStatePush === 'function') {
+        window.notifyInvBackStatePush('catalog_viewer_modal');
+      }
+    } catch (ePush) {}
+
+    return { ok: true, method: 'in_app_viewer', src: iframeSrc, usesSrcdoc: Boolean(iframeSrcdoc) };
+  }
+
   function viewReadyCatalogPdf() {
     const rm = state.resultModal;
     if (!rm || !rm.pdfBlob) return false;
-    const androidBridge = getCatalogAndroidPdfBridge();
-    if (androidBridge && typeof androidBridge.viewPdf === 'function') {
-      const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
-      blobToBase64(rm.pdfBlob).then(function (b64) {
-        if (b64) androidBridge.viewPdf(b64, fn);
-      });
-      return true;
-    }
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const url = URL.createObjectURL(rm.pdfBlob);
-      if (typeof window !== 'undefined' && typeof window.open === 'function') {
-        window.open(url, '_blank');
-      }
-      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
-      return true;
-    }
-    return false;
+    const fn = rm.pdfFileName || (buildCatalogPdfFileBase() + '.pdf');
+    let htmlFallback = '';
+    try { htmlFallback = buildPrintablePdfHtmlDocument(); } catch (eH) {}
+    const res = openCatalogViewer({
+      kind: 'pdf',
+      blob: rm.pdfBlob,
+      html: htmlFallback,
+      fileName: fn,
+      title: rm.docName || fn,
+      onDownload: function () { downloadRealCatalogPdf({ shareWhatsApp: false }); }
+    });
+    return Boolean(res && res.ok);
   }
 
   function dispatchReadyPdfSync(blob, fileName, opts) {
@@ -5605,8 +5901,27 @@
   }
 
 
+  let _ccatScopeSyncing = false;
   function render() {
     if (!_mountedRoot) return;
+    if (!_ccatScopeSyncing && _ctx && typeof _ctx.getAdvisorStoreScopeInfo === 'function') {
+      const liveScope = _ctx.getAdvisorStoreScopeInfo();
+      const liveSig = liveScope ? String(liveScope.sig || '') : '';
+      if (liveSig !== String(state.scopeSig || '')) {
+        _ccatScopeSyncing = true;
+        try {
+          state.scopeSig = liveSig;
+          if (!liveScope && state.availabilityFilter === 'mine') {
+            state.availabilityFilter = 'all';
+          }
+          if (typeof _ctx.getCatalogBuilderItems === 'function') {
+            state.allItems = normalizeBuilderItems(_ctx.getCatalogBuilderItems());
+          }
+        } finally {
+          _ccatScopeSyncing = false;
+        }
+      }
+    }
     ensureStylesInjected();
     const included = getIncludedItems();
     const bodyHtml = renderStep1Html();
@@ -6237,6 +6552,14 @@
       render();
       return;
     }
+    if (act === 'set-stock-scope') {
+      const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
+      const scopeInfo = getAdvisorStoreScopeInfoSafe();
+      state.availabilityFilter = (reqScope === 'mine' && scopeInfo) ? 'mine' : 'all';
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
     if (act === 'reset-filters') {
       state.searchTerms = [];
       state.liveSearchDraft = '';
@@ -6244,7 +6567,7 @@
       state.selectedFabrics = [];
       state.woodToneQuery = '';
       state.selectedWoodsAndTones = [];
-      state.availabilityFilter = 'all';
+      state.availabilityFilter = getDefaultCatalogAvailabilityFilter();
       state.minStockQty = 1;
       state.activeMainCat = 'ALL';
       state.selectedSubs = [];
@@ -6670,6 +6993,32 @@
       }
       return;
     }
+    if (act === 'result-open-url') {
+      const rm = state.resultModal;
+      if (!rm) return;
+      openCatalogViewer({
+        kind: 'link',
+        catalogId: rm.id || state.catalogId || '',
+        url: rm.currentUrl || '',
+        title: rm.docName || buildCatalogLinkDisplayName(),
+        payloadObj: rm.payloadObj || null
+      });
+      return;
+    }
+    if (act === 'hist-open-url') {
+      const cid = el.getAttribute('data-id') || '';
+      const rows = (state.histModal && Array.isArray(state.histModal.rows)) ? state.histModal.rows : readLocalCatalogHistory();
+      const found = rows.find(function (x) { return x && x.id === cid; })
+        || readLocalCatalogHistory().find(function (x) { return x && x.id === cid; });
+      openCatalogViewer({
+        kind: 'link',
+        catalogId: (found && found.id) || cid,
+        url: (found && found.url) || '',
+        title: (found && (found.nombre || found.id)) || cid,
+        payloadObj: (found && found.payload) || null
+      });
+      return;
+    }
     if (act === 'result-download-pdf') {
       downloadRealCatalogPdf({ shareWhatsApp: false });
       return;
@@ -6750,7 +7099,7 @@
     state.selectedFabrics = [];
     state.woodToneQuery = '';
     state.selectedWoodsAndTones = [];
-    state.availabilityFilter = 'all';
+    state.availabilityFilter = getInheritedCatalogAvailabilityFilterForPicks();
     state.minStockQty = 1;
     state.activeMainCat = 'ALL';
     state.selectedSubs = [];
@@ -6765,6 +7114,8 @@
       _mountedRoot = rootEl;
       _ctx = ctx || {};
       loadSavedPrefs();
+      const initialScope = getAdvisorStoreScopeInfoSafe();
+      state.scopeSig = initialScope ? String(initialScope.sig || '') : '';
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       initCatalogDraftsSystem();
@@ -6784,6 +7135,8 @@
           }
         });
         syncActiveCatalogDraft();
+      } else {
+        state.availabilityFilter = getDefaultCatalogAvailabilityFilter();
       }
       state.step = 'questions';
       state.histModal = null;
@@ -6842,6 +7195,7 @@
       }
     },
     unmount: function () {
+      closeCatalogViewer();
       syncActiveCatalogDraft();
       if (_toastTimer) {
         clearTimeout(_toastTimer);
@@ -6858,18 +7212,28 @@
     },
     refresh: function () {
       if (!_mountedRoot || !_ctx) return;
+      const liveScope = getAdvisorStoreScopeInfoSafe();
+      state.scopeSig = liveScope ? String(liveScope.sig || '') : '';
+      if (!liveScope && state.availabilityFilter === 'mine') {
+        state.availabilityFilter = 'all';
+      }
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       render();
     },
     getBackDepthWeight: function () {
-      if (!_mountedRoot) return 0;
+      if (!_mountedRoot) return isCatalogViewerOpen() ? 1 : 0;
       let w = 1;
+      if (isCatalogViewerOpen()) w += 1;
       if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
       if (state.histModal && state.histModal.selectedGroupKey) w += 1;
       return w;
     },
     handleBackAction: function () {
+      if (isCatalogViewerOpen()) {
+        closeCatalogViewer();
+        return { handled: true };
+      }
       if (!_mountedRoot) return { handled: false };
       if (state.similarEditorModal) {
         state.similarEditorModal = null;
@@ -6910,6 +7274,18 @@
     buildShareUrl: function () {
       return buildShareableClientCatalogUrl();
     },
+    buildSafeCatalogPreviewUrl: function (catalogIdOpt, rawUrlOpt) {
+      return buildSafeCatalogPreviewUrl(catalogIdOpt, rawUrlOpt);
+    },
+    openCatalogViewer: function (opts) {
+      return openCatalogViewer(opts);
+    },
+    closeCatalogViewer: function () {
+      return closeCatalogViewer();
+    },
+    isCatalogViewerOpen: function () {
+      return isCatalogViewerOpen();
+    },
     buildPrintablePdfHtml: function () {
       return buildPrintablePdfHtmlDocument();
     },
@@ -6922,6 +7298,9 @@
     getStateSnapshot: function () {
       return {
         step: state.step,
+        availabilityFilter: state.availabilityFilter,
+        scopeSig: state.scopeSig,
+        catalogViewerOpen: isCatalogViewerOpen(),
         deliveryMode: state.deliveryMode,
         templateId: normalizeTemplateId(state.templateId),
         includeIntroLogoPages: false,

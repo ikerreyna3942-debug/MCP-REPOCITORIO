@@ -417,6 +417,20 @@
       return;
     }
 
+    if (typeof creatorMod.openCatalogViewer === 'function') {
+      if (modal) modal.classList.add('cm-hidden');
+      const vRes = creatorMod.openCatalogViewer({
+        kind: 'pdf',
+        blobUrl: res.blobUrl || '',
+        revokeBlobUrlOnClose: Boolean(res.blobUrl),
+        html: res.html || '',
+        fileName: res.fileName || 'Catalogo_CREATA.pdf',
+        title: cleanStr(entry.nombre || entry.id) || 'Catálogo PDF',
+        onDownload: () => openCatalogPdfFromHistory(entry, 'download')
+      });
+      if (vRes && vRes.ok) return;
+    }
+
     if (modal && bodyEl) {
       activeCatalogPdfState = {
         entry,

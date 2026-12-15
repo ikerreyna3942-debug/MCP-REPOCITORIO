@@ -994,7 +994,15 @@
         return lines.join('\n');
       }
 
+      var IS_PREVIEW_MODE = (function () {
+        try {
+          var spPrev = new URLSearchParams(window.location.search || '');
+          return spPrev.get('preview') === '1';
+        } catch (e) { return false; }
+      })();
+
       function reportReply(detail) {
+        if (IS_PREVIEW_MODE) return;
         try {
           var cid = String((st.cfg && st.cfg.cid) || '');
           if (!/^CAT-\d{8}-\d{4}$/.test(cid)) return;
@@ -1055,7 +1063,13 @@
           if (!ev || ev.key !== 'Escape') return;
           if (_ccBackNav && typeof _ccBackNav.handleEscape === 'function') {
             var res = _ccBackNav.handleEscape();
-            if (res && res.handled) ev.preventDefault();
+            if (res && res.handled) { ev.preventDefault(); return; }
+          }
+          if (IS_PREVIEW_MODE && window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+            ev.preventDefault();
+            try {
+              window.parent.postMessage({ type: 'creata:catalog-viewer-close' }, window.location.origin);
+            } catch (eEsc) {}
           }
         });
       }
@@ -1162,6 +1176,10 @@
           }
         },
         sendOrder: function () {
+          if (IS_PREVIEW_MODE) {
+            toast('Vista previa: el cliente envía desde su link');
+            return;
+          }
           if (st.sent) return;
           var hasSims = Object.keys(st.similar).some(function (k) { return !!st.similar[k]; });
           var hasCart = Object.keys(st.cart).some(function (k) { return Number(st.cart[k]) > 0; });
@@ -1248,16 +1266,18 @@
           });
         }
 
-        try {
-          var sv = JSON.parse(localStorage.getItem('cc_sent_' + String(p.cid || 'x')) || 'null');
-          if (sv && sv.text) {
-            st.sent = sv;
-            st.cart = sv.cart || {};
-            st.similar = sv.similar || {};
-            st.clientName = sv.clientName || '';
-            st.clientMessage = sv.clientMessage || '';
-          }
-        } catch (e) {}
+        if (!IS_PREVIEW_MODE) {
+          try {
+            var sv = JSON.parse(localStorage.getItem('cc_sent_' + String(p.cid || 'x')) || 'null');
+            if (sv && sv.text) {
+              st.sent = sv;
+              st.cart = sv.cart || {};
+              st.similar = sv.similar || {};
+              st.clientName = sv.clientName || '';
+              st.clientMessage = sv.clientMessage || '';
+            }
+          } catch (e) {}
+        }
 
         var inlineBySku = new Map();
         if (Array.isArray(p.d)) {

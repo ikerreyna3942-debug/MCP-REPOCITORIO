@@ -650,7 +650,7 @@
       + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">'
       + typeBadge
       + (c.url && !isPdf
-        ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</a>'
+        ? '<button type="button" data-hist-action="catalog-open-link" data-idx="' + i + '" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;text-align:left;font-size:12px;font-weight:800;color:#1D4ED8;text-decoration:underline;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</button>'
         : '<strong style="font-size:12px;overflow-wrap:anywhere;">' + escapeHtml(c.nombre || c.id) + '</strong>')
       + '</div>' + pill + '</div>'
       + '<div style="font-size:11px;color:#64748B;overflow-wrap:anywhere;margin-top:3px;">' + escapeHtml(meta) + '</div>'

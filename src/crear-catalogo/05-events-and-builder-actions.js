@@ -1,5 +1,24 @@
+  let _ccatScopeSyncing = false;
   function render() {
     if (!_mountedRoot) return;
+    if (!_ccatScopeSyncing && _ctx && typeof _ctx.getAdvisorStoreScopeInfo === 'function') {
+      const liveScope = _ctx.getAdvisorStoreScopeInfo();
+      const liveSig = liveScope ? String(liveScope.sig || '') : '';
+      if (liveSig !== String(state.scopeSig || '')) {
+        _ccatScopeSyncing = true;
+        try {
+          state.scopeSig = liveSig;
+          if (!liveScope && state.availabilityFilter === 'mine') {
+            state.availabilityFilter = 'all';
+          }
+          if (typeof _ctx.getCatalogBuilderItems === 'function') {
+            state.allItems = normalizeBuilderItems(_ctx.getCatalogBuilderItems());
+          }
+        } finally {
+          _ccatScopeSyncing = false;
+        }
+      }
+    }
     ensureStylesInjected();
     const included = getIncludedItems();
     const bodyHtml = renderStep1Html();
@@ -630,6 +649,14 @@
       render();
       return;
     }
+    if (act === 'set-stock-scope') {
+      const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
+      const scopeInfo = getAdvisorStoreScopeInfoSafe();
+      state.availabilityFilter = (reqScope === 'mine' && scopeInfo) ? 'mine' : 'all';
+      _liveRenderLimit = getCatalogGridPageSize();
+      render();
+      return;
+    }
     if (act === 'reset-filters') {
       state.searchTerms = [];
       state.liveSearchDraft = '';
@@ -637,7 +664,7 @@
       state.selectedFabrics = [];
       state.woodToneQuery = '';
       state.selectedWoodsAndTones = [];
-      state.availabilityFilter = 'all';
+      state.availabilityFilter = getDefaultCatalogAvailabilityFilter();
       state.minStockQty = 1;
       state.activeMainCat = 'ALL';
       state.selectedSubs = [];
@@ -1061,6 +1088,32 @@
           copyCatalogHyperlinkSafe(masked || fullUrl, lbl, '🔗 Enlace limpio copiado');
         });
       }
+      return;
+    }
+    if (act === 'result-open-url') {
+      const rm = state.resultModal;
+      if (!rm) return;
+      openCatalogViewer({
+        kind: 'link',
+        catalogId: rm.id || state.catalogId || '',
+        url: rm.currentUrl || '',
+        title: rm.docName || buildCatalogLinkDisplayName(),
+        payloadObj: rm.payloadObj || null
+      });
+      return;
+    }
+    if (act === 'hist-open-url') {
+      const cid = el.getAttribute('data-id') || '';
+      const rows = (state.histModal && Array.isArray(state.histModal.rows)) ? state.histModal.rows : readLocalCatalogHistory();
+      const found = rows.find(function (x) { return x && x.id === cid; })
+        || readLocalCatalogHistory().find(function (x) { return x && x.id === cid; });
+      openCatalogViewer({
+        kind: 'link',
+        catalogId: (found && found.id) || cid,
+        url: (found && found.url) || '',
+        title: (found && (found.nombre || found.id)) || cid,
+        payloadObj: (found && found.payload) || null
+      });
       return;
     }
     if (act === 'result-download-pdf') {
