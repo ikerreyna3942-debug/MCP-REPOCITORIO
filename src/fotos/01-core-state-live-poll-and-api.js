@@ -459,6 +459,13 @@
     function isFotosFrameActive() {
         try {
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+            if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+                try {
+                    if (typeof window.parent.isCreataFrameActive === 'function' && !window.parent.isCreataFrameActive()) {
+                        return false;
+                    }
+                } catch (eParent) {}
+            }
             if (typeof window !== 'undefined' && typeof window.__CREATA_FRAME_ACTIVE === 'boolean') {
                 return window.__CREATA_FRAME_ACTIVE;
             }
@@ -471,6 +478,19 @@
         return true;
     }
     window.isCreataFrameActive = isFotosFrameActive;
+
+    window.creataHasActiveWork = function () {
+        try {
+            if (pendingUploadPromises && pendingUploadPromises.size > 0) return true;
+            if (_fotosFlushingOutbox) return true;
+            const rawOutbox = localStorage.getItem(FOTOS_OFFLINE_OUTBOX_STORAGE);
+            if (rawOutbox && rawOutbox.length > 2) {
+                const arr = JSON.parse(rawOutbox);
+                if (Array.isArray(arr) && arr.length > 0) return true;
+            }
+        } catch (eFotosBusy) {}
+        return false;
+    };
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('message', function (ev) {

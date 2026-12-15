@@ -697,6 +697,9 @@
                     if (parsedOvr && typeof parsedOvr === 'object' && !Array.isArray(parsedOvr)) {
                         invProductOverridesMap = sanitizeProductOverridesMap(parsedOvr);
                         _vfabIndexMapRef = null;
+                        if (typeof computeOverridesFingerprintInv === 'function') {
+                            _lastOverridesFingerprintInv = computeOverridesFingerprintInv(invProductOverridesMap);
+                        }
                         rerenderCatalogAfterOverrideChange(true);
                     }
                 } catch (eOvrSync) {}

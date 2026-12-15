@@ -3309,7 +3309,13 @@
     const filterKey = [ACTIVE_VIEW_MODE, filterSucursalKey, filterAsesor, filterUrgencia, search].join('|');
     if (filterKey !== renderQuotes._lastFilterKey) {
       renderQuotes._lastFilterKey = filterKey;
-      renderQuotes._limit = SEG_PAGE_SIZE;
+      if (renderQuotes._preserveNextLimit) {
+        renderQuotes._preserveNextLimit = false;
+      } else {
+        renderQuotes._limit = SEG_PAGE_SIZE;
+      }
+    } else if (renderQuotes._preserveNextLimit) {
+      renderQuotes._preserveNextLimit = false;
     }
     const curLimit = Math.max(SEG_PAGE_SIZE, Number(renderQuotes._limit || SEG_PAGE_SIZE));
     const visibleFiltered = filtered.slice(0, curLimit);
@@ -4350,6 +4356,7 @@
         filterAsesor: (curAdvVal === 'TODOS' && pend && pend.filterAsesor) ? pend.filterAsesor : curAdvVal,
         filterUrgencia: $('seg_filterUrgencia')?.value || 'TODOS',
         filterSearch: $('seg_filterSearch')?.value || '',
+        renderLimit: Math.max(80, Number(renderQuotes._limit || 80)),
         scrollY: Math.round(global.scrollY || 0),
         containerScrollTop: rootEl ? Math.round(rootEl.scrollTop || 0) : 0,
         previewModal: previewOpen ? {
@@ -4478,6 +4485,11 @@
       const inpSearch = $('seg_filterSearch');
       if (inpSearch && typeof cp.filterSearch === 'string') {
         inpSearch.value = cp.filterSearch;
+      }
+
+      if (typeof cp.renderLimit === 'number' && Number.isFinite(cp.renderLimit) && cp.renderLimit > 80) {
+        renderQuotes._limit = Math.min(2000, Math.max(80, Math.round(cp.renderLimit)));
+        renderQuotes._preserveNextLimit = true;
       }
 
       renderQuotes();
@@ -4824,12 +4836,21 @@
     } catch (eBcInit) {}
 
     let segResizeTimer = null;
+    let segLastIsDesktop = (typeof global !== 'undefined' && typeof global.innerWidth === 'number' && global.innerWidth > 0)
+      ? (global.innerWidth >= 1024)
+      : null;
     const onResize = () => {
       if (!mounted) return;
       if (segResizeTimer) clearTimeout(segResizeTimer);
       segResizeTimer = setTimeout(() => {
         segResizeTimer = null;
-        if (mounted) renderQuotes();
+        if (!mounted) return;
+        const nowIsDesktop = (typeof global !== 'undefined' && typeof global.innerWidth === 'number' && global.innerWidth > 0)
+          ? (global.innerWidth >= 1024)
+          : null;
+        if (nowIsDesktop === segLastIsDesktop) return;
+        segLastIsDesktop = nowIsDesktop;
+        renderQuotes();
       }, 140);
     };
 

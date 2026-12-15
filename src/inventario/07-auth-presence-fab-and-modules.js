@@ -4668,11 +4668,32 @@
         }
     }
 
+    let _lastQuietNotifPollAtMs = 0;
+    let _lazyOfflineWarmedOnce = false;
+
+    function warmLazyModulesForOfflineCacheOnce() {
+        if (_lazyOfflineWarmedOnce) return;
+        if (typeof fetch !== 'function') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        _lazyOfflineWarmedOnce = true;
+        const keys = Object.keys(LAZY_MODULE_FALLBACK_URLS);
+        setTimeout(function () {
+            for (let i = 0; i < keys.length; i++) {
+                const u = resolveLazyModuleBundleUrl(keys[i]);
+                if (!u) continue;
+                try { fetch(u, { cache: 'default' }).catch(function () {}); } catch (eWarm) {}
+            }
+        }, 4500);
+    }
+
     async function pollCatalogRepliesForNotificationsQuietly() {
         if (_invNotifPollInFlight || _invNotifLoading) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         if (typeof window.isCreataFrameActive === 'function' ? !window.isCreataFrameActive() : (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+        const nowMs = Date.now();
+        if (_lastQuietNotifPollAtMs && (nowMs - _lastQuietNotifPollAtMs) < 10000) return;
+        _lastQuietNotifPollAtMs = nowMs;
         _invNotifPollInFlight = true;
         try {
             await window.refreshInvNotificationsAll(false);
@@ -4685,6 +4706,7 @@
         const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
         if (!sessEmail || _invNotifQuietBootedEmail === sessEmail) return;
         _invNotifQuietBootedEmail = sessEmail;
+        warmLazyModulesForOfflineCacheOnce();
         if (_invNotifQuietTimer) clearTimeout(_invNotifQuietTimer);
         _invNotifQuietTimer = setTimeout(function () {
             if (Array.isArray(allItems) && allItems.length > 0) {

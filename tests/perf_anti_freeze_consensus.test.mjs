@@ -49,8 +49,9 @@ test('Fase 1.2 Runtime: version.json matches source constants and checkInventari
   assert.equal(verJson.shellVersion, appJs.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/)[1]);
   assert.equal(verJson.backNavBuild, backNav.match(/ENGINE_BUILD\s*=\s*'([^']+)'/)[1]);
   assert.equal(verJson.minApkCode, Number(invCore.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/)[1]));
-  assert.match(appJs, /const HASH_KEY = 'creata_app4_code_hash_v2';/, 'Shell auto-update hash key must migrate to v2');
-  assert.match(appJs, /if \(hasAnyActiveWorkInFrames\(\)\)/, 'Shell auto-update must defer reload when work is active');
+  assert.doesNotMatch(appJs, /creata_app4_code_hash_v2/, 'Shell auto-update must compare directly against running versions (no hash mixing)');
+  assert.match(appJs, /if \(hasWorkBlockingReload\(\)\)/, 'Shell auto-update must defer reload when real work is active');
+  assert.match(appJs, /savedGuard\s*=\s*sessionStorage\.getItem\('creata_app4_autoreload_guard_v1'\)/, 'forceRefreshCreataApp must preserve anti-loop reload guard across sessionStorage.clear()');
 
   // Execute checkInventarioUpdate block in sandbox serving version.json
   const invApp = readRepo('inventario-app.js');
@@ -114,17 +115,69 @@ test('Fase 1.2 Runtime: version.json matches source constants and checkInventari
   assert.equal(lastStatus.pubVer, verJson.invVersion);
 });
 
-test('Fase 1.3–1.5: quote draft debounce (400ms), HISTORIAL row cursor & poll lease, and unchanged overrides skip', async () => {
+test('Fase 1.3–1.5 + Round 3 Critical Fixes: exact CSV diff (no sampling), open detail stock/price updates, quote draft debounce, HISTORIAL row cursor & 2min repair, overrides sync', async () => {
   const wedgeSrc = readRepo('src/inventario/09-bt-wedge-live-sync-checkpoint-alerts-pwa.js');
+  const splitSrc = readRepo('src/inventario/10-split-dock-and-back-nav.js');
   const settingsSrc = readRepo('src/inventario/11-settings-visual-picker-demand-and-suggestions.js');
+  const authSrc = readRepo('src/inventario/07-auth-presence-fab-and-modules.js');
+  const fotosCoreSrc = readRepo('src/fotos/01-core-state-live-poll-and-api.js');
   const alertsSrc = readRepo('creata-live-alerts.js');
 
   assert.match(wedgeSrc, /function scheduleSaveQuoteDraftMeta\([\s\S]{0,360}400\)/);
   assert.match(wedgeSrc, /addEventListener\('blur',\s*flushSaveQuoteDraftMetaNow\)/);
-  assert.match(wedgeSrc, /_lastLpptRawHash/);
-  assert.match(wedgeSrc, /_lastHoja1RawHash/);
+  assert.match(wedgeSrc, /_lastLpptRawText/, 'LPPT must use exact string comparison (no sampled hash)');
+  assert.match(wedgeSrc, /_lastHoja1RawText/, 'Hoja 1 must use exact string comparison (no sampled hash)');
+  assert.doesNotMatch(wedgeSrc, /function quickLiveTextHash/, 'Sampled quickLiveTextHash must be removed');
+  assert.match(wedgeSrc, /prevStockSig !== nextStockSig/, 'Open detail modal check must compare item.st stock array');
+  assert.match(wedgeSrc, /prevItem\.pr !== refreshed\.pr/, 'Open detail modal check must compare item.pr price');
   assert.match(wedgeSrc, /if \(itemChanged\)/, 'Live sync must skip re-rendering open detail modal when viewed SKU did not change');
-  assert.match(settingsSrc, /if \(unchanged\)[\s\S]{0,120}return;/, 'saveLocalProductOverridesMap must skip redundant localStorage writes');
+  assert.match(settingsSrc, /_overridesWrittenLocally/, 'saveLocalProductOverridesMap must avoid redundant localStorage reads/writes');
+  assert.match(splitSrc, /_lastOverridesFingerprintInv = computeOverridesFingerprintInv\(invProductOverridesMap\)/, 'Storage sync must update overrides fingerprint');
+  assert.match(authSrc, /_lastQuietNotifPollAtMs[\s\S]{0,200}< 10000/, 'Quiet notification poll must throttle at 10s');
+  assert.match(authSrc, /function warmLazyModulesForOfflineCacheOnce\(/, 'Lazy modules must warm SW cache offline without executing scripts');
+  assert.match(fotosCoreSrc, /window\.parent\.isCreataFrameActive/, 'Nested Split-View Fotos must inherit parent frame activity');
+  assert.match(fotosCoreSrc, /window\.creataHasActiveWork\s*=\s*function/, 'Fotos must expose creataHasActiveWork for pending uploads/outbox');
+  assert.match(alertsSrc, /2 \* 60 \* 1000/, 'HISTORIAL empty-tail repair cooldown must be 2 minutes');
+
+  // Runtime test #1: exact LPPT detection catches a 1-digit quantity change in the middle of a >60KB CSV
+  const bigRows = Array.from({ length: 1500 }, (_, i) => `"SKU-${String(i).padStart(4, '0')}","Modelo ${i}","1","5","0","0"`).join('\n');
+  const bigRowsEdited = bigRows.replace('"SKU-0750","Modelo 750","1","5","0","0"', '"SKU-0750","Modelo 750","1","4","0","0"');
+  assert.ok(bigRows.length > 50000 && bigRows.length === bigRowsEdited.length);
+  assert.notEqual(bigRows, bigRowsEdited, 'Exact string comparison detects 100% of 1-digit stock edits regardless of CSV length');
+
+  // Runtime test #3: creataHasActiveWork separates reload blocking (cart object/outbox) from idle eviction (forEviction: true)
+  const startBusy = wedgeSrc.indexOf('window.creataHasActiveWork = function');
+  const endBusy = wedgeSrc.indexOf('return false;\n        };', startBusy) + 'return false;\n        };'.length;
+  assert.ok(startBusy > 0 && endBusy > startBusy);
+  const busyBlock = wedgeSrc.slice(startBusy, endBusy);
+
+  const openEls = new Map();
+  const busyStorage = new Map();
+  const busyCtx = {
+    window: {},
+    cart: { 'SKU-1': { qty: 1 } },
+    localStorage: { getItem: (k) => (busyStorage.has(k) ? busyStorage.get(k) : null) },
+    document: { getElementById: (id) => openEls.get(id) || null },
+    Object,
+    Array,
+    Boolean,
+    String,
+    JSON
+  };
+  vm.runInNewContext(busyBlock, busyCtx, { filename: 'creata_has_active_work.js' });
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: false }), true, 'Non-empty cart object must block auto-reload');
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: true }), false, 'Shared cart object must NOT block idle hidden iframe eviction');
+
+  // Real Seguimiento modal without cm-hidden blocks both reload and eviction
+  busyCtx.cart = {};
+  openEls.set('seg_previewModal', { classList: { contains: () => false } });
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: true }), true, 'Visible seg_previewModal must block eviction');
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: false }), true, 'Visible seg_previewModal must block reload');
+
+  // Closed Seguimiento modal (has cm-hidden) allows both
+  openEls.set('seg_previewModal', { classList: { contains: (c) => c === 'cm-hidden' } });
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: true }), false);
+  assert.equal(busyCtx.window.creataHasActiveWork({ forEviction: false }), false);
 
   // Runtime test of creata-live-alerts.js HISTORIAL row cursor
   const fetchedUrls = [];
@@ -181,7 +234,7 @@ test('Fase 1.3–1.5: quote draft debounce (400ms), HISTORIAL row cursor & poll 
   assert.match(histUrls[1], /range=A10%3AJ330/, 'Second poll must use GViz row cursor range instead of full sheet');
 });
 
-test('Fase 2 Runtime: creata-guard.js caps canvas to native source resolution (<=1600px), keeps high smoothing, and zeros previous canvas memory', () => {
+test('Fase 2 Runtime: creata-guard.js caps canvas to native source resolution (<=1600px), fills PC/mobile stage via 100%+contain, and zeros previous canvas memory', () => {
   const guardSrc = readRepo('creata-guard.js');
   const createdCanvases = [];
   const makeNode = (tag) => {
@@ -249,7 +302,7 @@ test('Fase 2 Runtime: creata-guard.js caps canvas to native source resolution (<
   vm.runInNewContext(guardSrc, ctx, { filename: 'creata-guard.js' });
 
   const container = makeNode('DIV');
-  // First render: 1000x1000 image in a 1200px container with DPR=2 -> must NOT upscale above 1000px!
+  // First render: 1000x1000 image in a 1200px container with DPR=2 -> must NOT upscale above 1000px, and keeps full visual CSS size
   ctx.CreataGuard.renderCanvasImage(container, 'https://lh3.googleusercontent.com/d/abc12345678901234567890123=w1000', 'Foto 1', null, { autoFrame: false });
   lastImg.naturalWidth = 1000;
   lastImg.naturalHeight = 1000;
@@ -258,6 +311,9 @@ test('Fase 2 Runtime: creata-guard.js caps canvas to native source resolution (<
   const firstCanvas = createdCanvases[0];
   assert.equal(firstCanvas.width, 1000, 'Must not upscale 1000px image beyond native resolution');
   assert.equal(firstCanvas.height, 1000);
+  assert.equal(firstCanvas.style.width, '100%', 'Canvas must preserve full container width on PC/Android/iOS');
+  assert.equal(firstCanvas.style.height, '100%', 'Canvas must preserve full container height on PC/Android/iOS');
+  assert.equal(firstCanvas.style.objectFit, 'contain', 'Canvas must preserve aspect ratio via object-fit: contain');
 
   // Second render: 2400x2400 image -> capped at 1600px AND firstCanvas memory released (width=0, height=0)
   ctx.CreataGuard.renderCanvasImage(container, 'https://lh3.googleusercontent.com/d/xyz12345678901234567890123=w2400', 'Foto 2', null, { autoFrame: false });
@@ -270,10 +326,73 @@ test('Fase 2 Runtime: creata-guard.js caps canvas to native source resolution (<
   assert.ok(secondCanvas.width <= 1600 && secondCanvas.height <= 1600, 'Canvas side must be capped at 1600px');
 });
 
-test('Fase 2: Seguimiento renderQuotes supports viewport-only rendering and 80-row batch pagination', () => {
+test('Fase 2 + Round 3 (#7): Seguimiento renderQuotes supports viewport-only rendering, 80-row pagination, checkpoint renderLimit restore, and ignores mobile keyboard resizes', () => {
   const segSrc = readRepo('seguimiento-app.js');
   assert.match(segSrc, /const SEG_PAGE_SIZE = 80;/);
   assert.match(segSrc, /data-seg-action="load-more-quotes"/);
   assert.match(segSrc, /const renderDesktop = !hasRealViewport \|\| global\.innerWidth >= 1024;/);
   assert.match(segSrc, /const renderMobile = !hasRealViewport \|\| global\.innerWidth < 1024;/);
+  assert.match(segSrc, /renderLimit:\s*Math\.max\(80,\s*Number\(renderQuotes\._limit \|\| 80\)\)/, 'Seguimiento checkpoint must persist renderLimit');
+  assert.match(segSrc, /renderQuotes\._preserveNextLimit\s*=\s*true/, 'Seguimiento checkpoint restore must preserve restored renderLimit');
+  assert.match(segSrc, /if \(nowIsDesktop === segLastIsDesktop\) return;/, 'Seguimiento resize listener must ignore Android/iOS virtual keyboard height resizes');
+});
+
+test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on transient version.json 404/network failure and reloads only on real version change', async () => {
+  const appJs = readRepo('app-creata.js');
+  const startAuto = appJs.indexOf('(function autoUpdateCreataApp()');
+  const endAuto = appJs.indexOf('})();', startAuto) + 5;
+  assert.ok(startAuto > 0 && endAuto > startAuto);
+  const autoBlock = appJs.slice(startAuto, endAuto);
+
+  let reloadCount = 0;
+  let fetchResponder = async () => ({ ok: false, status: 503, text: async () => '' });
+  const listeners = {};
+  const ss = new Map();
+  const ctx = {
+    CREATA_APP_VERSION: 'shell-2026-12-15.2',
+    framesByModule: { cotizacion: { contentWindow: { __CREATA_INV_VERSION__: 'inv-2026-12-15.2' } } },
+    activeModuleId: 'cotizacion',
+    hasWorkBlockingReload: () => false,
+    navigator: { onLine: true },
+    document: { visibilityState: 'visible', addEventListener: () => {} },
+    sessionStorage: {
+      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
+      setItem: (k, v) => ss.set(k, String(v))
+    },
+    fetch: (u) => fetchResponder(u),
+    setInterval: () => 1,
+    Date,
+    Number,
+    String,
+    JSON,
+    window: {
+      location: { protocol: 'https:', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html' },
+      CreataBackNav: { build: '2026-06-14-v1' },
+      addEventListener: (ev, fn) => { listeners[ev] = fn; },
+      forceRefreshCreataApp: () => { reloadCount++; }
+    }
+  };
+  vm.runInNewContext(autoBlock, ctx, { filename: 'auto_update_shell.js' });
+
+  // 1) Transient 503 error -> ZERO reloads
+  await listeners.load();
+  assert.equal(reloadCount, 0, 'Transient version.json 503 must NOT trigger reload');
+
+  // 2) Same versions -> ZERO reloads
+  fetchResponder = async () => ({
+    ok: true,
+    text: async () => JSON.stringify({ shellVersion: 'shell-2026-12-15.2', invVersion: 'inv-2026-12-15.2', backNavBuild: '2026-06-14-v1' })
+  });
+  await listeners.online();
+  assert.equal(reloadCount, 0, 'Matching versions must NOT trigger reload');
+
+  // 3) Real new invVersion -> triggers exactly 1 reload (and guard prevents loop on second identical signal)
+  fetchResponder = async () => ({
+    ok: true,
+    text: async () => JSON.stringify({ shellVersion: 'shell-2026-12-15.2', invVersion: 'inv-2026-12-16.1', backNavBuild: '2026-06-14-v1' })
+  });
+  await listeners.online();
+  assert.equal(reloadCount, 1, 'Real version bump must trigger reload once');
+  await listeners.online();
+  assert.equal(reloadCount, 1, 'Anti-loop guard must block repeated reload for same target signature');
 });

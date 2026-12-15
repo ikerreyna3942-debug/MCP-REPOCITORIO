@@ -33,19 +33,18 @@
         return parts.join('\n');
     }
 
+    let _overridesWrittenLocally = false;
+
     function saveLocalProductOverridesMap(mapObj) {
         invProductOverridesMap = sanitizeProductOverridesMap(mapObj);
         _vfabIndexMapRef = null;
         const nextFp = computeOverridesFingerprintInv(invProductOverridesMap);
-        const unchanged = Boolean(_lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
+        const unchanged = Boolean(_overridesWrittenLocally && _lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
         _lastOverridesFingerprintInv = nextFp;
-        if (unchanged) {
-            try {
-                if (localStorage.getItem(INV_PRODUCT_OVERRIDES_STORAGE)) return;
-            } catch (eChk) {}
-        }
+        if (unchanged) return;
         try {
             localStorage.setItem(INV_PRODUCT_OVERRIDES_STORAGE, JSON.stringify(invProductOverridesMap));
+            _overridesWrittenLocally = true;
         } catch (e) {}
     }
 

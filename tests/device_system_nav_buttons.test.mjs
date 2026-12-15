@@ -427,7 +427,8 @@ test('Full Update Engine: version alignment across inventario-app.js, creata-bac
   assert.match(APP_CREATA_JS, /window\.__CREATA_SHELL_VERSION__\s*=\s*CREATA_APP_VERSION/);
   assert.match(APP_CREATA_JS, /function withShellBust\(/);
   assert.match(APP_CREATA_JS, /iframe\.src\s*=\s*withShellBust\(mod\.url\)/);
-  assert.match(APP_CREATA_JS, /creata-back-nav\.js\?chk=/);
+  assert.match(APP_CREATA_JS, /version\.json\?chk=/);
+  assert.match(APP_CREATA_JS, /vObj\.backNavBuild/);
   assert.match(INV_APP, /CREATA_APP_VERSION\s*=\s*'inv-\d{4}-\d{2}-\d{2}\.\d+'/);
 
   // Settings UI has ONE single "Actualizar" button (no Buscar / Probar versión vieja / APK link)

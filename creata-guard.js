@@ -678,11 +678,11 @@
         canvas.setAttribute('aria-label', alt);
         canvas.width = pxW;
         canvas.height = pxH;
-        canvas.style.width = 'auto';
-        canvas.style.height = 'auto';
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
         canvas.style.maxWidth = '100%';
         canvas.style.maxHeight = '100%';
-        canvas.style.aspectRatio = pxW + ' / ' + pxH;
+        canvas.style.objectFit = 'contain';
         canvas.style.display = 'block';
         canvas.style.margin = 'auto';
         canvas.style.userSelect = 'none';

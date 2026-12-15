@@ -31,7 +31,8 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
@@ -15703,11 +15704,32 @@
         }
     }
 
+    let _lastQuietNotifPollAtMs = 0;
+    let _lazyOfflineWarmedOnce = false;
+
+    function warmLazyModulesForOfflineCacheOnce() {
+        if (_lazyOfflineWarmedOnce) return;
+        if (typeof fetch !== 'function') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        _lazyOfflineWarmedOnce = true;
+        const keys = Object.keys(LAZY_MODULE_FALLBACK_URLS);
+        setTimeout(function () {
+            for (let i = 0; i < keys.length; i++) {
+                const u = resolveLazyModuleBundleUrl(keys[i]);
+                if (!u) continue;
+                try { fetch(u, { cache: 'default' }).catch(function () {}); } catch (eWarm) {}
+            }
+        }, 4500);
+    }
+
     async function pollCatalogRepliesForNotificationsQuietly() {
         if (_invNotifPollInFlight || _invNotifLoading) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         if (typeof window.isCreataFrameActive === 'function' ? !window.isCreataFrameActive() : (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+        const nowMs = Date.now();
+        if (_lastQuietNotifPollAtMs && (nowMs - _lastQuietNotifPollAtMs) < 10000) return;
+        _lastQuietNotifPollAtMs = nowMs;
         _invNotifPollInFlight = true;
         try {
             await window.refreshInvNotificationsAll(false);
@@ -15720,6 +15742,7 @@
         const sessEmail = String((activeAdvisorSession && activeAdvisorSession.correo) || '').trim().toLowerCase();
         if (!sessEmail || _invNotifQuietBootedEmail === sessEmail) return;
         _invNotifQuietBootedEmail = sessEmail;
+        warmLazyModulesForOfflineCacheOnce();
         if (_invNotifQuietTimer) clearTimeout(_invNotifQuietTimer);
         _invNotifQuietTimer = setTimeout(function () {
             if (Array.isArray(allItems) && allItems.length > 0) {
@@ -20955,19 +20978,8 @@
         return false;
     }
 
-    function quickLiveTextHash(txt) {
-        const s = String(txt || '');
-        let h = 2166136261;
-        const step = s.length > 40000 ? Math.floor(s.length / 20000) : 1;
-        for (let i = 0; i < s.length; i += step) {
-            h ^= s.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-        }
-        return (h >>> 0).toString(36) + ':' + s.length;
-    }
-
-    let _lastLpptRawHash = '';
-    let _lastHoja1RawHash = '';
+    let _lastLpptRawText = '';
+    let _lastHoja1RawText = '';
 
     async function fetchLiveLpptOrders() {
         restoreLpptOrdersFromLocalCache();
@@ -20978,13 +20990,12 @@
             const res = await fetch(url, { cache: 'no-store' });
             if (!res.ok) return;
             const text = await res.text();
-            const rawHash = quickLiveTextHash(text);
-            if (_lastLpptRawHash && rawHash === _lastLpptRawHash && liveLpptBySku.size > 0) {
+            if (_lastLpptRawText && text === _lastLpptRawText && liveLpptBySku.size > 0) {
                 return;
             }
             const rows = parseCsvText(text);
             if (rows.length < 3) return;
-            _lastLpptRawHash = rawHash;
+            _lastLpptRawText = text;
 
             const normUp = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
             const nextMap = new Map();
@@ -21485,14 +21496,19 @@
                     const prevItem = currentDetailItem;
                     const refreshed = bySkuMap.get(String(currentDetailItem.s).toUpperCase());
                     if (refreshed) {
+                        const prevStockSig = Array.isArray(prevItem.st) ? prevItem.st.join('|') : '';
+                        const nextStockSig = Array.isArray(refreshed.st) ? refreshed.st.join('|') : '';
                         const itemChanged = (
+                            prevStockSig !== nextStockSig ||
+                            prevItem.pr !== refreshed.pr ||
+                            prevItem.out_bod !== refreshed.out_bod ||
+                            prevItem.out_pis !== refreshed.out_pis ||
                             prevItem.p !== refreshed.p ||
                             prevItem.f !== refreshed.f ||
                             prevItem.lt !== refreshed.lt ||
                             prevItem.fe !== refreshed.fe ||
                             prevItem.fcomp !== refreshed.fcomp ||
-                            prevItem.n !== refreshed.n ||
-                            JSON.stringify(prevItem.q || null) !== JSON.stringify(refreshed.q || null)
+                            prevItem.n !== refreshed.n
                         );
                         currentDetailItem = refreshed;
                         if (currentGroup) {
@@ -21595,11 +21611,10 @@
             if (!resp || !resp.ok) return false;
             const csv = await resp.text();
             if (!csv || /^\s*</.test(csv)) return false;
-            const h1Hash = quickLiveTextHash(csv);
-            if (_lastHoja1RawHash && h1Hash === _lastHoja1RawHash) return false;
+            if (_lastHoja1RawText && csv === _lastHoja1RawText) return false;
             const lines = csv.split(/\r?\n/);
             if (lines.length < 3) return false;
-            _lastHoja1RawHash = h1Hash;
+            _lastHoja1RawText = csv;
             const photoBySku = new Map();
             for (let i = 2; i < lines.length; i++) {
                 const ln = lines[i];
@@ -22582,14 +22597,30 @@
                 try { startInvUpdateWatcher(); } catch (eUpW) {}
             }, 1500);
         }
-        window.creataHasActiveWork = function () {
+        window.creataHasActiveWork = function (opts) {
+            const forEviction = Boolean(opts && opts.forEviction);
             try {
-                if (typeof cart !== 'undefined' && Array.isArray(cart) && cart.length > 0) return true;
-                if (typeof invOfflineOutbox !== 'undefined' && Array.isArray(invOfflineOutbox) && invOfflineOutbox.length > 0) return true;
-                const busyIds = ['cartModal', 'newErpClientModal', 'productDetailModal', 'uploadPhotoModal', 'seg_waModal', 'seg_closeModal'];
-                for (let i = 0; i < busyIds.length; i++) {
-                    const el = document.getElementById(busyIds[i]);
+                if (!forEviction) {
+                    if (typeof cart !== 'undefined' && cart && typeof cart === 'object' && Object.keys(cart).length > 0) {
+                        return true;
+                    }
+                    try {
+                        const rawOutbox = localStorage.getItem('creata_inv_offline_outbox_v1');
+                        if (rawOutbox && rawOutbox.length > 2) {
+                            const parsedOutbox = JSON.parse(rawOutbox);
+                            if (Array.isArray(parsedOutbox) && parsedOutbox.length > 0) return true;
+                        }
+                    } catch (eOb) {}
+                }
+                const openModalIds = ['cartModal', 'newErpClientModal', 'productDetailModal', 'uploadPhotoModal'];
+                for (let i = 0; i < openModalIds.length; i++) {
+                    const el = document.getElementById(openModalIds[i]);
                     if (el && el.classList && el.classList.contains('open')) return true;
+                }
+                const segModalIds = ['seg_previewModal', 'seg_modalCerrarCotizacion', 'seg_modalKevinAudit'];
+                for (let j = 0; j < segModalIds.length; j++) {
+                    const sel = document.getElementById(segModalIds[j]);
+                    if (sel && sel.classList && !sel.classList.contains('cm-hidden')) return true;
                 }
                 const newCliName = document.getElementById('newCliNombre');
                 if (newCliName && String(newCliName.value || '').trim()) return true;
@@ -23912,6 +23943,9 @@
                     if (parsedOvr && typeof parsedOvr === 'object' && !Array.isArray(parsedOvr)) {
                         invProductOverridesMap = sanitizeProductOverridesMap(parsedOvr);
                         _vfabIndexMapRef = null;
+                        if (typeof computeOverridesFingerprintInv === 'function') {
+                            _lastOverridesFingerprintInv = computeOverridesFingerprintInv(invProductOverridesMap);
+                        }
                         rerenderCatalogAfterOverrideChange(true);
                     }
                 } catch (eOvrSync) {}
@@ -23971,19 +24005,18 @@
         return parts.join('\n');
     }
 
+    let _overridesWrittenLocally = false;
+
     function saveLocalProductOverridesMap(mapObj) {
         invProductOverridesMap = sanitizeProductOverridesMap(mapObj);
         _vfabIndexMapRef = null;
         const nextFp = computeOverridesFingerprintInv(invProductOverridesMap);
-        const unchanged = Boolean(_lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
+        const unchanged = Boolean(_overridesWrittenLocally && _lastOverridesFingerprintInv && nextFp === _lastOverridesFingerprintInv);
         _lastOverridesFingerprintInv = nextFp;
-        if (unchanged) {
-            try {
-                if (localStorage.getItem(INV_PRODUCT_OVERRIDES_STORAGE)) return;
-            } catch (eChk) {}
-        }
+        if (unchanged) return;
         try {
             localStorage.setItem(INV_PRODUCT_OVERRIDES_STORAGE, JSON.stringify(invProductOverridesMap));
+            _overridesWrittenLocally = true;
         } catch (e) {}
     }
 

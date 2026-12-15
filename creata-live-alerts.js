@@ -502,8 +502,8 @@
         // Prepend dummy header row so processHistorialRows (which skips index 0) reads every tail row
         return [['FECHA_HORA', 'CLASIFICACION', 'MODULO', 'EVENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REF', 'DETALLE']].concat(tailRows);
       }
-      // Reparación acotada (máximo 1 lectura completa cada 15 min si la cola devolvió vacío)
-      if ((Date.now() - histLastFullRepairMs) < 15 * 60 * 1000) {
+      // Reparación acotada (máximo 1 lectura completa cada 2 min si la cola devolvió vacío)
+      if ((Date.now() - histLastFullRepairMs) < 2 * 60 * 1000) {
         return null;
       }
     }

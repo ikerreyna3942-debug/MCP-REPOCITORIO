@@ -562,7 +562,13 @@
     const filterKey = [ACTIVE_VIEW_MODE, filterSucursalKey, filterAsesor, filterUrgencia, search].join('|');
     if (filterKey !== renderQuotes._lastFilterKey) {
       renderQuotes._lastFilterKey = filterKey;
-      renderQuotes._limit = SEG_PAGE_SIZE;
+      if (renderQuotes._preserveNextLimit) {
+        renderQuotes._preserveNextLimit = false;
+      } else {
+        renderQuotes._limit = SEG_PAGE_SIZE;
+      }
+    } else if (renderQuotes._preserveNextLimit) {
+      renderQuotes._preserveNextLimit = false;
     }
     const curLimit = Math.max(SEG_PAGE_SIZE, Number(renderQuotes._limit || SEG_PAGE_SIZE));
     const visibleFiltered = filtered.slice(0, curLimit);
