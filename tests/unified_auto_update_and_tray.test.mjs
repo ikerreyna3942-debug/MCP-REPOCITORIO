@@ -20,11 +20,20 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-function bootShellInstance({ sharedLocalStorage, versionPayload, nowRef, fotosFrame = null, onForceRefresh }) {
+function bootShellInstance({ sharedLocalStorage, versionPayload, nowRef, fotosFrame = null, cotizacionFrame = null, onForceRefresh, onNativeNotify }) {
   const listeners = new Map();
   const docListeners = new Map();
   const sessionStorage = createMemoryStorage();
   const localStorage = sharedLocalStorage || createMemoryStorage();
+  const nativeNotifs = [];
+
+  class MockNotification {
+    constructor(title, opts) {
+      nativeNotifs.push({ title, body: (opts && opts.body) || '' });
+      if (onNativeNotify) onNativeNotify(title, opts);
+    }
+  }
+  MockNotification.permission = 'granted';
 
   const DateProxy = function (...args) {
     if (args.length === 0) return new Date(nowRef.value);
@@ -37,6 +46,7 @@ function bootShellInstance({ sharedLocalStorage, versionPayload, nowRef, fotosFr
 
   const sandbox = {
     Date: DateProxy,
+    Notification: MockNotification,
     console,
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -106,11 +116,15 @@ function bootShellInstance({ sharedLocalStorage, versionPayload, nowRef, fotosFr
   if (fotosFrame && sandbox.__CREATA_SHELL_AUTO_UPDATE__) {
     sandbox.__CREATA_SHELL_AUTO_UPDATE__.setFotosFrameForTest(fotosFrame);
   }
+  if (cotizacionFrame && sandbox.__CREATA_SHELL_AUTO_UPDATE__) {
+    sandbox.__CREATA_SHELL_AUTO_UPDATE__.setCotizacionFrameForTest(cotizacionFrame);
+  }
 
   return {
     sandbox,
     api: sandbox.__CREATA_SHELL_AUTO_UPDATE__,
     getRefreshCount: () => refreshCount,
+    getNativeNotifs: () => nativeNotifs,
     sessionStorage,
     localStorage
   };
@@ -128,77 +142,90 @@ test('Ronda 8 — version.json includes fotosVersion and dynamic assets[] for Co
   assert.ok(!VERSION_JSON.assets.some((a) => /inventario-data-\d+\.js/i.test(a)));
 });
 
-test('Ronda 8 — Auto-reload runs EXACTLY ONCE across 10 min, restarts (empty sessionStorage), 2 PC windows sharing localStorage, and caps at 2/hour', async () => {
+test('Visible update alert — Never silently reloads; triggers Cotizador red badges + EXACTLY 1 native notification per published version across restarts and multiple PC windows', async () => {
   const sharedLS = createMemoryStorage();
   const nowRef = { value: 1_700_000_000_000 };
   let totalReloads = 0;
+  let totalNativeNotifs = 0;
+  let cotizCheckCalls = 0;
   const staleVersionPayload = {
     invVersion: 'inv-2099-01-01.1',
     shellVersion: 'shell-2099-01-01.1',
     fotosVersion: 'fotos-2099-01-01.1',
     backNavBuild: VERSION_JSON.backNavBuild
   };
+  const mockCotizFrame = {
+    contentWindow: {
+      __CREATA_INV_VERSION__: VERSION_JSON.invVersion,
+      checkInventarioUpdate: () => { cotizCheckCalls += 1; }
+    }
+  };
 
-  // Window A boots against stale CDN
+  // Window A boots against newer published version
   const winA = bootShellInstance({
     sharedLocalStorage: sharedLS,
     versionPayload: staleVersionPayload,
     nowRef,
-    onForceRefresh: () => { totalReloads += 1; }
+    cotizacionFrame: mockCotizFrame,
+    onForceRefresh: () => { totalReloads += 1; },
+    onNativeNotify: () => { totalNativeNotifs += 1; }
   });
 
-  // 1) First check triggers exactly 1 reload
+  // 1) First check emits 1 native notification, pings Cotizador to paint red badges, and performs ZERO silent reloads
   assert.equal(await winA.api.check(true), true);
-  assert.equal(totalReloads, 1);
+  assert.equal(totalReloads, 0);
+  assert.equal(totalNativeNotifs, 1);
+  assert.equal(cotizCheckCalls, 1);
+  assert.equal(sharedLS.getItem('creata_inv_update_notified_ver_v1'), 'inv-2099-01-01.1|web');
 
-  // 2) Immediate repeat check in same window does NOT reload again
+  // 2) Immediate repeat check in same window does NOT re-notify or reload
   assert.equal(await winA.api.check(true), false);
-  assert.equal(totalReloads, 1);
+  assert.equal(totalReloads, 0);
+  assert.equal(totalNativeNotifs, 1);
 
-  // 3) Simulated APK/iOS restart: fresh instance with EMPTY sessionStorage, same localStorage -> still 0 extra reloads!
-  nowRef.value += 30_000; // +30s
+  // 3) Simulated APK/iOS restart: fresh instance with EMPTY sessionStorage, same localStorage -> still 1 native notification & 0 silent reloads
+  nowRef.value += 30_000;
   const restartedWin = bootShellInstance({
     sharedLocalStorage: sharedLS,
     versionPayload: staleVersionPayload,
     nowRef,
-    onForceRefresh: () => { totalReloads += 1; }
+    cotizacionFrame: mockCotizFrame,
+    onForceRefresh: () => { totalReloads += 1; },
+    onNativeNotify: () => { totalNativeNotifs += 1; }
   });
   assert.equal(await restartedWin.api.check(true), false);
-  assert.equal(totalReloads, 1);
+  assert.equal(totalReloads, 0);
+  assert.equal(totalNativeNotifs, 1);
 
-  // 4) Second PC Electron window B sharing localStorage -> still total 1!
+  // 4) Second PC Electron window B sharing localStorage -> still 1 native notification & 0 silent reloads
   nowRef.value += 15_000;
   const winB = bootShellInstance({
     sharedLocalStorage: sharedLS,
     versionPayload: staleVersionPayload,
     nowRef,
-    onForceRefresh: () => { totalReloads += 1; }
+    cotizacionFrame: mockCotizFrame,
+    onForceRefresh: () => { totalReloads += 1; },
+    onNativeNotify: () => { totalNativeNotifs += 1; }
   });
   assert.equal(await winB.api.check(true), false);
-  assert.equal(totalReloads, 1);
+  assert.equal(totalReloads, 0);
+  assert.equal(totalNativeNotifs, 1);
 
-  // 5) After 10 minutes (+1s), 1 retry IS allowed (total becomes 2)
-  nowRef.value += 10 * 60 * 1000 + 1000;
-  assert.equal(await winB.api.check(true), true);
-  assert.equal(totalReloads, 2);
-
-  // 6) After ANOTHER 10 minutes (still within 1 hour), hourly cap (max 2/hour) BLOCKS a 3rd reload!
-  nowRef.value += 10 * 60 * 1000 + 1000;
-  assert.equal(await winB.api.check(true), false);
-  assert.equal(totalReloads, 2);
-
-  // 7) Even a brand-new signature within the same hour is capped at 2/hour!
+  // 5) When a BRAND-NEW version is published, emits 1 new native notification (total becomes 2), still 0 silent reloads
   const winC = bootShellInstance({
     sharedLocalStorage: sharedLS,
-    versionPayload: { ...staleVersionPayload, shellVersion: 'shell-2099-01-01.2' },
+    versionPayload: { ...staleVersionPayload, invVersion: 'inv-2099-01-01.2', shellVersion: 'shell-2099-01-01.2' },
     nowRef,
-    onForceRefresh: () => { totalReloads += 1; }
+    cotizacionFrame: mockCotizFrame,
+    onForceRefresh: () => { totalReloads += 1; },
+    onNativeNotify: () => { totalNativeNotifs += 1; }
   });
-  assert.equal(await winC.api.check(true), false);
-  assert.equal(totalReloads, 2);
+  assert.equal(await winC.api.check(true), true);
+  assert.equal(totalReloads, 0);
+  assert.equal(totalNativeNotifs, 2);
 });
 
-test('Ronda 8 — fotosVersion triggers reload ONLY when live Fotos iframe is loaded and outdated (zero false reloads when Fotos never opened)', async () => {
+test('Ronda 8 — fotosVersion triggers visible alert ONLY when live Fotos iframe is loaded and outdated (zero false alerts when Fotos never opened)', async () => {
   const nowRef = { value: 1_700_000_000_000 };
   const payloadWithNewerFotos = {
     invVersion: VERSION_JSON.invVersion,
@@ -207,29 +234,35 @@ test('Ronda 8 — fotosVersion triggers reload ONLY when live Fotos iframe is lo
     backNavBuild: VERSION_JSON.backNavBuild
   };
 
-  // Case 1: Fotos iframe NEVER opened -> NO reload!
+  // Case 1: Fotos iframe NEVER opened -> NO alert, NO reload!
   let reloadsNoFrame = 0;
+  let notifsNoFrame = 0;
   const noFotosWin = bootShellInstance({
     sharedLocalStorage: createMemoryStorage(),
     versionPayload: payloadWithNewerFotos,
     nowRef,
     fotosFrame: null,
-    onForceRefresh: () => { reloadsNoFrame += 1; }
+    onForceRefresh: () => { reloadsNoFrame += 1; },
+    onNativeNotify: () => { notifsNoFrame += 1; }
   });
   assert.equal(await noFotosWin.api.check(true), false);
   assert.equal(reloadsNoFrame, 0);
+  assert.equal(notifsNoFrame, 0);
 
-  // Case 2: Fotos iframe IS open with older version -> triggers exactly 1 reload!
+  // Case 2: Fotos iframe IS open with older version -> emits 1 visible alert/notification and 0 silent reloads!
   let reloadsWithFrame = 0;
+  let notifsWithFrame = 0;
   const openFotosWin = bootShellInstance({
     sharedLocalStorage: createMemoryStorage(),
     versionPayload: payloadWithNewerFotos,
     nowRef,
     fotosFrame: { contentWindow: { __CREATA_FOTOS_VERSION__: 'fotos-2026-01-01.1' } },
-    onForceRefresh: () => { reloadsWithFrame += 1; }
+    onForceRefresh: () => { reloadsWithFrame += 1; },
+    onNativeNotify: () => { notifsWithFrame += 1; }
   });
   assert.equal(await openFotosWin.api.check(true), true);
-  assert.equal(reloadsWithFrame, 1);
+  assert.equal(reloadsWithFrame, 0);
+  assert.equal(notifsWithFrame, 1);
 });
 
 test('Ronda 8 — Electron main.js enforces 90s IPC debounce on creata:clear-cache-and-reload and emits tray visibility events', async () => {

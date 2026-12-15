@@ -1296,6 +1296,24 @@
         if (fab) fab.classList.toggle('inv-has-update', hasAnyUpdate);
         const fabToggle = document.getElementById('invFabToggleBtn');
         if (fabToggle) fabToggle.classList.toggle('inv-has-update', hasAnyUpdate);
+        if (hasAnyUpdate && publishedVer) {
+            try {
+                const notifyKey = 'creata_inv_update_notified_ver_v1';
+                const notifToken = String(publishedVer) + '|' + (needsApkUpdate ? 'apk' : 'web');
+                const webToken = String(publishedVer) + '|web';
+                const prevNotif = String(localStorage.getItem(notifyKey) || '');
+                if (prevNotif !== notifToken && prevNotif !== webToken) {
+                    localStorage.setItem(notifyKey, notifToken);
+                    const notifTitle = needsApkUpdate ? 'Nueva actualización de app Android' : 'Nueva actualización disponible';
+                    const notifBody = 'Abre Notificaciones o Configuración → Actualizar (' + publishedVer + ').';
+                    if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+                        window.parent.postMessage({ type: 'CREATA_NATIVE_NOTIFY', title: notifTitle, body: notifBody }, window.location.origin);
+                    } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                        try { new Notification(notifTitle, { body: notifBody, icon: './inventario-icon-192.png' }); } catch (eN) {}
+                    }
+                }
+            } catch (eNotifUpd) {}
+        }
         if (typeof window.__creataOnUpdateStateChanged === 'function') {
             try {
                 window.__creataOnUpdateStateChanged(effectiveState, publishedVer, {
@@ -1325,10 +1343,11 @@
             }).catch(() => {});
         } catch (ePr) {}
     }
-    window.checkInventarioUpdate = async function (forceManual) {
+    window.checkInventarioUpdate = async function (forceManual, opts) {
+        const fromShellAlert = Boolean(opts && opts.fromShellAlert);
         if (forceManual) {
             paintInvUpdateBox('checking', '');
-        } else {
+        } else if (!fromShellAlert) {
             if (typeof window.isCreataFrameActive === 'function' && !window.isCreataFrameActive()) return;
             const nowTs = Date.now();
             if (lastAutoUpdateCheckTs && (nowTs - lastAutoUpdateCheckTs) < 15000) return;
@@ -1526,7 +1545,7 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=23',
+                    './app-creata.js?v=24',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
                     './creata-guard.js?v=4',
@@ -1535,7 +1554,7 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=144',
+                    './inventario-app.js?v=145',
                     './crear-catalogo-app.js?v=25',
                     './seguimiento-app.js?v=18',
                     './historial-app.js?v=27',
@@ -1683,8 +1702,17 @@
             }
         } catch (eFlag) {}
         window.checkInventarioUpdate();
-        invUpdateTimer = setInterval(() => window.checkInventarioUpdate(false), 5 * 60 * 1000);
+        invUpdateTimer = setInterval(() => window.checkInventarioUpdate(false), 2 * 60 * 1000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) window.checkInventarioUpdate(false); });
+        window.addEventListener('focus', () => window.checkInventarioUpdate(false));
+        window.addEventListener('online', () => window.checkInventarioUpdate(false));
+        window.addEventListener('message', (ev) => {
+            if (!ev || ev.origin !== window.location.origin) return;
+            const d = ev.data;
+            if (d && d.type === 'CREATA_CHECK_UPDATE_NOW') {
+                window.checkInventarioUpdate(false, { fromShellAlert: true });
+            }
+        });
     }
 
     window.openSettingsModal = function (focusSection) {

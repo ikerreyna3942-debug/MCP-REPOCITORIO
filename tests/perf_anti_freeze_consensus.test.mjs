@@ -50,7 +50,7 @@ test('Fase 1.2 Runtime: version.json matches source constants and checkInventari
   assert.equal(verJson.backNavBuild, backNav.match(/ENGINE_BUILD\s*=\s*'([^']+)'/)[1]);
   assert.equal(verJson.minApkCode, Number(invCore.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/)[1]));
   assert.doesNotMatch(appJs, /creata_app4_code_hash_v2/, 'Shell auto-update must compare directly against running versions (no hash mixing)');
-  assert.match(appJs, /if \(hasWorkBlockingReload\(\)\)/, 'Shell auto-update must defer reload when real work is active');
+  assert.match(appJs, /function notifyCotizadorAndDeviceOfUpdate\(/, 'Shell update checker must alert Cotizador and device visibly without silent auto-reload');
   assert.match(appJs, /savedGuard\s*=\s*sessionStorage\.getItem\('creata_app4_autoreload_guard_v1'\)/, 'forceRefreshCreataApp must preserve anti-loop reload guard across sessionStorage.clear()');
 
   // Execute checkInventarioUpdate block in sandbox serving version.json
@@ -337,7 +337,7 @@ test('Fase 2 + Round 3 (#7): Seguimiento renderQuotes supports viewport-only ren
   assert.match(segSrc, /if \(nowIsDesktop === segLastIsDesktop\) return;/, 'Seguimiento resize listener must ignore Android/iOS virtual keyboard height resizes');
 });
 
-test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on transient version.json 404/network failure and reloads only on real version change', async () => {
+test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never silently reloads, ignores transient 503/matching versions, and visibly alerts + notifies once on real version change', async () => {
   const appJs = readRepo('app-creata.js');
   const startAuto = appJs.indexOf('(function autoUpdateCreataApp()');
   const endAuto = appJs.indexOf('})();', startAuto) + 5;
@@ -345,6 +345,9 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
   const autoBlock = appJs.slice(startAuto, endAuto);
 
   let reloadCount = 0;
+  let invCheckCalls = 0;
+  let lastInvCheckOpts = null;
+  const nativeNotifs = [];
   let fetchResponder = async () => ({ ok: false, status: 503, text: async () => '' });
   const listeners = {};
   const ss = new Map();
@@ -352,9 +355,16 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
   const ctx = {
     CREATA_APP_VERSION: 'shell-2026-12-15.2',
     _shellAutoUpdateCheckFn: null,
-    framesByModule: { cotizacion: { contentWindow: { __CREATA_INV_VERSION__: 'inv-2026-12-15.2' } } },
+    framesByModule: {
+      cotizacion: {
+        contentWindow: {
+          __CREATA_INV_VERSION__: 'inv-2026-12-15.2',
+          checkInventarioUpdate: (_force, opts) => { invCheckCalls++; lastInvCheckOpts = opts || null; }
+        }
+      }
+    },
     activeModuleId: 'cotizacion',
-    hasWorkBlockingReload: () => false,
+    showNativeAppNotification: (title, body) => { nativeNotifs.push({ title, body }); },
     navigator: { onLine: true },
     document: { visibilityState: 'visible', addEventListener: () => {} },
     localStorage: {
@@ -371,9 +381,10 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
     Date,
     Number,
     String,
+    Boolean,
     JSON,
     window: {
-      location: { protocol: 'https:', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html' },
+      location: { protocol: 'https:', origin: 'https://ikerreyna3942-debug.github.io', href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html' },
       CreataBackNav: { build: '2026-06-14-v1' },
       addEventListener: (ev, fn) => { listeners[ev] = fn; },
       forceRefreshCreataApp: () => { reloadCount++; }
@@ -381,27 +392,38 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
   };
   vm.runInNewContext(autoBlock, ctx, { filename: 'auto_update_shell.js' });
 
-  // 1) Transient 503 error -> ZERO reloads
+  // 1) Transient 503 error -> ZERO reloads, ZERO alerts
   await listeners.load();
   assert.equal(reloadCount, 0, 'Transient version.json 503 must NOT trigger reload');
+  assert.equal(invCheckCalls, 0, 'Transient 503 must NOT trigger alert');
+  assert.equal(nativeNotifs.length, 0, 'Transient 503 must NOT trigger native notification');
 
-  // 2) Same versions -> ZERO reloads
+  // 2) Same versions -> ZERO reloads, ZERO alerts
   fetchResponder = async () => ({
     ok: true,
     text: async () => JSON.stringify({ shellVersion: 'shell-2026-12-15.2', invVersion: 'inv-2026-12-15.2', backNavBuild: '2026-06-14-v1' })
   });
   await listeners.online();
   assert.equal(reloadCount, 0, 'Matching versions must NOT trigger reload');
+  assert.equal(invCheckCalls, 0, 'Matching versions must NOT trigger alert');
+  assert.equal(nativeNotifs.length, 0, 'Matching versions must NOT trigger native notification');
 
-  // 3) Real new invVersion -> triggers exactly 1 reload (and guard prevents loop on second identical signal)
+  // 3) Real new invVersion -> NEVER silently reloads, triggers Cotizador visible red alert + 1 deduplicated native notification
   fetchResponder = async () => ({
     ok: true,
     text: async () => JSON.stringify({ shellVersion: 'shell-2026-12-15.2', invVersion: 'inv-2026-12-16.1', backNavBuild: '2026-06-14-v1' })
   });
   await listeners.online();
-  assert.equal(reloadCount, 1, 'Real version bump must trigger reload once');
+  assert.equal(reloadCount, 0, 'Shell must NEVER silently reload behind the user');
+  assert.equal(invCheckCalls, 1, 'Shell must trigger Cotizador checkInventarioUpdate to paint red buttons and Notificaciones card');
+  assert.equal(lastInvCheckOpts && lastInvCheckOpts.fromShellAlert, true, 'Shell alert must bypass iframe throttle');
+  assert.equal(nativeNotifs.length, 1, 'Real version bump must emit exactly 1 native notification');
+  assert.match(nativeNotifs[0].title, /actualizaci/i);
+
+  // Repeat check for same target signature -> still 0 silent reloads, still 1 native notification
   await listeners.online();
-  assert.equal(reloadCount, 1, 'Anti-loop guard must block repeated reload for same target signature');
+  assert.equal(reloadCount, 0);
+  assert.equal(nativeNotifs.length, 1, 'Deduplication must block repeated native notification for same published signature');
 });
 
 test('Bloque 2 (Alta de Fotos): gallery signature skip, =w240 thumbs, and single-source async toBlob framing', async () => {

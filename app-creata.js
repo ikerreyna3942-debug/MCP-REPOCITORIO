@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.6';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.7';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1270,7 +1270,7 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=23',
+                './app-creata.js?v=24',
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=9',
                 './creata-guard.js?v=4',
@@ -1279,7 +1279,7 @@
                 './inventario.html?embed=1',
                 './inventario.html',
                 './inventario-tailwind.css?v=1',
-                './inventario-app.js?v=144',
+                './inventario-app.js?v=145',
                 './crear-catalogo-app.js?v=25',
                 './seguimiento-app.js?v=18',
                 './historial-app.js?v=27',
@@ -1378,66 +1378,36 @@
         }
     };
 
-    // Auto-actualización ligera: consulta version.json (~250B) y compara directo contra versiones en ejecución.
-    // Candado único compartido en localStorage (creata_app4_autoreload_guard_v2): 1 recarga cada 10 min por firma,
-    // tope global de 2 recargas automáticas por hora (sobrevive reinicios de APK/iOS y múltiples ventanas en PC).
+    // Aviso de actualización ligera: consulta version.json (~250B) sin recargar a escondidas.
+    // Cuando hay versión nueva, avisa inmediatamente al Cotizador (marca en rojo Más +, Configuración y campana de Notificaciones)
+    // y envía 1 notificación nativa por versión (deduplicada en localStorage entre reinicios y múltiples ventanas PC).
     (function autoUpdateCreataApp() {
         if (!window.location.protocol.startsWith('http') || typeof fetch !== 'function') return;
         const LAST_CHECK_KEY = 'creata_app4_code_check_ts';
-        const RELOAD_GUARD_KEY = 'creata_app4_autoreload_guard_v2';
-        const SAME_SIG_COOLDOWN_MS = 10 * 60 * 1000;
-        const HOURLY_WINDOW_MS = 60 * 60 * 1000;
-        const MAX_AUTORELOADS_PER_HOUR = 2;
+        const NOTIFIED_SIG_KEY = 'creata_app4_update_notified_sig_v1';
+        const SHARED_INV_NOTIFIED_KEY = 'creata_inv_update_notified_ver_v1';
         let busy = false;
-        let pendingDeferredSig = '';
 
-        function readSharedReloadGuard() {
+        function readNotifiedSig() {
             try {
-                const raw = localStorage.getItem(RELOAD_GUARD_KEY);
-                if (!raw) return null;
-                const g = JSON.parse(raw);
-                return (g && typeof g === 'object') ? g : null;
+                return String(localStorage.getItem(NOTIFIED_SIG_KEY) || '').trim();
             } catch (e) {
-                return null;
+                return '';
             }
         }
 
-        function canAutoReloadForSig(sig, nowMs) {
-            const now = typeof nowMs === 'number' ? nowMs : Date.now();
-            const g = readSharedReloadGuard();
-            if (!g) return true;
-            const lastTs = Number(g.ts || 0);
-            const winStart = Number(g.windowStart || lastTs || 0);
-            const count = Number(g.count || 0);
-            if (g.sig === sig && (now - lastTs) < SAME_SIG_COOLDOWN_MS) {
-                return false;
-            }
-            if (winStart > 0 && (now - winStart) < HOURLY_WINDOW_MS && count >= MAX_AUTORELOADS_PER_HOUR) {
-                return false;
-            }
-            return true;
-        }
-
-        function recordAutoReloadGuard(sig, nowMs) {
-            const now = typeof nowMs === 'number' ? nowMs : Date.now();
-            const prev = readSharedReloadGuard();
-            let windowStart = now;
-            let count = 1;
-            if (prev) {
-                const prevWin = Number(prev.windowStart || prev.ts || 0);
-                if (prevWin > 0 && (now - prevWin) < HOURLY_WINDOW_MS) {
-                    windowStart = prevWin;
-                    count = Number(prev.count || 0) + 1;
-                }
-            }
+        function markNotifiedSig(sig) {
             try {
-                localStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({
-                    sig: sig,
-                    ts: now,
-                    windowStart: windowStart,
-                    count: count
-                }));
-            } catch (eG) {}
+                if (sig) localStorage.setItem(NOTIFIED_SIG_KEY, String(sig));
+            } catch (e) {}
+        }
+
+        function readSharedInvNotifiedVer() {
+            try {
+                return String(localStorage.getItem(SHARED_INV_NOTIFIED_KEY) || '').trim();
+            } catch (e) {
+                return '';
+            }
         }
 
         function getRunningInvVersionFromFrames() {
@@ -1461,29 +1431,56 @@
             return '';
         }
 
-        function triggerSafeAutoReload(sig) {
-            if (!sig || !canAutoReloadForSig(sig)) return false;
-            if (hasWorkBlockingReload()) {
-                pendingDeferredSig = sig;
-                return false;
+        function notifyCotizadorAndDeviceOfUpdate(sig, pubInv, runningInvVer) {
+            // 1. Evaluar y marcar deduplicación ANTES de avisar al iframe para emitir máximo 1 notificación nativa por versión
+            const alreadySig = Boolean(!sig || readNotifiedSig() === sig);
+            const webToken = pubInv ? (String(pubInv) + '|web') : '';
+            const alreadyInvNotified = Boolean(
+                pubInv &&
+                pubInv !== runningInvVer &&
+                readSharedInvNotifiedVer() === webToken
+            );
+            let emittedNative = false;
+            if (!alreadySig) {
+                markNotifiedSig(sig);
+                try {
+                    if (webToken) localStorage.setItem(SHARED_INV_NOTIFIED_KEY, webToken);
+                } catch (eSh) {}
+                if (!alreadyInvNotified) {
+                    emittedNative = true;
+                    try {
+                        if (typeof showNativeAppNotification === 'function') {
+                            showNativeAppNotification(
+                                'Nueva actualización disponible',
+                                'Abre Notificaciones o Configuración → Actualizar' + (pubInv ? (' (' + pubInv + ')') : '') + '.'
+                            );
+                        }
+                    } catch (eNat) {}
+                }
             }
-            pendingDeferredSig = '';
-            recordAutoReloadGuard(sig);
-            if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
-            else window.location.reload();
-            return true;
+
+            // 2. Pedir al Cotizador que pinte de inmediato Más (+), Configuración en rojo y la tarjeta en Notificaciones
+            try {
+                const fr = framesByModule.cotizacion || framesByModule[activeModuleId] || null;
+                if (fr && fr.contentWindow) {
+                    if (typeof fr.contentWindow.checkInventarioUpdate === 'function') {
+                        fr.contentWindow.checkInventarioUpdate(false, { fromShellAlert: true });
+                    } else if (typeof fr.contentWindow.postMessage === 'function') {
+                        fr.contentWindow.postMessage({ type: 'CREATA_CHECK_UPDATE_NOW', publishedVer: pubInv || '' }, window.location.origin);
+                    }
+                }
+            } catch (eFrUpd) {}
+
+            return emittedNative;
         }
 
         async function check(force) {
             if (busy) return false;
             if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-            if (pendingDeferredSig && !hasWorkBlockingReload()) {
-                return triggerSafeAutoReload(pendingDeferredSig);
-            }
             const now = Date.now();
             try {
                 const last = Number(sessionStorage.getItem(LAST_CHECK_KEY) || 0);
-                if (!force && now - last < 60000) return false;
+                if (!force && now - last < 45000) return false;
                 sessionStorage.setItem(LAST_CHECK_KEY, String(now));
             } catch (e) {}
             busy = true;
@@ -1511,7 +1508,7 @@
                 );
                 if (needsUpdate) {
                     const targetSig = pubShell + '|' + pubInv + '|' + pubBack + '|' + pubFotos;
-                    return triggerSafeAutoReload(targetSig);
+                    return notifyCotizadorAndDeviceOfUpdate(targetSig, pubInv, runningInvVer);
                 }
                 return false;
             } catch (e) {
@@ -1524,9 +1521,9 @@
         if (typeof window !== 'undefined' && window.__CREATA_TEST_MODE__ === true) {
             window.__CREATA_SHELL_AUTO_UPDATE__ = {
                 check: check,
-                canAutoReloadForSig: canAutoReloadForSig,
-                readSharedReloadGuard: readSharedReloadGuard,
+                readNotifiedSig: readNotifiedSig,
                 setFotosFrameForTest: function (fr) { framesByModule.fotos = fr; },
+                setCotizacionFrameForTest: function (fr) { framesByModule.cotizacion = fr; },
                 setDesktopHiddenForTest: function (hidden) {
                     _desktopWindowHidden = Boolean(hidden);
                     notifyFramesActiveState(hidden ? 'desktop_hide' : 'desktop_show');
@@ -1535,15 +1532,11 @@
         }
         window.addEventListener('load', () => check(true));
         document.addEventListener('visibilitychange', () => {
-            if (pendingDeferredSig && !hasWorkBlockingReload()) {
-                triggerSafeAutoReload(pendingDeferredSig);
-                return;
-            }
             if (document.visibilityState === 'visible') check(false);
         });
         window.addEventListener('online', () => check(true));
         window.addEventListener('focus', () => check(false));
-        setInterval(() => check(false), 5 * 60 * 1000);
+        setInterval(() => check(false), 2 * 60 * 1000);
     })();
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
