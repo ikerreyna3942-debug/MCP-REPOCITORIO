@@ -396,3 +396,49 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
   await listeners.online();
   assert.equal(reloadCount, 1, 'Anti-loop guard must block repeated reload for same target signature');
 });
+
+test('Bloque 2 (Alta de Fotos): gallery signature skip, =w240 thumbs, and single-source async toBlob framing', async () => {
+  const stageSrc = readRepo('src/fotos/03-sku-list-stage-and-gallery-ui.js');
+  const uploadSrc = readRepo('src/fotos/04-upload-framing-local-folder-and-assign.js');
+  const fotosBundle = readRepo('fotos-productos-app.js');
+
+  assert.match(stageSrc, /function computeInboxGallerySignature\(/, 'Gallery must compute lightweight signature to skip redundant DOM rebuilds');
+  assert.match(stageSrc, /if \(_lastInboxGallerySig === nextSig && container\.innerHTML\) return;/, 'renderInboxGallery must skip unchanged renders');
+  assert.match(stageSrc, /buildPhotoThumbUrl\([^,]+,\s*240\)/, 'Inbox gallery thumbnails must use 240px width to reduce mobile RAM');
+  assert.doesNotMatch(stageSrc, /buildPhotoThumbUrl\([^,]+,\s*360\)/, 'Gallery must not keep old 360px thumbnail width');
+
+  assert.match(uploadSrc, /function drawAutoFramedStudioToCanvas\(/, 'Studio framing must live in one shared helper');
+  assert.match(uploadSrc, /function yieldUiFrameFotos\(/, 'Async upload framing must yield a UI frame before heavy canvas work');
+  assert.match(uploadSrc, /function canvasToJpegDataUrlAsync\(/, 'Async upload framing must encode via canvas.toBlob + FileReader');
+  assert.match(uploadSrc, /await autoFrameStudioProductToDataUrlAsync\(/, 'readFileAsOptimizedDataUrl must use async framing path');
+  assert.match(fotosBundle, /function drawAutoFramedStudioToCanvas\(/, 'Built bundle must contain shared framing helper');
+
+  // Runtime test: canvasToJpegDataUrlAsync uses canvas.toBlob when available and falls back cleanly otherwise
+  const startHelper = uploadSrc.indexOf('function canvasToJpegDataUrlAsync(');
+  const endHelper = uploadSrc.indexOf('async function autoFrameStudioProductToDataUrlAsync(');
+  assert.ok(startHelper > 0 && endHelper > startHelper);
+  const helperBlock = uploadSrc.slice(startHelper, endHelper);
+
+  let usedToBlob = false;
+  class FakeFileReader {
+    readAsDataURL(blob) {
+      this.result = 'data:image/jpeg;base64,' + blob.payload;
+      if (typeof this.onload === 'function') this.onload();
+    }
+  }
+  const ctx = { Promise, String, FileReader: FakeFileReader };
+  vm.runInNewContext(helperBlock, ctx, { filename: 'canvas_to_blob_async.js' });
+  const fakeCanvas = {
+    toBlob(cb, mime, q) {
+      usedToBlob = mime === 'image/jpeg' && q === 0.86;
+      cb({ payload: 'QUJDRA==' });
+    },
+    toDataURL() {
+      throw new Error('toDataURL should not run when toBlob succeeds');
+    }
+  };
+  const out = await ctx.canvasToJpegDataUrlAsync(fakeCanvas, 0.86);
+  assert.equal(usedToBlob, true);
+  assert.equal(out, 'data:image/jpeg;base64,QUJDRA==');
+});
+

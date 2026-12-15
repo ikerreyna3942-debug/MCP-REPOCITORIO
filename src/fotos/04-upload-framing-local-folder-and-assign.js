@@ -33,10 +33,10 @@
         return s;
     }
 
-    function autoFrameStudioProductToDataUrl(source, maxDim, jpegQ) {
+    function drawAutoFramedStudioToCanvas(source, maxDim, canvas) {
         const nw = (source && (source.naturalWidth || source.width)) || 0;
         const nh = (source && (source.naturalHeight || source.height)) || 0;
-        if (!nw || !nh) return '';
+        if (!nw || !nh || !canvas) return false;
 
         // Muestreo compacto (máx 96px) sobre píxeles reales sin letterbox para detectar fondo de estudio
         let sx = 0, sy = 0, sw = nw, sh = nh, isStudio = false;
@@ -152,46 +152,99 @@
             }
         }
 
-        const canvas = document.createElement('canvas');
-        try {
-            if (isStudio) {
-                const outSize = Math.min(2048, maxDim || 2048);
-                const outW = outSize;
-                const outH = outSize;
-                canvas.width = outW;
-                canvas.height = outH;
-                const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, outW, outH);
-                const padX = Math.round(outW * 0.08);
-                const padY = Math.round(outH * 0.08);
-                const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
-                const dw = Math.max(1, Math.round(sw * fitScale));
-                const dh = Math.max(1, Math.round(sh * fitScale));
-                const dx = Math.round((outW - dw) / 2);
-                const dy = Math.round((outH - dh) / 2);
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
-                return canvas.toDataURL('image/jpeg', jpegQ);
-            }
-
-            let w = nw;
-            let h = nh;
-            if (w > maxDim || h > maxDim) {
-                const scale = Math.min(maxDim / w, maxDim / h);
-                w = Math.max(1, Math.round(w * scale));
-                h = Math.max(1, Math.round(h * scale));
-            }
-            canvas.width = w;
-            canvas.height = h;
+        if (isStudio) {
+            const outSize = Math.min(2048, maxDim || 2048);
+            canvas.width = outSize;
+            canvas.height = outSize;
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, w, h);
+            ctx.fillRect(0, 0, outSize, outSize);
+            const padX = Math.round(outSize * 0.08);
+            const padY = Math.round(outSize * 0.08);
+            const fitScale = Math.min((outSize - padX * 2) / sw, (outSize - padY * 2) / sh);
+            const dw = Math.max(1, Math.round(sw * fitScale));
+            const dh = Math.max(1, Math.round(sh * fitScale));
+            const dx = Math.round((outSize - dw) / 2);
+            const dy = Math.round((outSize - dh) / 2);
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(source, 0, 0, w, h);
+            ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+            return true;
+        }
+
+        let w = nw;
+        let h = nh;
+        if (w > maxDim || h > maxDim) {
+            const scale = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+        }
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(source, 0, 0, w, h);
+        return true;
+    }
+
+    function autoFrameStudioProductToDataUrl(source, maxDim, jpegQ) {
+        const canvas = document.createElement('canvas');
+        try {
+            if (!drawAutoFramedStudioToCanvas(source, maxDim, canvas)) return '';
             return canvas.toDataURL('image/jpeg', jpegQ);
+        } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
+    }
+
+    function yieldUiFrameFotos() {
+        return new Promise((resolve) => {
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => resolve());
+            } else {
+                setTimeout(resolve, 0);
+            }
+        });
+    }
+
+    function canvasToJpegDataUrlAsync(canvas, jpegQ) {
+        if (canvas && typeof canvas.toBlob === 'function' && typeof FileReader === 'function') {
+            return new Promise((resolve) => {
+                try {
+                    canvas.toBlob((blob) => {
+                        if (!blob) {
+                            try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb) { resolve(''); }
+                            return;
+                        }
+                        const fr = new FileReader();
+                        fr.onload = () => resolve(String(fr.result || ''));
+                        fr.onerror = () => {
+                            try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb2) { resolve(''); }
+                        };
+                        fr.readAsDataURL(blob);
+                    }, 'image/jpeg', jpegQ);
+                } catch (eBlob) {
+                    try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb3) { resolve(''); }
+                }
+            });
+        }
+        try {
+            return Promise.resolve(canvas.toDataURL('image/jpeg', jpegQ));
+        } catch (eSync) {
+            return Promise.resolve('');
+        }
+    }
+
+    async function autoFrameStudioProductToDataUrlAsync(source, maxDim, jpegQ) {
+        await yieldUiFrameFotos();
+        const canvas = document.createElement('canvas');
+        try {
+            if (!drawAutoFramedStudioToCanvas(source, maxDim, canvas)) return '';
+            return await canvasToJpegDataUrlAsync(canvas, jpegQ);
         } finally {
             canvas.width = 0;
             canvas.height = 0;
@@ -206,7 +259,7 @@
         if (typeof createImageBitmap === 'function' && file) {
             try {
                 const bmp = await createImageBitmap(file);
-                const framed = autoFrameStudioProductToDataUrl(bmp, MAX_DIM, JPEG_Q);
+                const framed = await autoFrameStudioProductToDataUrlAsync(bmp, MAX_DIM, JPEG_Q);
                 if (bmp.close) bmp.close();
                 if (framed) return framed;
             } catch (eBmp) {}
@@ -240,9 +293,9 @@
                     }
                     resolve(normalized);
                 };
-                img.onload = () => {
+                img.onload = async () => {
                     try {
-                        const framed = autoFrameStudioProductToDataUrl(img, MAX_DIM, JPEG_Q);
+                        const framed = await autoFrameStudioProductToDataUrlAsync(img, MAX_DIM, JPEG_Q);
                         resolve(framed || normalized);
                     } catch (errC) {
                         resolve(normalized);

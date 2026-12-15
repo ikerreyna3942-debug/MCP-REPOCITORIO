@@ -4488,6 +4488,27 @@
         renderInboxGallery();
     };
 
+    let _lastInboxGallerySig = '';
+    function computeInboxGallerySignature(mode, q, renderLimit, activeKey, list, totalCount) {
+        const parts = [mode, q, String(renderLimit), activeKey, String(totalCount), String(list.length)];
+        for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            if (!it) continue;
+            parts.push(
+                (it.id || '') + '|' +
+                (it.name || it.fileName || '') + '|' +
+                (it.sku || '') + '|' +
+                (it.viewUrl || '') + '|' +
+                (it.shortFolder || '') + '|' +
+                (it.unlinkedInDrive ? '1' : '0') + '|' +
+                (it.isOfflinePending ? '1' : '0') + '|' +
+                (it._suggestedSku || '') + '|' +
+                (it.localDataUrl ? String(it.localDataUrl.length) : '')
+            );
+        }
+        return parts.join('\n');
+    }
+
     function renderInboxGallery() {
         renderRecentUploadedStrip();
         const container = document.getElementById('inboxGalleryContainer');
@@ -4526,20 +4547,27 @@
 
         const activePhoto = getActiveSelectedPhotoObject();
         const activeId = activePhoto ? activePhoto.id : '';
+        const activeKey = activeId + ':' + (activePhoto && activePhoto.fromArchived ? 'A' : (activePhoto && activePhoto.fromLoaded ? 'L' : 'I')) + ':' + ((activePhoto && activePhoto.skuOrigin) || '');
         const renderLimit = Math.max(240, Number(state.galleryRenderLimit) || 240);
 
         if (state.galleryMode === 'ARCHIVED') {
             if (!visibleArchived.length) {
+                const emptySig = 'ARCHIVED|EMPTY|' + (archivedAll.length ? '1' : '0');
+                if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+                _lastInboxGallerySig = emptySig;
                 container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">' +
                     (archivedAll.length ? '—' : 'FOTOS ARCHIVADAS vacía') + '</div>';
                 return;
             }
             const sliceArch = visibleArchived.slice(0, renderLimit);
+            const nextSig = computeInboxGallerySignature('ARCHIVED', q, renderLimit, activeKey, sliceArch, visibleArchived.length);
+            if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+            _lastInboxGallerySig = nextSig;
             const parts = new Array(sliceArch.length);
             for (let i = 0; i < sliceArch.length; i++) {
                 const af = sliceArch[i];
                 const isSel = activeId === af.id && activePhoto && activePhoto.fromArchived;
-                const thumb = buildPhotoThumbUrl(af.id || af.viewUrl, 360);
+                const thumb = buildPhotoThumbUrl(af.id || af.viewUrl, 240);
                 const cardKey = 'A::' + af.id;
                 parts[i] =
                     '<div class="inbox-photo-card' + (isSel ? ' selected' : '') + '" data-card-key="' + escapeHtml(cardKey) + '" data-fotos-act="take-archived" data-fid="' + escapeHtml(af.id || '') + '">' +
@@ -4573,16 +4601,22 @@
         if (state.galleryMode === 'LOADED' || state.galleryMode === 'UNLOADED') {
             const targetList = state.galleryMode === 'UNLOADED' ? visibleUnloaded : visibleLoaded;
             if (!targetList.length) {
+                const emptySig = state.galleryMode + '|EMPTY';
+                if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+                _lastInboxGallerySig = emptySig;
                 container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">' +
                     (state.galleryMode === 'UNLOADED' ? 'Todas las fotos de Drive están cargadas en la app' : '—') + '</div>';
                 return;
             }
             const sliceLoaded = targetList.slice(0, renderLimit);
+            const nextSig = computeInboxGallerySignature(state.galleryMode, q, renderLimit, activeKey, sliceLoaded, targetList.length);
+            if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+            _lastInboxGallerySig = nextSig;
             const parts = new Array(sliceLoaded.length);
             for (let i = 0; i < sliceLoaded.length; i++) {
                 const item = sliceLoaded[i];
                 const isSel = activeId === item.id && activePhoto && activePhoto.fromLoaded && !activePhoto.fromArchived && (activePhoto.skuOrigin === (item.sku || ''));
-                const thumb = item.localDataUrl || buildPhotoThumbUrl(item.id || item.viewUrl, 360);
+                const thumb = item.localDataUrl || buildPhotoThumbUrl(item.id || item.viewUrl, 240);
                 const cardKey = 'L::' + (item.sku || '') + '::' + item.id;
                 const primaryTitle = item.fileName || item.name || item.sku;
                 const isVisualItem = /^V(?:COV|FAB|WOD):/i.test(item.sku || '');
@@ -4632,16 +4666,25 @@
         }
 
         if (!state.inboxFiles.length) {
+            const emptySig = 'INBOX|EMPTY_ALL';
+            if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+            _lastInboxGallerySig = emptySig;
             container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">SUBIR PREN vacía</div>';
             return;
         }
 
         if (!visibleInbox.length) {
+            const emptySig = 'INBOX|EMPTY_FILTER|' + q;
+            if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+            _lastInboxGallerySig = emptySig;
             container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">—</div>';
             return;
         }
 
         const sliceInbox = visibleInbox.slice(0, renderLimit);
+        const nextSig = computeInboxGallerySignature('INBOX', q, renderLimit, activeKey, sliceInbox, visibleInbox.length);
+        if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+        _lastInboxGallerySig = nextSig;
         const parts = new Array(sliceInbox.length);
         for (let i = 0; i < sliceInbox.length; i++) {
             const f = sliceInbox[i];
@@ -4683,7 +4726,7 @@
             }
 
             const isSel = f.id === activeId && (!activePhoto || !activePhoto.fromLoaded);
-            const thumb = f.localDataUrl || f.thumbDataUrl || buildPhotoThumbUrl(f.id, 360);
+            const thumb = f.localDataUrl || f.thumbDataUrl || buildPhotoThumbUrl(f.id, 240);
             const suggestedSku = f._suggestedSku || '';
 
             parts[i] =
@@ -5527,10 +5570,10 @@
         return s;
     }
 
-    function autoFrameStudioProductToDataUrl(source, maxDim, jpegQ) {
+    function drawAutoFramedStudioToCanvas(source, maxDim, canvas) {
         const nw = (source && (source.naturalWidth || source.width)) || 0;
         const nh = (source && (source.naturalHeight || source.height)) || 0;
-        if (!nw || !nh) return '';
+        if (!nw || !nh || !canvas) return false;
 
         // Muestreo compacto (máx 96px) sobre píxeles reales sin letterbox para detectar fondo de estudio
         let sx = 0, sy = 0, sw = nw, sh = nh, isStudio = false;
@@ -5646,46 +5689,99 @@
             }
         }
 
-        const canvas = document.createElement('canvas');
-        try {
-            if (isStudio) {
-                const outSize = Math.min(2048, maxDim || 2048);
-                const outW = outSize;
-                const outH = outSize;
-                canvas.width = outW;
-                canvas.height = outH;
-                const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, outW, outH);
-                const padX = Math.round(outW * 0.08);
-                const padY = Math.round(outH * 0.08);
-                const fitScale = Math.min((outW - padX * 2) / sw, (outH - padY * 2) / sh);
-                const dw = Math.max(1, Math.round(sw * fitScale));
-                const dh = Math.max(1, Math.round(sh * fitScale));
-                const dx = Math.round((outW - dw) / 2);
-                const dy = Math.round((outH - dh) / 2);
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
-                return canvas.toDataURL('image/jpeg', jpegQ);
-            }
-
-            let w = nw;
-            let h = nh;
-            if (w > maxDim || h > maxDim) {
-                const scale = Math.min(maxDim / w, maxDim / h);
-                w = Math.max(1, Math.round(w * scale));
-                h = Math.max(1, Math.round(h * scale));
-            }
-            canvas.width = w;
-            canvas.height = h;
+        if (isStudio) {
+            const outSize = Math.min(2048, maxDim || 2048);
+            canvas.width = outSize;
+            canvas.height = outSize;
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, w, h);
+            ctx.fillRect(0, 0, outSize, outSize);
+            const padX = Math.round(outSize * 0.08);
+            const padY = Math.round(outSize * 0.08);
+            const fitScale = Math.min((outSize - padX * 2) / sw, (outSize - padY * 2) / sh);
+            const dw = Math.max(1, Math.round(sw * fitScale));
+            const dh = Math.max(1, Math.round(sh * fitScale));
+            const dx = Math.round((outSize - dw) / 2);
+            const dy = Math.round((outSize - dh) / 2);
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(source, 0, 0, w, h);
+            ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+            return true;
+        }
+
+        let w = nw;
+        let h = nh;
+        if (w > maxDim || h > maxDim) {
+            const scale = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+        }
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(source, 0, 0, w, h);
+        return true;
+    }
+
+    function autoFrameStudioProductToDataUrl(source, maxDim, jpegQ) {
+        const canvas = document.createElement('canvas');
+        try {
+            if (!drawAutoFramedStudioToCanvas(source, maxDim, canvas)) return '';
             return canvas.toDataURL('image/jpeg', jpegQ);
+        } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
+    }
+
+    function yieldUiFrameFotos() {
+        return new Promise((resolve) => {
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => resolve());
+            } else {
+                setTimeout(resolve, 0);
+            }
+        });
+    }
+
+    function canvasToJpegDataUrlAsync(canvas, jpegQ) {
+        if (canvas && typeof canvas.toBlob === 'function' && typeof FileReader === 'function') {
+            return new Promise((resolve) => {
+                try {
+                    canvas.toBlob((blob) => {
+                        if (!blob) {
+                            try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb) { resolve(''); }
+                            return;
+                        }
+                        const fr = new FileReader();
+                        fr.onload = () => resolve(String(fr.result || ''));
+                        fr.onerror = () => {
+                            try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb2) { resolve(''); }
+                        };
+                        fr.readAsDataURL(blob);
+                    }, 'image/jpeg', jpegQ);
+                } catch (eBlob) {
+                    try { resolve(canvas.toDataURL('image/jpeg', jpegQ)); } catch (eFb3) { resolve(''); }
+                }
+            });
+        }
+        try {
+            return Promise.resolve(canvas.toDataURL('image/jpeg', jpegQ));
+        } catch (eSync) {
+            return Promise.resolve('');
+        }
+    }
+
+    async function autoFrameStudioProductToDataUrlAsync(source, maxDim, jpegQ) {
+        await yieldUiFrameFotos();
+        const canvas = document.createElement('canvas');
+        try {
+            if (!drawAutoFramedStudioToCanvas(source, maxDim, canvas)) return '';
+            return await canvasToJpegDataUrlAsync(canvas, jpegQ);
         } finally {
             canvas.width = 0;
             canvas.height = 0;
@@ -5700,7 +5796,7 @@
         if (typeof createImageBitmap === 'function' && file) {
             try {
                 const bmp = await createImageBitmap(file);
-                const framed = autoFrameStudioProductToDataUrl(bmp, MAX_DIM, JPEG_Q);
+                const framed = await autoFrameStudioProductToDataUrlAsync(bmp, MAX_DIM, JPEG_Q);
                 if (bmp.close) bmp.close();
                 if (framed) return framed;
             } catch (eBmp) {}
@@ -5734,9 +5830,9 @@
                     }
                     resolve(normalized);
                 };
-                img.onload = () => {
+                img.onload = async () => {
                     try {
-                        const framed = autoFrameStudioProductToDataUrl(img, MAX_DIM, JPEG_Q);
+                        const framed = await autoFrameStudioProductToDataUrlAsync(img, MAX_DIM, JPEG_Q);
                         resolve(framed || normalized);
                     } catch (errC) {
                         resolve(normalized);

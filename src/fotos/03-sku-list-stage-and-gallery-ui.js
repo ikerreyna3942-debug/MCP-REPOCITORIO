@@ -1106,6 +1106,27 @@
         renderInboxGallery();
     };
 
+    let _lastInboxGallerySig = '';
+    function computeInboxGallerySignature(mode, q, renderLimit, activeKey, list, totalCount) {
+        const parts = [mode, q, String(renderLimit), activeKey, String(totalCount), String(list.length)];
+        for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            if (!it) continue;
+            parts.push(
+                (it.id || '') + '|' +
+                (it.name || it.fileName || '') + '|' +
+                (it.sku || '') + '|' +
+                (it.viewUrl || '') + '|' +
+                (it.shortFolder || '') + '|' +
+                (it.unlinkedInDrive ? '1' : '0') + '|' +
+                (it.isOfflinePending ? '1' : '0') + '|' +
+                (it._suggestedSku || '') + '|' +
+                (it.localDataUrl ? String(it.localDataUrl.length) : '')
+            );
+        }
+        return parts.join('\n');
+    }
+
     function renderInboxGallery() {
         renderRecentUploadedStrip();
         const container = document.getElementById('inboxGalleryContainer');
@@ -1144,20 +1165,27 @@
 
         const activePhoto = getActiveSelectedPhotoObject();
         const activeId = activePhoto ? activePhoto.id : '';
+        const activeKey = activeId + ':' + (activePhoto && activePhoto.fromArchived ? 'A' : (activePhoto && activePhoto.fromLoaded ? 'L' : 'I')) + ':' + ((activePhoto && activePhoto.skuOrigin) || '');
         const renderLimit = Math.max(240, Number(state.galleryRenderLimit) || 240);
 
         if (state.galleryMode === 'ARCHIVED') {
             if (!visibleArchived.length) {
+                const emptySig = 'ARCHIVED|EMPTY|' + (archivedAll.length ? '1' : '0');
+                if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+                _lastInboxGallerySig = emptySig;
                 container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">' +
                     (archivedAll.length ? '—' : 'FOTOS ARCHIVADAS vacía') + '</div>';
                 return;
             }
             const sliceArch = visibleArchived.slice(0, renderLimit);
+            const nextSig = computeInboxGallerySignature('ARCHIVED', q, renderLimit, activeKey, sliceArch, visibleArchived.length);
+            if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+            _lastInboxGallerySig = nextSig;
             const parts = new Array(sliceArch.length);
             for (let i = 0; i < sliceArch.length; i++) {
                 const af = sliceArch[i];
                 const isSel = activeId === af.id && activePhoto && activePhoto.fromArchived;
-                const thumb = buildPhotoThumbUrl(af.id || af.viewUrl, 360);
+                const thumb = buildPhotoThumbUrl(af.id || af.viewUrl, 240);
                 const cardKey = 'A::' + af.id;
                 parts[i] =
                     '<div class="inbox-photo-card' + (isSel ? ' selected' : '') + '" data-card-key="' + escapeHtml(cardKey) + '" data-fotos-act="take-archived" data-fid="' + escapeHtml(af.id || '') + '">' +
@@ -1191,16 +1219,22 @@
         if (state.galleryMode === 'LOADED' || state.galleryMode === 'UNLOADED') {
             const targetList = state.galleryMode === 'UNLOADED' ? visibleUnloaded : visibleLoaded;
             if (!targetList.length) {
+                const emptySig = state.galleryMode + '|EMPTY';
+                if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+                _lastInboxGallerySig = emptySig;
                 container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">' +
                     (state.galleryMode === 'UNLOADED' ? 'Todas las fotos de Drive están cargadas en la app' : '—') + '</div>';
                 return;
             }
             const sliceLoaded = targetList.slice(0, renderLimit);
+            const nextSig = computeInboxGallerySignature(state.galleryMode, q, renderLimit, activeKey, sliceLoaded, targetList.length);
+            if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+            _lastInboxGallerySig = nextSig;
             const parts = new Array(sliceLoaded.length);
             for (let i = 0; i < sliceLoaded.length; i++) {
                 const item = sliceLoaded[i];
                 const isSel = activeId === item.id && activePhoto && activePhoto.fromLoaded && !activePhoto.fromArchived && (activePhoto.skuOrigin === (item.sku || ''));
-                const thumb = item.localDataUrl || buildPhotoThumbUrl(item.id || item.viewUrl, 360);
+                const thumb = item.localDataUrl || buildPhotoThumbUrl(item.id || item.viewUrl, 240);
                 const cardKey = 'L::' + (item.sku || '') + '::' + item.id;
                 const primaryTitle = item.fileName || item.name || item.sku;
                 const isVisualItem = /^V(?:COV|FAB|WOD):/i.test(item.sku || '');
@@ -1250,16 +1284,25 @@
         }
 
         if (!state.inboxFiles.length) {
+            const emptySig = 'INBOX|EMPTY_ALL';
+            if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+            _lastInboxGallerySig = emptySig;
             container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">SUBIR PREN vacía</div>';
             return;
         }
 
         if (!visibleInbox.length) {
+            const emptySig = 'INBOX|EMPTY_FILTER|' + q;
+            if (_lastInboxGallerySig === emptySig && container.innerHTML) return;
+            _lastInboxGallerySig = emptySig;
             container.innerHTML = '<div class="photo-empty-placeholder" style="grid-column:1/-1;">—</div>';
             return;
         }
 
         const sliceInbox = visibleInbox.slice(0, renderLimit);
+        const nextSig = computeInboxGallerySignature('INBOX', q, renderLimit, activeKey, sliceInbox, visibleInbox.length);
+        if (_lastInboxGallerySig === nextSig && container.innerHTML) return;
+        _lastInboxGallerySig = nextSig;
         const parts = new Array(sliceInbox.length);
         for (let i = 0; i < sliceInbox.length; i++) {
             const f = sliceInbox[i];
@@ -1301,7 +1344,7 @@
             }
 
             const isSel = f.id === activeId && (!activePhoto || !activePhoto.fromLoaded);
-            const thumb = f.localDataUrl || f.thumbDataUrl || buildPhotoThumbUrl(f.id, 360);
+            const thumb = f.localDataUrl || f.thumbDataUrl || buildPhotoThumbUrl(f.id, 240);
             const suggestedSku = f._suggestedSku || '';
 
             parts[i] =
