@@ -1,6 +1,8 @@
 (function () {
     'use strict';
 
+    const FOTOS_APP_VERSION = 'fotos-2026-12-15.6';
+    try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
     const SHEET_ID = '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8';

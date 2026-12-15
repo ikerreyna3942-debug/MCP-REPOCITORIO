@@ -51,7 +51,15 @@ async function clearSessionCacheAndReload(targetUrl) {
   return true;
 }
 
+const RELOAD_IPC_DEBOUNCE_MS = 90000;
+let lastIpcReloadAtMs = 0;
+
 ipcMain.handle('creata:clear-cache-and-reload', async (ev, targetUrl) => {
+  const now = Date.now();
+  if (lastIpcReloadAtMs > 0 && (now - lastIpcReloadAtMs) < RELOAD_IPC_DEBOUNCE_MS) {
+    return { ok: false, debounced: true };
+  }
+  lastIpcReloadAtMs = now;
   try {
     const w = BrowserWindow.fromWebContents(ev.sender);
     if (w && !w.isDestroyed()) mainWindow = w;
@@ -212,6 +220,18 @@ function createWindow() {
     const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
     callback(allowed.includes(permission));
   });
+
+  const emitWindowVisibility = (visible, reason) => {
+    try {
+      if (win && !win.isDestroyed() && win.webContents) {
+        win.webContents.send('creata:window-visibility', { visible: Boolean(visible), reason: String(reason || '') });
+      }
+    } catch (_) {}
+  };
+  win.on('hide', () => emitWindowVisibility(false, 'hide'));
+  win.on('minimize', () => emitWindowVisibility(false, 'minimize'));
+  win.on('show', () => emitWindowVisibility(true, 'show'));
+  win.on('restore', () => emitWindowVisibility(true, 'restore'));
 
   // Al cerrar la ventana, ocultar en la bandeja del sistema para seguir recibiendo notificaciones 24/7
   win.on('close', (ev) => {

@@ -13,5 +13,9 @@ contextBridge.exposeInMainWorld('creataNative', {
   onSharedAuthChange: (cb) => {
     if (typeof cb !== 'function') return;
     ipcRenderer.on('creata:shared-auth-changed', (_ev, vault) => { try { cb(vault); } catch (_) {} });
+  },
+  onWindowVisibilityChange: (cb) => {
+    if (typeof cb !== 'function') return;
+    ipcRenderer.on('creata:window-visibility', (_ev, payload) => { try { cb(payload || {}); } catch (_) {} });
   }
 });

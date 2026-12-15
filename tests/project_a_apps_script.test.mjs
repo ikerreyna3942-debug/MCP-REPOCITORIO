@@ -377,7 +377,7 @@ test('Project A (Items 3-4): shortcut fallthrough/bypass blocked in list/assign/
   }
 
   // Item 4: Shared-SKU in Hoja "1" linked to fotos odoo/FOTOS MUEBLES (usedByOtherSku=true -> willTrashDrive=false)
-  // AND keepDriveFile=true linked to external folder -> BOTH must reject BEFORE clearing Hoja "1"!
+  // MUST reject BORRAR BEFORE clearing Hoja "1"; explicit keepDriveFile=true (QUITAR / 1C) clears ONLY the Sheet cell leaving Drive untouched!
   const odooUrl = 'https://drive.google.com/file/d/odoo_muebles_long_id_0001/view?usp=sharing';
   sh1.getRange(3, 4).setValue(odooUrl);
   sh1.getRange(4, 4).setValue(odooUrl); // shared with SKU-COM-02 so usedByOtherSku === true!
@@ -389,7 +389,7 @@ test('Project A (Items 3-4): shortcut fallthrough/bypass blocked in list/assign/
   });
   assert.equal(delSharedOdoo.ok, false);
   assert.equal(delSharedOdoo.forbiddenFolder, true);
-  assert.equal(sh1.getRange(3, 4).getValue(), odooUrl, 'Hoja 1 Row 3 must NOT be cleared for forbidden Project B link');
+  assert.equal(sh1.getRange(3, 4).getValue(), odooUrl, 'Hoja 1 Row 3 must NOT be cleared for forbidden Project B link on BORRAR');
 
   const extUrl = 'https://drive.google.com/file/d/external_file_001/view?usp=sharing';
   sh1.getRange(3, 4).setValue(extUrl);
@@ -399,9 +399,10 @@ test('Project A (Items 3-4): shortcut fallthrough/bypass blocked in list/assign/
     keepDriveFile: true,
     skipListReturn: true
   });
-  assert.equal(delKeepExt.ok, false);
-  assert.equal(delKeepExt.forbiddenFolder, true);
-  assert.equal(sh1.getRange(3, 4).getValue(), extUrl, 'Hoja 1 Row 3 must NOT be cleared for external link even with keepDriveFile: true');
+  assert.equal(delKeepExt.ok, true, 'Explicit QUITAR (keepDriveFile: true) clears Hoja 1 cell without touching Drive');
+  assert.equal(delKeepExt.driveTrashed, false);
+  assert.equal(sh1.getRange(3, 4).getValue(), '', 'Hoja 1 Row 3 cleared by QUITAR');
+  assert.equal(env.filesById.get('external_file_001').isTrashed(), false, 'External Drive file remains untouched');
 });
 
 test('Project A: MAX_PEND_MS = 8000 budget cap is preserved in handleFotosSubirList_', () => {
@@ -576,9 +577,114 @@ test('Project A Performance & Timeout Fix: listSubirInboxFilesInternal_ memoizes
   assert.match(fotosAppSrc, /const inboxTimeoutMs\s*=\s*75000;/, 'fotos_subir_list timeout must be raised to 75s to prevent aborting large Drive folders');
   assert.match(fotosAppSrc, /const needLoadedNames\s*=\s*Boolean\(/, 'Silent polls must evaluate conditional includeLoadedNames with rev sync');
   assert.match(fotosAppSrc, /_inboxConsecutiveSyncFails\+\+;\s*setFotosLiveStatus\('offline',\s*'Reconectando'\);/, 'Inbox timeout must surface Reconectando status instead of silently staying En vivo');
-  assert.ok(fotosHtmlSrc.includes('./fotos-productos-app.js?v=49'), 'fotos-productos.html must load fotos-productos-app.js?v=49');
+  assert.ok(fotosHtmlSrc.includes('./fotos-productos-app.js?v=50'), 'fotos-productos.html must load fotos-productos-app.js?v=50');
   assert.ok(docAnipa && fotosGen && fotosProy);
 });
+
+test('Project A Ronda 8 (1A/1B/1C/1D): QUITAR on fotos odoo clears Sheet only; Provedores k & Fotos de del proyeto depth-0 are copy-only (never moved/trashed); RENDER & SUBIDA DE FOTOS stay blocked', () => {
+  const env = setupProjectAEnv();
+  const sh1 = env.spreadsheetsById.get(IDS.SHEET_CONTROL).getSheetByName('1');
+
+  const PROVEDORES_K_ROOT = '1GU3Xvy5NofNw0KjWbiz4A4aVy3ozFPKy';
+  const PROVEDORES_K_CHILD = '1i-VknqqeAX2Qj5JKBO5-fEtmxR_h6wQN';
+  env.makeFolder(PROVEDORES_K_ROOT, 'PROVEDORES');
+  env.makeFolder(PROVEDORES_K_CHILD, '01 ALTA CALIDAD FONDO BLANCO', { parentId: PROVEDORES_K_ROOT });
+
+  const supFile = env.makeFile('sup_file_001', 'SUMSVW02_PLATO.jpg', { parentId: PROVEDORES_K_CHILD });
+  const supFile2 = env.makeFile('sup_file_002', 'SUP_BORRAR_TEST.jpg', { parentId: PROVEDORES_K_CHILD });
+  const looseParentFile = env.makeFile('loose_parent_file_001', 'SUELTO_PROYECTO.jpg', { parentId: IDS.PARENT_FOTOS });
+  const subidaFotosFile = env.makeFile('subida_b_file_001', 'PROYECTO_B_SUBIDA.jpg', { parentId: IDS.SUBIDA_DE_FOTOS });
+
+  // 1C: QUITAR (unlink_sku) sobre fotos odoo limpia la celda y deja el archivo intacto en Drive
+  const odooUrl = 'https://drive.google.com/file/d/odoo_file_001/view?usp=sharing';
+  sh1.getRange(3, 4).setValue(odooUrl);
+  const unlinkOdoo = env.context.handleFotosPhotoAction_({
+    ...KEVIN_AUTH,
+    op: 'unlink_sku',
+    sku: 'SKU-SALA-01',
+    driveFileId: 'odoo_file_001',
+    skipListReturn: true
+  });
+  assert.equal(unlinkOdoo.ok, true, `unlink_sku on fotos odoo must succeed: ${unlinkOdoo.error || ''}`);
+  assert.equal(unlinkOdoo.driveTrashed, false);
+  assert.equal(sh1.getRange(3, 4).getValue(), '', 'Hoja 1 cell cleared by QUITAR');
+  assert.equal(env.filesById.get('odoo_file_001').isTrashed(), false, 'fotos odoo file untouched in Drive');
+
+  // BORRAR sobre fotos odoo sigue bloqueado (sin tocar celda ni Drive)
+  sh1.getRange(3, 4).setValue(odooUrl);
+  const delOdoo = env.context.handleFotosPhotoAction_({
+    ...KEVIN_AUTH,
+    op: 'delete',
+    sku: 'SKU-SALA-01',
+    driveFileId: 'odoo_file_001',
+    skipListReturn: true
+  });
+  assert.equal(delOdoo.ok, false);
+  assert.equal(delOdoo.forbiddenFolder, true);
+  assert.match(delOdoo.error, /QUITAR/);
+  assert.equal(sh1.getRange(3, 4).getValue(), odooUrl);
+
+  // 1A/1D: BORRAR sobre Provedores k limpia celda pero NUNCA manda a papelera
+  sh1.getRange(3, 4).setValue('https://drive.google.com/file/d/sup_file_002/view?usp=sharing');
+  const delSup = env.context.handleFotosPhotoAction_({
+    ...KEVIN_AUTH,
+    op: 'delete',
+    sku: 'SKU-SALA-01',
+    driveFileId: 'sup_file_002',
+    skipListReturn: true
+  });
+  assert.equal(delSup.ok, true, `BORRAR on Provedores k clears SKU cell safely: ${delSup.error || ''}`);
+  assert.equal(delSup.driveTrashed, false);
+  assert.equal(delSup.readOnlySourcePreserved, true);
+  assert.equal(supFile2.isTrashed(), false, 'Provedores k file must NEVER be trashed');
+  assert.equal(supFile2._state.parentIds.has(PROVEDORES_K_CHILD), true, 'Provedores k parent must remain intact');
+  assert.equal(sh1.getRange(3, 4).getValue(), '');
+
+  // 1A/1D: ARCHIVAR desde Provedores k crea una COPIA en FOTOS ARCHIVADAS y deja original intacto en Provedores k
+  sh1.getRange(3, 4).setValue('https://drive.google.com/file/d/sup_file_001/view?usp=sharing');
+  const archSup = env.context.handleFotosPhotoAction_({
+    ...KEVIN_AUTH,
+    op: 'archive',
+    sku: 'SKU-SALA-01',
+    driveFileId: 'sup_file_001',
+    skipListReturn: true
+  });
+  assert.equal(archSup.ok, true, `archive from Provedores k must succeed: ${archSup.error || ''}`);
+  assert.equal(archSup.copiedFromReadOnlySource, true);
+  assert.notEqual(archSup.fileId, 'sup_file_001', 'Archived file must be a new copy, not the original');
+  assert.equal(supFile._state.parentIds.has(PROVEDORES_K_CHILD), true, 'Original Provedores k file keeps its parent');
+  assert.equal(supFile.isTrashed(), false);
+  assert.equal(sh1.getRange(3, 4).getValue(), '');
+
+  // 1B: Archivo suelto en Fotos de del proyeto (profundidad 0) se COPIA (no se mueve) al regresar a origen o archivar
+  sh1.getRange(4, 4).setValue('https://drive.google.com/file/d/loose_parent_file_001/view?usp=sharing');
+  const retLoose = env.context.handleFotosPhotoAction_({
+    ...KEVIN_AUTH,
+    op: 'return_to_inbox',
+    sku: 'SKU-COM-02',
+    driveFileId: 'loose_parent_file_001',
+    skipListReturn: true
+  });
+  assert.equal(retLoose.ok, true, `return_to_inbox on depth-0 loose file must succeed: ${retLoose.error || ''}`);
+  assert.equal(retLoose.copiedFromReadOnlySource, true);
+  assert.notEqual(retLoose.fileId, 'loose_parent_file_001', 'Loose parent file must be copied, never moved');
+  assert.equal(looseParentFile._state.parentIds.has(IDS.PARENT_FOTOS), true, 'Original loose file keeps its parent');
+
+  // 1B safety: Archivos en RENDER (SUBIR PROPT) o SUBIDA DE FOTOS (hijos de Fotos de del proyeto) siguen 100% BLOQUEADOS
+  for (const blockedId of ['propt_file_001', 'subida_b_file_001']) {
+    const archBlocked = env.context.handleFotosPhotoAction_({
+      ...KEVIN_AUTH,
+      op: 'archive',
+      sku: 'SKU-COM-02',
+      driveFileId: blockedId,
+      skipListReturn: true
+    });
+    assert.equal(archBlocked.ok, false, `Project B subfolder file ${blockedId} must stay blocked`);
+    assert.equal(archBlocked.forbiddenFolder, true);
+  }
+  assert.equal(subidaFotosFile.isTrashed(), false);
+});
+
 
 
 

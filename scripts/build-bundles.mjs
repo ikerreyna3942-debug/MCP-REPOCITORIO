@@ -403,6 +403,7 @@ export function assembleBundle(bundle, rootDir = DEFAULT_ROOT) {
 
 export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
   const invCorePath = path.join(rootDir, 'src/inventario/01-core-config-and-utils.js');
+  const fotosCorePath = path.join(rootDir, 'src/fotos/01-core-state-live-poll-and-api.js');
   const shellPath = path.join(rootDir, 'app-creata.js');
   const backNavPath = path.join(rootDir, 'creata-back-nav.js');
   if (!fs.existsSync(invCorePath) || !fs.existsSync(shellPath) || !fs.existsSync(backNavPath)) {
@@ -415,12 +416,46 @@ export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
   const mMinApk = invSrc.match(/CREATA_MIN_APK_VERSION_CODE\s*=\s*(\d+)/);
   const mShell = shellSrc.match(/CREATA_APP_VERSION\s*=\s*'([^']+)'/);
   const mBack = backSrc.match(/ENGINE_BUILD\s*=\s*'([^']+)'/);
+  let fotosVersion = '';
+  if (fs.existsSync(fotosCorePath)) {
+    const fotosSrc = fs.readFileSync(fotosCorePath, 'utf8');
+    const mFotos = fotosSrc.match(/FOTOS_APP_VERSION\s*=\s*'([^']+)'/);
+    if (mFotos) fotosVersion = mFotos[1];
+  }
   if (!mInv || !mShell || !mBack) return null;
+
+  // Recolectar automáticamente los assets versionados desde los 3 HTML de entrada para evitar listas ?v= desfasadas
+  const assetSet = new Set([
+    './app-creata.html',
+    './inventario.html?embed=1',
+    './inventario.html',
+    './fotos-productos.html?embed=1',
+    './fotos-productos.html',
+  ]);
+  const htmlFiles = ['app-creata.html', 'inventario.html', 'fotos-productos.html'];
+  for (const hf of htmlFiles) {
+    const hp = path.join(rootDir, hf);
+    if (!fs.existsSync(hp)) continue;
+    const htxt = fs.readFileSync(hp, 'utf8');
+    const attrRe = /(?:<script[^>]+src|<link[^>]+href)=["']([^"']+)["']/gi;
+    let m;
+    while ((m = attrRe.exec(htxt)) !== null) {
+      const raw = String(m[1] || '').trim();
+      if (!raw || /^(?:https?:|data:|blob:|mailto:|#)/i.test(raw)) continue;
+      if (!/\.(?:js|css)(?:\?|$)/i.test(raw)) continue;
+      if (/inventario-data-\d+\.js/i.test(raw)) continue;
+      const normalized = raw.startsWith('./') || raw.startsWith('/') ? raw : `./${raw}`;
+      assetSet.add(normalized);
+    }
+  }
+
   const manifestObj = {
     invVersion: mInv[1],
     shellVersion: mShell[1],
+    fotosVersion: fotosVersion || undefined,
     backNavBuild: mBack[1],
     minApkCode: mMinApk ? Number(mMinApk[1]) : 0,
+    assets: Array.from(assetSet),
   };
   const content = JSON.stringify(manifestObj, null, 2) + '\n';
   return {

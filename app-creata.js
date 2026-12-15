@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.5';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.6';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -409,8 +409,11 @@
         return frameHasActiveWork(fr, { forEviction: true });
     }
 
+    let _desktopWindowHidden = false;
+    let _shellAutoUpdateCheckFn = null;
+
     function notifyFramesActiveState(reason) {
-        const docVisible = (typeof document === 'undefined') ? true : (document.visibilityState !== 'hidden');
+        const docVisible = !_desktopWindowHidden && ((typeof document === 'undefined') ? true : (document.visibilityState !== 'hidden'));
         const now = Date.now();
         Object.keys(framesByModule).forEach((id) => {
             const fr = framesByModule[id];
@@ -1255,7 +1258,7 @@
             } catch (e) {}
         };
 
-        // 1. Limpiar intentos previos de descarga/actualización y CacheStorage para evitar caché vieja
+        // 1. Limpiar intentos previos de descarga/actualización y CacheStorage (NUNCA borrar creata_app4_autoreload_guard_v2)
         try {
             ['creata_just_updated_ts', 'creata_app4_code_hash_v1', 'creata_app4_release_tag_v1', 'creata_inv_app_release_v1', 'creata_app4_code_check_ts'].forEach((k) => {
                 try { localStorage.removeItem(k); } catch (eK) {}
@@ -1263,30 +1266,45 @@
         } catch (eKeys) {}
         await wipeCaches();
 
-        // 2. Recolectar dinámicamente scripts/estilos de código + archivos base, descargar cuerpo completo y forzar recarga de caché HTTP
+        // 2. Recolectar dinámicamente assets[] de version.json + scripts/estilos de TODOS los frames cargados y forzar recarga de caché HTTP
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=21',
+                './app-creata.js?v=23',
                 './app-creata-styles.css?v=5',
                 './creata-back-nav.js?v=9',
-                './creata-back-nav.js?v=2',
                 './creata-guard.js?v=4',
                 './creata-live-alerts.js?v=3',
                 './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
                 './inventario-tailwind.css?v=1',
-                './inventario-app.js?v=143',
+                './inventario-app.js?v=144',
                 './crear-catalogo-app.js?v=25',
-                './seguimiento-app.js?v=17',
-                './historial-app.js?v=26',
+                './seguimiento-app.js?v=18',
+                './historial-app.js?v=27',
                 './creata-modules.css?v=14',
-                './inventario-ui.css?v=46'
+                './inventario-ui.css?v=46',
+                './fotos-productos.html?embed=1',
+                './fotos-productos.html',
+                './fotos-productos-styles.css?v=35',
+                './fotos-productos-app.js?v=50'
             ]);
+            try {
+                const dir = base.replace(/[^/]*$/, '');
+                const rvAssets = await fetch(dir + 'version.json?chk=' + stamp, { cache: 'no-store' });
+                if (rvAssets && rvAssets.ok) {
+                    const vObjAssets = JSON.parse(await rvAssets.text());
+                    if (vObjAssets && Array.isArray(vObjAssets.assets)) {
+                        vObjAssets.assets.forEach((a) => {
+                            if (typeof a === 'string' && a.trim()) urlSet.add(a.trim());
+                        });
+                    }
+                }
+            } catch (eVerAssets) {}
             const collectFromDoc = (d) => {
                 if (!d || typeof d.querySelectorAll !== 'function') return;
-                d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                d.querySelectorAll('script[src], link[rel="stylesheet"][href], link[rel="creata-lazy-module"][href]').forEach((el) => {
                     const raw = el.getAttribute('src') || el.getAttribute('href') || '';
                     if (!raw) return;
                     try {
@@ -1298,8 +1316,12 @@
                 });
             };
             collectFromDoc(document);
-            const activeFr = framesByModule[activeModuleId];
-            try { if (activeFr && activeFr.contentDocument) collectFromDoc(activeFr.contentDocument); } catch (eFr) {}
+            Object.keys(framesByModule).forEach((modKey) => {
+                try {
+                    const fr = framesByModule[modKey];
+                    if (fr && fr.contentDocument) collectFromDoc(fr.contentDocument);
+                } catch (eFr) {}
+            });
             const reloadAndConsume = async (u) => {
                 try {
                     const res = await fetch(u, { cache: 'reload' });
@@ -1356,26 +1378,66 @@
         }
     };
 
-    // Auto-actualización ligera: consulta version.json (~120B) y compara directo contra versiones en ejecución.
-    // Si version.json falla por red/deploy, no decide nada en ese ciclo (cero recargas falsas).
+    // Auto-actualización ligera: consulta version.json (~250B) y compara directo contra versiones en ejecución.
+    // Candado único compartido en localStorage (creata_app4_autoreload_guard_v2): 1 recarga cada 10 min por firma,
+    // tope global de 2 recargas automáticas por hora (sobrevive reinicios de APK/iOS y múltiples ventanas en PC).
     (function autoUpdateCreataApp() {
         if (!window.location.protocol.startsWith('http') || typeof fetch !== 'function') return;
         const LAST_CHECK_KEY = 'creata_app4_code_check_ts';
-        const RELOAD_GUARD_KEY = 'creata_app4_autoreload_guard_v1';
+        const RELOAD_GUARD_KEY = 'creata_app4_autoreload_guard_v2';
+        const SAME_SIG_COOLDOWN_MS = 10 * 60 * 1000;
+        const HOURLY_WINDOW_MS = 60 * 60 * 1000;
+        const MAX_AUTORELOADS_PER_HOUR = 2;
         let busy = false;
         let pendingDeferredSig = '';
 
-        function canAutoReloadForSig(sig) {
+        function readSharedReloadGuard() {
             try {
-                const raw = sessionStorage.getItem(RELOAD_GUARD_KEY);
-                if (raw) {
-                    const g = JSON.parse(raw);
-                    if (g && g.sig === sig && (Date.now() - Number(g.ts || 0)) < 10 * 60 * 1000) {
-                        return false;
-                    }
-                }
-            } catch (e) {}
+                const raw = localStorage.getItem(RELOAD_GUARD_KEY);
+                if (!raw) return null;
+                const g = JSON.parse(raw);
+                return (g && typeof g === 'object') ? g : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function canAutoReloadForSig(sig, nowMs) {
+            const now = typeof nowMs === 'number' ? nowMs : Date.now();
+            const g = readSharedReloadGuard();
+            if (!g) return true;
+            const lastTs = Number(g.ts || 0);
+            const winStart = Number(g.windowStart || lastTs || 0);
+            const count = Number(g.count || 0);
+            if (g.sig === sig && (now - lastTs) < SAME_SIG_COOLDOWN_MS) {
+                return false;
+            }
+            if (winStart > 0 && (now - winStart) < HOURLY_WINDOW_MS && count >= MAX_AUTORELOADS_PER_HOUR) {
+                return false;
+            }
             return true;
+        }
+
+        function recordAutoReloadGuard(sig, nowMs) {
+            const now = typeof nowMs === 'number' ? nowMs : Date.now();
+            const prev = readSharedReloadGuard();
+            let windowStart = now;
+            let count = 1;
+            if (prev) {
+                const prevWin = Number(prev.windowStart || prev.ts || 0);
+                if (prevWin > 0 && (now - prevWin) < HOURLY_WINDOW_MS) {
+                    windowStart = prevWin;
+                    count = Number(prev.count || 0) + 1;
+                }
+            }
+            try {
+                localStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({
+                    sig: sig,
+                    ts: now,
+                    windowStart: windowStart,
+                    count: count
+                }));
+            } catch (eG) {}
         }
 
         function getRunningInvVersionFromFrames() {
@@ -1390,31 +1452,38 @@
             return '';
         }
 
+        function getRunningFotosVersionFromFrames() {
+            const fr = framesByModule.fotos || null;
+            try {
+                const v = fr && fr.contentWindow && fr.contentWindow.__CREATA_FOTOS_VERSION__;
+                if (v) return String(v).trim();
+            } catch (e) {}
+            return '';
+        }
+
         function triggerSafeAutoReload(sig) {
-            if (!sig || !canAutoReloadForSig(sig)) return;
+            if (!sig || !canAutoReloadForSig(sig)) return false;
             if (hasWorkBlockingReload()) {
                 pendingDeferredSig = sig;
-                return;
+                return false;
             }
             pendingDeferredSig = '';
-            try {
-                sessionStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({ sig: sig, ts: Date.now() }));
-            } catch (eG) {}
+            recordAutoReloadGuard(sig);
             if (typeof window.forceRefreshCreataApp === 'function') window.forceRefreshCreataApp();
             else window.location.reload();
+            return true;
         }
 
         async function check(force) {
-            if (busy) return;
-            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            if (busy) return false;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
             if (pendingDeferredSig && !hasWorkBlockingReload()) {
-                triggerSafeAutoReload(pendingDeferredSig);
-                return;
+                return triggerSafeAutoReload(pendingDeferredSig);
             }
             const now = Date.now();
             try {
                 const last = Number(sessionStorage.getItem(LAST_CHECK_KEY) || 0);
-                if (!force && now - last < 60000) return;
+                if (!force && now - last < 60000) return false;
                 sessionStorage.setItem(LAST_CHECK_KEY, String(now));
             } catch (e) {}
             busy = true;
@@ -1422,29 +1491,47 @@
                 const base = window.location.href.split('#')[0].split('?')[0];
                 const dir = base.replace(/[^/]*$/, '');
                 const rv = await fetch(dir + 'version.json?chk=' + now, { cache: 'no-store' });
-                if (!rv || !rv.ok) return;
+                if (!rv || !rv.ok) return false;
                 const vObj = JSON.parse(await rv.text());
-                if (!vObj || typeof vObj.shellVersion !== 'string' || typeof vObj.invVersion !== 'string') return;
+                if (!vObj || typeof vObj.shellVersion !== 'string' || typeof vObj.invVersion !== 'string') return false;
                 const pubShell = vObj.shellVersion.trim();
                 const pubInv = vObj.invVersion.trim();
                 const pubBack = String(vObj.backNavBuild || '').trim();
-                if (!pubShell || !pubInv) return;
+                const pubFotos = String(vObj.fotosVersion || '').trim();
+                if (!pubShell || !pubInv) return false;
 
                 const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? String(window.CreataBackNav.build).trim() : '';
                 const runningInvVer = getRunningInvVersionFromFrames();
+                const runningFotosVer = getRunningFotosVersionFromFrames();
                 const needsUpdate = (
                     pubShell !== CREATA_APP_VERSION ||
                     (pubBack && localBackBuild && pubBack !== localBackBuild) ||
-                    (runningInvVer && pubInv !== runningInvVer)
+                    (runningInvVer && pubInv !== runningInvVer) ||
+                    (runningFotosVer && pubFotos && pubFotos !== runningFotosVer)
                 );
                 if (needsUpdate) {
-                    const targetSig = pubShell + '|' + pubInv + '|' + pubBack;
-                    triggerSafeAutoReload(targetSig);
+                    const targetSig = pubShell + '|' + pubInv + '|' + pubBack + '|' + pubFotos;
+                    return triggerSafeAutoReload(targetSig);
                 }
+                return false;
             } catch (e) {
+                return false;
             } finally {
                 busy = false;
             }
+        }
+        _shellAutoUpdateCheckFn = check;
+        if (typeof window !== 'undefined' && window.__CREATA_TEST_MODE__ === true) {
+            window.__CREATA_SHELL_AUTO_UPDATE__ = {
+                check: check,
+                canAutoReloadForSig: canAutoReloadForSig,
+                readSharedReloadGuard: readSharedReloadGuard,
+                setFotosFrameForTest: function (fr) { framesByModule.fotos = fr; },
+                setDesktopHiddenForTest: function (hidden) {
+                    _desktopWindowHidden = Boolean(hidden);
+                    notifyFramesActiveState(hidden ? 'desktop_hide' : 'desktop_show');
+                }
+            };
         }
         window.addEventListener('load', () => check(true));
         document.addEventListener('visibilitychange', () => {
@@ -1461,7 +1548,7 @@
 
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         window.addEventListener('load', () => {
-            const APP4_RELEASE_TAG = '2026-12-11-v23';
+            const APP4_RELEASE_TAG = CREATA_APP_VERSION;
             const APP4_RELEASE_KEY = 'creata_app4_release_tag_v1';
             try {
                 const prevTag = localStorage.getItem(APP4_RELEASE_KEY) || '';
@@ -1528,6 +1615,16 @@
                         if (activeSession) window.logoutCreataApp();
                     } else if (!activeSession && hydrateFromDesktopVault(vault)) {
                         restoreExistingSession();
+                    }
+                });
+            }
+            if (br && typeof br.onWindowVisibilityChange === 'function') {
+                br.onWindowVisibilityChange((info) => {
+                    const visible = Boolean(info && info.visible);
+                    _desktopWindowHidden = !visible;
+                    notifyFramesActiveState(visible ? 'desktop_show' : 'desktop_hide');
+                    if (visible && typeof _shellAutoUpdateCheckFn === 'function') {
+                        _shellAutoUpdateCheckFn(false);
                     }
                 });
             }

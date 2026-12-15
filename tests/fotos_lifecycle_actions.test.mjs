@@ -144,8 +144,8 @@ test('Backend fotos_photo_action: enforces Project A/B isolation and executes al
     const env = setupLifecycleGasEnv(modeScripts);
     const sh1 = env.spreadsheetsById.get(IDS.SHEET_CONTROL).getSheetByName('1');
 
-    // 0) Project B isolation: forbidden SUBIR PROPT file rejected on every op
-    for (const op of ['delete', 'archive', 'unlink_sku', 'return_to_inbox', 'copy']) {
+    // 0) Project B isolation: forbidden SUBIR PROPT file rejected on every Drive-mutating op
+    for (const op of ['delete', 'archive', 'return_to_inbox', 'copy']) {
       const badRes = postJson(env, Object.assign({
         action: 'fotos_photo_action',
         op,
@@ -155,6 +155,20 @@ test('Backend fotos_photo_action: enforces Project A/B isolation and executes al
       assert.equal(badRes.ok, false, `Project B file must be blocked on op=${op}`);
       assert.equal(env.filesById.get('file_propt_forbidden').isTrashed(), false);
     }
+    // 0b) 1C: op=unlink_sku clears ONLY Hoja "1" Col D when requested, leaving Project B Drive file 100% untouched
+    const savedSalaLink = sh1._grid[2][3];
+    sh1._grid[2][3] = 'https://drive.google.com/file/d/file_propt_forbidden/view?usp=sharing';
+    const unlinkProjB = postJson(env, Object.assign({
+      action: 'fotos_photo_action',
+      op: 'unlink_sku',
+      driveFileId: 'file_propt_forbidden',
+      sku: 'SKU-SALA-01'
+    }, KEVIN_AUTH));
+    assert.equal(unlinkProjB.ok, true, '1C: unlink_sku clears Sheet cell without touching Project B file');
+    assert.equal(unlinkProjB.driveTrashed, false);
+    assert.equal(sh1._grid[2][3], '', '1C: Hoja 1 cell cleared');
+    assert.equal(env.filesById.get('file_propt_forbidden').isTrashed(), false, 'Project B file must remain untouched in Drive');
+    sh1._grid[2][3] = savedSalaLink;
 
     // 1) COPIAR (copy): creates copy in SUBIR PREN preserving original filename WITHOUT unlinking SKU-SALA-01
     const copyRes = postJson(env, Object.assign({
@@ -326,7 +340,7 @@ test('Frontend Fotos UI: exposes Archivadas tab, removes hard 140/160 cap (progr
   // 1) Archivadas tab & badge in fotos-productos.html alongside SUBIR PREN and Cargadas
   assert.match(html, /id="tabGalleryArchived"/, 'fotos-productos.html must render #tabGalleryArchived tab');
   assert.match(html, /id="archivedHeaderBadge"/, 'fotos-productos.html must render #archivedHeaderBadge');
-  assert.ok(html.includes('./fotos-productos-app.js?v=49'), 'fotos-productos.html must preserve ./fotos-productos-app.js?v=49');
+  assert.ok(html.includes('./fotos-productos-app.js?v=50'), 'fotos-productos.html must preserve ./fotos-productos-app.js?v=50');
 
   // 2) No hard 140 / 160 slice truncation in fotos-productos-app.js
   assert.ok(!/visibleLoaded\.slice\(0,\s*140\)/.test(js), 'Must remove hard visibleLoaded.slice(0, 140) truncation');

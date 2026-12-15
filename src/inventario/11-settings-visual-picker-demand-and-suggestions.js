@@ -1355,6 +1355,7 @@
             let pubMinApkCode = 0;
             let pubBackBuild = '';
             let pubShellVer = '';
+            let pubFotosVer = '';
 
             // Ruta primaria ligera (~250 bytes): evita descargar 1.42 MB de inventario-app.js en cada verificación
             try {
@@ -1367,6 +1368,7 @@
                         pubMinApkCode = Number(verObj.minApkCode || 0);
                         pubBackBuild = String(verObj.backNavBuild || '').trim();
                         pubShellVer = String(verObj.shellVersion || '').trim();
+                        pubFotosVer = String(verObj.fotosVersion || '').trim();
                     }
                 }
             } catch (eVerJson) {}
@@ -1415,6 +1417,15 @@
                 if (runningShellVer !== pubShellVer) {
                     staleParts.push('App Web');
                 }
+            }
+            if (isInsideShell && pubFotosVer) {
+                try {
+                    const fotosIframe = topWin && topWin.document && topWin.document.querySelector('iframe[data-module-id="fotos"]');
+                    const runningFotosVer = fotosIframe && fotosIframe.contentWindow && fotosIframe.contentWindow.__CREATA_FOTOS_VERSION__;
+                    if (runningFotosVer && String(runningFotosVer).trim() !== pubFotosVer) {
+                        staleParts.push('Alta de Fotos');
+                    }
+                } catch (eFotosVerChk) {}
             }
 
             paintInvUpdateBox(staleParts.length === 0 ? 'ok' : 'outdated', pubInv, {
@@ -1510,33 +1521,43 @@
             } catch (eKeys) {}
             await wipeAllCaches();
 
-            // 2. Recolectar dinámicamente scripts/estilos de código (iframe + shell), descargar cuerpo completo y reescribir caché HTTP
+            // 2. Recolectar dinámicamente scripts/estilos de código (version.json + todos los iframes + shell), descargar cuerpo completo y reescribir caché HTTP
             setStep('2/4 Descargando nueva versión…', 'Paso 2/4: Descargando archivos nuevos del servidor…');
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=21',
+                    './app-creata.js?v=23',
                     './app-creata-styles.css?v=5',
                     './creata-back-nav.js?v=9',
-                    './creata-back-nav.js?v=2',
                     './creata-guard.js?v=4',
                     './creata-live-alerts.js?v=3',
                     './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=143',
+                    './inventario-app.js?v=144',
                     './crear-catalogo-app.js?v=25',
-                    './seguimiento-app.js?v=17',
-                    './historial-app.js?v=26',
+                    './seguimiento-app.js?v=18',
+                    './historial-app.js?v=27',
                     './creata-modules.css?v=14',
                     './inventario-ui.css?v=46',
                     './fotos-productos.html?embed=1',
-                    './fotos-productos.html'
+                    './fotos-productos.html',
+                    './fotos-productos-styles.css?v=35',
+                    './fotos-productos-app.js?v=50'
                 ]);
+                try {
+                    const rvAssets = await fetch('./version.json?chk=' + Date.now(), { cache: 'no-store' });
+                    if (rvAssets && rvAssets.ok) {
+                        const vObjAssets = JSON.parse(await rvAssets.text());
+                        if (vObjAssets && Array.isArray(vObjAssets.assets)) {
+                            vObjAssets.assets.forEach((a) => { if (typeof a === 'string' && a.trim()) urlSet.add(a.trim()); });
+                        }
+                    }
+                } catch (eVerAssets) {}
                 const collectFromDoc = (d) => {
                     if (!d || typeof d.querySelectorAll !== 'function') return;
-                    d.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                    d.querySelectorAll('script[src], link[rel="stylesheet"][href], link[rel="creata-lazy-module"][href]').forEach((el) => {
                         const raw = el.getAttribute('src') || el.getAttribute('href') || '';
                         if (!raw) return;
                         try {
@@ -1548,7 +1569,15 @@
                     });
                 };
                 collectFromDoc(document);
-                try { if (topWin && topWin.document) collectFromDoc(topWin.document); } catch (eTd) {}
+                try {
+                    if (topWin && topWin.document) {
+                        collectFromDoc(topWin.document);
+                        const allFrames = topWin.document.querySelectorAll('iframe');
+                        for (let fi = 0; fi < allFrames.length; fi++) {
+                            try { if (allFrames[fi] && allFrames[fi].contentDocument) collectFromDoc(allFrames[fi].contentDocument); } catch (eSubFr) {}
+                        }
+                    }
+                } catch (eTd) {}
                 const reloadAndConsume = async (u) => {
                     try {
                         const res = await fetch(u, { cache: 'reload' });

@@ -11430,6 +11430,8 @@ function handleInvUploadProductPhoto_(body) {
 const OWNER_FOTOS_EMAIL_ = 'kevin.reyna@grupoanipa.com';
 const SUBIR_INBOX_FOLDER_ID_ = '11_rR-qhgM02Sfx9zw7uHU5AwXvTpKD4p'; // SUBIR PREN — exclusivo Proyecto A / App #9
 const COTIZACION_ROOT_FOLDER_ID_ = '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg'; // Cotizacipón — raíz catálogo Proyecto A (CATEGORIAS, FONDO BLANCO Y SISTEMA, MUEBLES FALTANTES ODOO, PROVEEDORES)
+const PROVEDORES_K_WORK_FOLDER_ID_ = '1GU3Xvy5NofNw0KjWbiz4A4aVy3ozFPKy'; // Provedores k / COPIA_TRABAJO / PROVEDORES — origen catálogo solo-copia (nunca mover ni papelera)
+const FOTOS_PROYECTO_ROOT_FOLDER_ID_ = '1MJ90Y9Jsjd5jezwLnSUekuR15rcWFYxi'; // Fotos de del proyeto — SOLO archivos directos nivel 0 (solo-copia; jamás subcarpetas)
 const CATEGORIAS_DEST_ROOT_FOLDER_ID_ = '1KZh-AzOejRbz9TdHYF52yaiuejPtT-sN';
 const CATEGORIAS_DEST_FOLDERS_ = [
   { key: 'SALAS',        id: '1xo2z2bIE_HCscBiqFI8Ew-KhQacBElsb', name: 'FOTOS SALAS' },
@@ -11789,18 +11791,80 @@ function isFileInProjectAAllowedFolders_(file, precomputedInboxMap, ancestorMemo
   return isFileInProjectAFolderSet_(file, true, precomputedInboxMap, ancestorMemo);
 }
 
+function isFileInSupplierCatalogSource_(file, ancestorMemo) {
+  if (!file) return false;
+  try {
+    const selfId = String((file.getId && file.getId()) || '').trim();
+    if (isForbiddenProjectBFolderId_(selfId)) return false;
+    const pIt = file.getParents();
+    let matchedDirect = false;
+    const nestedToCheck = [];
+    while (pIt && pIt.hasNext()) {
+      const pf = pIt.next();
+      const pid = String((pf && pf.getId && pf.getId()) || '').trim();
+      if (!pid) continue;
+      if (isForbiddenProjectBFolderId_(pid)) return false;
+      if (isFolderOrAncestorForbiddenProjectB_(pf, 8, ancestorMemo)) return false;
+      // Profundidad 0: archivos directos en PROVEDORES_K o sueltos en Fotos de del proyeto (nunca subcarpetas de esta última)
+      if (pid === PROVEDORES_K_WORK_FOLDER_ID_ || pid === FOTOS_PROYECTO_ROOT_FOLDER_ID_) {
+        matchedDirect = true;
+      } else {
+        nestedToCheck.push({ folder: pf, pid: pid });
+      }
+    }
+    if (matchedDirect) return true;
+    for (let i = 0; i < nestedToCheck.length; i++) {
+      const visited = {};
+      const queue = [{ folder: nestedToCheck[i].folder, depth: 0 }];
+      let foundSupplierRoot = false;
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const cf = cur.folder;
+        const cid = String((cf && cf.getId && cf.getId()) || '').trim();
+        if (!cid || visited[cid]) continue;
+        visited[cid] = true;
+        if (isForbiddenProjectBFolderId_(cid)) return false;
+        if (cid === PROVEDORES_K_WORK_FOLDER_ID_) {
+          foundSupplierRoot = true;
+          break;
+        }
+        if (cur.depth < 8) {
+          try {
+            const gpIt = cf.getParents && cf.getParents();
+            while (gpIt && gpIt.hasNext()) {
+              const gpf = gpIt.next();
+              if (gpf) queue.push({ folder: gpf, depth: cur.depth + 1 });
+            }
+          } catch (eGpSup) {
+            return false;
+          }
+        }
+      }
+      if (foundSupplierRoot) return true;
+    }
+    return false;
+  } catch (eSup) {
+    return false; // Fail closed
+  }
+}
+
 function validateProjectASourceFile_(srcFile, contextLabel) {
   if (!srcFile) {
     return { ok: false, error: 'Archivo no encontrado.' };
   }
   const errForbiddenB = 'Aislamiento Proyecto A/B: no se permite operar sobre archivos pertenecientes a carpetas exclusivas de Prompts/Odoo (SUBIR PROPT / SUBIDA DE FOTOS / fotos odoo / TELAS / MADERAS).';
-  const errOutsideA = 'Aislamiento Proyecto A: el archivo no pertenece a carpetas permitidas de App #9 (SUBIR PREN, Cotizacipón, CATEGORIAS MUEBLES Y ACCESORIOS o FOTOS NUEVAS CARGADO).';
+  const errOutsideA = 'Aislamiento Proyecto A: el archivo no pertenece a carpetas permitidas de App #9 (SUBIR PREN, Cotizacipón, Provedores k, CATEGORIAS MUEBLES Y ACCESORIOS o FOTOS NUEVAS CARGADO).';
 
   if (isFileInForbiddenProjectBFolder_(srcFile)) {
     return { ok: false, forbiddenFolder: true, error: errForbiddenB };
   }
+  let isReadOnlySource = false;
   if (!isFileInProjectAAllowedFolders_(srcFile)) {
-    return { ok: false, forbiddenFolder: true, error: errOutsideA };
+    if (isFileInSupplierCatalogSource_(srcFile)) {
+      isReadOnlySource = true;
+    } else {
+      return { ok: false, forbiddenFolder: true, error: errOutsideA };
+    }
   }
 
   let mimeLower = '';
@@ -11835,11 +11899,15 @@ function validateProjectASourceFile_(srcFile, contextLabel) {
       return { ok: false, forbiddenFolder: true, error: errForbiddenB };
     }
     if (!isFileInProjectAAllowedFolders_(targetFile)) {
-      return { ok: false, forbiddenFolder: true, error: errOutsideA };
+      if (isFileInSupplierCatalogSource_(targetFile)) {
+        isReadOnlySource = true;
+      } else {
+        return { ok: false, forbiddenFolder: true, error: errOutsideA };
+      }
     }
   }
 
-  return { ok: true };
+  return { ok: true, readOnlySource: isReadOnlySource };
 }
 
 function verifyExclusiveKevinOwner_(ss, body) {
@@ -13328,12 +13396,19 @@ function handleFotosSubirAssign_(body) {
     const preservedFileName = origName || (skuUpper + fallbackExt);
 
     let file = srcFile;
-    const reuseFromLoaded = isUsedByOtherSku || !!(body && body.fromLoaded);
+    const isReadOnlySrc = Boolean(srcCheck.readOnlySource);
+    const reuseFromLoaded = isUsedByOtherSku || !!(body && body.fromLoaded) || isReadOnlySrc;
 
     if (reuseFromLoaded) {
       try {
         file = srcFile.makeCopy(preservedFileName, destFolder);
       } catch (eCopyLoaded) {
+        if (isReadOnlySrc) {
+          return {
+            ok: false,
+            error: 'No se pudo copiar la fotografía desde el catálogo solo-copia sin alterar el original.'
+          };
+        }
         file = srcFile;
       }
     } else {
@@ -13751,13 +13826,16 @@ function handleFotosUploadVisualOverride_(body) {
         const srcCheck = validateProjectASourceFile_(srcFile, 'fotos_upload_visual_override');
         if (!srcCheck.ok) return srcCheck;
         finalFileName = String(srcFile.getName() || '').trim();
-        if (!fromLoaded) {
+        let targetVisualFile = srcFile;
+        if (srcCheck.readOnlySource) {
+          targetVisualFile = srcFile.makeCopy(finalFileName, targetFolder);
+        } else if (!fromLoaded) {
           // Mover desde SUBIR PREN a FOTOS NUEVAS CARGADO conservando su nombre y sacándola de SUBIR PREN para no duplicar
           srcFile.moveTo(targetFolder);
           cleanDuplicatesInSubirInbox_(srcFile, finalFileName, b.shortcutId, null);
         }
-        ensurePublicSharingItem_(srcFile);
-        finalFileId = srcFile.getId();
+        ensurePublicSharingItem_(targetVisualFile);
+        finalFileId = targetVisualFile.getId();
       }
 
       const driveViewUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
@@ -14532,11 +14610,16 @@ function handleFotosDelete_(body) {
       } catch (eOvCheck) {}
     }
 
-    // Guardia de aislamiento Proyecto A/B ANTES de modificar Drive o Hoja "1" (incluso si otro SKU comparte el archivo o keepDriveFile: true)
+    // Guardia de aislamiento Proyecto A/B ANTES de modificar Drive o Hoja "1"
+    // Excepción 1C: solo con keepDriveFile === true explícito (QUITAR) se permite limpiar la celda de Hoja "1" sin tocar Drive.
     const shortcutId = String((body && body.shortcutId) || '').trim();
     const deleteTargetId = (source === 'INBOX' && shortcutId) ? shortcutId : driveFileId;
+    const isExplicitUnlinkOnly = Boolean(body && body.keepDriveFile === true && source !== 'INBOX' && !forceTrash);
     const willTrashDrive = !!(deleteTargetId && !keepDriveFile && !usedByVisualOverride && (source === 'INBOX' || forceTrash || !usedByOtherSku));
+    let effectiveWillTrashDrive = willTrashDrive;
     let targetFile = null;
+    let unlinkExternalNote = '';
+    let readOnlySourcePreserved = false;
     if (deleteTargetId) {
       if (isForbiddenProjectBFolderId_(deleteTargetId)) {
         return {
@@ -14551,9 +14634,32 @@ function handleFotosDelete_(body) {
         targetFile = null;
       }
       if (targetFile) {
-        const delCheck = validateProjectASourceFile_(targetFile, 'fotos_delete');
-        if (!delCheck.ok) {
+        const delCheck = validateProjectASourceFile_(targetFile, isExplicitUnlinkOnly ? 'fotos_delete:unlink' : 'fotos_delete');
+        if (isExplicitUnlinkOnly) {
+          effectiveWillTrashDrive = false;
+          if (!delCheck.ok) {
+            unlinkExternalNote = ' · celda limpiada; archivo fuera de Proyecto A, intacto en Drive.';
+          } else if (delCheck.readOnlySource) {
+            readOnlySourcePreserved = true;
+            unlinkExternalNote = ' · celda limpiada; archivo de origen solo-copia, intacto en Drive.';
+          }
+        } else if (!delCheck.ok) {
+          if (delCheck.forbiddenFolder && skuUpper && delCheck.error && delCheck.error.indexOf('QUITAR') === -1) {
+            delCheck.error = delCheck.error + ' Usa QUITAR si solo deseas limpiar la celda de Hoja "1".';
+          }
           return delCheck;
+        } else if (delCheck.readOnlySource) {
+          // BORRAR sobre origen solo-copia (Provedores k / Fotos de del proyeto): nunca enviar a papelera
+          effectiveWillTrashDrive = false;
+          readOnlySourcePreserved = true;
+          if (!skuUpper && !isVisualKeyDelete) {
+            return {
+              ok: false,
+              readOnlySource: true,
+              error: 'Origen de solo-copia protegido: no se permite enviar a papelera archivos de proveedores. Usa QUITAR en la ficha del SKU.'
+            };
+          }
+          unlinkExternalNote = ' · celda limpiada; archivo de origen solo-copia protegido, intacto en Drive.';
         }
       }
     }
@@ -14606,7 +14712,7 @@ function handleFotosDelete_(body) {
 
     let driveTrashed = false;
     let deletedFileName = '';
-    if (willTrashDrive && targetFile) {
+    if (effectiveWillTrashDrive && targetFile) {
       try {
         deletedFileName = String(targetFile.getName() || '');
         try {
@@ -14636,12 +14742,12 @@ function handleFotosDelete_(body) {
       registrarEventoHistorial_(ss, {
         clasificacion: 'MOVIMIENTO',
         modulo: 'AppsScript · Gestor Fotos Hoja "1"',
-        evento: skuUpper ? 'FOTO BORRADA DE HOJA "1" (COLUMNA D)' : 'FOTO BORRADA DE SUBIR PREN',
+        evento: skuUpper ? (isExplicitUnlinkOnly ? 'FOTO QUITADA DE HOJA "1" (COLUMNA D)' : 'FOTO BORRADA DE HOJA "1" (COLUMNA D)') : 'FOTO BORRADA DE SUBIR PREN',
         estado: '✅ OK',
         usuario: actorName + ' (' + actorEmail + ')',
         sucursal: 'ADMINISTRACIÓN GENERAL',
         referencia: skuUpper ? (skuUpper + (clearedRows.length ? (' · Fila ' + clearedRows.join(',')) : '')) : (deletedFileName || driveFileId),
-        detalle: (skuUpper ? ('Limpiada Columna D en Hoja "1" para SKU ' + skuUpper + (previousUrl ? (' (' + previousUrl + ')') : '')) : ('Eliminado archivo Drive ' + (deletedFileName || driveFileId))) + (driveTrashed ? ' · Archivo enviado a papelera Drive.' : (usedByVisualOverride ? ' · Archivo conservado en Drive (usado por Portada/Tela).' : '')),
+        detalle: (skuUpper ? ('Limpiada Columna D en Hoja "1" para SKU ' + skuUpper + (previousUrl ? (' (' + previousUrl + ')') : '')) : ('Eliminado archivo Drive ' + (deletedFileName || driveFileId))) + (driveTrashed ? ' · Archivo enviado a papelera Drive.' : (unlinkExternalNote || (usedByVisualOverride ? ' · Archivo conservado en Drive (usado por Portada/Tela).' : ''))),
         analisis: 'Fórmulas maestras B2:F2 intactas.'
       });
     } catch (eHistDel) {}
@@ -14655,6 +14761,7 @@ function handleFotosDelete_(body) {
       deletedFileId: driveFileId,
       deletedFileName: deletedFileName,
       driveTrashed: driveTrashed,
+      readOnlySourcePreserved: readOnlySourcePreserved,
       usedByOtherSku: usedByOtherSku,
       usedByVisualOverride: usedByVisualOverride,
       remainingFiles: (body && body.skipListReturn) ? [] : listSubirInboxFilesInternal_(),
@@ -14783,16 +14890,8 @@ function handleFotosPhotoAction_(body) {
           timestamp: formatCancunNow_()
         };
       }
-      if (driveFileId) {
-        if (isForbiddenProjectBFolderId_(driveFileId)) {
-          return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: carpeta no permitida.' };
-        }
-        let checkUnlinkFile = null;
-        try { checkUnlinkFile = DriveApp.getFileById(driveFileId); } catch (eU) { checkUnlinkFile = null; }
-        if (checkUnlinkFile) {
-          const chk = validateProjectASourceFile_(checkUnlinkFile, 'fotos_photo_action:unlink_sku');
-          if (!chk.ok) return chk;
-        }
+      if (driveFileId && isForbiddenProjectBFolderId_(driveFileId)) {
+        return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: carpeta no permitida.' };
       }
       const unlRes = handleFotosDelete_(Object.assign({}, b, { keepDriveFile: true }));
       if (unlRes && unlRes.ok) {
@@ -14909,6 +15008,7 @@ function handleFotosPhotoAction_(body) {
 
     const srcValidation = validateProjectASourceFile_(srcFile, 'fotos_photo_action:' + op);
     if (!srcValidation.ok) return srcValidation;
+    const isReadOnlySource = Boolean(srcValidation.readOnlySource);
 
     if (String((srcFile.getMimeType && srcFile.getMimeType()) || '').toLowerCase() === 'application/vnd.google-apps.shortcut') {
       const targetId = String((srcFile.getTargetId && srcFile.getTargetId()) || '').trim();
@@ -15003,7 +15103,8 @@ function handleFotosPhotoAction_(body) {
 
       let archivedFile = null;
       const isShared = !!(usedByOtherSku || usedByVisualOverride);
-      if (isShared) {
+      const shouldCopyArchive = !!(isShared || isReadOnlySource);
+      if (shouldCopyArchive) {
         archivedFile = srcFile.makeCopy(origName, archMeta.folder);
         ensurePublicSharingItem_(archivedFile);
       } else {
@@ -15014,10 +15115,15 @@ function handleFotosPhotoAction_(body) {
 
       invalidateLoadedFileNamesCache_();
       const nextRev = bumpFotosInboxRev_();
-      const recentUploads = isShared ? readFotosRecentUploads_() : removeFotosRecentUploadByFileId_(driveFileId);
+      const recentUploads = shouldCopyArchive ? readFotosRecentUploads_() : removeFotosRecentUploadByFileId_(driveFileId);
       const archDto = buildDriveFileItemDto_(archivedFile, { id: archMeta.id, name: archMeta.name });
 
       try {
+        const archAnalisis = isShared
+          ? 'Copiada a archivo porque otro SKU/Portada aún usa el archivo.'
+          : (isReadOnlySource
+            ? 'Copiada a FOTOS ARCHIVADAS conservando intacto el original en catálogo de solo-copia.'
+            : 'Movida a FOTOS ARCHIVADAS dentro de CATEGORIAS MUEBLES Y ACCESORIOS.');
         registrarEventoHistorial_(ss, {
           clasificacion: 'MOVIMIENTO',
           modulo: 'AppsScript · Gestor Fotos Hoja "1"',
@@ -15027,7 +15133,7 @@ function handleFotosPhotoAction_(body) {
           sucursal: 'ADMINISTRACIÓN GENERAL',
           referencia: skuUpper || origName,
           detalle: 'Archivada en "' + archMeta.name + '" conservando nombre "' + origName + '"' + (skuUpper ? (' y limpiada de ' + skuUpper) : '') + '.',
-          analisis: isShared ? 'Copiada a archivo porque otro SKU/Portada aún usa el archivo.' : 'Movida a FOTOS ARCHIVADAS dentro de CATEGORIAS MUEBLES Y ACCESORIOS.'
+          analisis: archAnalisis
         });
       } catch (eHistArch) {}
 
@@ -15043,6 +15149,7 @@ function handleFotosPhotoAction_(body) {
         clearedSku: skuUpper,
         clearedRows: clearedRows,
         keptCopyForOtherSku: isShared,
+        copiedFromReadOnlySource: isReadOnlySource,
         file: archDto,
         timestamp: formatCancunNow_()
       };
@@ -15059,7 +15166,7 @@ function handleFotosPhotoAction_(body) {
       const isInActiveWorkingFolder = (typeof isFileInProjectAActiveWorkingFolders_ === 'function')
         ? isFileInProjectAActiveWorkingFolders_(srcFile)
         : true;
-      const preserveCotizacionBackup = !isInActiveWorkingFolder;
+      const preserveCotizacionBackup = !isInActiveWorkingFolder || isReadOnlySource;
       const shouldCopyToInbox = !!(isShared || preserveCotizacionBackup);
       if (shouldCopyToInbox) {
         returnedFile = srcFile.makeCopy(origName, inboxFld);
@@ -15087,9 +15194,11 @@ function handleFotosPhotoAction_(body) {
       try {
         const retAnalisis = isShared
           ? 'Otro SKU/Portada seguía usando la foto: se conservó y se colocó ejemplar original en SUBIR PREN.'
-          : (preserveCotizacionBackup
-            ? 'Foto de carpeta de respaldo en Cotizacipón: se conservó el original intacto y se creó copia con el mismo nombre en SUBIR PREN.'
-            : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.');
+          : (isReadOnlySource
+            ? 'Foto de origen solo-copia (Provedores k / Fotos de del proyeto): se conservó el original intacto y se creó copia en SUBIR PREN.'
+            : (preserveCotizacionBackup
+              ? 'Foto de carpeta de respaldo en Cotizacipón: se conservó el original intacto y se creó copia con el mismo nombre en SUBIR PREN.'
+              : 'Archivo movido de vuelta a SUBIR PREN sin renombrar.'));
         registrarEventoHistorial_(ss, {
           clasificacion: 'MOVIMIENTO',
           modulo: 'AppsScript · Gestor Fotos Hoja "1"',
@@ -15118,6 +15227,7 @@ function handleFotosPhotoAction_(body) {
         clearedRows: clearedRows,
         keptCopyForOtherSku: isShared,
         copiedFromBackup: preserveCotizacionBackup,
+        copiedFromReadOnlySource: isReadOnlySource,
         file: retDto,
         timestamp: formatCancunNow_()
       };

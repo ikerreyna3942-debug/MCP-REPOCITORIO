@@ -348,13 +348,20 @@ test('Round 3 (#4 Runtime): app-creata.js autoUpdateCreataApp never reloads on t
   let fetchResponder = async () => ({ ok: false, status: 503, text: async () => '' });
   const listeners = {};
   const ss = new Map();
+  const ls = new Map();
   const ctx = {
     CREATA_APP_VERSION: 'shell-2026-12-15.2',
+    _shellAutoUpdateCheckFn: null,
     framesByModule: { cotizacion: { contentWindow: { __CREATA_INV_VERSION__: 'inv-2026-12-15.2' } } },
     activeModuleId: 'cotizacion',
     hasWorkBlockingReload: () => false,
     navigator: { onLine: true },
     document: { visibilityState: 'visible', addEventListener: () => {} },
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k)
+    },
     sessionStorage: {
       getItem: (k) => (ss.has(k) ? ss.get(k) : null),
       setItem: (k, v) => ss.set(k, String(v))
