@@ -36,7 +36,7 @@ function makeElement(id) {
   };
 }
 
-function createInventarioStoreHarness() {
+function createInventarioStoreHarness({ testMode = true } = {}) {
   const src = fs.readFileSync('inventario-app.js', 'utf8');
   const elements = new Map();
   const document = {
@@ -81,6 +81,7 @@ function createInventarioStoreHarness() {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     fetch: () => Promise.reject(new Error('offline'))
   };
+  if (testMode) sb.__CREATA_TEST_MODE__ = true;
   sb.window = sb;
   sb.self = sb;
   sb.globalThis = sb;
@@ -283,6 +284,7 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
   assert.match(htmlFallback, /class="pdf-cat-head"/, 'Printable PDF HTML must preserve pdf-cat-head class');
   assert.match(htmlFallback, /height:14mm;max-width:44mm/, 'Printable PDF HTML must render compact 14mm x 44mm logo');
   assert.match(htmlFallback, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Printable PDF HTML must use 3-column grid');
+  assert.match(htmlFallback, /\.ccat-item-price-12\s*\{[^}]*-webkit-line-clamp:\s*2/, 'Discounted price in HTML print fallback must wrap up to 2 lines without single-line truncation');
 });
 
 test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Buscador por tienda con anti-colisión)', () => {
@@ -294,7 +296,12 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
   assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\s*\{[^}]*#FEF2F2/i, 'Light-red inactive chip must use #FEF2F2');
   assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\.active\s*\{[^}]*#FECACA/i, 'Light-red active chip must use #FECACA');
 
-  const { api, win, document, ssStore } = createInventarioStoreHarness();
+  // Security check: production load (without __CREATA_TEST_MODE__) must NOT expose mutable test helpers
+  const prodHarness = createInventarioStoreHarness({ testMode: false });
+  assert.equal(prodHarness.api.setActiveAdvisorSessionForAudit, undefined, 'Production must NOT expose setActiveAdvisorSessionForAudit');
+  assert.equal(prodHarness.api.loadItemsForAudit, undefined, 'Production must NOT expose loadItemsForAudit');
+
+  const { api, win, document, ssStore } = createInventarioStoreHarness({ testMode: true });
 
   // WAREHOUSES indices:
   // 0=LPPT, 1=CEDIS(BD), 2=CEDIS(PISO), 3=CASA CREATA(BD), 4=CASA CREATA(PISO),

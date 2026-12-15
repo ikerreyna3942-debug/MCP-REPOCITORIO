@@ -71,7 +71,7 @@
     .ccat-item-stage-12 img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .ccat-item-body-12 { padding: 1.5mm 2.2mm; display: flex; flex-direction: column; gap: 0.6mm; overflow: hidden; flex: 1; }
     .ccat-item-name-12 { font-size: 7pt; line-height: 1.18; font-weight: 800; color: #1A1816; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-item-price-12 { font-size: 6.5pt; line-height: 1.15; font-weight: 800; color: #A38251; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-item-price-12 { font-size: 6.5pt; line-height: 1.15; font-weight: 800; color: #A38251; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-item-spec-12 { font-size: 5.8pt; line-height: 1.18; color: #4A453F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ccat-item-spec-12 strong { font-size: 5.8pt; font-weight: 700; color: #36322D; }
     .ccat-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.4';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.5';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1277,8 +1277,8 @@
                 './inventario.html?embed=1',
                 './inventario.html',
                 './inventario-tailwind.css?v=1',
-                './inventario-app.js?v=142',
-                './crear-catalogo-app.js?v=24',
+                './inventario-app.js?v=143',
+                './crear-catalogo-app.js?v=25',
                 './seguimiento-app.js?v=17',
                 './historial-app.js?v=26',
                 './creata-modules.css?v=14',

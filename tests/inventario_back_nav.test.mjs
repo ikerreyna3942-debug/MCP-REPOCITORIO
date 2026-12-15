@@ -648,7 +648,7 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
     '/MCP-REPOCITORIO/seguimiento-app.js?v=18',
     '/MCP-REPOCITORIO/historial-app.js?v=27',
     '/MCP-REPOCITORIO/inventario-tailwind.css?v=1',
-    '/MCP-REPOCITORIO/inventario-app.js?v=142',
+    '/MCP-REPOCITORIO/inventario-app.js?v=143',
     '/MCP-REPOCITORIO/inventario-ui.css?v=46',
     '/MCP-REPOCITORIO/creata-modules.css?v=14'
   ];
@@ -661,13 +661,13 @@ test('inventario-sw.js dynamic discovery regex matches all updated inventario.ht
   assert.match(INV_HTML_SRC, /<link\s+rel="preload"\s+as="style"\s+href="https:\/\/fonts\.googleapis\.com\//, 'Google Fonts must be non-blocking');
   assert.match(INV_HTML_SRC, /<link\s+rel="creata-lazy-module"\s+data-mod="seguimiento"\s+href="\.\/seguimiento-app\.js\?v=18">/);
   assert.match(INV_HTML_SRC, /<link\s+rel="creata-lazy-module"\s+data-mod="historial"\s+href="\.\/historial-app\.js\?v=27">/);
-  assert.match(INV_HTML_SRC, /<script\s+async\s+src="\.\/crear-catalogo-app\.js\?v=24"><\/script>/);
+  assert.match(INV_HTML_SRC, /<script\s+async\s+src="\.\/crear-catalogo-app\.js\?v=25"><\/script>/);
 
   // Verify load order: creata-back-nav.js BEFORE seguimiento-app.js, historial-app.js, inventario-app.js
   const idxBackNav = INV_HTML_SRC.indexOf('./creata-back-nav.js?v=2');
   const idxSeg = INV_HTML_SRC.indexOf('./seguimiento-app.js?v=18');
   const idxHist = INV_HTML_SRC.indexOf('./historial-app.js?v=27');
-  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=142');
+  const idxInv = INV_HTML_SRC.indexOf('inventario-app.js?v=143');
   assert.ok(idxBackNav > 0 && idxBackNav < idxSeg && idxSeg < idxHist && idxHist < idxInv, 'Script order must load creata-back-nav.js before module scripts and inventario-app.js');
 });
 

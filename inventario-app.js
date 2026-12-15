@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -26090,8 +26090,8 @@
                     './inventario.html?embed=1',
                     './inventario.html',
                     './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=142',
-                    './crear-catalogo-app.js?v=24',
+                    './inventario-app.js?v=143',
+                    './crear-catalogo-app.js?v=25',
                     './seguimiento-app.js?v=17',
                     './historial-app.js?v=26',
                     './creata-modules.css?v=14',
@@ -28894,15 +28894,6 @@
             syncStoreScopeForSessionChange: syncStoreScopeForSessionChange,
             getCategoryBarStats: getCategoryBarStats,
             getFilteredGroupsSnapshot: function () { return filteredGroups.slice(); },
-            setActiveAdvisorSessionForAudit: function (sess) {
-                activeAdvisorSession = sess || null;
-                syncStoreScopeForSessionChange();
-            },
-            loadItemsForAudit: function (rawItems) {
-                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
-                indexItemsAndGroups();
-                applyFilter('');
-            },
             buildFabricSwatchOverrideKey: buildFabricSwatchOverrideKey,
             buildWoodSwatchOverrideKey: buildWoodSwatchOverrideKey,
             buildVisualCoverOverrideKey: buildVisualCoverOverrideKey,
@@ -28926,5 +28917,16 @@
                 };
             }
         };
+        if (window.__CREATA_TEST_MODE__ === true) {
+            window.__CREATA_INV_AUDIT__.setActiveAdvisorSessionForAudit = function (sess) {
+                activeAdvisorSession = sess || null;
+                syncStoreScopeForSessionChange();
+            };
+            window.__CREATA_INV_AUDIT__.loadItemsForAudit = function (rawItems) {
+                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
+                indexItemsAndGroups();
+                applyFilter('');
+            };
+        }
     }
 })();

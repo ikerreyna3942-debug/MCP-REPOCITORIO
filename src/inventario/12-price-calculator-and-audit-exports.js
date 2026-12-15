@@ -1039,15 +1039,6 @@
             syncStoreScopeForSessionChange: syncStoreScopeForSessionChange,
             getCategoryBarStats: getCategoryBarStats,
             getFilteredGroupsSnapshot: function () { return filteredGroups.slice(); },
-            setActiveAdvisorSessionForAudit: function (sess) {
-                activeAdvisorSession = sess || null;
-                syncStoreScopeForSessionChange();
-            },
-            loadItemsForAudit: function (rawItems) {
-                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
-                indexItemsAndGroups();
-                applyFilter('');
-            },
             buildFabricSwatchOverrideKey: buildFabricSwatchOverrideKey,
             buildWoodSwatchOverrideKey: buildWoodSwatchOverrideKey,
             buildVisualCoverOverrideKey: buildVisualCoverOverrideKey,
@@ -1071,4 +1062,15 @@
                 };
             }
         };
+        if (window.__CREATA_TEST_MODE__ === true) {
+            window.__CREATA_INV_AUDIT__.setActiveAdvisorSessionForAudit = function (sess) {
+                activeAdvisorSession = sess || null;
+                syncStoreScopeForSessionChange();
+            };
+            window.__CREATA_INV_AUDIT__.loadItemsForAudit = function (rawItems) {
+                allItems = (Array.isArray(rawItems) ? rawItems : []).map(normalizeInventoryItemLive);
+                indexItemsAndGroups();
+                applyFilter('');
+            };
+        }
     }
