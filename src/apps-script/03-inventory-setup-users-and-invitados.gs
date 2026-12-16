@@ -988,7 +988,9 @@ const TAB_HISTORIAL_ = 'HISTORIAL';
 const TAB_FOTOS_NUEVAS_CARGADO_ = 'FOTOS NUEVAS CARGADO';
 const FOTOS_NUEVAS_CARGADO_FOLDER_ID_ = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
 const SUBIDA_DE_FOTOS_FOLDER_ID_ = '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ';
-// Fotos subidas por asesores (app de cotización): carpeta RENDER, nombradas solo con el SKU.
+// Fotos subidas por asesores (app de cotización): escritura estrictamente aditiva (createFile) en carpeta RENDER
+// por petición explícita del dueño, nombradas solo con el SKU; el Gestor de Fotos (07-*.gs) mantiene este ID en
+// FORBIDDEN_PROJECT_B_FOLDER_IDS_ para impedir cualquier lectura/movimiento/borrado destructivo sobre RENDER.
 const RENDER_FOTOS_ASESORES_FOLDER_ID_ = '1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX';
 const PRESENTACION_DISENO_FOLDER_ID_ = '1cEirbNnx-s2Jdsf0-jOTVUTFsdltvLev';
 const LPPT_COMMITMENT_BUFFER_DAYS_ = 14; // +2 semanas adicionales en fecha compromiso proveedor

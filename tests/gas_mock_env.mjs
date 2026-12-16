@@ -57,7 +57,9 @@ export function createMockGasEnvironment(options = {}) {
         return makeIterator(Array.from(folderState.parentIds).map((pid) => foldersById.get(pid)).filter(Boolean));
       },
       getFolders: () => makeIterator(Array.from(folderState.childFolderIds).map((cid) => foldersById.get(cid)).filter(Boolean)),
+      getFoldersByName: (name) => makeIterator(Array.from(folderState.childFolderIds).map((cid) => foldersById.get(cid)).filter((f) => f && f.getName() === String(name || ''))),
       getFiles: () => makeIterator(Array.from(folderState.fileIds).map((fid) => filesById.get(fid)).filter(Boolean)),
+      getFilesByName: (name) => makeIterator(Array.from(folderState.fileIds).map((fid) => filesById.get(fid)).filter((f) => f && f.getName() === String(name || ''))),
       addFile: (fileObj) => {
         const fid = fileObj.getId();
         folderState.fileIds.add(fid);

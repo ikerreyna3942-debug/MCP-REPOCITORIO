@@ -236,6 +236,32 @@ E) GESTOR DE FOTOS 1:1 CON GOOGLE DRIVE + CARPETA ARCHIVADAS + 5 ACCIONES
                distintas de kevin.reyna@grupoanipa.com ni disparar ráfagas al iniciar.
 [BLOQUEADO-12] NO reintroducir límites fijos de galería en fotos-productos-app.js, NO
                renombrar archivos al regresarlos a SUBIR PREN o archivarlos en FOTOS
-               ARCHIVADAS, y NO tocar jamás carpetas de Proyecto B (SUBIR PROPT / Odoo).
+               ARCHIVADAS, y mantener PROHIBICIÓN TOTAL de operaciones destructivas o de
+               lectura/mutación (moveTo, setTrashed, removeFile, rename, sobrescritura)
+               sobre carpetas de Proyecto B (SUBIR PROPT / RENDER / fotos odoo / FOTOS
+               MUEBLES / FOTOS ACCESORIOS Y ESPEJOS / TELAS / MADERAS / REVISAR).
+
+               ENMIENDA ACOTADA AUTORIZADA POR KEVIN (2026-12-16):
+               - Se autoriza ÚNICAMENTE copia espejo aditiva (makeCopy, con deduplicación
+                 por nombre en carpeta destino y fail-safe fuera de ScriptLock, controlado
+                 por ScriptProperties ENABLE_PROJECT_B_MIRROR_V1, default 'true', kill-switch
+                 'false') mediante mirrorFileToProjectBOdoo_() al clasificar/subir fotos en
+                 fotos_subir_assign, fotos_direct_upload_assign, fotos_upload_visual_override
+                 e inv_upload_product_photo hacia los Folder IDs autorizados de Proyecto B:
+                 * FOTOS MUEBLES (10UIhDWLKL0ySmzdcMemA5K5831YozuBa) -> sus 8 subcarpetas:
+                   FOTOS COMEDORES, FOTOS DE AUXILIARES, FOTOS MESA DE CENTRO,
+                   FOTOS MESA LATERALES, FOTOS RECAMARAS, FOTOS SALAS, FOTOS SILLONES,
+                   FOTOS SOFÁ CAMA Y FUTTONES.
+                 * FOTOS ACCESORIOS Y ESPEJOS / ACESSORIOS (1e8mUJSoaHGvFDTZJemzDOhOdYSRl-v0Q).
+                 * fotos odoo / REVISAR (1x-dyti3xwfJoUZN2eHpqQf-hbvGl_GG6) solo como fallback
+                   seguro para muebles sin categoría exacta.
+                 * FOTOS TELAS / TELAS (1JKJPXcnPFPeoUOo_mBIUyl_KXM0Fn3Ul).
+                 * FOTOS TELAS / MADERAS (1Jq2u1A6-xKi1YigUYSIzLauUww_RJ5Lx).
+               - Aclaración oficial sobre RENDER_FOTOS_ASESORES_FOLDER_ID_ (carpeta RENDER):
+                 inv_upload_product_photo escribe de forma estrictamente aditiva (createFile)
+                 las fotos subidas por asesores por petición explícita del dueño, mientras
+                 FORBIDDEN_PROJECT_B_FOLDER_IDS_ en 07-fotos-project-a-manager.gs mantiene
+                 bloqueo absoluto contra listar, mover, renombrar o mandar a papelera
+                 cualquier archivo dentro de RENDER / SUBIR PROPT.
 ================================================================================
 

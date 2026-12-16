@@ -1053,8 +1053,10 @@ test('5) Photo uploads: detail upload button enabled for authorized users, expir
     });
     assert.equal(uploadRes.ok, true, `${bundleName}: multiline base64 photo upload must succeed`);
     assert.equal(uploadRes.categoryFolderId, targetFolderMeta.id, `${bundleName}: must copy into requested targetCategoryFolderId`);
-    assert.equal(copiedToFolders.length, 1);
+    assert.equal(copiedToFolders.length, 2, `${bundleName}: must copy into Project A category + Project B mirror`);
     assert.equal(copiedToFolders[0].folderId, targetFolderMeta.id);
+    assert.equal(copiedToFolders[1].folderId, '1djnS7Gh0jm7CjSmnd6Eu-JUGnlIPFwHx');
+    assert.equal(uploadRes.projectBMirror.mirrored, true);
   }
 });
 

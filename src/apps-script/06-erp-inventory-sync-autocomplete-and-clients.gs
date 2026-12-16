@@ -2626,6 +2626,11 @@ function handleInvUploadProductPhoto_(body) {
     // Organizar copia automáticamente en la carpeta de categoría correspondiente (excepto Portadas/Telas/Maderas que van en 1 sola carpeta sin duplicarse)
     let categoryFolderId = '';
     let categoryFolderName = '';
+    let resolvedDestMeta = null;
+    let catCopyFile = null;
+    let catRaw = String((body && body.categoria) || '').trim();
+    let tipoRaw = String((body && body.tipo) || '').trim();
+    let nomLookup = productName;
     const skipCategoryCopy = !!(body && body.skipCategoryCopy) || isVisualAsset;
     if (!skipCategoryCopy) {
       try {
@@ -2635,9 +2640,6 @@ function handleInvUploadProductPhoto_(body) {
           : null;
         let destMeta = explicitDestMeta;
         if (!destMeta) {
-          let catRaw = String((body && body.categoria) || '').trim();
-          let tipoRaw = String((body && body.tipo) || '').trim();
-          let nomLookup = productName;
           if (!catRaw && !tipoRaw) {
             const invFast = lookupInvMetaFast_(ss, skuUpper);
             if (invFast) {
@@ -2648,21 +2650,45 @@ function handleInvUploadProductPhoto_(body) {
           }
           destMeta = resolveCategoryDestFolderForProduct_(catRaw, tipoRaw, nomLookup);
         }
+        resolvedDestMeta = destMeta;
         if (destMeta && destMeta.id && destMeta.id !== usedFolderId) {
           const catFolder = DriveApp.getFolderById(destMeta.id);
           ensurePublicSharingItem_(catFolder);
           const catCopy = uploaded.makeCopy(fileName, catFolder);
           ensurePublicSharingItem_(catCopy);
+          catCopyFile = catCopy;
           categoryFolderId = destMeta.id;
           categoryFolderName = destMeta.name;
         }
       } catch (eCatCopy) {}
     }
 
+    // Espejo aditivo no destructivo (makeCopy) hacia Proyecto B (FOTOS MUEBLES / ACESSORIOS / TELAS / MADERAS)
+    let projectBMirror = null;
+    try {
+      if (typeof mirrorFileToProjectBOdoo_ === 'function') {
+        const mirrorKind = /^VFAB:/i.test(skuUpper)
+          ? 'fabric'
+          : (/^VWOD:/i.test(skuUpper) ? 'wood' : (/^VCOV:/i.test(skuUpper) ? 'cover' : 'auto'));
+        const mirrorSourceFile = (catCopyFile && typeof catCopyFile.makeCopy === 'function') ? catCopyFile : uploaded;
+        projectBMirror = mirrorFileToProjectBOdoo_(mirrorSourceFile, {
+          mirrorType: mirrorKind,
+          sku: skuUpper,
+          categoryKey: (resolvedDestMeta && resolvedDestMeta.key) || '',
+          categoria: catRaw,
+          tipo: tipoRaw,
+          nombre: nomLookup || productName,
+          fileName: fileName
+        });
+      }
+    } catch (eMirrorInv) {
+      projectBMirror = { ok: false, mirrored: false, reason: 'mirror_error' };
+    }
+
     // NO se inserta ni coloca la fotografía en el documento de Google Sheets ("FOTOS NUEVAS CARGADO");
     // únicamente queda alojada como archivo descargable en la carpeta de Google Drive correspondiente
-    // ("SUBIDA DE FOTOS" para fotos de asesores o "FOTOS NUEVAS CARGADO" para telas/maderas/portadas)
-    // y organizada en su carpeta de categoría correspondiente, registrando el movimiento en HISTORIAL.
+    // ("RENDER" para fotos de asesores o "FOTOS NUEVAS CARGADO" para telas/maderas/portadas),
+    // organizada en su carpeta de categoría de Proyecto A y replicada por copia aditiva a Proyecto B.
     registrarEventoHistorial_(ss, {
       clasificacion: 'MOVIMIENTO',
       modulo: 'AppsScript · Drive ' + usedFolderLabel,
@@ -2673,6 +2699,7 @@ function handleInvUploadProductPhoto_(body) {
       referencia: skuUpper + ' · ' + productName,
       detalle: 'Archivo descargable guardado en carpeta Drive "' + usedFolderLabel + '"' +
         (categoryFolderName ? (' y clasificado en "' + categoryFolderName + '"') : '') +
+        (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
         ' (' + fileName + ') · Descarga: ' + downloadUrl,
       analisis: 'Sin colocar en el documento Google Sheets ni reemplazar Columna F de INVENTARIO_EN_VIVO. Carpeta: ' + folderUrl
     });
@@ -2690,6 +2717,7 @@ function handleInvUploadProductPhoto_(body) {
       folderUrl: folderUrl,
       categoryFolderId: categoryFolderId,
       categoryFolderName: categoryFolderName,
+      projectBMirror: projectBMirror,
       uploadedBy: uploaderName,
       timestamp: ahoraStr
     };
