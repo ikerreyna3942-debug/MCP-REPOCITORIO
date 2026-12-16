@@ -79,6 +79,12 @@ test('Ronda 11 (A4 + M6 + B5) — Unified CreataImg free-zoom & silent video acr
   assert.ok(!CREAR_CATALOGO_JS.includes('data-ccat-action="zoom-reset"'));
   assert.ok(!CREAR_CATALOGO_JS.includes("act === 'set-stock-scope'"));
 
+  // fotos-productos.html loads creata-img.js BEFORE fotos-productos-app.js
+  const fotosHtml = fs.readFileSync(path.join(REPO_ROOT, 'fotos-productos.html'), 'utf8');
+  const idxFotosCreataImg = fotosHtml.search(/<script\s+src="\.\/creata-img\.js\?v=[0-9a-f]{8}"><\/script>/);
+  const idxFotosApp = fotosHtml.search(/<script\s+src="\.\/fotos-productos-app\.js\?v=[0-9a-f]{8}"><\/script>/);
+  assert.ok(idxFotosCreataImg > 0 && idxFotosApp > idxFotosCreataImg, 'fotos-productos.html must load ./creata-img.js before ./fotos-productos-app.js');
+
   // catalogo-cliente.html removed dead zoom_modal / zStep
   assert.ok(!CATALOGO_CLIENTE_HTML.includes("id: 'zoom_modal'"));
   assert.ok(!CATALOGO_CLIENTE_HTML.includes('zStep:'));

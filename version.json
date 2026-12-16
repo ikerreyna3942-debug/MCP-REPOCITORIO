@@ -1,7 +1,7 @@
 {
   "invVersion": "inv-2026-12-15.11",
   "shellVersion": "shell-2026-12-15.11",
-  "fotosVersion": "fotos-2026-12-15.7",
+  "fotosVersion": "fotos-2026-12-15.8",
   "backNavBuild": "2026-12-10.8",
   "minApkCode": 163,
   "assets": [
@@ -27,6 +27,6 @@
     "./crear-catalogo-app.js?v=f0bc371b",
     "./inventario-app.js?v=dcc53caa",
     "./fotos-productos-styles.css?v=b49e07dd",
-    "./fotos-productos-app.js?v=b0e5a4d0"
+    "./fotos-productos-app.js?v=9a19eff0"
   ]
 }
