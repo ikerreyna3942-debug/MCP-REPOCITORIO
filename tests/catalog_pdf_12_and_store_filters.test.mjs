@@ -326,10 +326,9 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
   const invHtml = fs.readFileSync('inventario.html', 'utf8');
   const invCss = fs.readFileSync('inventario-ui.css', 'utf8');
 
-  // Static markup & CSS contrast checks
+  // Static markup & CSS checks: Gear store dropdown kept, #invMyStoreChip removed from main category bar
   assert.match(invHtml, /id="invAdvFilterStore"/, 'inventario.html must include #invAdvFilterStore inside #catalogFilterModal');
-  assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\s*\{[^}]*#FEF2F2/i, 'Light-red inactive chip must use #FEF2F2');
-  assert.match(invCss, /\.inv-cat-pill\.inv-store-pill\.active\s*\{[^}]*#FECACA/i, 'Light-red active chip must use #FECACA');
+  assert.doesNotMatch(invCss, /\.inv-cat-pill\.inv-store-pill/, 'Removed main-bar store pill CSS must be cleaned up');
 
   // Security check: production load (without __CREATA_TEST_MODE__) must NOT expose mutable test helpers
   const prodHarness = createInventarioStoreHarness({ testMode: false });
@@ -407,17 +406,17 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
   assert.deepEqual(Array.from(whLocs.find(l => l.key === 'PLAYA').indices), [9, 10]);
   assert.deepEqual(Array.from(whLocs.find(l => l.key === 'CEDIS').indices), [1, 2]);
 
-  // Verify erpStore -> location mapping + roles
-  // 1) Real Admin (not in Vista Asesor) -> chip HIDDEN
+  // Verify erpStore -> location mapping + roles (and #invMyStoreChip NEVER renders in main category bar)
+  // 1) Real Admin (not in Vista Asesor) -> MINE option HIDDEN
   api.setActiveAdvisorSessionForAudit({ correo: 'admin@creata.mx', isAdmin: true, erpStore: 'CREATA PUERTO CANCUN' });
-  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Real Admin must NOT see advisor red chip');
+  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Real Admin must NOT have advisor MINE store scope');
   assert.doesNotMatch(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"/, 'Real Admin must not render #invMyStoreChip');
 
-  // 2) Guest -> chip HIDDEN
+  // 2) Guest -> MINE option HIDDEN
   api.setActiveAdvisorSessionForAudit({ correo: 'inv@creata.mx', isGuest: true, erpStore: 'SOLO LECTURA' });
-  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Guest must NOT see advisor red chip');
+  assert.equal(api.resolveAdvisorStoreChipInfo(), null, 'Guest must NOT have advisor MINE store scope');
 
-  // 3) Admin in Vista Asesor -> chip VISIBLE for simulated store!
+  // 3) Admin in Vista Asesor -> MINE info resolved for Gear dropdown, but NOT rendered in main category bar
   ssStore.set('creata_inv_kevin_role_preview_v1', 'ASESOR');
   ssStore.set('creata_inv_kevin_preview_store_v1', 'CREATA LIVING PLAYA');
   api.setActiveAdvisorSessionForAudit({
@@ -427,20 +426,20 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
     adminPermissions: { cambiarRol: true }
   });
   const previewChip = api.resolveAdvisorStoreChipInfo();
-  assert.ok(previewChip, 'Admin in Vista Asesor must see red chip for preview store');
+  assert.ok(previewChip, 'Admin in Vista Asesor must resolve preview store for Gear dropdown');
   assert.equal(previewChip.shortLabel, 'PLAYA + CEDIS');
   assert.deepEqual(Array.from(previewChip.indices), [1, 2, 9, 10]);
-  assert.match(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"[^>]*>PLAYA \+ CEDIS \(2\)/);
+  assert.doesNotMatch(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"/, 'Main category bar must NOT render #invMyStoreChip');
   ssStore.delete('creata_inv_kevin_role_preview_v1');
   ssStore.delete('creata_inv_kevin_preview_store_v1');
 
   // 4) PROYECTOS ANIPA INTERIOR -> CEDIS only!
   api.setActiveAdvisorSessionForAudit({ correo: 'proy@creata.mx', isAdmin: false, erpStore: 'PROYECTOS ANIPA INTERIOR' });
   const proyChip = api.resolveAdvisorStoreChipInfo();
-  assert.ok(proyChip, 'PROYECTOS ANIPA INTERIOR must see CEDIS chip');
+  assert.ok(proyChip, 'PROYECTOS ANIPA INTERIOR must resolve CEDIS scope for Gear dropdown');
   assert.equal(proyChip.shortLabel, 'CEDIS');
   assert.deepEqual(Array.from(proyChip.indices), [1, 2]);
-  assert.match(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"[^>]*>CEDIS \(1\)/);
+  assert.doesNotMatch(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"/, 'Main category bar must NOT render #invMyStoreChip');
 
   // 5) OUTLET COLOSIO -> COLOSIO + CEDIS
   api.setActiveAdvisorSessionForAudit({ correo: 'out@creata.mx', isAdmin: false, erpStore: 'OUTLET COLOSIO' });
@@ -448,20 +447,21 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
   assert.equal(outChip.shortLabel, 'COLOSIO + CEDIS');
   assert.deepEqual(Array.from(outChip.indices), [1, 2, 7, 8]);
 
-  // 6) PLAYA advisor -> starts OFF on boot, shows all 6 groups!
+  // 6) PLAYA advisor -> starts OFF on boot, shows all 6 groups, NO #invMyStoreChip in main bar
   api.setActiveAdvisorSessionForAudit({ correo: 'playa@creata.mx', isAdmin: false, erpStore: 'CREATA LIVING PLAYA' });
   assert.equal(api.getCatalogFilterState().storeScope, 'ALL', 'Store scope must start OFF (ALL) on boot');
   assert.equal(api.getFilteredGroupsSnapshot().length, 6, 'All 6 items visible when store filter is OFF');
-  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(6\).*id="invMyStoreChip"[^>]*aria-pressed="false"[^>]*>PLAYA \+ CEDIS \(2\)/);
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(6\)/);
+  assert.doesNotMatch(document.getElementById('invCategoryBar').innerHTML, /id="invMyStoreChip"/, 'Main category bar must NOT render #invMyStoreChip for advisors');
 
-  // Toggle light-red chip ON -> ONLY PLAYA + CEDIS (2 items: SKU-PLAYA-AND-COL + SKU-CEDIS-ONLY), LPPT-only EXCLUDED!
-  win.toggleMyStoreScopeFilter();
+  // Activate MINE via Gear filter (setCatalogAdvStore('MINE')) -> ONLY PLAYA + CEDIS (2 items), LPPT-only EXCLUDED!
+  win.setCatalogAdvStore('MINE');
   assert.equal(api.getCatalogFilterState().storeScope, 'MINE');
   const mineGroups = Array.from(api.getFilteredGroupsSnapshot());
   const mineSkus = mineGroups.map(g => g.items[0].s).sort();
   assert.deepEqual(mineSkus, ['SKU-CEDIS-ONLY', 'SKU-PLAYA-AND-COL'], 'PLAYA + CEDIS must exclude LPPT-only and other-store items');
   assert.equal(mineGroups.find(g => g.items[0].s === 'SKU-PLAYA-AND-COL').totalStock, 1, 'Scoped group totalStock must be 1 (Playa only), not 11');
-  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(2\).*id="invMyStoreChip"[^>]*aria-pressed="true"/, 'Category bar counts must reflect active store scope');
+  assert.match(document.getElementById('invCategoryBar').innerHTML, /TODOS \(2\)/, 'Category bar counts must reflect active store scope');
   assert.match(document.getElementById('invActiveAdvFiltersBar').innerHTML, /Tienda: Playa \+ CEDIS/, 'Removable store chip must appear in #invActiveAdvFiltersBar');
 
   // Scoped card warehouses (getAvailableWarehousesForItems) while MINE is active
@@ -475,8 +475,8 @@ test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Busca
   const colMineSkus = Array.from(api.getFilteredGroupsSnapshot()).map(g => g.items[0].s).sort();
   assert.deepEqual(colMineSkus, ['SKU-CEDIS-ONLY', 'SKU-PLAYA-AND-COL', 'SKU-PLAYA-MODEL'], 'Branch switch must dynamically re-filter MINE to COLOSIO + CEDIS');
 
-  // Toggle light-red chip OFF -> back to all 6 items and unscoped card warehouses
-  win.toggleMyStoreScopeFilter();
+  // Clear store filter -> back to all 6 items and unscoped card warehouses
+  win.clearCatalogStoreFilter();
   assert.equal(api.getCatalogFilterState().storeScope, 'ALL');
   assert.equal(api.getFilteredGroupsSnapshot().length, 6);
   const unscopedCardWh = Array.from(api.getAvailableWarehousesForItems([catalog[1]]));

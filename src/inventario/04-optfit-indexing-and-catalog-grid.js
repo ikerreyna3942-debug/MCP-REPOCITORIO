@@ -3295,9 +3295,6 @@
         const lpptRangeCounts = stats.lpptRangeCounts;
         const stockMainCounts = stats.stockMainCounts;
         const stockPieceCount = stats.stockPieceCount;
-        const myChip = resolveAdvisorStoreChipInfo();
-        const effScope = getEffectiveStoreScopeInfo();
-        const isMyChipActive = !!(myChip && effScope && effScope.source === 'mine');
 
         const pill = (cls, attr, val, label, isActive) =>
             '<button type="button" class="' + cls + (isActive ? ' active' : '') + '" ' + attr + '="' + escapeHtml(val) + '">' + escapeHtml(label) + '</button>';
@@ -3305,13 +3302,6 @@
         const pills = [
             pill('inv-cat-pill', 'data-cat', 'ALL', 'TODOS (' + stats.totalGroupsInScope + ')', activeCategory === 'ALL')
         ];
-        if (myChip) {
-            pills.push(
-                '<button type="button" id="invMyStoreChip" class="inv-cat-pill inv-store-pill' + (isMyChipActive ? ' active' : '') + '" data-store-chip="MINE" aria-pressed="' + (isMyChipActive ? 'true' : 'false') + '" onclick="toggleMyStoreScopeFilter()">' +
-                escapeHtml(myChip.shortLabel + ' (' + stats.myStoreGroupCount + ')') +
-                '</button>'
-            );
-        }
         MAIN_CATEGORY_ORDER.forEach(c => {
             const cnt = mainCounts.get(c) || 0;
             pills.push(pill('inv-cat-pill', 'data-cat', c, c + ' (' + cnt + ')', activeCategory === c));
@@ -3324,10 +3314,6 @@
         bar.querySelectorAll('.inv-cat-pill[data-cat]').forEach(btn => {
             btn.onclick = function () { setInvCategory(btn.getAttribute('data-cat')); };
         });
-        const myStoreBtn = bar.querySelector('#invMyStoreChip');
-        if (myStoreBtn) {
-            myStoreBtn.onclick = function () { window.toggleMyStoreScopeFilter(); };
-        }
         syncActivePillInStrip(bar, prevMainScroll, mainCatChanged, animateMain);
 
         if (!subBar) return;
