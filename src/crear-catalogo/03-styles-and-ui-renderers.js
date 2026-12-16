@@ -872,11 +872,11 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 5px;
       }
-      /* Plantilla 4: Galería Vitrina (2 columnas grandes con foto protagonista) */
+      /* Plantilla 4: Galería Vitrina (3 columnas en escritorio, 2 en móvil) */
       .ccat-vitrina-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
       }
       .ccat-vitrina-card {
         background: #FFFFFF;
@@ -888,9 +888,9 @@
         min-width: 0;
       }
       .ccat-vitrina-stage {
-        height: 230px;
+        height: 185px;
         background: #FFFFFF;
-        padding: 12px;
+        padding: 10px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -903,7 +903,7 @@
         object-fit: contain;
       }
       .ccat-vitrina-body {
-        padding: 10px 12px;
+        padding: 9px 10px;
         background: #FAF8F4;
         flex: 1;
         display: flex;
@@ -920,7 +920,7 @@
         .ccat-editorial-img { min-height: 120px; padding: 8px; }
         .ccat-editorial-info { padding: 8px 9px; }
         .ccat-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
-        .ccat-vitrina-grid { gap: 8px; }
+        .ccat-vitrina-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
         .ccat-vitrina-stage { height: 145px; padding: 7px; }
         .ccat-vitrina-body { padding: 7px 8px; }
       }
@@ -1126,102 +1126,83 @@
     return out;
   }
 
-  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba + productos)
+  // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + 5 filas formales sin color en fichas)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
     const normTpl = normalizeTemplateId(tplId);
-    const isRecuadro = normTpl === 'recuadro';
-    const needed = isRecuadro ? 12 : (normTpl === 'editorial' ? 3 : 4);
+    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
+    const isVitrina = normTpl === 'vitrina';
+    const needed = isMultiCol ? 15 : 5;
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const maxSpecs = isRecuadro ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
-    const fsTitle = isRecuadro ? (isExpanded ? '7.5px' : '5.4px') : (isExpanded ? '9.5px' : '6.8px');
-    const fsSmall = isRecuadro ? (isExpanded ? '6.6px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
+    const maxSpecs = isMultiCol ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
+    const fsTitle = isMultiCol ? (isExpanded ? '7px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
+    const fsSmall = isMultiCol ? (isExpanded ? '6px' : '4.2px') : (isExpanded ? '7.5px' : '5.2px');
     const logoSrc = getSafeLogoSrc();
 
-    const sheetHeaderHtml = isRecuadro
-      ? `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '5px' : '2.5px'};flex-shrink:0;">
-          ${logoSrc
-            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '14px' : '8px'};max-width:${isExpanded ? '62px' : '36px'};object-fit:contain;">`
-            : `<strong style="font-size:${isExpanded ? '8px' : '5.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-        </div>`
-      : `<div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
-          ${logoSrc
-            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
-            : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-        </div>`;
+    const sheetHeaderHtml = `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '4px' : '2px'};flex-shrink:0;">
+        ${logoSrc
+          ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '13px' : '7.5px'};max-width:${isExpanded ? '58px' : '34px'};object-fit:contain;">`
+          : `<strong style="font-size:${isExpanded ? '7.5px' : '5px'};letter-spacing:0.18em;color:#111111;font-weight:900;">CREATA</strong>`}
+      </div>`;
 
     function miniMetaLine(it) {
-      const pairs = (isRecuadro ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
+      const pairs = (isMultiCol ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
-    if (isRecuadro) {
+    if (isMultiCol) {
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:4px;padding:${isExpanded ? '3.5px' : '1.8px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFF;border-radius:2.5px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;">
+            const cardBorder = isVitrina ? '1px solid #BDBDBD' : '1px solid #D9D9D9';
+            const cardRadius = isVitrina ? '2px' : '3.5px';
+            const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
+            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${isExpanded ? '2.5px' : '1.4px'};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFFFFF;border-bottom:${stageBorder};display:flex;align-items:center;justify-content:center;padding:1px;overflow:hidden;">
                 <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:1.5px;min-width:0;flex-shrink:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+              <div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+                <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
               </div>
             </div>`;
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
       bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '6px' : '3.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px 7px' : '2.5px 4px'};display:grid;grid-template-columns:${isExpanded ? '58px 1fr auto' : '32px 1fr auto'};gap:${isExpanded ? '7px' : '4px'};align-items:center;background:#FAF8F4;min-height:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '48px' : '28px'};background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '4px 6px' : '2px 3.5px'};display:grid;grid-template-columns:${isExpanded ? '54px 1fr auto' : '30px 1fr auto'};gap:${isExpanded ? '6px' : '3.5px'};align-items:center;background:#FFFFFF;min-height:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 3px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                <div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
+                <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                <div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
               </div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#252C32;color:#FFF;border-radius:4px;padding:${isExpanded ? '3px 6px' : '2px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '125px' : '72px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 6px' : '1.5px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '120px' : '68px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
             </div>`;
-          }).join('')}
-        </div>`;
-    } else if (normTpl === 'editorial') {
-      bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
-          ${items.map(function (it, idx) {
-            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
-            const imgBox = `<div style="background:#FFF;padding:3px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:${isExpanded ? '6px 8px' : '3px 5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FAF8F4;overflow:hidden;">
-              <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-              ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-            </div>`;
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;display:grid;grid-template-columns:1fr 1.15fr;overflow:hidden;min-height:0;">${idx % 2 === 1 ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     } else {
-      // 4. Galería Vitrina (2 columnas × 2 filas grandes por hoja completa)
+      // 3. Lookbook Editorial (1 columna × 5 filas alternadas en blanco formal)
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '8px' : '4.5px'};flex:1;min-height:0;">
-          ${items.map(function (it) {
+        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+          ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:6px;display:flex;flex-direction:column;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;padding:${isExpanded ? '6px' : '3px'};display:flex;align-items:center;justify-content:center;border-bottom:1px solid #EFECE6;overflow:hidden;">
-                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-              </div>
-              <div style="padding:${isExpanded ? '5px 7px' : '3px 4px'};background:#FAF8F4;min-width:0;flex-shrink:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-              </div>
+            const isOdd = idx % 2 === 1;
+            const imgBox = `<div style="background:#FFFFFF;padding:2px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:${isExpanded ? '4px 7px' : '2px 4px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
+              <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }

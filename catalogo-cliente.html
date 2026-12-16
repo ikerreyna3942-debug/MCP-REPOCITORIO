@@ -167,12 +167,12 @@
     .cc-editorial-info { padding: 14px; background: #FAF8F4; display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow-wrap: anywhere; }
     .cc-editorial-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 
-    /* Plantilla 4: Galería Vitrina (2 columnas amplias con foto protagonista) */
-    .cc-vitrina-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    /* Plantilla 4: Galería Vitrina (3 columnas en escritorio, 2 en móvil) */
+    .cc-vitrina-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
     .cc-vitrina-card { background: #FAF7F3; border: 1px solid var(--cc-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
-    .cc-vitrina-stage { height: 235px; padding: 12px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
+    .cc-vitrina-stage { height: 190px; padding: 10px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; background: #FFF; }
     .cc-vitrina-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .cc-vitrina-body { padding: 10px 12px; background: #FAF8F4; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
+    .cc-vitrina-body { padding: 9px 10px; background: #FAF8F4; display: flex; flex-direction: column; flex: 1; justify-content: space-between; min-width: 0; }
 
     .cc-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--cc-border); }
     .cc-stepper { display: inline-flex; align-items: center; border: 1px solid var(--cc-border); border-radius: 7px; overflow: hidden; background: #FFF; }
@@ -188,7 +188,7 @@
     }
     /* Adaptación responsiva Android y iOS: conserva el diseño exacto de cada una de las 4 plantillas */
     @media (max-width: 900px) {
-      .cc-grid-recuadro { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .cc-grid-recuadro, .cc-vitrina-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     }
     @media (max-width: 760px) {
       .cc-header { padding: calc(7px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 7px calc(10px + env(safe-area-inset-left, 0px)); gap: 8px; }

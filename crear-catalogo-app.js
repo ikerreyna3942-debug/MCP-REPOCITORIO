@@ -3596,11 +3596,11 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 5px;
       }
-      /* Plantilla 4: Galería Vitrina (2 columnas grandes con foto protagonista) */
+      /* Plantilla 4: Galería Vitrina (3 columnas en escritorio, 2 en móvil) */
       .ccat-vitrina-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
       }
       .ccat-vitrina-card {
         background: #FFFFFF;
@@ -3612,9 +3612,9 @@
         min-width: 0;
       }
       .ccat-vitrina-stage {
-        height: 230px;
+        height: 185px;
         background: #FFFFFF;
-        padding: 12px;
+        padding: 10px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -3627,7 +3627,7 @@
         object-fit: contain;
       }
       .ccat-vitrina-body {
-        padding: 10px 12px;
+        padding: 9px 10px;
         background: #FAF8F4;
         flex: 1;
         display: flex;
@@ -3644,7 +3644,7 @@
         .ccat-editorial-img { min-height: 120px; padding: 8px; }
         .ccat-editorial-info { padding: 8px 9px; }
         .ccat-editorial-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
-        .ccat-vitrina-grid { gap: 8px; }
+        .ccat-vitrina-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
         .ccat-vitrina-stage { height: 145px; padding: 7px; }
         .ccat-vitrina-body { padding: 7px 8px; }
       }
@@ -3850,102 +3850,83 @@
     return out;
   }
 
-  // Vista previa de 1 hoja Carta completa (únicamente logotipo CREATA arriba + productos)
+  // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + 5 filas formales sin color en fichas)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
     const normTpl = normalizeTemplateId(tplId);
-    const isRecuadro = normTpl === 'recuadro';
-    const needed = isRecuadro ? 12 : (normTpl === 'editorial' ? 3 : 4);
+    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
+    const isVitrina = normTpl === 'vitrina';
+    const needed = isMultiCol ? 15 : 5;
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const maxSpecs = isRecuadro ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
-    const fsTitle = isRecuadro ? (isExpanded ? '7.5px' : '5.4px') : (isExpanded ? '9.5px' : '6.8px');
-    const fsSmall = isRecuadro ? (isExpanded ? '6.6px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
+    const maxSpecs = isMultiCol ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
+    const fsTitle = isMultiCol ? (isExpanded ? '7px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
+    const fsSmall = isMultiCol ? (isExpanded ? '6px' : '4.2px') : (isExpanded ? '7.5px' : '5.2px');
     const logoSrc = getSafeLogoSrc();
 
-    const sheetHeaderHtml = isRecuadro
-      ? `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '5px' : '2.5px'};flex-shrink:0;">
-          ${logoSrc
-            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '14px' : '8px'};max-width:${isExpanded ? '62px' : '36px'};object-fit:contain;">`
-            : `<strong style="font-size:${isExpanded ? '8px' : '5.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-        </div>`
-      : `<div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:${isExpanded ? '8px' : '4px'};flex-shrink:0;">
-          ${logoSrc
-            ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '20px' : '11px'};max-width:${isExpanded ? '86px' : '48px'};object-fit:contain;">`
-            : `<strong style="font-size:${isExpanded ? '9.5px' : '6.5px'};letter-spacing:0.18em;color:#252C32;font-weight:900;">CREATA</strong>`}
-        </div>`;
+    const sheetHeaderHtml = `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '4px' : '2px'};flex-shrink:0;">
+        ${logoSrc
+          ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:${isExpanded ? '13px' : '7.5px'};max-width:${isExpanded ? '58px' : '34px'};object-fit:contain;">`
+          : `<strong style="font-size:${isExpanded ? '7.5px' : '5px'};letter-spacing:0.18em;color:#111111;font-weight:900;">CREATA</strong>`}
+      </div>`;
 
     function miniMetaLine(it) {
-      const pairs = (isRecuadro ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
+      const pairs = (isMultiCol ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
-    if (isRecuadro) {
+    if (isMultiCol) {
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:4px;padding:${isExpanded ? '3.5px' : '1.8px'};display:flex;flex-direction:column;justify-content:space-between;background:#FAF8F4;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFF;border-radius:2.5px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;">
+            const cardBorder = isVitrina ? '1px solid #BDBDBD' : '1px solid #D9D9D9';
+            const cardRadius = isVitrina ? '2px' : '3.5px';
+            const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
+            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${isExpanded ? '2.5px' : '1.4px'};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFFFFF;border-bottom:${stageBorder};display:flex;align-items:center;justify-content:center;padding:1px;overflow:hidden;">
                 <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:1.5px;min-width:0;flex-shrink:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
+              <div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+                <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
               </div>
             </div>`;
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
       bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:${isExpanded ? '6px' : '3.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;padding:${isExpanded ? '5px 7px' : '2.5px 4px'};display:grid;grid-template-columns:${isExpanded ? '58px 1fr auto' : '32px 1fr auto'};gap:${isExpanded ? '7px' : '4px'};align-items:center;background:#FAF8F4;min-height:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '48px' : '28px'};background:#FFF;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:1.5px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '4px 6px' : '2px 3.5px'};display:grid;grid-template-columns:${isExpanded ? '54px 1fr auto' : '30px 1fr auto'};gap:${isExpanded ? '6px' : '3.5px'};align-items:center;background:#FFFFFF;min-height:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 3px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                <div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
+                <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                <div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
               </div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#252C32;color:#FFF;border-radius:4px;padding:${isExpanded ? '3px 6px' : '2px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '125px' : '72px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 6px' : '1.5px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '120px' : '68px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
             </div>`;
-          }).join('')}
-        </div>`;
-    } else if (normTpl === 'editorial') {
-      bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:${isExpanded ? '7px' : '4px'};flex:1;min-height:0;">
-          ${items.map(function (it, idx) {
-            const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
-            const imgBox = `<div style="background:#FFF;padding:3px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:${isExpanded ? '6px 8px' : '3px 5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FAF8F4;overflow:hidden;">
-              <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-              ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-            </div>`;
-            return `<div style="border:1px solid #E6E1D8;border-radius:5px;display:grid;grid-template-columns:1fr 1.15fr;overflow:hidden;min-height:0;">${idx % 2 === 1 ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     } else {
-      // 4. Galería Vitrina (2 columnas × 2 filas grandes por hoja completa)
+      // 3. Lookbook Editorial (1 columna × 5 filas alternadas en blanco formal)
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:${isExpanded ? '8px' : '4.5px'};flex:1;min-height:0;">
-          ${items.map(function (it) {
+        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+          ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #E6E1D8;border-radius:6px;display:flex;flex-direction:column;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;padding:${isExpanded ? '6px' : '3px'};display:flex;align-items:center;justify-content:center;border-bottom:1px solid #EFECE6;overflow:hidden;">
-                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
-              </div>
-              <div style="padding:${isExpanded ? '5px 7px' : '3px 4px'};background:#FAF8F4;min-width:0;flex-shrink:0;">
-                <div style="font-size:${fsTitle};font-weight:800;color:#252C32;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#A38251;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
-                ${meta ? `<div style="font-size:${fsSmall};color:#6F6860;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-              </div>
+            const isOdd = idx % 2 === 1;
+            const imgBox = `<div style="background:#FFFFFF;padding:2px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:${isExpanded ? '4px 7px' : '2px 4px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
+              <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -4586,56 +4567,93 @@
     return '';
   }
 
-  // Generación del documento PDF estrictamente NO interactivo: únicamente logotipo CREATA arriba y los productos
+  // Generación del documento PDF estrictamente NO interactivo: logotipo CREATA compacto arriba y 5 filas formales por hoja Carta
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
     const normTpl = normalizeTemplateId(state.templateId);
-    const isRecuadro = normTpl === 'recuadro';
+    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
+    const perPage = isMultiCol ? 15 : 5;
     const f = state.fields;
     const logoSrc = getSafeLogoSrc();
     const pdfFileTitle = buildCatalogPdfFileBase();
 
-    function buildRecuadroPrintPagesHtml(list) {
+    function buildFormalPrintPagesHtml(list) {
       const chunks = [];
-      for (let i = 0; i < list.length; i += 12) {
-        chunks.push(list.slice(i, i + 12));
+      for (let i = 0; i < list.length; i += perPage) {
+        chunks.push(list.slice(i, i + perPage));
       }
       if (!chunks.length) chunks.push([]);
       return chunks.map(function (pageItems, pIdx) {
         const isLast = pIdx === chunks.length - 1;
-        return `<section class="pdf-page${isLast ? ' pdf-page-last' : ''}">
-          <header class="pdf-cat-head">
-            ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:14mm;max-width:44mm;object-fit:contain;">` : '<strong style="font-size:15pt;letter-spacing:0.18em;color:#252C32;">CREATA</strong>'}
-          </header>
-          <div class="ccat-grid-recuadro-12">
+        let pageBodyHtml = '';
+        if (normTpl === 'recuadro' || normTpl === 'vitrina') {
+          const isVitrina = normTpl === 'vitrina';
+          pageBodyHtml = `<div class="ccat-pdf-grid-15${isVitrina ? ' is-vitrina' : ''}">
             ${pageItems.map(function (it) {
               const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
-              return `<article class="ccat-item-card-12">
-                <div class="ccat-item-stage-12">
+              return `<article class="ccat-pdf-card-15${isVitrina ? ' is-vitrina' : ''}">
+                <div class="ccat-pdf-stage-15">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                 </div>
-                <div class="ccat-item-body-12">
-                  <div class="ccat-item-name-12">${escapeHtml(it.name)}</div>
-                  ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-item-price-12">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                <div class="ccat-pdf-body-15">
+                  <div class="ccat-pdf-name-15">${escapeHtml(it.name)}</div>
+                  ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-pdf-price-15">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                   ${pairs.map(function (pair) {
-                    return `<div class="ccat-item-spec-12"><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
+                    return `<div class="ccat-pdf-spec-15"><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
                   }).join('')}
                 </div>
               </article>`;
             }).join('')}
-          </div>
+          </div>`;
+        } else if (normTpl === 'lista') {
+          pageBodyHtml = `<div class="ccat-pdf-stack-5">
+            ${pageItems.map(function (it) {
+              const pairs = collectItemSpecPairs(it);
+              const specLine = pairs.map(function (pair) {
+                return `<span><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</span>`;
+              }).join(' · ');
+              return `<article class="ccat-pdf-lista-5">
+                <div class="ccat-pdf-lista-img">
+                  <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                </div>
+                <div class="ccat-pdf-lista-info">
+                  <div class="ccat-pdf-row-name">${escapeHtml(it.name)}</div>
+                  ${specLine ? `<div class="ccat-pdf-row-specs">${specLine}</div>` : ''}
+                </div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-pdf-lista-price">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              </article>`;
+            }).join('')}
+          </div>`;
+        } else {
+          // Lookbook Editorial: 1 columna × 5 filas alternadas (46 mm) en estilo formal blanco
+          pageBodyHtml = `<div class="ccat-pdf-stack-5">
+            ${pageItems.map(function (it, idx) {
+              const pairs = collectItemSpecPairs(it).slice(0, 6);
+              const imgHtml = `<div class="ccat-pdf-ed-img">
+                <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              </div>`;
+              const infoHtml = `<div class="ccat-pdf-ed-info">
+                <div class="ccat-pdf-row-name">${escapeHtml(it.name)}</div>
+                ${f.precio && Number(it.priceNum) > 0 ? `<div class="ccat-pdf-ed-price">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+                ${pairs.length ? `<div class="ccat-pdf-ed-specs">${pairs.map(function (pair) {
+                  return `<div class="ccat-pdf-ed-spec"><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
+                }).join('')}</div>` : ''}
+              </div>`;
+              return `<article class="ccat-pdf-ed-5${idx % 2 === 1 ? ' is-odd' : ''}">${idx % 2 === 1 ? (infoHtml + imgHtml) : (imgHtml + infoHtml)}</article>`;
+            }).join('')}
+          </div>`;
+        }
+
+        return `<section class="pdf-page${isLast ? ' pdf-page-last' : ''}">
+          <header class="pdf-cat-head">
+            ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:14mm;max-width:44mm;object-fit:contain;">` : '<strong style="font-size:15pt;letter-spacing:0.18em;color:#111111;">CREATA</strong>'}
+          </header>
+          ${pageBodyHtml}
         </section>`;
       }).join('');
     }
 
-    const bodySectionsHtml = isRecuadro
-      ? buildRecuadroPrintPagesHtml(included)
-      : `<section class="pdf-catalog-start">
-          <header class="pdf-cat-head">
-            ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="CREATA" style="height:84px;max-width:70%;object-fit:contain;">` : '<strong style="letter-spacing:0.18em;">CREATA</strong>'}
-          </header>
-          ${renderCatalogItemsByTemplate(included)}
-        </section>`;
+    const bodySectionsHtml = buildFormalPrintPagesHtml(included);
 
     return `<!DOCTYPE html>
 <html lang="es">
@@ -4645,42 +4663,44 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
   <style>
-    @page { size: letter; margin: ${isRecuadro ? '8mm' : '12mm'}; }
-    * { box-sizing: border-box; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #1A1816; }
+    @page { size: letter; margin: 8mm; }
+    * { box-sizing: border-box; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; color: #111111; }
     body { margin: 0; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    h1, h2, h3, h4, .ccat-title-sz { font-size: 12px; }
     .pdf-page { break-after: page; page-break-after: always; }
     .pdf-page.pdf-page-last { break-after: auto; page-break-after: auto; }
-    .pdf-cat-head { display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
-    .pdf-page .pdf-cat-head { height: 14mm; margin-bottom: 3mm; }
-    .ccat-grid-recuadro-12 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm; }
-    .ccat-item-card-12 { height: 58mm; border: 0.3mm solid #E6E1D8; border-radius: 2.5mm; overflow: hidden; background: #FAF7F3; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-item-stage-12 { height: 34mm; padding: 1.5mm; background: #FFFFFF; border-bottom: 0.25mm solid #EFECE6; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .ccat-item-stage-12 img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-item-body-12 { padding: 1.5mm 2.2mm; display: flex; flex-direction: column; gap: 0.6mm; overflow: hidden; flex: 1; }
-    .ccat-item-name-12 { font-size: 7pt; line-height: 1.18; font-weight: 800; color: #1A1816; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-item-price-12 { font-size: 6.5pt; line-height: 1.15; font-weight: 800; color: #A38251; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-item-spec-12 { font-size: 5.8pt; line-height: 1.18; color: #4A453F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ccat-item-spec-12 strong { font-size: 5.8pt; font-weight: 700; color: #36322D; }
-    .ccat-grid-recuadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .ccat-item-card { border: 1px solid #E6E1D8; border-radius: 8px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-item-stage { height: 145px; padding: 8px; display: flex; align-items: center; justify-content: center; position: relative; border-bottom: 1px solid #EFECE6; }
-    .ccat-item-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-spec-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin-top: 5px; }
-    .ccat-spec-cell { background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 5px; padding: 3px 5px; }
-    .ccat-dossier-row { border: 1px solid #E6E1D8; border-radius: 8px; padding: 8px; margin-bottom: 7px; display: grid; grid-template-columns: 135px 1fr 150px; gap: 10px; align-items: center; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-dossier-img { height: 110px; background: #FAF8F4; border: 1px solid #EFECE6; border-radius: 7px; padding: 5px; display: flex; align-items: center; justify-content: center; }
-    .ccat-dossier-price { background: #252C32; color: #FFFFFF; border-radius: 8px; padding: 8px; text-align: center; }
-    .ccat-dossier-price * { color: #FFFFFF; }
-    .ccat-editorial-row { border: 1px solid #E6E1D8; border-radius: 10px; overflow: hidden; margin-bottom: 10px; display: grid; grid-template-columns: 1fr 1fr; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-editorial-img { min-height: 180px; background: #FFFFFF; padding: 10px; display: flex; align-items: center; justify-content: center; }
-    .ccat-editorial-info { padding: 12px; background: #FAF8F4; display: flex; flex-direction: column; justify-content: center; }
-    .ccat-editorial-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-    .ccat-vitrina-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .ccat-vitrina-card { border: 1px solid #E6E1D8; border-radius: 10px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; background: #FFFFFF; }
-    .ccat-vitrina-stage { height: 195px; padding: 10px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #EFECE6; background: #FFFFFF; }
-    .ccat-vitrina-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-vitrina-body { padding: 9px 11px; background: #FAF8F4; }
+    .pdf-cat-head { display: flex; align-items: center; justify-content: center; height: 14mm; margin-bottom: 3mm; }
+    /* 3 columnas × 5 filas = 15 fichas por hoja Carta (46 mm × 5 + 3 mm × 4 = 242 mm) */
+    .ccat-pdf-grid-15 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm; }
+    .ccat-pdf-card-15 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-card-15.is-vitrina { border: 0.35mm solid #BDBDBD; border-radius: 1mm; }
+    .ccat-pdf-stage-15 { height: 25mm; padding: 1.4mm; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .ccat-pdf-card-15.is-vitrina .ccat-pdf-stage-15 { border-bottom: 0.35mm solid #111111; }
+    .ccat-pdf-stage-15 img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-body-15 { padding: 1.2mm 2mm; background: #FFFFFF; display: flex; flex-direction: column; gap: 0.45mm; overflow: hidden; flex: 1; }
+    .ccat-pdf-name-15 { font-size: 6.6pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-price-15 { font-size: 6.4pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-spec-15 { font-size: 5.5pt; line-height: 1.16; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-pdf-spec-15 strong { font-size: 5.5pt; font-weight: 700; color: #222222; }
+    /* 1 columna × 5 filas = 5 fichas por hoja Carta (46 mm × 5 + 3 mm × 4 = 242 mm) */
+    .ccat-pdf-stack-5 { display: flex; flex-direction: column; gap: 3mm; }
+    .ccat-pdf-lista-5 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; padding: 2.5mm 3mm; background: #FFFFFF; display: grid; grid-template-columns: 48mm minmax(0, 1fr) auto; gap: 4mm; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
+    .ccat-pdf-lista-img { height: 40mm; background: #FFFFFF; padding: 1mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: 3mm; }
+    .ccat-pdf-lista-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.5mm; }
+    .ccat-pdf-row-name { font-size: 8.8pt; line-height: 1.2; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-row-specs { font-size: 6.9pt; line-height: 1.3; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-row-specs strong { font-size: 6.9pt; font-weight: 700; color: #222222; }
+    .ccat-pdf-lista-price { min-width: 38mm; max-width: 44mm; border-left: 0.25mm solid #D9D9D9; padding: 2mm 0 2mm 3.5mm; background: #FFFFFF; color: #111111; font-size: 8.2pt; font-weight: 800; text-align: center; line-height: 1.22; }
+    .ccat-pdf-ed-5 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-ed-5.is-odd { grid-template-columns: 55% 45%; }
+    .ccat-pdf-ed-img { height: 46mm; background: #FFFFFF; padding: 2.5mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
+    .ccat-pdf-ed-5.is-odd .ccat-pdf-ed-img { border-right: none; border-left: 0.22mm solid #E8E8E8; }
+    .ccat-pdf-ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-ed-info { padding: 3mm 4mm; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: 1.2mm; overflow: hidden; }
+    .ccat-pdf-ed-price { font-size: 8.2pt; font-weight: 800; color: #111111; line-height: 1.2; }
+    .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8mm 3mm; }
+    .ccat-pdf-ed-spec { font-size: 6.7pt; line-height: 1.22; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-pdf-ed-spec strong { font-size: 6.7pt; font-weight: 700; color: #222222; }
     .ccat-no-print, button, .ccat-btn, .ccat-link-actions, .ccat-qty-stepper { display: none !important; }
   </style>
 </head>
@@ -4928,21 +4948,21 @@
     } catch (e) {}
   }
 
-  // Genera un archivo .pdf binario REAL (application/pdf) con ÚNICAMENTE el logotipo CREATA en esquina superior derecha y los productos
+  // Genera un archivo .pdf binario REAL (application/pdf) con logotipo CREATA compacto arriba y 5 filas formales sin color en las fichas
   async function buildRealCatalogPdfBlob(includedOpt) {
     const JsPDFCtor = await ensureJsPdfLoaded();
     if (!JsPDFCtor) return null;
     const items = Array.isArray(includedOpt) ? includedOpt : getIncludedItems();
     const f = state.fields;
     const normTpl = normalizeTemplateId(state.templateId);
-    const isRecuadro = normTpl === 'recuadro';
+    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
     const logoSrc = getSafeLogoSrc();
     const fileName = buildCatalogPdfFileBase() + '.pdf';
 
     // Precarga paralela (lotes de 10 con caché LRU en memoria) de logotipo + fotos de productos
     const logoPromise = logoSrc ? loadLogoForPdf(logoSrc) : Promise.resolve(null);
     const imgMap = {};
-    const imgCapPx = isRecuadro ? 480 : 560;
+    const imgCapPx = isMultiCol ? 480 : 560;
     const batchSize = 10;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
@@ -4960,9 +4980,11 @@
     const pdf = new JsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
     const pageW = pdf.internal.pageSize.getWidth();   // 215.9 mm
     const pageH = pdf.internal.pageSize.getHeight();  // 279.4 mm
-    const margin = isRecuadro ? 8 : 12;
-    const contentW = pageW - margin * 2;
-    const maxY = pageH - margin;
+    const margin = 8;
+    const contentW = pageW - margin * 2;              // 199.9 mm
+    const maxY = pageH - margin;                      // 271.4 mm
+    const rowH = 46;                                  // 5 filas × 46 mm + 4 × 3 mm = 242 mm (25 + 242 = 267 mm <= 271.4 mm)
+    const rowGap = 3;
 
     function fitPdfSingleLine(text, maxW) {
       const clean = pdfSafeText(text);
@@ -4981,30 +5003,18 @@
       return base + '...';
     }
 
-    // Encabezado minimalista: logotipo CREATA compacto arriba
+    // Encabezado minimalista formal unificado para las 4 plantillas: logotipo CREATA compacto arriba
     function drawTopRightLogoOnly() {
       const y = margin;
-      if (isRecuadro) {
-        if (logoImg) {
-          drawPdfImageContain(pdf, logoImg, (pageW - 44) / 2, y, 44, 14);
-        } else {
-          pdf.setFont('helvetica', 'bold');
-          pdf.setTextColor(37, 44, 50);
-          pdf.setFontSize(15);
-          pdf.text('CREATA', pageW / 2, y + 10, { align: 'center' });
-        }
-        return y + 17; // 8 + 14 + 3 = 25 mm
-      }
       if (logoImg) {
-        drawPdfImageContain(pdf, logoImg, (pageW - 70) / 2, y, 70, 24);
+        drawPdfImageContain(pdf, logoImg, (pageW - 44) / 2, y, 44, 14);
       } else {
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.setTextColor(37, 44, 50);
-        pdf.setFontSize(20);
-        pdf.text('CREATA', pageW / 2, y + 14, { align: 'center' });
+        pdf.setTextColor(17, 17, 17);
+        pdf.setFontSize(15);
+        pdf.text('CREATA', pageW / 2, y + 10, { align: 'center' });
       }
-      return y + 28;
+      return y + 17; // 8 + 14 + 3 = 25 mm
     }
 
     let cursorY = drawTopRightLogoOnly();
@@ -5014,13 +5024,14 @@
       cursorY = drawTopRightLogoOnly();
     }
 
-    if (isRecuadro) {
-      // 3 columnas × 4 filas = 12 fichas por hoja Carta (25 + 4*58 + 3*3 = 266 mm <= 271.4 mm)
+    if (normTpl === 'recuadro' || normTpl === 'vitrina') {
+      // 3 columnas × 5 filas = 15 fichas por hoja Carta (estilo formal blanco sin color)
+      const isVitrina = normTpl === 'vitrina';
       const cols = 3;
-      const gap = 3;
+      const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols; // ~64.63 mm
-      const cardH = 58;
-      const stageH = 34;
+      const cardH = rowH;                                  // 46 mm
+      const stageH = 25;
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + cardH > maxY) startNewCatalogPage();
@@ -5030,51 +5041,62 @@
           const cy = cursorY;
           const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
 
-          pdf.setFillColor(250, 247, 243);
-          pdf.setDrawColor(230, 225, 216);
-          pdf.setLineWidth(0.28);
-          pdf.roundedRect(cx, cy, cardW, cardH, 2.5, 2.5, 'FD');
+          pdf.setFillColor(255, 255, 255);
+          if (isVitrina) {
+            pdf.setDrawColor(189, 189, 189);
+            pdf.setLineWidth(0.35);
+            pdf.roundedRect(cx, cy, cardW, cardH, 1.0, 1.0, 'FD');
+          } else {
+            pdf.setDrawColor(217, 217, 217);
+            pdf.setLineWidth(0.28);
+            pdf.roundedRect(cx, cy, cardW, cardH, 2.0, 2.0, 'FD');
+          }
 
-          // Foto con margen interior compacto de 1.5 mm (caja ~61.6 × 31 mm)
-          drawPdfImageContain(pdf, imgMap[it.id], cx + 1.5, cy + 1.5, cardW - 3, stageH - 3);
-          pdf.setDrawColor(239, 236, 230);
+          // Foto con margen interior compacto de 1.4 mm sobre fondo blanco puro
+          drawPdfImageContain(pdf, imgMap[it.id], cx + 1.4, cy + 1.4, cardW - 2.8, stageH - 2.8);
+          if (isVitrina) {
+            pdf.setDrawColor(17, 17, 17);
+            pdf.setLineWidth(0.35);
+          } else {
+            pdf.setDrawColor(232, 232, 232);
+            pdf.setLineWidth(0.22);
+          }
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
-          // Cuerpo de datos compacto (máx. 12 fichas por hoja)
-          let ty = cy + stageH + 3.4;
-          const textW = cardW - 4.4;
+          // Cuerpo de datos formal en blanco y negro/gris (máx. 15 fichas por hoja)
+          let ty = cy + stageH + 3.0;
+          const textW = cardW - 4.0;
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(7);
-          pdf.setTextColor(26, 24, 22);
+          pdf.setFontSize(6.6);
+          pdf.setTextColor(17, 17, 17);
           const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
-          pdf.text(nameLines, cx + 2.2, ty);
-          ty += nameLines.length * 2.9 + 0.4;
+          pdf.text(nameLines, cx + 2.0, ty);
+          ty += nameLines.length * 2.6 + 0.4;
 
           if (f.precio && Number(it.priceNum) > 0) {
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(6.5);
-            pdf.setTextColor(163, 130, 81);
+            pdf.setFontSize(6.4);
+            pdf.setTextColor(17, 17, 17);
             const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), textW).slice(0, 2);
-            pdf.text(pLines, cx + 2.2, ty);
-            ty += pLines.length * 2.8 + 0.4;
+            pdf.text(pLines, cx + 2.0, ty);
+            ty += pLines.length * 2.5 + 0.4;
           }
 
           pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(5.8);
-          pdf.setTextColor(74, 69, 63);
-          for (let s = 0; s < pairs.length && ty < cy + cardH - 2.0; s++) {
+          pdf.setFontSize(5.5);
+          pdf.setTextColor(74, 74, 74);
+          for (let s = 0; s < pairs.length && ty <= cy + cardH - 1.6; s++) {
             const line = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], textW);
-            pdf.text(line, cx + 2.2, ty);
-            ty += 2.65;
+            pdf.text(line, cx + 2.0, ty);
+            ty += 2.3;
           }
         }
         cursorY += cardH + gap;
       }
     } else if (normTpl === 'lista') {
-      const rowH = 35;
-      const gap = 3.5;
-      const imgColW = 38;
-      const priceColW = f.precio ? 46 : 0;
+      // 1 columna × 5 filas = 5 fichas por hoja Carta (46 mm, estilo formal blanco sin cajas de color)
+      const imgColW = 48;
+      const priceColW = f.precio ? 44 : 0;
       const infoColW = contentW - imgColW - priceColW - (priceColW ? 12 : 8);
 
       for (let i = 0; i < items.length; i++) {
@@ -5083,53 +5105,54 @@
         const ry = cursorY;
         const pairs = collectItemSpecPairs(it);
 
-        pdf.setFillColor(250, 247, 243);
-        pdf.setDrawColor(230, 225, 216);
-        pdf.setLineWidth(0.3);
-        pdf.roundedRect(margin, ry, contentW, rowH, 3, 3, 'FD');
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(217, 217, 217);
+        pdf.setLineWidth(0.28);
+        pdf.roundedRect(margin, ry, contentW, rowH, 2.0, 2.0, 'FD');
 
-        // Foto izquierda
-        pdf.setFillColor(250, 248, 244);
-        pdf.roundedRect(margin + 2.5, ry + 2.5, imgColW, rowH - 5, 1.5, 1.5, 'F');
-        drawPdfImageContain(pdf, imgMap[it.id], margin + 3.5, ry + 3.5, imgColW - 2, rowH - 7);
+        // Foto izquierda sobre blanco puro + separador sutil gris
+        drawPdfImageContain(pdf, imgMap[it.id], margin + 2.5, ry + 2.5, imgColW - 4, rowH - 5);
+        pdf.setDrawColor(232, 232, 232);
+        pdf.setLineWidth(0.22);
+        pdf.line(margin + imgColW + 1, ry + 3, margin + imgColW + 1, ry + rowH - 3);
 
-        // Info central
-        const ix = margin + imgColW + 5;
-        let ty = ry + 6.5;
+        // Info central formal
+        const ix = margin + imgColW + 4.5;
+        let ty = ry + 7.5;
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8.8);
-        pdf.setTextColor(37, 44, 50);
+        pdf.setTextColor(17, 17, 17);
         const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
         pdf.text(nm, ix, ty);
-        ty += nm.length * 3.6 + 1;
+        ty += nm.length * 3.6 + 1.4;
 
         const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
         if (specText) {
           pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(7.1);
-          pdf.setTextColor(74, 69, 63);
-          const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, 4);
+          pdf.setFontSize(6.9);
+          pdf.setTextColor(74, 74, 74);
+          const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, 5);
           pdf.text(spLines, ix, ty);
         }
 
-        // Caja oscura derecha (Precio)
+        // Columna derecha formal (Precio sobre blanco, separado por línea gris neutra, sin relleno de color)
         if (priceColW > 0 && Number(it.priceNum) > 0) {
-          const px = pageW - margin - priceColW - 2.5;
-          pdf.setFillColor(37, 44, 50);
-          pdf.roundedRect(px, ry + 4, priceColW, rowH - 8, 2, 2, 'F');
+          const px = pageW - margin - priceColW;
+          pdf.setDrawColor(217, 217, 217);
+          pdf.setLineWidth(0.25);
+          pdf.line(px, ry + 4, px, ry + rowH - 4);
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(7.5);
-          pdf.setTextColor(255, 255, 255);
-          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
-          const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1;
+          pdf.setFontSize(8.2);
+          pdf.setTextColor(17, 17, 17);
+          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 5).slice(0, 3);
+          const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.8) + 1.2;
           pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
         }
 
-        cursorY += rowH + gap;
+        cursorY += rowH + rowGap;
       }
-    } else if (normTpl === 'editorial') {
-      const rowH = 56;
-      const gap = 4.5;
+    } else {
+      // Plantilla 3: Lookbook Editorial (1 columna × 5 filas alternadas = 5 fichas por hoja, fondo blanco puro)
       const imgW = contentW * 0.45;
       const infoW = contentW - imgW;
 
@@ -5140,120 +5163,55 @@
         const isOdd = (i % 2 === 1);
         const imgX = isOdd ? (margin + infoW) : margin;
         const infoX = isOdd ? margin : (margin + imgW);
+        const sepX = isOdd ? (margin + infoW) : (margin + imgW);
         const pairs = collectItemSpecPairs(it).slice(0, 6);
 
-        pdf.setFillColor(250, 248, 244);
-        pdf.rect(infoX, ry, infoW, rowH, 'F');
         pdf.setFillColor(255, 255, 255);
-        pdf.rect(imgX, ry, imgW, rowH, 'F');
-        pdf.setDrawColor(230, 225, 216);
-        pdf.setLineWidth(0.35);
-        pdf.roundedRect(margin, ry, contentW, rowH, 2.5, 2.5, 'S');
+        pdf.setDrawColor(217, 217, 217);
+        pdf.setLineWidth(0.28);
+        pdf.roundedRect(margin, ry, contentW, rowH, 2.0, 2.0, 'FD');
 
-        drawPdfImageContain(pdf, imgMap[it.id], imgX + 4, ry + 4, imgW - 8, rowH - 8);
+        pdf.setDrawColor(232, 232, 232);
+        pdf.setLineWidth(0.22);
+        pdf.line(sepX, ry, sepX, ry + rowH);
 
-        let ty = ry + 9;
-        const tx = infoX + 5;
-        const tw = infoW - 10;
+        drawPdfImageContain(pdf, imgMap[it.id], imgX + 3, ry + 3, imgW - 6, rowH - 6);
+
+        let ty = ry + 7.5;
+        const tx = infoX + 4.5;
+        const tw = infoW - 9;
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(9.5);
-        pdf.setTextColor(37, 44, 50);
+        pdf.setFontSize(8.8);
+        pdf.setTextColor(17, 17, 17);
         const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
         pdf.text(nm, tx, ty);
-        ty += nm.length * 4 + 1;
+        ty += nm.length * 3.6 + 1.0;
 
         if (f.precio && Number(it.priceNum) > 0) {
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(8.8);
-          pdf.setTextColor(163, 130, 81);
+          pdf.setFontSize(8.2);
+          pdf.setTextColor(17, 17, 17);
           const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
           pdf.text(pLines, tx, ty);
-          ty += pLines.length * 3.8 + 1.5;
+          ty += pLines.length * 3.4 + 1.2;
         }
 
         const colW2 = (tw - 3) / 2;
         pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(7.2);
-        pdf.setTextColor(74, 69, 63);
+        pdf.setFontSize(6.7);
+        pdf.setTextColor(74, 74, 74);
         for (let s = 0; s < pairs.length; s += 2) {
-          if (ty > ry + rowH - 4) break;
-          const leftStr = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
-          pdf.text(pdf.splitTextToSize(leftStr, colW2).slice(0, 1), tx, ty);
+          if (ty > ry + rowH - 2.8) break;
+          const leftStr = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], colW2);
+          pdf.text(leftStr, tx, ty);
           if (pairs[s + 1]) {
-            const rightStr = pdfSafeText(pairs[s + 1][0] + ': ' + pairs[s + 1][1]);
-            pdf.text(pdf.splitTextToSize(rightStr, colW2).slice(0, 1), tx + colW2 + 3, ty);
+            const rightStr = fitPdfSingleLine(pairs[s + 1][0] + ': ' + pairs[s + 1][1], colW2);
+            pdf.text(rightStr, tx + colW2 + 3, ty);
           }
-          ty += 3.8;
+          ty += 3.3;
         }
 
-        cursorY += rowH + gap;
-      }
-    } else {
-      // Plantilla 4: Galería Vitrina (2 columnas × 2 filas grandes por hoja Carta)
-      const cols = 2;
-      const gap = 5;
-      const cardW = (contentW - gap) / 2;
-      const cardH = 114;
-      const stageH = 66;
-
-      for (let i = 0; i < items.length; i += cols) {
-        if (cursorY + cardH > maxY) startNewCatalogPage();
-        for (let c = 0; c < cols && (i + c) < items.length; c++) {
-          const it = items[i + c];
-          const cx = margin + c * (cardW + gap);
-          const cy = cursorY;
-          const pairs = collectItemSpecPairs(it).slice(0, 6);
-
-          pdf.setFillColor(250, 247, 243);
-          pdf.setDrawColor(230, 225, 216);
-          pdf.setLineWidth(0.35);
-          pdf.roundedRect(cx, cy, cardW, cardH, 3.5, 3.5, 'FD');
-
-          // Escenario amplio de foto arriba
-          drawPdfImageContain(pdf, imgMap[it.id], cx + 4, cy + 4, cardW - 8, stageH - 8);
-
-          // Panel inferior cálido de información
-          pdf.setFillColor(250, 248, 244);
-          pdf.rect(cx + 0.4, cy + stageH, cardW - 0.8, cardH - stageH - 0.4, 'F');
-          pdf.setDrawColor(239, 236, 230);
-          pdf.setLineWidth(0.25);
-          pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
-
-          let ty = cy + stageH + 5.5;
-          const tx = cx + 4;
-          const tw = cardW - 8;
-
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(9);
-          pdf.setTextColor(37, 44, 50);
-          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
-          pdf.text(nameLines, tx, ty);
-          ty += nameLines.length * 3.8 + 0.8;
-
-          if (f.precio && Number(it.priceNum) > 0) {
-            pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(8.4);
-            pdf.setTextColor(163, 130, 81);
-            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
-            pdf.text(pLines, tx, ty);
-            ty += pLines.length * 3.6 + 1.2;
-          }
-
-          const colW2 = (tw - 3) / 2;
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(6.9);
-          pdf.setTextColor(74, 69, 63);
-          for (let s = 0; s < pairs.length && ty < cy + cardH - 3; s += 2) {
-            const leftStr = pdfSafeText(pairs[s][0] + ': ' + pairs[s][1]);
-            pdf.text(pdf.splitTextToSize(leftStr, colW2).slice(0, 1), tx, ty);
-            if (pairs[s + 1]) {
-              const rightStr = pdfSafeText(pairs[s + 1][0] + ': ' + pairs[s + 1][1]);
-              pdf.text(pdf.splitTextToSize(rightStr, colW2).slice(0, 1), tx + colW2 + 3, ty);
-            }
-            ty += 3.5;
-          }
-        }
-        cursorY += cardH + gap;
+        cursorY += rowH + rowGap;
       }
     }
 

@@ -434,10 +434,10 @@ test('CreataCrearCatalogoModule V3: 0 selected by default, Section 2 removed, 6 
 
   // 10) All 4 templates (including Plantilla 4: Galería Vitrina) render cleanly
   for (const [tplId, expectedMarker] of [
-    ['lista', 'ccat-dossier-row'],
-    ['editorial', 'ccat-editorial-row'],
-    ['vitrina', 'ccat-vitrina-card'],
-    ['recuadro', 'ccat-item-card']
+    ['lista', 'ccat-pdf-lista-5'],
+    ['editorial', 'ccat-pdf-ed-5'],
+    ['vitrina', 'ccat-pdf-card-15 is-vitrina'],
+    ['recuadro', 'ccat-pdf-card-15']
   ]) {
     const swBtn = dom.clickables.find(
       b => b.getAttribute('data-ccat-action') === 'set-template' && b.getAttribute('data-tpl') === tplId

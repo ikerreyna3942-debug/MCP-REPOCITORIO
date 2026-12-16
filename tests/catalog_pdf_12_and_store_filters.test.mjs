@@ -128,17 +128,19 @@ test('Alta de Fotos Round 6 polish: 90% upload framing (0.05 pad), background-sa
   assert.ok(elapsed < 120, `yieldUiFrameFotos must resolve quickly via timeout fallback even if rAF stalls (took ${elapsed}ms)`);
 });
 
-test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF pagination (12->1p, 13->2p, 25->3p), compact logo, priority specs, HTML fallback & preview', async () => {
+test('Config 1 (Catálogo PDF formal 5 filas en todas las plantillas + 3 cols en multicolumna + sin color en fichas): jsPDF pagination (recuadro/vitrina 15->1p, 16->2p; lista/editorial 5->1p, 6->2p), formal monochrome white cards, HTML fallback & preview', async () => {
   const ccSrc = fs.readFileSync('crear-catalogo-app.js', 'utf8');
   const uiSrc = fs.readFileSync('src/crear-catalogo/03-styles-and-ui-renderers.js', 'utf8');
   const pdfSrc = fs.readFileSync('src/crear-catalogo/04-pdf-generator-and-sharing.js', 'utf8');
+  const clientHtml = fs.readFileSync('catalogo-cliente.html', 'utf8');
 
-  // Verify preview uses 12 slots (3x4) for recuadro and smaller logo
+  // Verify preview uses 15 slots (3x5) for multi-col & 5 (1x5) for single-col, and 3 columns on desktop vitrina in catalogo-cliente.html
   assert.match(uiSrc, /function collectCompactRecuadroSpecPairs\(/);
-  assert.match(uiSrc, /const needed = isRecuadro \? 12 :/);
+  assert.match(uiSrc, /const needed = isMultiCol \? 15 : 5;/);
   assert.match(pdfSrc, /function fitPdfSingleLine\(/);
+  assert.match(clientHtml, /\.cc-vitrina-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 
-  // Build lightweight runtime sandbox with fake jsPDF that records every addPage, roundedRect, addImage, text
+  // Build lightweight runtime sandbox with fake jsPDF that records every addPage, roundedRect, fillColor, textColor, addImage, text
   const rootEl = makeElement('inAppCrearCatalogoRoot');
   const document = {
     getElementById(id) { return id === 'inAppCrearCatalogoRoot' ? rootEl : makeElement(id); },
@@ -151,7 +153,7 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
   };
 
   function makeFakeJsPdf() {
-    const log = { pages: 1, roundedRects: [], images: [], texts: [], maxY: 0 };
+    const log = { pages: 1, roundedRects: [], images: [], texts: [], fillColors: [], textColors: [], maxY: 0 };
     function FakeJsPDF() {
       this._pages = 1;
       this.internal = {
@@ -161,9 +163,9 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
         }
       };
     }
-    FakeJsPDF.prototype.setFillColor = function () {};
+    FakeJsPDF.prototype.setFillColor = function (r, g, b) { log.fillColors.push([r, g, b]); };
     FakeJsPDF.prototype.setDrawColor = function () {};
-    FakeJsPDF.prototype.setTextColor = function () {};
+    FakeJsPDF.prototype.setTextColor = function (r, g, b) { log.textColors.push([r, g, b]); };
     FakeJsPDF.prototype.setLineWidth = function () {};
     FakeJsPDF.prototype.setFont = function () {};
     FakeJsPDF.prototype.setFontSize = function () {};
@@ -210,7 +212,7 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
 
   const fakeLogoB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-  async function runPdfCountTest(count) {
+  async function runPdfCountTest(count, templateId = 'recuadro') {
     const { FakeJsPDF, log } = makeFakeJsPdf();
     const storageMap = new Map();
     const sb = {
@@ -246,7 +248,7 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
     });
 
     const payload = {
-      tp: 'recuadro',
+      tp: templateId,
       dm: 'pdf',
       f: ['precio', 'medidas', 'acabados', 'categoria', 'sku', 'cantidad'],
       d: items.map((it) => [
@@ -258,33 +260,66 @@ test('Config 1 (Catálogo PDF 12 fichas 3x4 + logo más pequeño): jsPDF paginat
     return { res, log, mod };
   }
 
-  // N=12 -> exact 1 page, 12 cards (3x4), maxY <= 271.4mm, Categoría omitted in favor of Medidas/Acabados/Código
-  const r12 = await runPdfCountTest(12);
-  assert.equal(r12.log.pages, 1, '12 items in recuadro must fit on exactly 1 Letter page');
-  assert.equal(r12.log.roundedRects.length, 12, 'Must draw 12 cards');
-  assert.ok(r12.log.maxY <= 271.4, `Bottom of row 4 (${r12.log.maxY}mm) must fit inside Letter page (271.4mm)`);
-  const allText12 = r12.log.texts.map(t => t.txt).join('\n');
-  assert.match(allText12, /Medidas:\s*90x85x78 CM/, 'Compact recuadro must show Medidas');
-  assert.match(allText12, /Acabados:\s*LINO/, 'Compact recuadro must show Acabados');
-  assert.match(allText12, /C[oó]digo:\s*SKU-001/, 'Compact recuadro must show Código');
-  assert.doesNotMatch(allText12, /Categor[ií]a:/, 'Compact recuadro must omit Categoría to keep 12 cards clean');
+  function assertFormalMonochrome(log, label) {
+    assert.ok(log.fillColors.length > 0, `${label}: must draw card backgrounds`);
+    for (const [r, g, b] of log.fillColors) {
+      assert.deepEqual([r, g, b], [255, 255, 255], `${label}: PDF cards must have pure white fill (no color), got rgb(${r},${g},${b})`);
+    }
+    for (const [r, g, b] of log.textColors) {
+      assert.ok(r === g && g === b, `${label}: PDF text must be formal neutral monochrome (no gold/color), got rgb(${r},${g},${b})`);
+    }
+  }
 
-  // N=13 -> exact 2 pages
-  const r13 = await runPdfCountTest(13);
-  assert.equal(r13.log.pages, 2, '13 items in recuadro must produce 2 Letter pages');
-  assert.equal(r13.log.roundedRects.filter(r => r.page === 1).length, 12, 'Page 1 must hold 12 cards');
-  assert.equal(r13.log.roundedRects.filter(r => r.page === 2).length, 1, 'Page 2 must hold 1 card');
+  // 1. Recuadro: 3 cols x 5 rows = 15 per page
+  const r15 = await runPdfCountTest(15, 'recuadro');
+  assert.equal(r15.log.pages, 1, '15 items in recuadro must fit on exactly 1 Letter page');
+  assert.equal(r15.log.roundedRects.length, 15, 'Must draw 15 cards');
+  assert.ok(r15.log.maxY <= 271.4, `Bottom of row 5 (${r15.log.maxY}mm) must fit inside Letter page (271.4mm)`);
+  assertFormalMonochrome(r15.log, 'recuadro');
+  const allText15 = r15.log.texts.map(t => t.txt).join('\n');
+  assert.match(allText15, /Medidas:\s*90x85x78 CM/, 'Compact recuadro must show Medidas');
+  assert.match(allText15, /Acabados:\s*LINO/, 'Compact recuadro must show Acabados');
+  assert.match(allText15, /C[oó]digo:\s*SKU-001/, 'Compact recuadro must show Código');
+  assert.doesNotMatch(allText15, /Categor[ií]a:/, 'Compact recuadro must omit Categoría to keep 15 cards clean');
 
-  // N=25 -> exact 3 pages (ceil(25/12) = 3)
-  const r25 = await runPdfCountTest(25);
-  assert.equal(r25.log.pages, 3, '25 items in recuadro must produce 3 Letter pages');
+  const r16 = await runPdfCountTest(16, 'recuadro');
+  assert.equal(r16.log.pages, 2, '16 items in recuadro must produce 2 Letter pages');
+  assert.equal(r16.log.roundedRects.filter(r => r.page === 1).length, 15, 'Page 1 must hold 15 cards');
+  assert.equal(r16.log.roundedRects.filter(r => r.page === 2).length, 1, 'Page 2 must hold 1 card');
 
-  // Printable HTML fallback checks
-  const htmlFallback = r13.mod.buildPrintablePdfHtml();
+  // 2. Galería Vitrina: 3 cols x 5 rows = 15 per page (same unified size as Recuadro)
+  const v15 = await runPdfCountTest(15, 'vitrina');
+  assert.equal(v15.log.pages, 1, '15 items in vitrina must fit on exactly 1 Letter page');
+  assert.equal(v15.log.roundedRects.length, 15, 'Vitrina must draw 15 cards (3x5)');
+  assert.equal(v15.log.roundedRects[0].h, 46, 'Vitrina cards must have unified 46mm height');
+  assertFormalMonochrome(v15.log, 'vitrina');
+
+  // 3. Lista Ejecutiva: 1 col x 5 rows = 5 per page
+  const l5 = await runPdfCountTest(5, 'lista');
+  assert.equal(l5.log.pages, 1, '5 items in lista must fit on exactly 1 Letter page');
+  assert.equal(l5.log.roundedRects.length, 5, 'Lista must draw 5 rows on page 1');
+  assert.equal(l5.log.roundedRects[0].h, 46, 'Lista rows must have unified 46mm height');
+  assertFormalMonochrome(l5.log, 'lista');
+  const l6 = await runPdfCountTest(6, 'lista');
+  assert.equal(l6.log.pages, 2, '6 items in lista must produce 2 Letter pages (5 + 1)');
+
+  // 4. Lookbook Editorial: 1 col x 5 rows = 5 per page
+  const e5 = await runPdfCountTest(5, 'editorial');
+  assert.equal(e5.log.pages, 1, '5 items in editorial must fit on exactly 1 Letter page');
+  assert.equal(e5.log.roundedRects.length, 5, 'Editorial must draw 5 rows on page 1');
+  assert.equal(e5.log.roundedRects[0].h, 46, 'Editorial rows must have unified 46mm height');
+  assertFormalMonochrome(e5.log, 'editorial');
+  const e6 = await runPdfCountTest(6, 'editorial');
+  assert.equal(e6.log.pages, 2, '6 items in editorial must produce 2 Letter pages (5 + 1)');
+
+  // Printable HTML fallback checks (formal white, 5 rows, 3 cols on multi-col, zero cream/gold/dark-box colors)
+  const htmlFallback = r16.mod.buildPrintablePdfHtml();
   assert.match(htmlFallback, /class="pdf-cat-head"/, 'Printable PDF HTML must preserve pdf-cat-head class');
   assert.match(htmlFallback, /height:14mm;max-width:44mm/, 'Printable PDF HTML must render compact 14mm x 44mm logo');
   assert.match(htmlFallback, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Printable PDF HTML must use 3-column grid');
-  assert.match(htmlFallback, /\.ccat-item-price-12\s*\{[^}]*-webkit-line-clamp:\s*2/, 'Discounted price in HTML print fallback must wrap up to 2 lines without single-line truncation');
+  assert.match(htmlFallback, /height:\s*46mm/, 'Printable PDF HTML must use unified 46mm card height for 5 rows');
+  assert.match(htmlFallback, /\.ccat-pdf-price-15\s*\{[^}]*-webkit-line-clamp:\s*2/, 'Discounted price in HTML print fallback must wrap up to 2 lines without single-line truncation');
+  assert.doesNotMatch(htmlFallback, /#FAF7F3|#FAF8F4|#A38251|#252C32/i, 'Formal printable PDF HTML must not contain colored card fills or gold/navy accents');
 });
 
 test('Config 2 & 3 (Filtro rojo claro Mi tienda+CEDIS, Engrane por tienda, Buscador por tienda con anti-colisión)', () => {
