@@ -1612,9 +1612,9 @@ test('UX-5: Mobile inputs & selects enforce font-size: 16px (anti-iOS auto-zoom)
 
 test('UX-6: Cache version consistency (v42/img-v42, CSS?v=35, JS?v=50, manifest?v=4, back-nav?v=2) & fotos-sw.js VM lifecycle', async () => {
   assert.match(FOTOS_HTML_SRC, /fotos-manifest\.json\?v=4/);
-  assert.match(FOTOS_HTML_SRC, /fotos-productos-styles\.css\?v=35/);
-  assert.match(FOTOS_HTML_SRC, /creata-back-nav\.js\?v=2/);
-  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=50/);
+  assert.match(FOTOS_HTML_SRC, /fotos-productos-styles\.css\?v=[0-9a-f]{8}/);
+  assert.match(FOTOS_HTML_SRC, /creata-back-nav\.js\?v=[0-9a-f]{8}/);
+  assert.match(FOTOS_HTML_SRC, /fotos-productos-app\.js\?v=[0-9a-f]{8}/);
   assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]v42['"]/);
   assert.match(FOTOS_SW_SRC, /CACHE_PREFIX\s*\+\s*['"]img-v42['"]/);
   assert.match(FOTOS_APP_SRC, /register\(['"]\.\/fotos-sw\.js['"],\s*\{\s*scope:\s*['"]\.\/fotos-productos['"](?:,\s*updateViaCache:\s*['"]none['"])?\s*\}/);

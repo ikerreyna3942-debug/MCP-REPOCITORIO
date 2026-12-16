@@ -1137,8 +1137,8 @@
     if (getAdvisorStoreScopeInfoSafe()) {
       return Math.max(0, Number(it.scopeQty) || 0) + lp;
     }
-    const cedisBase = Number(it.cedisQty) > 0 ? Number(it.cedisQty) : (Number(it.bodegaQty) || 0);
-    return Math.max(0, cedisBase) + lp;
+    const cedisBase = Math.max(0, Number(it.cedisQty) || 0);
+    return cedisBase + lp;
   }
 
   function getEditorCardStockQty(it) {
@@ -1155,7 +1155,7 @@
     switch (state.availabilityFilter) {
       case 'mine': locQty = getCatalogMineScopeItemQty(it); break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
-      case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
+      case 'cedis': locQty = Math.max(0, Number(it.cedisQty) || 0); break;
       case 'piso': locQty = it.pisoQty; break;
       case 'lppt': locQty = it.lpptQty; break;
       case 'casa': locQty = it.casaQty; break;
@@ -2021,45 +2021,86 @@
       const shortUrl = tipo === 'URL' ? buildShareableClientCatalogUrl(inc, newId) : '';
       const payloadObj = buildClientCatalogPayload(inc, newId);
       const payloadJson = JSON.stringify(payloadObj);
-      const entry = {
-        id: newId,
-        fecha: new Date().toLocaleString('es-MX'),
-        tipo: tipo,
-        nombre: resolvedDocName,
-        cliente: state.clientTitle || '',
-        asesor: String(sess.nombre || ''),
-        productos: inc.length,
-        estatus: 'SIN RESPUESTA',
-        fechaRespuesta: '',
-        respuesta: '',
-        url: shortUrl,
-        sig: sig,
-        discountPct: payloadObj.dp || 0,
-        plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
-        payload: payloadObj
+      const commitLocalAndPostRegister = function (finalId, finalUrl, finalPayloadObj) {
+        state.catalogId = finalId;
+        const entry = {
+          id: finalId,
+          fecha: new Date().toLocaleString('es-MX'),
+          tipo: tipo,
+          nombre: resolvedDocName,
+          cliente: state.clientTitle || '',
+          asesor: String(sess.nombre || ''),
+          productos: inc.length,
+          estatus: 'SIN RESPUESTA',
+          fechaRespuesta: '',
+          respuesta: '',
+          url: finalUrl,
+          sig: sig,
+          discountPct: finalPayloadObj.dp || 0,
+          plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+          payload: finalPayloadObj
+        };
+        const local = readLocalCatalogHistory();
+        const existIdx = local.findIndex(function (h) { return h && h.id === finalId; });
+        if (existIdx >= 0) {
+          local[existIdx] = Object.assign({}, local[existIdx], entry, {
+            estatus: local[existIdx].estatus || 'SIN RESPUESTA',
+            fechaRespuesta: local[existIdx].fechaRespuesta || '',
+            respuesta: local[existIdx].respuesta || ''
+          });
+        } else {
+          local.unshift(entry);
+        }
+        writeLocalCatalogHistory(local);
+        const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(finalId) : '';
+        if (state.resultModal) {
+          state.resultModal.id = finalId;
+          state.resultModal.currentUrl = finalUrl;
+          state.resultModal.waUrl = cachedWaUrl || '';
+          state.resultModal.payloadObj = finalPayloadObj;
+          state.resultModal.registerStatus = 'ready';
+          state.resultModal.registerError = '';
+        }
+        if (tipo === 'URL' && finalUrl && !cachedWaUrl) {
+          shortenCatalogUrlForWhatsApp(finalUrl, finalId, entry.nombre).then(function (masked) {
+            if (masked && masked !== finalUrl) {
+              if (state.resultModal && state.resultModal.id === finalId) {
+                state.resultModal.waUrl = masked;
+              }
+              const curLocal = readLocalCatalogHistory();
+              const idxL = curLocal.findIndex(function (h) { return h && h.id === finalId; });
+              if (idxL >= 0) {
+                curLocal[idxL].waUrl = masked;
+                writeLocalCatalogHistory(curLocal);
+              }
+            }
+          }).catch(function () {});
+        }
+        if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
+          _ctx.notifyCatalogCreated({
+            catalogId: finalId,
+            tipo: tipo,
+            docName: entry.nombre,
+            clientName: entry.cliente,
+            count: inc.length,
+            updated: isEditing
+          });
+        }
       };
-      const local = readLocalCatalogHistory();
-      const existIdx = local.findIndex(function (h) { return h && h.id === newId; });
-      if (existIdx >= 0) {
-        local[existIdx] = Object.assign({}, local[existIdx], entry, {
-          estatus: local[existIdx].estatus || 'SIN RESPUESTA',
-          fechaRespuesta: local[existIdx].fechaRespuesta || '',
-          respuesta: local[existIdx].respuesta || ''
-        });
-      } else {
-        local.unshift(entry);
-      }
-      writeLocalCatalogHistory(local);
-      const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(newId) : '';
+
+      const hasCloudApi = Boolean(_ctx && typeof _ctx.catalogApi === 'function');
+      const mustAwaitCloudForUrl = (tipo === 'URL' && hasCloudApi);
       state.resultModal = {
         id: newId,
         tipo: tipo,
-        docName: entry.nombre,
-        clientTitle: entry.cliente,
+        docName: resolvedDocName,
+        clientTitle: state.clientTitle || '',
         count: inc.length,
-        templateLabel: entry.plantilla || '',
-        currentUrl: shortUrl,
-        waUrl: cachedWaUrl || '',
+        templateLabel: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+        currentUrl: mustAwaitCloudForUrl ? '' : shortUrl,
+        waUrl: mustAwaitCloudForUrl ? '' : (tipo === 'URL' ? (getCachedShortUrl(newId) || '') : ''),
+        registerStatus: mustAwaitCloudForUrl ? 'saving' : 'ready',
+        registerError: '',
         pdfStatus: tipo === 'PDF' ? 'building' : '',
         pdfBlob: null,
         pdfFileName: tipo === 'PDF' ? (buildCatalogPdfFileBase() + '.pdf') : '',
@@ -2069,40 +2110,21 @@
         updated: isEditing,
         payloadObj: payloadObj
       };
+
       if (tipo === 'PDF') {
+        commitLocalAndPostRegister(newId, '', payloadObj);
         preparePdfForResultModal(newId, inc);
+      } else if (!mustAwaitCloudForUrl) {
+        commitLocalAndPostRegister(newId, shortUrl, payloadObj);
       }
-      if (tipo === 'URL' && shortUrl && !cachedWaUrl) {
-        shortenCatalogUrlForWhatsApp(shortUrl, newId, entry.nombre).then(function (masked) {
-          if (masked && masked !== shortUrl) {
-            if (state.resultModal && state.resultModal.id === newId) {
-              state.resultModal.waUrl = masked;
-            }
-            const curLocal = readLocalCatalogHistory();
-            const idxL = curLocal.findIndex(function (h) { return h && h.id === newId; });
-            if (idxL >= 0) {
-              curLocal[idxL].waUrl = masked;
-              writeLocalCatalogHistory(curLocal);
-            }
-          }
-        }).catch(function () {});
-      }
-      if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
-        _ctx.notifyCatalogCreated({
-          catalogId: newId,
-          tipo: tipo,
-          docName: entry.nombre,
-          clientName: entry.cliente,
-          count: inc.length,
-          updated: isEditing
-        });
-      }
-      if (_ctx && typeof _ctx.catalogApi === 'function') {
+
+      if (hasCloudApi) {
+        const registerReqId = newId;
         _ctx.catalogApi('register', {
           catalogId: newId,
           tipo: tipo,
-          docName: entry.nombre,
-          clientTitle: entry.cliente,
+          docName: resolvedDocName,
+          clientTitle: state.clientTitle || '',
           whatsapp: state.advisorWhatsapp,
           count: inc.length,
           url: shortUrl,
@@ -2110,10 +2132,35 @@
           updateExisting: isEditing
         }).then(function (res) {
           if (!res || !res.ok) {
-            reportCatalogError('CATALOGO_REGISTER_ERROR', (res && res.error) || 'No se pudo registrar el catálogo en la nube', newId);
+            const errMsg = (res && res.error) || 'No se pudo registrar el catálogo en la nube';
+            reportCatalogError('CATALOGO_REGISTER_ERROR', errMsg, registerReqId);
+            if (mustAwaitCloudForUrl && state.resultModal && state.resultModal.id === registerReqId) {
+              state.resultModal.registerStatus = 'error';
+              state.resultModal.registerError = errMsg;
+              if (_mountedRoot) render();
+            }
+            return;
+          }
+          const serverId = (res.catalogId && /^CAT-\d{8}-\d{4}$/.test(String(res.catalogId).trim()))
+            ? String(res.catalogId).trim()
+            : registerReqId;
+          if (mustAwaitCloudForUrl) {
+            const finalPayload = serverId !== registerReqId ? buildClientCatalogPayload(inc, serverId) : payloadObj;
+            const finalUrl = buildShareableClientCatalogUrl(inc, serverId);
+            commitLocalAndPostRegister(serverId, finalUrl, finalPayload);
+            if (_mountedRoot) render();
+          } else if (serverId !== registerReqId && state.resultModal && state.resultModal.id === registerReqId) {
+            state.resultModal.id = serverId;
+            state.catalogId = serverId;
           }
         }).catch(function (err) {
-          reportCatalogError('CATALOGO_REGISTER_EXCEPTION', (err && err.message) || String(err), newId);
+          const errMsg = (err && err.message) || String(err);
+          reportCatalogError('CATALOGO_REGISTER_EXCEPTION', errMsg, registerReqId);
+          if (mustAwaitCloudForUrl && state.resultModal && state.resultModal.id === registerReqId) {
+            state.resultModal.registerStatus = 'error';
+            state.resultModal.registerError = errMsg;
+            if (_mountedRoot) render();
+          }
         });
       }
     } catch (err) {
@@ -2277,21 +2324,31 @@
   function renderResultModalHtml() {
     const rm = state.resultModal;
     const isUrl = (rm.tipo || (state.deliveryMode === 'url' ? 'URL' : 'PDF')) === 'URL';
-    const shortUrl = rm.currentUrl || (isUrl ? buildShareableClientCatalogUrl(null, rm.id) : '');
+    const regState = rm.registerStatus || 'ready';
+    const shortUrl = rm.currentUrl || (isUrl && regState === 'ready' ? buildShareableClientCatalogUrl(null, rm.id) : '');
     return `
       <div class="ccat-overlay ccat-no-print" data-ccat-action="close-result">
         <div class="ccat-modal" style="max-width:460px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
             <div>
               <strong class="ccat-title-sz">${escapeHtml(rm.docName || state.docName)}</strong>
-              <div style="color:#E1DBC5;">${escapeHtml(rm.id || state.catalogId)} · ${isUrl ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'} · ${Number(rm.count) || 0} partidas</div>
+              <div style="color:#E1DBC5;">${regState === 'saving' ? 'Registrando...' : escapeHtml(rm.id || state.catalogId)} · ${isUrl ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'} · ${Number(rm.count) || 0} partidas</div>
             </div>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-result" aria-label="Cerrar">✕</button>
           </div>
           <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;">
-            ${rm.updated ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
+            ${rm.updated && regState === 'ready' ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
-            ${isUrl ? `
+            ${isUrl ? (regState === 'saving' ? `
+              <div style="padding:14px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;font-weight:700;color:var(--cc-muted);">
+                ⏳ Registrando enlace en la nube...
+              </div>
+            ` : (regState === 'error' ? `
+              <div style="padding:10px 12px;border-radius:8px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-weight:700;">
+                ⚠️ ${escapeHtml(rm.registerError || 'No se pudo registrar el catálogo. Revisa tu conexión e intenta de nuevo.')}
+              </div>
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="retry-register-catalog">↻ Reintentar registro</button>
+            ` : `
               <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
                 <button type="button" data-ccat-action="result-open-url" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</button>
               </div>
@@ -2299,7 +2356,7 @@
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
               </div>
-            ` : `
+            `)) : `
               <div style="padding:8px 10px;border-radius:8px;background:${rm.pdfStatus === 'ready' ? '#EDF8F2' : '#FAF8F4'};border:1px solid ${rm.pdfStatus === 'ready' ? '#B5E4CC' : 'var(--cc-border)'};color:${rm.pdfStatus === 'ready' ? '#146342' : 'var(--cc-ink-2)'};font-weight:700;">
                 ${rm.pdfStatus === 'building'
                   ? ('⏳ Generando documento PDF real' + (rm.templateLabel ? (' (' + escapeHtml(rm.templateLabel) + ')') : '') + '...')
@@ -4042,7 +4099,7 @@
           <div class="ccat-sec-head">
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">1</span>
-              <h3 class="ccat-sec-title">Filtros unificados y selección de productos (${included.length} seleccionados · ${matched.length} resultados${invCount ? (' · ' + invCount + ' de Inventario') : ''})</h3>
+              <h3 id="ccatSec1Title" class="ccat-sec-title" data-matched="${matched.length}" data-inv="${invCount}">Filtros unificados y selección de productos (${included.length} seleccionados · ${matched.length} resultados${invCount ? (' · ' + invCount + ' de Inventario') : ''})</h3>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="include-all">✓ Seleccionar todos</button>
@@ -4340,7 +4397,7 @@
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF'}</span>
           <span style="color:var(--cc-muted);">·</span>
-          <span>${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
+          <span id="ccatBottomSummaryCount">${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
         </div>
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
           ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ') →')}
@@ -4476,10 +4533,10 @@
     if (state.duplicateConfirmModal) return renderDuplicateConfirmModalHtml();
     if (state.resultModal) return renderResultModalHtml();
 
-    // 1) Zoom HD de foto
+    // 1) Zoom HD libre (pellizco, rueda y arrastre sin botones +, − ni %)
     if (state.zoomModal) {
       const z = state.zoomModal;
-      const scalePct = Math.round((Number(z.scale) || 1) * 100);
+      const hdSrc = String(z.img || '').replace(/=w\d+\b/i, '=w2200');
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
           <div class="ccat-modal" style="max-width:860px;" onclick="event.stopPropagation()">
@@ -4488,16 +4545,10 @@
                 <strong class="ccat-title-sz">${escapeHtml(z.title)}</strong>
                 <div style="color:#E1DBC5;">${escapeHtml(z.sku)} ${z.price ? ('· ' + escapeHtml(z.price)) : ''}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-out">−</button>
-                <span style="font-weight:800;min-width:44px;text-align:center;">${scalePct}%</span>
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-in">+</button>
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-reset">100%</button>
-                <button type="button" class="ccat-modal-close" data-ccat-action="close-zoom" aria-label="Cerrar">✕</button>
-              </div>
+              <button type="button" class="ccat-modal-close" data-ccat-action="close-zoom" aria-label="Cerrar">✕</button>
             </div>
-            <div class="ccat-zoom-stage">
-              <img src="${escapeHtml(z.img)}" alt="${escapeHtml(z.title)}" style="max-width:${scalePct}%;max-height:${z.scale > 1 ? 'none' : '68vh'};object-fit:contain;transition:max-width 0.14s ease;">
+            <div id="ccatZoomStage" class="ccat-zoom-stage" style="overflow:hidden;touch-action:none;user-select:none;">
+              <img id="ccatZoomImg" src="${escapeHtml(hdSrc)}" alt="${escapeHtml(z.title)}" style="max-width:100%;max-height:70vh;object-fit:contain;transform-origin:center center;will-change:transform;pointer-events:none;" draggable="false" oncontextmenu="return false">
             </div>
             <div style="padding:8px 12px;border-top:1px solid var(--cc-border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <span style="color:var(--cc-muted);font-weight:700;">${escapeHtml(z.sub || '')}</span>
@@ -5260,6 +5311,42 @@
     return null;
   }
 
+  function sendPdfToAndroidBridge(androidBridge, blob, safeName, mode) {
+    if (!androidBridge || !blob) return false;
+    const canChunk = typeof androidBridge.beginPdfChunk === 'function' &&
+      typeof androidBridge.appendPdfChunk === 'function' &&
+      typeof androidBridge.finishPdfChunk === 'function';
+    if (canChunk && typeof blob.slice === 'function') {
+      const tid = 'pdf_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+      const started = androidBridge.beginPdfChunk(tid, safeName, mode);
+      if (started) {
+        const CHUNK_BYTES = 192 * 1024; // múltiplo de 3 bytes para base64 limpio
+        (async function () {
+          try {
+            let offset = 0;
+            while (offset < blob.size) {
+              const part = blob.slice(offset, Math.min(blob.size, offset + CHUNK_BYTES));
+              const b64 = await blobToBase64(part);
+              if (!b64 || !androidBridge.appendPdfChunk(tid, b64)) return;
+              offset += CHUNK_BYTES;
+            }
+            androidBridge.finishPdfChunk(tid);
+          } catch (eCh) {}
+        })();
+        return true;
+      }
+    }
+    if (mode === 'view' && typeof androidBridge.viewPdf === 'function') {
+      blobToBase64(blob).then(function (b64) { if (b64) androidBridge.viewPdf(b64, safeName); });
+      return true;
+    }
+    if (typeof androidBridge.savePdf === 'function') {
+      blobToBase64(blob).then(function (b64) { if (b64) androidBridge.savePdf(b64, safeName, mode === 'share'); });
+      return true;
+    }
+    return false;
+  }
+
   function isCatalogIosDevice() {
     try {
       const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
@@ -5277,11 +5364,8 @@
     const safeName = /\.pdf$/i.test(String(fileName || '')) ? String(fileName) : (String(fileName || 'Catalogo_CREATA') + '.pdf');
     // Puente nativo APK Android si está disponible (incluyendo cuando corre dentro de iframe de app-creata)
     const androidBridge = getCatalogAndroidPdfBridge();
-    if (androidBridge && typeof androidBridge.savePdf === 'function') {
-      blobToBase64(blob).then(function (b64) {
-        if (b64) androidBridge.savePdf(b64, safeName, false);
-      });
-      return true;
+    if (androidBridge && (typeof androidBridge.beginPdfChunk === 'function' || typeof androidBridge.savePdf === 'function')) {
+      return sendPdfToAndroidBridge(androidBridge, blob, safeName, 'download');
     }
     if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
     try {
@@ -5982,7 +6066,7 @@
   }
 
   let _ccatSearchRerenderTimer = null;
-  function scheduleDebouncedCatalogInputRerender(focusId, isImmediate) {
+  function scheduleDebouncedCatalogInputRerender(focusId, isImmediate, delayMs) {
     if (_ccatSearchRerenderTimer) {
       clearTimeout(_ccatSearchRerenderTimer);
       _ccatSearchRerenderTimer = null;
@@ -5994,11 +6078,38 @@
     _ccatSearchRerenderTimer = setTimeout(function () {
       _ccatSearchRerenderTimer = null;
       rerenderPreservingInput(focusId);
-    }, 85);
+    }, Number(delayMs) > 0 ? Number(delayMs) : 85);
+  }
+
+  let _ccatSavePrefsTimer = null;
+  function scheduleSavePrefsDebounced() {
+    if (_ccatSavePrefsTimer) clearTimeout(_ccatSavePrefsTimer);
+    _ccatSavePrefsTimer = setTimeout(function () {
+      _ccatSavePrefsTimer = null;
+      savePrefs();
+    }, 150);
+  }
+
+  let _ccatZoomCtrl = null;
+  function bindCatalogFreeZoomIfOpen() {
+    if (!state.zoomModal || !_mountedRoot || typeof _mountedRoot.querySelector !== 'function') return;
+    if (!_ccatZoomCtrl && typeof window !== 'undefined' && window.CreataImg && typeof window.CreataImg.createFreeZoomController === 'function') {
+      _ccatZoomCtrl = window.CreataImg.createFreeZoomController({
+        getStage: function () { return _mountedRoot ? _mountedRoot.querySelector('#ccatZoomStage') : null; },
+        getImg: function () { return _mountedRoot ? _mountedRoot.querySelector('#ccatZoomImg') : null; },
+        minScale: 1,
+        maxScale: 4
+      });
+    }
+    if (_ccatZoomCtrl) {
+      _ccatZoomCtrl.bindOnce();
+      _ccatZoomCtrl.reset();
+    }
   }
 
   function bindEvents() {
     if (!_mountedRoot) return;
+    bindCatalogFreeZoomIfOpen();
 
     // Inputs de texto y selectores unificados
     if (_mountedRoot.querySelector) {
@@ -6029,7 +6140,7 @@
       });
       bindInputPreserveFocus('ccatDocNameInput', function (val) {
         state.docName = val;
-        savePrefs();
+        scheduleSavePrefsDebounced();
       });
       bindInputPreserveFocus('ccatClientSearchInput', function (val) {
         state.clientQuery = val || '';
@@ -6053,8 +6164,8 @@
         if (state.discountPct > 0 && state.priceFormat !== 'descuento') {
           state.priceFormat = 'descuento';
         }
-        savePrefs();
-        rerenderPreservingInput('ccatDiscountPctInput');
+        scheduleSavePrefsDebounced();
+        scheduleDebouncedCatalogInputRerender('ccatDiscountPctInput', false, 150);
       });
       bindInputPreserveFocus('ccatReplyDraftText', function (val) {
         if (state.replyModal) state.replyModal.draftMessage = val || '';
@@ -6582,13 +6693,6 @@
       render();
       return;
     }
-    if (act === 'set-stock-scope') {
-      const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
-      state.availabilityFilter = (reqScope === 'mine') ? 'mine' : 'all';
-      _liveRenderLimit = getCatalogGridPageSize();
-      render();
-      return;
-    }
     if (act === 'reset-filters') {
       state.searchTerms = [];
       state.liveSearchDraft = '';
@@ -6777,13 +6881,51 @@
       if (!id) return;
       const found = getCatalogItemByIdFast(id);
       const skuU = found ? String(found.sku || '').toUpperCase() : String(id).toUpperCase();
+      let nowSelected = false;
       if (state.selectedIds[id] || state.pickedSkus[skuU]) {
         delete state.selectedIds[id];
         delete state.pickedSkus[skuU];
+        nowSelected = false;
       } else {
         state.selectedIds[id] = true;
+        nowSelected = true;
       }
       syncActiveCatalogDraft();
+      // Ronda 11 (M1): actualizar solo la tarjeta y contadores en el DOM sin reemplazar todo _mountedRoot.innerHTML
+      if (el && el.classList && _mountedRoot && typeof _mountedRoot.querySelector === 'function') {
+        const secTitle = _mountedRoot.querySelector('#ccatSec1Title');
+        const bottomCnt = _mountedRoot.querySelector('#ccatBottomSummaryCount');
+        const genBtn = _mountedRoot.querySelector('#ccatGenerateCatalogBtn');
+        if (secTitle || bottomCnt || genBtn) {
+          el.classList.toggle('is-included', nowSelected);
+          el.classList.toggle('is-excluded', !nowSelected);
+          const chk = el.querySelector ? el.querySelector('.ccat-photo-check') : null;
+          if (chk) chk.textContent = nowSelected ? '✓' : '+';
+          const incNow = getIncludedItems();
+          const totalPieces = incNow.reduce(function (acc, x) { return acc + (Number(x.quoteQty) || 1); }, 0);
+          if (secTitle) {
+            const mCnt = Number(secTitle.getAttribute('data-matched')) || 0;
+            const iCnt = Object.keys(state.pickedSkus).length;
+            secTitle.setAttribute('data-inv', String(iCnt));
+            secTitle.textContent = 'Filtros unificados y selección de productos (' + incNow.length + ' seleccionados · ' + mCnt + ' resultados' + (iCnt ? (' · ' + iCnt + ' de Inventario') : '') + ')';
+          }
+          if (bottomCnt) {
+            bottomCnt.textContent = incNow.length + ' seleccionados' + (totalPieces !== incNow.length ? (' (' + totalPieces + ' pzas)') : '');
+          }
+          if (genBtn) {
+            genBtn.textContent = state.editingCatalogId
+              ? ('Guardar URL ' + state.editingCatalogId + ' (' + incNow.length + ') →')
+              : ('Generar Catálogo (' + incNow.length + ') →');
+          }
+          const activeTabSpan = _mountedRoot.querySelector('.ccat-draft-tab.is-active > span');
+          if (activeTabSpan) {
+            const actDraft = (state.drafts || []).find(function (d) { return d && d.id === state.activeDraftId; });
+            const baseTitle = actDraft ? (actDraft.clientTitle ? (actDraft.label + ' · ' + actDraft.clientTitle) : actDraft.label) : 'Plantilla';
+            activeTabSpan.textContent = baseTitle + (incNow.length ? (' (' + incNow.length + ')') : '');
+          }
+          return;
+        }
+      }
       render();
       return;
     }
@@ -7089,23 +7231,13 @@
       }
       return;
     }
+    if (act === 'retry-register-catalog') {
+      openResultModalForNewCatalog(true);
+      render();
+      return;
+    }
     if (act === 'open-zoom') {
       openZoomForSku(el.getAttribute('data-sku'));
-      return;
-    }
-    if (act === 'zoom-in' && state.zoomModal) {
-      state.zoomModal.scale = Math.min(2.6, Number((state.zoomModal.scale + 0.4).toFixed(2)));
-      render();
-      return;
-    }
-    if (act === 'zoom-out' && state.zoomModal) {
-      state.zoomModal.scale = Math.max(1, Number((state.zoomModal.scale - 0.4).toFixed(2)));
-      render();
-      return;
-    }
-    if (act === 'zoom-reset' && state.zoomModal) {
-      state.zoomModal.scale = 1;
-      render();
       return;
     }
     if (act === 'close-zoom') {

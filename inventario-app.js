@@ -31,9 +31,9 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.9'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.10'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
-    const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
+    const CREATA_MIN_APK_VERSION_CODE = 163; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -288,6 +288,9 @@
     }
 
     function buildPlayableVideoSpec(rawUrl) {
+        if (window.CreataImg && typeof window.CreataImg.buildPlayableVideoSpec === 'function') {
+            return window.CreataImg.buildPlayableVideoSpec(rawUrl, sanitizeVisualOverrideUrl, extractDriveFileId);
+        }
         const u = sanitizeVisualOverrideUrl(rawUrl);
         if (!u) return null;
         const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(u) : '') || '';
@@ -563,6 +566,9 @@
     }
 
     function extractDrivePhotoRev(raw) {
+        if (window.CreataImg && typeof window.CreataImg.extractDrivePhotoRev === 'function') {
+            return window.CreataImg.extractDrivePhotoRev(raw);
+        }
         const s = cleanStr(raw);
         if (!s) return '';
         const m = s.match(/[?&]v=([a-zA-Z0-9._-]{1,32})/);
@@ -13391,9 +13397,10 @@
     };
 
     const _lazyModuleBundlePromises = {};
-    const LAZY_MODULE_FALLBACK_URLS = {
-        seguimiento: './seguimiento-app.js?v=18',
-        historial: './historial-app.js?v=28'
+    const LAZY_MODULE_DEFAULT_PATHS = {
+        seguimiento: './seguimiento-app.js',
+        historial: './historial-app.js',
+        crear_catalogo: './crear-catalogo-app.js'
     };
 
     function resolveLazyModuleBundleUrl(modKey) {
@@ -13406,11 +13413,11 @@
                 }
             }
         } catch (e) {}
-        return LAZY_MODULE_FALLBACK_URLS[modKey] || '';
+        return LAZY_MODULE_DEFAULT_PATHS[modKey] || '';
     }
 
     function ensureInAppModuleBundle(modKey, globalProp, retryAttempt) {
-        if (window[globalProp] && typeof window[globalProp].mount === 'function') {
+        if (window[globalProp] && (typeof window[globalProp].mount === 'function' || typeof window[globalProp].openCatalogViewer === 'function')) {
             return Promise.resolve(window[globalProp]);
         }
         const url = resolveLazyModuleBundleUrl(modKey);
@@ -13456,6 +13463,7 @@
         _lazyModuleBundlePromises[modKey] = p;
         return p;
     }
+    try { window.ensureCreataLazyModule = ensureInAppModuleBundle; } catch (eLazyExp) {}
 
     (function preloadRequestedLazyModuleAtBoot() {
         try {
@@ -13463,6 +13471,7 @@
             const req = String(sp.get('openModule') || sp.get('module') || '').trim().toLowerCase();
             if (req === 'seguimiento') ensureInAppModuleBundle('seguimiento', 'CreataSeguimientoModule', 0);
             else if (req === 'historial') ensureInAppModuleBundle('historial', 'CreataHistorialModule', 0);
+            else if (req === 'crear_catalogo' || req === 'catalogo') ensureInAppModuleBundle('crear_catalogo', 'CreataCrearCatalogoModule', 0);
         } catch (eBootLazy) {}
     })();
 
@@ -13481,7 +13490,7 @@
         };
         if (mountIfStillActive()) return;
         rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
-        if (LAZY_MODULE_FALLBACK_URLS[modKey]) {
+        if (LAZY_MODULE_DEFAULT_PATHS[modKey]) {
             ensureInAppModuleBundle(modKey, globalProp, 0).then(function () {
                 if (!mountIfStillActive() && activeInAppModule === modKey && rootEl) {
                     rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">No se pudo cargar el módulo. Verifica tu conexión.</div>';
@@ -16354,7 +16363,7 @@
         if (typeof fetch !== 'function') return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         _lazyOfflineWarmedOnce = true;
-        const keys = Object.keys(LAZY_MODULE_FALLBACK_URLS);
+        const keys = Object.keys(LAZY_MODULE_DEFAULT_PATHS);
         setTimeout(function () {
             for (let i = 0; i < keys.length; i++) {
                 const u = resolveLazyModuleBundleUrl(keys[i]);
@@ -23014,11 +23023,61 @@
         window.toggleLiveAlertsPermission = enableAndTest;
     })();
 
+    let _embeddedInvDataPromise = null;
+    function loadEmbeddedInventoryDataScriptsIfNeeded() {
+        if (Array.isArray(allItems) && allItems.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (Array.isArray(window.CREATA_INV_DATA) && window.CREATA_INV_DATA.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (typeof window.CREATA_INV_GZ === 'string' && window.CREATA_INV_GZ.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (_embeddedInvDataPromise) return _embeddedInvDataPromise;
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof document.querySelectorAll !== 'function') {
+            return Promise.resolve(false);
+        }
+        const links = Array.from(document.querySelectorAll('link[rel="creata-lazy-data"]'));
+        const list = links
+            .map(function (el) { return el && el.getAttribute ? el.getAttribute('href') : ''; })
+            .filter(Boolean);
+        if (!list.length) {
+            return Promise.resolve(false);
+        }
+        _embeddedInvDataPromise = (async function () {
+            for (let i = 0; i < list.length; i++) {
+                await new Promise(function (resolve) {
+                    let done = false;
+                    const finish = function (ok) {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(t);
+                        resolve(ok);
+                    };
+                    const t = setTimeout(function () { finish(false); }, 8000);
+                    const sc = document.createElement('script');
+                    sc.src = list[i];
+                    sc.async = false;
+                    sc.onload = function () { finish(true); };
+                    sc.onerror = function () { finish(false); };
+                    (document.body || document.head || document.documentElement).appendChild(sc);
+                });
+            }
+            return typeof window.CREATA_INV_GZ === 'string' && window.CREATA_INV_GZ.length > 0;
+        })().catch(function () { return false; });
+        return _embeddedInvDataPromise;
+    }
+    try { window.loadEmbeddedInventoryDataScriptsIfNeeded = loadEmbeddedInventoryDataScriptsIfNeeded; } catch (eEmbExp) {}
+
     document.addEventListener('DOMContentLoaded', async function () {
-        await unpackInitialInventoryIfNeeded();
-        // Usar el último inventario en vivo guardado en este dispositivo (sirve si no hay conexión);
-        // en cuanto responde Google Sheets se reemplaza por el inventario en vivo.
-        await restoreLiveInventoryCacheIfAny();
+        // Ronda 11 (A3): restaurar primero el caché local en vivo (arranque caliente instantáneo).
+        // Solo si no hay caché local válido se descargan y descomprimen inventario-data-1/2/3.js.
+        const restoredFromCache = await restoreLiveInventoryCacheIfAny();
+        if (!restoredFromCache) {
+            await loadEmbeddedInventoryDataScriptsIfNeeded();
+            await unpackInitialInventoryIfNeeded();
+        }
         restoreLpptOrdersFromLocalCache();
         restoreErpCatalogFromLocalCache();
         indexItemsAndGroups();
@@ -23372,25 +23431,10 @@
         if ('serviceWorker' in navigator && window.isSecureContext) {
             const CURRENT_RELEASE_TAG = '2026-12-14-video-stream-v25';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
-            let invSwReloading = false;
-            let pendingInvSwReload = false;
-            const hadInvController = !!navigator.serviceWorker.controller;
-            const triggerSafeSwReload = function () {
-                if (!hadInvController || invSwReloading) return;
-                const active = document.activeElement;
-                const isTyping = active && /^(INPUT|TEXTAREA|SELECT)$/.test(String(active.tagName || '').toUpperCase());
-                if (isTyping) {
-                    pendingInvSwReload = true;
-                    return;
-                }
-                pendingInvSwReload = false;
-                invSwReloading = true;
-                try { saveInvWorkspaceCheckpointNow(); } catch (eCk2) {}
-                try { window.location.reload(); } catch (eRel) {}
-            };
-            navigator.serviceWorker.addEventListener('controllerchange', triggerSafeSwReload);
-            document.addEventListener('focusout', function () {
-                if (pendingInvSwReload) setTimeout(triggerSafeSwReload, 400);
+            // Ronda 11 (C1): nunca auto-recargar silenciosamente al cambiar el Service Worker;
+            // los avisos rojos de versión y el botón Actualizar controlan el recargado manual.
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                // Sin recarga automática silenciosa
             });
             // Limpieza silenciosa de caché de scripts 1 sola vez por nueva versión (sin cerrar sesión del usuario)
             try {
@@ -25002,166 +25046,23 @@
         }
     };
 
-    const _visLightboxZoom = { scale: 1, x: 0, y: 0, bound: false, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, pinchDist: 0, pinchScale: 1, pinchOrigX: 0, pinchOrigY: 0, pinchStartFx: 0, pinchStartFy: 0, lastTapMs: 0 };
-
-    function getStageCenterOffset(stage, clientX, clientY) {
-        if (!stage || typeof stage.getBoundingClientRect !== 'function') return { fx: 0, fy: 0 };
-        const rect = stage.getBoundingClientRect();
-        return {
-            fx: (Number(clientX) || 0) - (rect.left + rect.width / 2),
-            fy: (Number(clientY) || 0) - (rect.top + rect.height / 2)
-        };
-    }
-
-    function applyVisualLightboxZoomTransform() {
-        const img = document.getElementById('visualPhotoLightboxImg');
-        const stage = document.getElementById('visualPhotoLightboxStage');
-        const sc = Math.max(1, Math.min(4, Math.round(_visLightboxZoom.scale * 100) / 100));
-        _visLightboxZoom.scale = sc;
-        if (sc <= 1.01) {
-            _visLightboxZoom.scale = 1;
-            _visLightboxZoom.x = 0;
-            _visLightboxZoom.y = 0;
-        } else {
-            const baseW = (img && img.offsetWidth) || (stage && stage.clientWidth) || 320;
-            const baseH = (img && img.offsetHeight) || (stage && stage.clientHeight) || 320;
-            const maxX = Math.max(0, (baseW * (sc - 1)) / 2);
-            const maxY = Math.max(0, (baseH * (sc - 1)) / 2);
-            _visLightboxZoom.x = Math.max(-maxX, Math.min(maxX, _visLightboxZoom.x));
-            _visLightboxZoom.y = Math.max(-maxY, Math.min(maxY, _visLightboxZoom.y));
-        }
-        if (img && img.style) {
-            img.style.transform = 'translate3d(' + _visLightboxZoom.x + 'px,' + _visLightboxZoom.y + 'px,0) scale(' + _visLightboxZoom.scale + ')';
-        }
-        if (stage && stage.classList) {
-            stage.classList.toggle('is-zoomed', _visLightboxZoom.scale > 1.01);
-        }
-    }
-
-    function zoomVisualLightboxAroundPoint(targetScale, clientX, clientY) {
-        const stage = document.getElementById('visualPhotoLightboxStage');
-        const oldScale = _visLightboxZoom.scale || 1;
-        const newScale = Math.max(1, Math.min(4, Number(targetScale) || 1));
-        if (newScale <= 1.01) {
-            window.resetVisualLightboxZoom();
-            return;
-        }
-        const pt = getStageCenterOffset(stage, clientX, clientY);
-        const ratio = newScale / oldScale;
-        _visLightboxZoom.x = pt.fx - (pt.fx - _visLightboxZoom.x) * ratio;
-        _visLightboxZoom.y = pt.fy - (pt.fy - _visLightboxZoom.y) * ratio;
-        _visLightboxZoom.scale = newScale;
-        applyVisualLightboxZoomTransform();
-    }
+    const _visLightboxZoomCtrl = (window.CreataImg && typeof window.CreataImg.createFreeZoomController === 'function')
+        ? window.CreataImg.createFreeZoomController({
+            getStage: function () { return document.getElementById('visualPhotoLightboxStage'); },
+            getImg: function () { return document.getElementById('visualPhotoLightboxImg'); },
+            minScale: 1,
+            maxScale: 4
+        })
+        : null;
 
     window.resetVisualLightboxZoom = function () {
-        _visLightboxZoom.scale = 1;
-        _visLightboxZoom.x = 0;
-        _visLightboxZoom.y = 0;
-        applyVisualLightboxZoomTransform();
+        if (_visLightboxZoomCtrl) { _visLightboxZoomCtrl.reset(); return; }
+        const img = document.getElementById('visualPhotoLightboxImg');
+        if (img && img.style) img.style.transform = 'translate3d(0px,0px,0) scale(1)';
     };
 
     function bindVisualLightboxZoomGesturesOnce() {
-        if (_visLightboxZoom.bound) return;
-        const stage = document.getElementById('visualPhotoLightboxStage');
-        if (!stage || typeof stage.addEventListener !== 'function') return;
-        _visLightboxZoom.bound = true;
-        const touchDist = (t) => Math.hypot((t[0].clientX - t[1].clientX), (t[0].clientY - t[1].clientY));
-        const touchMid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-
-        stage.addEventListener('wheel', function (e) {
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            const step = (e && e.deltaY < 0) ? 0.35 : -0.35;
-            zoomVisualLightboxAroundPoint((_visLightboxZoom.scale || 1) + step, e.clientX, e.clientY);
-        }, { passive: false });
-
-        stage.addEventListener('dblclick', function (e) {
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            if (_visLightboxZoom.scale > 1.05) window.resetVisualLightboxZoom();
-            else zoomVisualLightboxAroundPoint(2.5, e.clientX, e.clientY);
-        });
-
-        stage.addEventListener('mousedown', function (e) {
-            if (!e || e.button !== 0 || _visLightboxZoom.scale <= 1.01) return;
-            _visLightboxZoom.dragging = true;
-            _visLightboxZoom.startX = e.clientX;
-            _visLightboxZoom.startY = e.clientY;
-            _visLightboxZoom.origX = _visLightboxZoom.x;
-            _visLightboxZoom.origY = _visLightboxZoom.y;
-            if (typeof e.preventDefault === 'function') e.preventDefault();
-        });
-
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            window.addEventListener('mousemove', function (e) {
-                if (!_visLightboxZoom.dragging) return;
-                _visLightboxZoom.x = _visLightboxZoom.origX + (e.clientX - _visLightboxZoom.startX);
-                _visLightboxZoom.y = _visLightboxZoom.origY + (e.clientY - _visLightboxZoom.startY);
-                applyVisualLightboxZoomTransform();
-            });
-            window.addEventListener('mouseup', function () {
-                _visLightboxZoom.dragging = false;
-            });
-        }
-
-        stage.addEventListener('touchstart', function (e) {
-            if (!e || !e.touches) return;
-            if (e.touches.length === 2) {
-                const mid = touchMid(e.touches);
-                const pt = getStageCenterOffset(stage, mid.x, mid.y);
-                _visLightboxZoom.dragging = false;
-                _visLightboxZoom.pinchDist = touchDist(e.touches);
-                _visLightboxZoom.pinchScale = _visLightboxZoom.scale;
-                _visLightboxZoom.pinchOrigX = _visLightboxZoom.x;
-                _visLightboxZoom.pinchOrigY = _visLightboxZoom.y;
-                _visLightboxZoom.pinchStartFx = pt.fx;
-                _visLightboxZoom.pinchStartFy = pt.fy;
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            } else if (e.touches.length === 1) {
-                const now = Date.now();
-                const tx = e.touches[0].clientX;
-                const ty = e.touches[0].clientY;
-                if (now - _visLightboxZoom.lastTapMs < 280) {
-                    _visLightboxZoom.lastTapMs = 0;
-                    if (_visLightboxZoom.scale > 1.05) window.resetVisualLightboxZoom();
-                    else zoomVisualLightboxAroundPoint(2.5, tx, ty);
-                    if (typeof e.preventDefault === 'function') e.preventDefault();
-                    return;
-                }
-                _visLightboxZoom.lastTapMs = now;
-                if (_visLightboxZoom.scale > 1.01) {
-                    _visLightboxZoom.dragging = true;
-                    _visLightboxZoom.startX = tx;
-                    _visLightboxZoom.startY = ty;
-                    _visLightboxZoom.origX = _visLightboxZoom.x;
-                    _visLightboxZoom.origY = _visLightboxZoom.y;
-                }
-            }
-        }, { passive: false });
-
-        stage.addEventListener('touchmove', function (e) {
-            if (!e || !e.touches) return;
-            if (e.touches.length === 2 && _visLightboxZoom.pinchDist > 0) {
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-                const mid = touchMid(e.touches);
-                const curPt = getStageCenterOffset(stage, mid.x, mid.y);
-                const newScale = Math.max(1, Math.min(4, _visLightboxZoom.pinchScale * (touchDist(e.touches) / _visLightboxZoom.pinchDist)));
-                const ratio = newScale / (_visLightboxZoom.pinchScale || 1);
-                _visLightboxZoom.scale = newScale;
-                _visLightboxZoom.x = curPt.fx - (_visLightboxZoom.pinchStartFx - _visLightboxZoom.pinchOrigX) * ratio;
-                _visLightboxZoom.y = curPt.fy - (_visLightboxZoom.pinchStartFy - _visLightboxZoom.pinchOrigY) * ratio;
-                applyVisualLightboxZoomTransform();
-            } else if (e.touches.length === 1 && _visLightboxZoom.dragging && _visLightboxZoom.scale > 1.01) {
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-                _visLightboxZoom.x = _visLightboxZoom.origX + (e.touches[0].clientX - _visLightboxZoom.startX);
-                _visLightboxZoom.y = _visLightboxZoom.origY + (e.touches[0].clientY - _visLightboxZoom.startY);
-                applyVisualLightboxZoomTransform();
-            }
-        }, { passive: false });
-
-        stage.addEventListener('touchend', function (e) {
-            if (!e || !e.touches || e.touches.length < 2) _visLightboxZoom.pinchDist = 0;
-            if (!e || !e.touches || e.touches.length === 0) _visLightboxZoom.dragging = false;
-        });
+        if (_visLightboxZoomCtrl) _visLightboxZoomCtrl.bindOnce();
     }
 
     let _visLightboxHdReqSeq = 0;
@@ -25354,63 +25255,44 @@
         const cacheKey = spec.fileId || spec.src;
         const cachedBlobUrl = _invVideoBlobCache.get(cacheKey) || '';
         const posterUrl = getProductPosterUrlForVideo(sku);
-        const posterAttr = posterUrl ? (' poster="' + escapeHtml(posterUrl) + '"') : '';
-        const isDirectStream = !spec.fileId;
-        const initialSrc = cachedBlobUrl || (isDirectStream ? spec.src : '');
 
+        if (window.CreataImg && typeof window.CreataImg.mountSilentVideoInStage === 'function') {
+            window.CreataImg.mountSilentVideoInStage({
+                stage: stage,
+                spec: spec,
+                posterUrl: posterUrl,
+                cachedBlobUrl: cachedBlobUrl,
+                videoClass: 'inv-video-modal-video',
+                isOpen: function () { return modal.classList.contains('open'); },
+                fetchBlobCached: fetchProductVideoBlobCached
+            });
+            return;
+        }
+
+        const posterAttr = posterUrl ? (' poster="' + escapeHtml(posterUrl) + '"') : '';
+        const initialSrc = cachedBlobUrl || (!spec.fileId ? spec.src : '');
         stage.innerHTML =
             '<video class="inv-video-modal-video"' +
             (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
             posterAttr +
             ' autoplay muted loop playsinline webkit-playsinline preload="auto" ' +
             'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
-
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return;
-
-        const enforceMuted = function () {
-            try {
-                if (!vidEl.muted) vidEl.muted = true;
-                vidEl.defaultMuted = true;
-                if (vidEl.volume !== 0) vidEl.volume = 0;
-            } catch (eVol) {}
-        };
-        const safePlay = function () {
-            if (!modal.classList.contains('open')) return;
-            enforceMuted();
-            try {
-                const p = vidEl.play && vidEl.play();
-                if (p && typeof p.catch === 'function') p.catch(function () {});
-            } catch (ePl) {}
-        };
+        const enforceMuted = function () { try { vidEl.muted = true; vidEl.defaultMuted = true; vidEl.volume = 0; } catch (eVol) {} };
+        const safePlay = function () { if (!modal.classList.contains('open')) return; enforceMuted(); try { const p = vidEl.play && vidEl.play(); if (p && p.catch) p.catch(function () {}); } catch (ePl) {} };
         enforceMuted();
         vidEl.onvolumechange = enforceMuted;
         vidEl.onloadedmetadata = safePlay;
         vidEl.onloadeddata = safePlay;
         vidEl.oncanplay = safePlay;
-
-        // Streaming directo (GitHub Pages creata-videos / MP4 HTTPS) o Blob ya cacheado: iniciar síncronamente dentro del toque
-        if (initialSrc) {
-            safePlay();
-            return;
-        }
-
-        // Enlace legacy de Drive: intentar Blob CORS
+        if (initialSrc) { safePlay(); return; }
         fetchProductVideoBlobCached(spec).then(function (blobUrl) {
             if (!modal.classList.contains('open') || !vidEl.isConnected) return;
-            if (blobUrl) {
-                try { vidEl.removeAttribute('crossorigin'); } catch (eAttr) {}
-                vidEl.src = blobUrl;
-                enforceMuted();
-                try { vidEl.load && vidEl.load(); } catch (eLd) {}
-                safePlay();
-            } else {
-                try { vidEl.setAttribute('crossorigin', 'anonymous'); } catch (eCr) {}
-                vidEl.src = spec.src;
-                enforceMuted();
-                try { vidEl.load && vidEl.load(); } catch (eLd2) {}
-                safePlay();
-            }
+            vidEl.src = blobUrl || spec.src;
+            enforceMuted();
+            try { vidEl.load && vidEl.load(); } catch (eLd) {}
+            safePlay();
         });
     };
 
@@ -26141,6 +26023,15 @@
                 }
             } catch (eLive) {}
 
+            // Ronda 11 (M3): si estamos incrustados en el shell app-creata.html, delegar a una única implementación de Actualizar
+            try {
+                if (topWin && topWin !== window && typeof topWin.forceRefreshCreataApp === 'function') {
+                    setStep('Actualizando…', 'Actualizando la aplicación…');
+                    await topWin.forceRefreshCreataApp({ skipConfirm: true, fromSettings: true });
+                    return;
+                }
+            } catch (eShellRef) {}
+
             const wipeAllCaches = async () => {
                 const targets = [];
                 try { if (window.caches) targets.push(window.caches); } catch (e1) {}
@@ -26176,25 +26067,10 @@
             try {
                 const urlSet = new Set([
                     './app-creata.html',
-                    './app-creata.js?v=26',
-                    './app-creata-styles.css?v=5',
-                    './creata-back-nav.js?v=9',
-                    './creata-guard.js?v=4',
-                    './creata-live-alerts.js?v=3',
-                    './creata-img.js?v=33',
                     './inventario.html?embed=1',
                     './inventario.html',
-                    './inventario-tailwind.css?v=1',
-                    './inventario-app.js?v=147',
-                    './crear-catalogo-app.js?v=27',
-                    './seguimiento-app.js?v=18',
-                    './historial-app.js?v=28',
-                    './creata-modules.css?v=14',
-                    './inventario-ui.css?v=46',
                     './fotos-productos.html?embed=1',
-                    './fotos-productos.html',
-                    './fotos-productos-styles.css?v=35',
-                    './fotos-productos-app.js?v=50'
+                    './fotos-productos.html'
                 ]);
                 try {
                     const rvAssets = await fetch('./version.json?chk=' + Date.now(), { cache: 'no-store' });

@@ -359,7 +359,12 @@
   async function openCatalogPdfFromHistory(entry, modeOpt) {
     if (!entry) return;
     const mode = modeOpt === 'download' ? 'download' : 'view';
-    const creatorMod = global.CreataCrearCatalogoModule;
+    let creatorMod = global.CreataCrearCatalogoModule;
+    if ((!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') && typeof global.ensureCreataLazyModule === 'function') {
+      try {
+        creatorMod = await global.ensureCreataLazyModule('crear_catalogo', 'CreataCrearCatalogoModule', 0);
+      } catch (eLazyPdf) {}
+    }
     if (!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') {
       showToast('Módulo de PDF de catálogo no disponible.');
       return;

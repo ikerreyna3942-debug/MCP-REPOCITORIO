@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.9';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.10';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1270,25 +1270,10 @@
         try {
             const urlSet = new Set([
                 './app-creata.html',
-                './app-creata.js?v=26',
-                './app-creata-styles.css?v=5',
-                './creata-back-nav.js?v=9',
-                './creata-guard.js?v=4',
-                './creata-live-alerts.js?v=3',
-                './creata-img.js?v=33',
                 './inventario.html?embed=1',
                 './inventario.html',
-                './inventario-tailwind.css?v=1',
-                './inventario-app.js?v=147',
-                './crear-catalogo-app.js?v=27',
-                './seguimiento-app.js?v=18',
-                './historial-app.js?v=28',
-                './creata-modules.css?v=14',
-                './inventario-ui.css?v=46',
                 './fotos-productos.html?embed=1',
-                './fotos-productos.html',
-                './fotos-productos-styles.css?v=35',
-                './fotos-productos-app.js?v=50'
+                './fotos-productos.html'
             ]);
             try {
                 const dir = base.replace(/[^/]*$/, '');
@@ -1554,12 +1539,10 @@
                     }
                 }
             } catch (eRel) {}
-            let swReloading = false;
-            const hadController = !!navigator.serviceWorker.controller;
+            // Ronda 11 (C1): nunca auto-recargar silenciosamente al activar un nuevo SW;
+            // el nuevo SW aplicará en la siguiente apertura o cuando el usuario toque Actualizar.
             navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (!hadController || swReloading) return;
-                swReloading = true;
-                try { window.location.reload(); } catch (e) {}
+                // Sin recarga automática silenciosa (regla Ronda 9/11)
             });
             navigator.serviceWorker.register('./app-creata-sw.js', {
                 scope: './app-creata',

@@ -3122,6 +3122,11 @@
     function buildPlayableVideoSpecInFotos(rawUrl) {
         const u = cleanStr(rawUrl);
         if (!u) return null;
+        if (window.CreataImg && typeof window.CreataImg.buildPlayableVideoSpec === 'function') {
+            return window.CreataImg.buildPlayableVideoSpec(u, cleanStr, function (s) {
+                return extractDriveFileId(s) || (/^[A-Za-z0-9_-]{20,}$/.test(s) ? s : '');
+            });
+        }
         const fid = extractDriveFileId(u) || (/^[A-Za-z0-9_-]{20,}$/.test(u) ? u : '');
         if (fid) {
             return {
@@ -3755,74 +3760,44 @@
         const cacheKey = spec.fileId || spec.src;
         const cachedBlobUrl = _fotosVideoBlobCache.get(cacheKey) || '';
         const posterUrl = getProductPosterUrlInFotos(cleanSku);
+
+        if (window.CreataImg && typeof window.CreataImg.mountSilentVideoInStage === 'function') {
+            window.CreataImg.mountSilentVideoInStage({
+                stage: stage,
+                spec: spec,
+                posterUrl: posterUrl,
+                cachedBlobUrl: cachedBlobUrl,
+                videoClass: 'fotos-video-modal-video',
+                isOpen: function () { return !modal.classList.contains('hidden'); },
+                fetchBlobCached: fetchFotosVideoBlobCached
+            });
+            return;
+        }
+
         const posterAttr = posterUrl ? (' poster="' + escapeHtml(posterUrl) + '"') : '';
-        const isDriveVideo = !!(spec.fileId && !cachedBlobUrl);
-
+        const initialSrc = cachedBlobUrl || (!spec.fileId ? spec.src : '');
         stage.innerHTML =
-            '<video class="fotos-video-modal-video"' + posterAttr + ' autoplay muted loop playsinline webkit-playsinline="true" preload="auto" ' +
+            '<video class="fotos-video-modal-video"' +
+            (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
+            posterAttr + ' autoplay muted loop playsinline webkit-playsinline="true" preload="auto" ' +
             'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
-
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return;
-
-        const enforceMuted = function () {
-            try {
-                if (!vidEl.muted) vidEl.muted = true;
-                vidEl.defaultMuted = true;
-                if (vidEl.volume !== 0) vidEl.volume = 0;
-            } catch (eVol) {}
-        };
+        const enforceMuted = function () { try { vidEl.muted = true; vidEl.defaultMuted = true; vidEl.volume = 0; } catch (eVol) {} };
+        const safePlay = function () { if (modal.classList.contains('hidden')) return; enforceMuted(); try { const p = vidEl.play && vidEl.play(); if (p && p.catch) p.catch(function () {}); } catch (ePl) {} };
         enforceMuted();
         vidEl.onvolumechange = enforceMuted;
-
-        const safePlay = function () {
-            if (modal.classList.contains('hidden')) return;
-            enforceMuted();
-            try {
-                const p = vidEl.play && vidEl.play();
-                if (p && typeof p.catch === 'function') p.catch(function () {});
-            } catch (ePl) {}
-        };
-
         vidEl.onloadedmetadata = safePlay;
         vidEl.onloadeddata = safePlay;
         vidEl.oncanplay = safePlay;
-
-        const attachSrcAndPlay = function (srcUrl) {
-            if (!srcUrl || modal.classList.contains('hidden')) return;
-            try { vidEl.removeAttribute('crossorigin'); } catch (eAttr) {}
-            vidEl.src = srcUrl;
+        if (initialSrc) { safePlay(); return; }
+        fetchFotosVideoBlobCached(spec).then(function (blobUrl) {
+            if (modal.classList.contains('hidden')) return;
+            vidEl.src = blobUrl || spec.src;
             enforceMuted();
             try { vidEl.load && vidEl.load(); } catch (eLd) {}
             safePlay();
-        };
-
-        if (cachedBlobUrl) {
-            attachSrcAndPlay(cachedBlobUrl);
-            return;
-        }
-
-        if (isDriveVideo) {
-            fetchFotosVideoBlobCached(spec).then(function (blobUrl) {
-                if (modal.classList.contains('hidden')) return;
-                if (blobUrl) {
-                    attachSrcAndPlay(blobUrl);
-                } else {
-                    attachSrcAndPlay(spec.src);
-                }
-            });
-            return;
-        }
-
-        let triedBlob = false;
-        vidEl.onerror = function () {
-            if (triedBlob || modal.classList.contains('hidden')) return;
-            triedBlob = true;
-            fetchFotosVideoBlobCached(spec).then(function (blobUrl) {
-                if (blobUrl && !modal.classList.contains('hidden')) attachSrcAndPlay(blobUrl);
-            });
-        };
-        attachSrcAndPlay(spec.src);
+        });
     };
 
     window.closeProductVideoModalInFotos = function () {

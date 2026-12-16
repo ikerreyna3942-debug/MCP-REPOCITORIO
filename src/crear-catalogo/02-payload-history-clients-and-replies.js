@@ -656,45 +656,86 @@
       const shortUrl = tipo === 'URL' ? buildShareableClientCatalogUrl(inc, newId) : '';
       const payloadObj = buildClientCatalogPayload(inc, newId);
       const payloadJson = JSON.stringify(payloadObj);
-      const entry = {
-        id: newId,
-        fecha: new Date().toLocaleString('es-MX'),
-        tipo: tipo,
-        nombre: resolvedDocName,
-        cliente: state.clientTitle || '',
-        asesor: String(sess.nombre || ''),
-        productos: inc.length,
-        estatus: 'SIN RESPUESTA',
-        fechaRespuesta: '',
-        respuesta: '',
-        url: shortUrl,
-        sig: sig,
-        discountPct: payloadObj.dp || 0,
-        plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
-        payload: payloadObj
+      const commitLocalAndPostRegister = function (finalId, finalUrl, finalPayloadObj) {
+        state.catalogId = finalId;
+        const entry = {
+          id: finalId,
+          fecha: new Date().toLocaleString('es-MX'),
+          tipo: tipo,
+          nombre: resolvedDocName,
+          cliente: state.clientTitle || '',
+          asesor: String(sess.nombre || ''),
+          productos: inc.length,
+          estatus: 'SIN RESPUESTA',
+          fechaRespuesta: '',
+          respuesta: '',
+          url: finalUrl,
+          sig: sig,
+          discountPct: finalPayloadObj.dp || 0,
+          plantilla: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+          payload: finalPayloadObj
+        };
+        const local = readLocalCatalogHistory();
+        const existIdx = local.findIndex(function (h) { return h && h.id === finalId; });
+        if (existIdx >= 0) {
+          local[existIdx] = Object.assign({}, local[existIdx], entry, {
+            estatus: local[existIdx].estatus || 'SIN RESPUESTA',
+            fechaRespuesta: local[existIdx].fechaRespuesta || '',
+            respuesta: local[existIdx].respuesta || ''
+          });
+        } else {
+          local.unshift(entry);
+        }
+        writeLocalCatalogHistory(local);
+        const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(finalId) : '';
+        if (state.resultModal) {
+          state.resultModal.id = finalId;
+          state.resultModal.currentUrl = finalUrl;
+          state.resultModal.waUrl = cachedWaUrl || '';
+          state.resultModal.payloadObj = finalPayloadObj;
+          state.resultModal.registerStatus = 'ready';
+          state.resultModal.registerError = '';
+        }
+        if (tipo === 'URL' && finalUrl && !cachedWaUrl) {
+          shortenCatalogUrlForWhatsApp(finalUrl, finalId, entry.nombre).then(function (masked) {
+            if (masked && masked !== finalUrl) {
+              if (state.resultModal && state.resultModal.id === finalId) {
+                state.resultModal.waUrl = masked;
+              }
+              const curLocal = readLocalCatalogHistory();
+              const idxL = curLocal.findIndex(function (h) { return h && h.id === finalId; });
+              if (idxL >= 0) {
+                curLocal[idxL].waUrl = masked;
+                writeLocalCatalogHistory(curLocal);
+              }
+            }
+          }).catch(function () {});
+        }
+        if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
+          _ctx.notifyCatalogCreated({
+            catalogId: finalId,
+            tipo: tipo,
+            docName: entry.nombre,
+            clientName: entry.cliente,
+            count: inc.length,
+            updated: isEditing
+          });
+        }
       };
-      const local = readLocalCatalogHistory();
-      const existIdx = local.findIndex(function (h) { return h && h.id === newId; });
-      if (existIdx >= 0) {
-        local[existIdx] = Object.assign({}, local[existIdx], entry, {
-          estatus: local[existIdx].estatus || 'SIN RESPUESTA',
-          fechaRespuesta: local[existIdx].fechaRespuesta || '',
-          respuesta: local[existIdx].respuesta || ''
-        });
-      } else {
-        local.unshift(entry);
-      }
-      writeLocalCatalogHistory(local);
-      const cachedWaUrl = tipo === 'URL' ? getCachedShortUrl(newId) : '';
+
+      const hasCloudApi = Boolean(_ctx && typeof _ctx.catalogApi === 'function');
+      const mustAwaitCloudForUrl = (tipo === 'URL' && hasCloudApi);
       state.resultModal = {
         id: newId,
         tipo: tipo,
-        docName: entry.nombre,
-        clientTitle: entry.cliente,
+        docName: resolvedDocName,
+        clientTitle: state.clientTitle || '',
         count: inc.length,
-        templateLabel: entry.plantilla || '',
-        currentUrl: shortUrl,
-        waUrl: cachedWaUrl || '',
+        templateLabel: ((TEMPLATE_OPTIONS.find(function (t) { return t.id === state.templateId; }) || {}).short || ''),
+        currentUrl: mustAwaitCloudForUrl ? '' : shortUrl,
+        waUrl: mustAwaitCloudForUrl ? '' : (tipo === 'URL' ? (getCachedShortUrl(newId) || '') : ''),
+        registerStatus: mustAwaitCloudForUrl ? 'saving' : 'ready',
+        registerError: '',
         pdfStatus: tipo === 'PDF' ? 'building' : '',
         pdfBlob: null,
         pdfFileName: tipo === 'PDF' ? (buildCatalogPdfFileBase() + '.pdf') : '',
@@ -704,40 +745,21 @@
         updated: isEditing,
         payloadObj: payloadObj
       };
+
       if (tipo === 'PDF') {
+        commitLocalAndPostRegister(newId, '', payloadObj);
         preparePdfForResultModal(newId, inc);
+      } else if (!mustAwaitCloudForUrl) {
+        commitLocalAndPostRegister(newId, shortUrl, payloadObj);
       }
-      if (tipo === 'URL' && shortUrl && !cachedWaUrl) {
-        shortenCatalogUrlForWhatsApp(shortUrl, newId, entry.nombre).then(function (masked) {
-          if (masked && masked !== shortUrl) {
-            if (state.resultModal && state.resultModal.id === newId) {
-              state.resultModal.waUrl = masked;
-            }
-            const curLocal = readLocalCatalogHistory();
-            const idxL = curLocal.findIndex(function (h) { return h && h.id === newId; });
-            if (idxL >= 0) {
-              curLocal[idxL].waUrl = masked;
-              writeLocalCatalogHistory(curLocal);
-            }
-          }
-        }).catch(function () {});
-      }
-      if (_ctx && typeof _ctx.notifyCatalogCreated === 'function') {
-        _ctx.notifyCatalogCreated({
-          catalogId: newId,
-          tipo: tipo,
-          docName: entry.nombre,
-          clientName: entry.cliente,
-          count: inc.length,
-          updated: isEditing
-        });
-      }
-      if (_ctx && typeof _ctx.catalogApi === 'function') {
+
+      if (hasCloudApi) {
+        const registerReqId = newId;
         _ctx.catalogApi('register', {
           catalogId: newId,
           tipo: tipo,
-          docName: entry.nombre,
-          clientTitle: entry.cliente,
+          docName: resolvedDocName,
+          clientTitle: state.clientTitle || '',
           whatsapp: state.advisorWhatsapp,
           count: inc.length,
           url: shortUrl,
@@ -745,10 +767,35 @@
           updateExisting: isEditing
         }).then(function (res) {
           if (!res || !res.ok) {
-            reportCatalogError('CATALOGO_REGISTER_ERROR', (res && res.error) || 'No se pudo registrar el catálogo en la nube', newId);
+            const errMsg = (res && res.error) || 'No se pudo registrar el catálogo en la nube';
+            reportCatalogError('CATALOGO_REGISTER_ERROR', errMsg, registerReqId);
+            if (mustAwaitCloudForUrl && state.resultModal && state.resultModal.id === registerReqId) {
+              state.resultModal.registerStatus = 'error';
+              state.resultModal.registerError = errMsg;
+              if (_mountedRoot) render();
+            }
+            return;
+          }
+          const serverId = (res.catalogId && /^CAT-\d{8}-\d{4}$/.test(String(res.catalogId).trim()))
+            ? String(res.catalogId).trim()
+            : registerReqId;
+          if (mustAwaitCloudForUrl) {
+            const finalPayload = serverId !== registerReqId ? buildClientCatalogPayload(inc, serverId) : payloadObj;
+            const finalUrl = buildShareableClientCatalogUrl(inc, serverId);
+            commitLocalAndPostRegister(serverId, finalUrl, finalPayload);
+            if (_mountedRoot) render();
+          } else if (serverId !== registerReqId && state.resultModal && state.resultModal.id === registerReqId) {
+            state.resultModal.id = serverId;
+            state.catalogId = serverId;
           }
         }).catch(function (err) {
-          reportCatalogError('CATALOGO_REGISTER_EXCEPTION', (err && err.message) || String(err), newId);
+          const errMsg = (err && err.message) || String(err);
+          reportCatalogError('CATALOGO_REGISTER_EXCEPTION', errMsg, registerReqId);
+          if (mustAwaitCloudForUrl && state.resultModal && state.resultModal.id === registerReqId) {
+            state.resultModal.registerStatus = 'error';
+            state.resultModal.registerError = errMsg;
+            if (_mountedRoot) render();
+          }
         });
       }
     } catch (err) {
@@ -912,21 +959,31 @@
   function renderResultModalHtml() {
     const rm = state.resultModal;
     const isUrl = (rm.tipo || (state.deliveryMode === 'url' ? 'URL' : 'PDF')) === 'URL';
-    const shortUrl = rm.currentUrl || (isUrl ? buildShareableClientCatalogUrl(null, rm.id) : '');
+    const regState = rm.registerStatus || 'ready';
+    const shortUrl = rm.currentUrl || (isUrl && regState === 'ready' ? buildShareableClientCatalogUrl(null, rm.id) : '');
     return `
       <div class="ccat-overlay ccat-no-print" data-ccat-action="close-result">
         <div class="ccat-modal" style="max-width:460px;" onclick="event.stopPropagation()">
           <div class="ccat-modal-head">
             <div>
               <strong class="ccat-title-sz">${escapeHtml(rm.docName || state.docName)}</strong>
-              <div style="color:#E1DBC5;">${escapeHtml(rm.id || state.catalogId)} · ${isUrl ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'} · ${Number(rm.count) || 0} partidas</div>
+              <div style="color:#E1DBC5;">${regState === 'saving' ? 'Registrando...' : escapeHtml(rm.id || state.catalogId)} · ${isUrl ? '🔗 Link Interactivo' : '📄 PDF (No interactivo)'} · ${Number(rm.count) || 0} partidas</div>
             </div>
             <button type="button" class="ccat-modal-close" data-ccat-action="close-result" aria-label="Cerrar">✕</button>
           </div>
           <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;">
-            ${rm.updated ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
+            ${rm.updated && regState === 'ready' ? `<div style="padding:6px 9px;border-radius:8px;background:#EDF8F2;border:1px solid #B5E4CC;color:#146342;font-weight:700;">✓ URL actualizada manteniendo el mismo enlace (${escapeHtml(rm.id)}).</div>` : ''}
             ${rm.reused ? `<div style="padding:6px 9px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700;">ℹ️ Mostrando catálogo ya generado (${escapeHtml(rm.id)}).</div>` : ''}
-            ${isUrl ? `
+            ${isUrl ? (regState === 'saving' ? `
+              <div style="padding:14px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;font-weight:700;color:var(--cc-muted);">
+                ⏳ Registrando enlace en la nube...
+              </div>
+            ` : (regState === 'error' ? `
+              <div style="padding:10px 12px;border-radius:8px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-weight:700;">
+                ⚠️ ${escapeHtml(rm.registerError || 'No se pudo registrar el catálogo. Revisa tu conexión e intenta de nuevo.')}
+              </div>
+              <button type="button" class="ccat-btn ccat-btn-gold" data-ccat-action="retry-register-catalog">↻ Reintentar registro</button>
+            ` : `
               <div style="padding:10px 12px;border-radius:8px;background:#FAF8F4;border:1px solid var(--cc-border);text-align:center;">
                 <button type="button" data-ccat-action="result-open-url" style="background:none;border:0;padding:0;cursor:pointer;font-family:inherit;font-weight:800;color:#1D4ED8;text-decoration:underline;font-size:12px;word-break:break-word;">🔗 ${escapeHtml(rm.docName || buildCatalogLinkDisplayName())}</button>
               </div>
@@ -934,7 +991,7 @@
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-copy-url">📋 Copiar enlace</button>
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send">📲 Enviar por WhatsApp</button>
               </div>
-            ` : `
+            `)) : `
               <div style="padding:8px 10px;border-radius:8px;background:${rm.pdfStatus === 'ready' ? '#EDF8F2' : '#FAF8F4'};border:1px solid ${rm.pdfStatus === 'ready' ? '#B5E4CC' : 'var(--cc-border)'};color:${rm.pdfStatus === 'ready' ? '#146342' : 'var(--cc-ink-2)'};font-weight:700;">
                 ${rm.pdfStatus === 'building'
                   ? ('⏳ Generando documento PDF real' + (rm.templateLabel ? (' (' + escapeHtml(rm.templateLabel) + ')') : '') + '...')

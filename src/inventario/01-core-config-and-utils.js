@@ -27,9 +27,9 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.9'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.10'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
-    const CREATA_MIN_APK_VERSION_CODE = 134; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
+    const CREATA_MIN_APK_VERSION_CODE = 163; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -284,6 +284,9 @@
     }
 
     function buildPlayableVideoSpec(rawUrl) {
+        if (window.CreataImg && typeof window.CreataImg.buildPlayableVideoSpec === 'function') {
+            return window.CreataImg.buildPlayableVideoSpec(rawUrl, sanitizeVisualOverrideUrl, extractDriveFileId);
+        }
         const u = sanitizeVisualOverrideUrl(rawUrl);
         if (!u) return null;
         const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(u) : '') || '';
@@ -559,6 +562,9 @@
     }
 
     function extractDrivePhotoRev(raw) {
+        if (window.CreataImg && typeof window.CreataImg.extractDrivePhotoRev === 'function') {
+            return window.CreataImg.extractDrivePhotoRev(raw);
+        }
         const s = cleanStr(raw);
         if (!s) return '';
         const m = s.match(/[?&]v=([a-zA-Z0-9._-]{1,32})/);

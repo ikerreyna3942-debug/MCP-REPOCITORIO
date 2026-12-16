@@ -227,6 +227,12 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   // inventario-app.js: detail-only play button (no card button), pure CORS native <video> (ZERO Drive /preview iframe, ZERO sound, ZERO controls) + focal-point full-photo zoom + =s0 HD upgrade
   const appCreataJs = fs.readFileSync(path.join(REPO_ROOT, 'app-creata.js'), 'utf8');
   assert.match(appCreataJs, /iframe\.setAttribute\('allow',\s*'autoplay;/, 'Shell iframe must allow autoplay so Android WebView muted videos play automatically');
+  const creataImgJs = fs.readFileSync(path.join(REPO_ROOT, 'creata-img.js'), 'utf8');
+  assert.match(creataImgJs, /function createFreeZoomController\(/);
+  assert.match(creataImgJs, /function mountSilentVideoInStage\(/);
+  assert.match(creataImgJs, /const initialSrc = cachedBlobUrl \|\| \(!spec\.fileId \? spec\.src : ''\);/, 'Direct MP4 streaming URLs must play synchronously on tap without waiting for full Blob download');
+  assert.match(creataImgJs, /autoplay muted loop playsinline webkit-playsinline(?:="true")? preload="auto"/);
+  assert.match(creataImgJs, /vidEl\.onvolumechange\s*=\s*enforceMuted/);
   assert.match(invJs, /function getProductVideoUrlForSku\(/);
   assert.match(invJs, /function buildThumbVideoPlayBtnHtml\(\)\s*\{[\s\S]*?return '';/);
   assert.match(invJs, /function refreshDetailProductVideoButton\(/);
@@ -234,12 +240,11 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(invJs, /drive\.usercontent\.google\.com\/download\?id=.*&export=download&confirm=t/);
   assert.match(invJs, /function fetchProductVideoBlobCached\(/);
   assert.match(invJs, /function getProductPosterUrlForVideo\(/);
-  assert.match(invJs, /autoplay muted loop playsinline webkit-playsinline(?:="true")? preload="auto"/);
-  assert.match(invJs, /vidEl\.onvolumechange\s*=\s*enforceMuted/);
+  assert.match(invJs, /CreataImg\.mountSilentVideoInStage|mountSilentVideoInStage\(/);
   assert.match(invJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(fid\) \+ '=s0'/);
   assert.doesNotMatch(invJs, /inv-video-modal-video[^>]*\bcontrols\b/, 'Video player must NOT show play/controls bar');
   assert.doesNotMatch(invJs, /inv-video-modal-iframe/, 'Google Drive /preview iframe must be removed so Drive UI and audio never appear');
-  assert.match(invJs, /function zoomVisualLightboxAroundPoint\(/);
+  assert.match(invJs, /CreataImg\.createFreeZoomController|function getVisualLightboxZoomController\(/);
   assert.match(invJs, /window\.resetVisualLightboxZoom\s*=/);
   assert.match(invJs, /id:\s*'product_video_modal'/);
   assert.match(invJs, /act === 'play-product-video'/);
@@ -265,9 +270,9 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(fotosJs, /window\.saveSelectedSkuVideoLink\s*=/);
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
-  assert.match(fotosJs, /function zoomFotosLightboxAroundPoint\(/);
+  assert.match(fotosJs, /CreataImg\.createFreeZoomController|function getFotosLightboxZoomController\(/);
   assert.match(fotosJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(safeDriveId\) \+ '=s0'/);
-  assert.match(fotosJs, /autoplay muted loop playsinline webkit-playsinline="true" preload="auto"/);
+  assert.match(fotosJs, /CreataImg\.mountSilentVideoInStage|mountSilentVideoInStage\(/);
   assert.doesNotMatch(fotosJs, /fotos-video-modal-video[^>]*\bcontrols\b/, 'Fotos video player must NOT show play/controls bar');
   assert.doesNotMatch(fotosJs, /fotos-video-modal-iframe/, 'Google Drive /preview iframe must be removed from Fotos video modal');
   assert.match(fotosJs, /data-fotos-act="play-sku-video"/);
@@ -285,7 +290,6 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(electronMain, /win\.setContentProtection\(true\)/);
   assert.match(androidWf, /WindowManager\.LayoutParams\.FLAG_SECURE/);
   assert.match(androidWf, /setMediaPlaybackRequiresUserGesture\(false\)/, 'Android WebView APK must allow muted video autoplay');
-  assert.match(invJs, /const isDirectStream = !spec\.fileId;/, 'Direct MP4 streaming URLs must play synchronously on tap without waiting for full Blob download');
   const creataGs = fs.readFileSync(CREATA_GS, 'utf8');
   assert.match(creataGs, /function uploadVideoToGitHubPagesRepo_\(/, 'Apps Script must support automatic upload to creata-videos GitHub Pages repo');
   assert.match(fotosHtml, /id="skuVideoModelScopeWrap"/);

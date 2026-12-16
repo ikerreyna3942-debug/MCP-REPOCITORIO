@@ -4443,7 +4443,12 @@
   async function openCatalogPdfFromHistory(entry, modeOpt) {
     if (!entry) return;
     const mode = modeOpt === 'download' ? 'download' : 'view';
-    const creatorMod = global.CreataCrearCatalogoModule;
+    let creatorMod = global.CreataCrearCatalogoModule;
+    if ((!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') && typeof global.ensureCreataLazyModule === 'function') {
+      try {
+        creatorMod = await global.ensureCreataLazyModule('crear_catalogo', 'CreataCrearCatalogoModule', 0);
+      } catch (eLazyPdf) {}
+    }
     if (!creatorMod || typeof creatorMod.openSavedCatalogPdf !== 'function') {
       showToast('Módulo de PDF de catálogo no disponible.');
       return;
@@ -5893,17 +5898,25 @@
         const cbox = $('hist_catalogsContainer');
         const it = cbox && cbox.__catList ? cbox.__catList[parseInt(actBtn.getAttribute('data-idx'), 10)] : null;
         if (it) {
-          const creatorMod = global.CreataCrearCatalogoModule;
-          if (creatorMod && typeof creatorMod.openCatalogViewer === 'function') {
-            creatorMod.openCatalogViewer({
-              kind: 'link',
-              catalogId: it.id || '',
-              url: it.url || '',
-              title: it.nombre || it.id || 'Catálogo',
-              payloadObj: it.payload || null
-            });
-          } else if (it.url && typeof global.open === 'function') {
-            global.open(it.url, '_blank', 'noopener');
+          const openWithMod = function (creatorMod) {
+            if (creatorMod && typeof creatorMod.openCatalogViewer === 'function') {
+              creatorMod.openCatalogViewer({
+                kind: 'link',
+                catalogId: it.id || '',
+                url: it.url || '',
+                title: it.nombre || it.id || 'Catálogo',
+                payloadObj: it.payload || null
+              });
+            } else if (it.url && typeof global.open === 'function') {
+              global.open(it.url, '_blank', 'noopener');
+            }
+          };
+          if (global.CreataCrearCatalogoModule && typeof global.CreataCrearCatalogoModule.openCatalogViewer === 'function') {
+            openWithMod(global.CreataCrearCatalogoModule);
+          } else if (typeof global.ensureCreataLazyModule === 'function') {
+            global.ensureCreataLazyModule('crear_catalogo', 'CreataCrearCatalogoModule', 0).then(openWithMod).catch(function () { openWithMod(null); });
+          } else {
+            openWithMod(null);
           }
         }
       } else if (action === 'catalog-copy') {

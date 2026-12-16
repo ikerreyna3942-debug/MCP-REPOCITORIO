@@ -397,7 +397,7 @@ test('Cross-platform wiring check: App Web shell, Catalogo Cliente, Descargar, E
   assert.match(APP_CREATA_CSS, /--creata-safe-bottom/);
 
   assert.match(CATALOGO_HTML, /appId:\s*'catalogo_cliente'/);
-  assert.match(CATALOGO_HTML, /zoom_modal/);
+  assert.doesNotMatch(CATALOGO_HTML, /zoom_modal/, 'Dead zoom_modal step removed in Ronda 11 (B5)');
   assert.match(CATALOGO_HTML, /order_modal/);
   assert.match(DESCARGAR_HTML, /creata-back-nav\.js/);
 
@@ -454,7 +454,7 @@ test('Full Update Engine: version alignment across inventario-app.js, creata-bac
   assert.match(INV_UPD, /getElectronNativeBridge\(\)/);
 
   // SW bypasses cache on update-check / cache-bust URLs and Electron exposes clearCacheAndReload IPC
-  assert.match(APP_SW, /url\.searchParams\.has\('r'\).*url\.searchParams\.has\('_r'\).*url\.searchParams\.has\('chk'\)/);
+  assert.match(APP_SW, /url\.searchParams\.has\('r'\)[\s\S]*url\.searchParams\.has\('_r'\)[\s\S]*url\.searchParams\.has\('chk'\)/);
   assert.match(ELECTRON_PRELOAD, /clearCacheAndReload/);
   assert.match(ELECTRON_MAIN, /creata:clear-cache-and-reload/);
   assert.match(ELECTRON_MAIN, /clearStorageData\(\{\s*storages:\s*\['serviceworkers',\s*'cachestorage'\]/);

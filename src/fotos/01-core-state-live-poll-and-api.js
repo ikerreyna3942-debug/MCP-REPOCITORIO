@@ -1,4 +1,4 @@
-    const FOTOS_APP_VERSION = 'fotos-2026-12-15.6';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-15.7';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -290,6 +290,9 @@
     function extractDrivePhotoRevInFotos(url) {
         const s = cleanStr(url);
         if (!s || isLocalTempPhotoId(s)) return '';
+        if (window.CreataImg && typeof window.CreataImg.extractDrivePhotoRev === 'function') {
+            return window.CreataImg.extractDrivePhotoRev(s);
+        }
         const m = s.match(/[?&]v=([a-zA-Z0-9._-]{1,32})/);
         return m ? m[1] : '';
     }

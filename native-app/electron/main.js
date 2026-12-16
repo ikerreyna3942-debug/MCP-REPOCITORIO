@@ -123,11 +123,67 @@ if (!gotLock) {
   });
 }
 
+function setupMacMinimalMenu() {
+  if (process.platform !== 'darwin') return;
+  try {
+    const template = [
+      {
+        label: app.name || 'CREATA Muebles',
+        submenu: [
+          { role: 'about', label: 'Acerca de CREATA Muebles' },
+          { type: 'separator' },
+          { role: 'hide', label: 'Ocultar' },
+          { role: 'hideOthers', label: 'Ocultar otros' },
+          { role: 'unhide', label: 'Mostrar todo' },
+          { type: 'separator' },
+          {
+            label: 'Salir por completo',
+            accelerator: 'Command+Q',
+            click: () => {
+              isQuitting = true;
+              app.quit();
+            }
+          }
+        ]
+      },
+      {
+        label: 'Editar',
+        submenu: [
+          { role: 'undo', label: 'Deshacer' },
+          { role: 'redo', label: 'Rehacer' },
+          { type: 'separator' },
+          { role: 'cut', label: 'Cortar' },
+          { role: 'copy', label: 'Copiar' },
+          { role: 'paste', label: 'Pegar' },
+          { role: 'selectAll', label: 'Seleccionar todo' }
+        ]
+      },
+      {
+        label: 'Ventana',
+        submenu: [
+          {
+            label: 'Nueva ventana',
+            accelerator: 'Command+N',
+            click: () => { createWindow(); }
+          },
+          { role: 'minimize', label: 'Minimizar' },
+          { role: 'close', label: 'Cerrar ventana' }
+        ]
+      }
+    ];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  } catch (_) {}
+}
+
 function setupTray(iconPath) {
   if (appTray) return;
   try {
     const img = nativeImage.createFromPath(iconPath);
-    appTray = new Tray(img.isEmpty() ? iconPath : img.resize({ width: 16, height: 16 }));
+    const resized = img.isEmpty() ? iconPath : img.resize({ width: 16, height: 16 });
+    if (process.platform === 'darwin' && resized && typeof resized.setTemplateImage === 'function') {
+      try { resized.setTemplateImage(true); } catch (_) {}
+    }
+    appTray = new Tray(resized);
     appTray.setToolTip('CREATA Muebles — Notificaciones activas en segundo plano');
     const contextMenu = Menu.buildFromTemplate([
       {
@@ -175,9 +231,43 @@ function setupTray(iconPath) {
   } catch (_) {}
 }
 
+let sessionPermissionsConfigured = false;
+function configureAppSessionOnce() {
+  if (sessionPermissionsConfigured) return;
+  sessionPermissionsConfigured = true;
+  try {
+    const appSession = session.fromPartition('persist:creata_app');
+    appSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+      const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
+      callback(allowed.includes(permission));
+    });
+  } catch (_) {}
+}
+
+function clearCacheIfBinaryVersionChanged() {
+  try {
+    const curVer = typeof app.getVersion === 'function' ? String(app.getVersion() || '') : '';
+    if (!curVer) return Promise.resolve();
+    const verFile = path.join(app.getPath('userData'), 'creata-app-bin-ver.txt');
+    let prevVer = '';
+    try { prevVer = fs.readFileSync(verFile, 'utf8').trim(); } catch (_) {}
+    if (prevVer === curVer) return Promise.resolve();
+    try {
+      fs.mkdirSync(path.dirname(verFile), { recursive: true });
+      fs.writeFileSync(verFile, curVer, 'utf8');
+    } catch (_) {}
+    if (!prevVer) return Promise.resolve();
+    const appSession = session.fromPartition('persist:creata_app');
+    return appSession.clearCache().catch(() => {});
+  } catch (_) {
+    return Promise.resolve();
+  }
+}
+
 function createWindow() {
   const iconPath = path.join(__dirname, '..', 'build-assets', 'icon.png');
   setupTray(iconPath);
+  configureAppSessionOnce();
 
   const win = new BrowserWindow({
     width: 1280,
@@ -210,16 +300,11 @@ function createWindow() {
     if (mainWindow === win) mainWindow = Array.from(appWindows)[0] || null;
   });
 
-  if (process.platform !== 'darwin') {
+  if (process.platform === 'darwin') {
+    setupMacMinimalMenu();
+  } else {
     Menu.setApplicationMenu(null);
   }
-
-  // Permitir cámara, portapapeles y notificaciones dentro de la app (sesión persistente)
-  const appSession = session.fromPartition('persist:creata_app');
-  appSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
-    callback(allowed.includes(permission));
-  });
 
   const emitWindowVisibility = (visible, reason) => {
     try {
@@ -244,18 +329,37 @@ function createWindow() {
     }
   });
 
-  // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado
+  // Ronda 11 (M8): proteger también cualquier ventana hija que Electron permita abrir
+  if (win.webContents && typeof win.webContents.on === 'function') {
+    win.webContents.on('did-create-window', (childWin) => {
+      try {
+        if (childWin && typeof childWin.setContentProtection === 'function') {
+          childWin.setContentProtection(true);
+        }
+      } catch (_) {}
+    });
+  }
+
+  // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado; limitar protocolos internos a https y blob
   win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
-        if (!ALLOWED_HOSTS.has(parsed.hostname)) {
-          shell.openExternal(url);
-          return { action: 'deny' };
+      if (parsed.protocol === 'blob:') {
+        return { action: 'allow' };
+      }
+      if (parsed.protocol === 'https:') {
+        if (ALLOWED_HOSTS.has(parsed.hostname)) {
+          return { action: 'allow' };
         }
+        shell.openExternal(url);
+        return { action: 'deny' };
+      }
+      if (parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+        shell.openExternal(url);
+        return { action: 'deny' };
       }
     } catch (_) {}
-    return { action: 'allow' };
+    return { action: 'deny' };
   });
 
   function triggerDesktopBack() {
@@ -291,16 +395,29 @@ function createWindow() {
     }
   });
 
-  // Atajos nativos de retroceso en escritorio (Alt+Izquierda en Windows/Linux, Cmd+[ en macOS, BrowserBack)
+  // Atajos nativos de retroceso en escritorio + bloqueo silencioso de DevTools y recarga forzada (A7)
   win.webContents.on('before-input-event', (event, input) => {
     if (!input || input.type !== 'keyDown') return;
     const isMac = process.platform === 'darwin';
+    const keyLow = String(input.key || '').toLowerCase();
+    const isDevToolsShortcut =
+      input.key === 'F12' ||
+      (isMac && input.meta && input.alt && keyLow === 'i') ||
+      (!isMac && input.control && input.shift && keyLow === 'i');
+    const isReloadShortcut =
+      (isMac && input.meta && keyLow === 'r') ||
+      (!isMac && input.control && keyLow === 'r') ||
+      input.key === 'F5';
+    if (isDevToolsShortcut || isReloadShortcut) {
+      event.preventDefault();
+      return;
+    }
     const isBackShortcut =
       input.key === 'BrowserBack' ||
       input.key === 'GoBack' ||
       (!isMac && input.alt && !input.control && !input.meta && input.key === 'ArrowLeft') ||
       (isMac && input.meta && !input.control && !input.alt && input.key === '[');
-    const isNewWin = (isMac ? input.meta : input.control) && !input.alt && !input.shift && String(input.key).toLowerCase() === 'n';
+    const isNewWin = (isMac ? input.meta : input.control) && !input.alt && !input.shift && keyLow === 'n';
     if (isNewWin) {
       event.preventDefault();
       createWindow();
@@ -312,18 +429,19 @@ function createWindow() {
     }
   });
 
-  win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
+  // Ronda 11 (A6): ignorar fallos transitorios de iframes secundarios (isMainFrame === false)
+  win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
     if (errorCode === -3) return; // ERR_ABORTED
+    if (isMainFrame === false) return;
     if (validatedURL && validatedURL.startsWith('http')) {
       win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
     }
   });
 
-  appSession.clearCache().catch(() => {}).finally(() => {
-    if (win && !win.isDestroyed()) {
-      win.loadURL(APP_URL);
-    }
-  });
+  // Ronda 11 (A1): cargar APP_URL directo aprovechando el caché HTTP (clearCache solo al presionar Actualizar o al cambiar versión del binario)
+  if (win && !win.isDestroyed()) {
+    win.loadURL(APP_URL);
+  }
 }
 
 app.on('before-quit', () => {
@@ -331,7 +449,11 @@ app.on('before-quit', () => {
 });
 
 app.whenReady().then(() => {
-  createWindow();
+  configureAppSessionOnce();
+  if (process.platform === 'darwin') setupMacMinimalMenu();
+  clearCacheIfBinaryVersionChanged().finally(() => {
+    createWindow();
+  });
 
   app.on('activate', () => {
     if (mainWindow) {

@@ -52,7 +52,7 @@
   }
 
   let _ccatSearchRerenderTimer = null;
-  function scheduleDebouncedCatalogInputRerender(focusId, isImmediate) {
+  function scheduleDebouncedCatalogInputRerender(focusId, isImmediate, delayMs) {
     if (_ccatSearchRerenderTimer) {
       clearTimeout(_ccatSearchRerenderTimer);
       _ccatSearchRerenderTimer = null;
@@ -64,11 +64,38 @@
     _ccatSearchRerenderTimer = setTimeout(function () {
       _ccatSearchRerenderTimer = null;
       rerenderPreservingInput(focusId);
-    }, 85);
+    }, Number(delayMs) > 0 ? Number(delayMs) : 85);
+  }
+
+  let _ccatSavePrefsTimer = null;
+  function scheduleSavePrefsDebounced() {
+    if (_ccatSavePrefsTimer) clearTimeout(_ccatSavePrefsTimer);
+    _ccatSavePrefsTimer = setTimeout(function () {
+      _ccatSavePrefsTimer = null;
+      savePrefs();
+    }, 150);
+  }
+
+  let _ccatZoomCtrl = null;
+  function bindCatalogFreeZoomIfOpen() {
+    if (!state.zoomModal || !_mountedRoot || typeof _mountedRoot.querySelector !== 'function') return;
+    if (!_ccatZoomCtrl && typeof window !== 'undefined' && window.CreataImg && typeof window.CreataImg.createFreeZoomController === 'function') {
+      _ccatZoomCtrl = window.CreataImg.createFreeZoomController({
+        getStage: function () { return _mountedRoot ? _mountedRoot.querySelector('#ccatZoomStage') : null; },
+        getImg: function () { return _mountedRoot ? _mountedRoot.querySelector('#ccatZoomImg') : null; },
+        minScale: 1,
+        maxScale: 4
+      });
+    }
+    if (_ccatZoomCtrl) {
+      _ccatZoomCtrl.bindOnce();
+      _ccatZoomCtrl.reset();
+    }
   }
 
   function bindEvents() {
     if (!_mountedRoot) return;
+    bindCatalogFreeZoomIfOpen();
 
     // Inputs de texto y selectores unificados
     if (_mountedRoot.querySelector) {
@@ -99,7 +126,7 @@
       });
       bindInputPreserveFocus('ccatDocNameInput', function (val) {
         state.docName = val;
-        savePrefs();
+        scheduleSavePrefsDebounced();
       });
       bindInputPreserveFocus('ccatClientSearchInput', function (val) {
         state.clientQuery = val || '';
@@ -123,8 +150,8 @@
         if (state.discountPct > 0 && state.priceFormat !== 'descuento') {
           state.priceFormat = 'descuento';
         }
-        savePrefs();
-        rerenderPreservingInput('ccatDiscountPctInput');
+        scheduleSavePrefsDebounced();
+        scheduleDebouncedCatalogInputRerender('ccatDiscountPctInput', false, 150);
       });
       bindInputPreserveFocus('ccatReplyDraftText', function (val) {
         if (state.replyModal) state.replyModal.draftMessage = val || '';
@@ -652,13 +679,6 @@
       render();
       return;
     }
-    if (act === 'set-stock-scope') {
-      const reqScope = String(el.getAttribute('data-scope') || 'all').trim();
-      state.availabilityFilter = (reqScope === 'mine') ? 'mine' : 'all';
-      _liveRenderLimit = getCatalogGridPageSize();
-      render();
-      return;
-    }
     if (act === 'reset-filters') {
       state.searchTerms = [];
       state.liveSearchDraft = '';
@@ -847,13 +867,51 @@
       if (!id) return;
       const found = getCatalogItemByIdFast(id);
       const skuU = found ? String(found.sku || '').toUpperCase() : String(id).toUpperCase();
+      let nowSelected = false;
       if (state.selectedIds[id] || state.pickedSkus[skuU]) {
         delete state.selectedIds[id];
         delete state.pickedSkus[skuU];
+        nowSelected = false;
       } else {
         state.selectedIds[id] = true;
+        nowSelected = true;
       }
       syncActiveCatalogDraft();
+      // Ronda 11 (M1): actualizar solo la tarjeta y contadores en el DOM sin reemplazar todo _mountedRoot.innerHTML
+      if (el && el.classList && _mountedRoot && typeof _mountedRoot.querySelector === 'function') {
+        const secTitle = _mountedRoot.querySelector('#ccatSec1Title');
+        const bottomCnt = _mountedRoot.querySelector('#ccatBottomSummaryCount');
+        const genBtn = _mountedRoot.querySelector('#ccatGenerateCatalogBtn');
+        if (secTitle || bottomCnt || genBtn) {
+          el.classList.toggle('is-included', nowSelected);
+          el.classList.toggle('is-excluded', !nowSelected);
+          const chk = el.querySelector ? el.querySelector('.ccat-photo-check') : null;
+          if (chk) chk.textContent = nowSelected ? '✓' : '+';
+          const incNow = getIncludedItems();
+          const totalPieces = incNow.reduce(function (acc, x) { return acc + (Number(x.quoteQty) || 1); }, 0);
+          if (secTitle) {
+            const mCnt = Number(secTitle.getAttribute('data-matched')) || 0;
+            const iCnt = Object.keys(state.pickedSkus).length;
+            secTitle.setAttribute('data-inv', String(iCnt));
+            secTitle.textContent = 'Filtros unificados y selección de productos (' + incNow.length + ' seleccionados · ' + mCnt + ' resultados' + (iCnt ? (' · ' + iCnt + ' de Inventario') : '') + ')';
+          }
+          if (bottomCnt) {
+            bottomCnt.textContent = incNow.length + ' seleccionados' + (totalPieces !== incNow.length ? (' (' + totalPieces + ' pzas)') : '');
+          }
+          if (genBtn) {
+            genBtn.textContent = state.editingCatalogId
+              ? ('Guardar URL ' + state.editingCatalogId + ' (' + incNow.length + ') →')
+              : ('Generar Catálogo (' + incNow.length + ') →');
+          }
+          const activeTabSpan = _mountedRoot.querySelector('.ccat-draft-tab.is-active > span');
+          if (activeTabSpan) {
+            const actDraft = (state.drafts || []).find(function (d) { return d && d.id === state.activeDraftId; });
+            const baseTitle = actDraft ? (actDraft.clientTitle ? (actDraft.label + ' · ' + actDraft.clientTitle) : actDraft.label) : 'Plantilla';
+            activeTabSpan.textContent = baseTitle + (incNow.length ? (' (' + incNow.length + ')') : '');
+          }
+          return;
+        }
+      }
       render();
       return;
     }
@@ -1159,23 +1217,13 @@
       }
       return;
     }
+    if (act === 'retry-register-catalog') {
+      openResultModalForNewCatalog(true);
+      render();
+      return;
+    }
     if (act === 'open-zoom') {
       openZoomForSku(el.getAttribute('data-sku'));
-      return;
-    }
-    if (act === 'zoom-in' && state.zoomModal) {
-      state.zoomModal.scale = Math.min(2.6, Number((state.zoomModal.scale + 0.4).toFixed(2)));
-      render();
-      return;
-    }
-    if (act === 'zoom-out' && state.zoomModal) {
-      state.zoomModal.scale = Math.max(1, Number((state.zoomModal.scale - 0.4).toFixed(2)));
-      render();
-      return;
-    }
-    if (act === 'zoom-reset' && state.zoomModal) {
-      state.zoomModal.scale = 1;
-      render();
       return;
     }
     if (act === 'close-zoom') {

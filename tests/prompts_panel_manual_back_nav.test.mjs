@@ -576,18 +576,18 @@ test('Seguimiento Manual + CreataBackNav: slideHistory is bounded (<= 20) and Ba
   assert.ok(env.getStats().entries.length <= 13, `History stack must stay <= 13 entries, got ${env.getStats().entries.length}`);
 });
 
-test('Static coverage check: fotos-productos.html and seguimiento-manual.html load ./creata-back-nav.js?v=2 before app logic', () => {
+test('Static coverage check: fotos-productos.html and seguimiento-manual.html load ./creata-back-nav.js before app logic', () => {
   const checks = [
-    { file: 'fotos-productos.html', appPattern: /fotos-productos-app\.js\?v=50/ },
-    { file: 'seguimiento-manual.html', appPattern: /<script>\s*\r?\n\s*let isEditMode/ }
+    { file: 'fotos-productos.html', backNavPattern: /<script src="\.\/creata-back-nav\.js\?v=[0-9a-f]{8}"><\/script>/, appPattern: /fotos-productos-app\.js\?v=[0-9a-f]{8}/ },
+    { file: 'seguimiento-manual.html', backNavPattern: /<script src="\.\/creata-back-nav\.js\?v=2"><\/script>/, appPattern: /<script>\s*\r?\n\s*let isEditMode/ }
   ];
 
-  for (const { file, appPattern } of checks) {
+  for (const { file, backNavPattern, appPattern } of checks) {
     const html = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
-    const backNavIdx = html.indexOf('<script src="./creata-back-nav.js?v=2"></script>');
-    assert.ok(backNavIdx >= 0, `${file} must load ./creata-back-nav.js?v=2`);
+    const backNavMatch = backNavPattern.exec(html);
+    assert.ok(backNavMatch, `${file} must load ./creata-back-nav.js`);
     const appMatch = appPattern.exec(html);
     assert.ok(appMatch, `${file} must contain expected app script`);
-    assert.ok(backNavIdx < appMatch.index, `${file} must load creata-back-nav.js?v=2 BEFORE its app script`);
+    assert.ok(backNavMatch.index < appMatch.index, `${file} must load creata-back-nav.js BEFORE its app script`);
   }
 });

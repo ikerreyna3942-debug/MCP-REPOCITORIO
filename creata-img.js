@@ -747,12 +747,321 @@
         }
     }
 
+    function extractDriveFileIdShared(raw) {
+        const s = String(raw == null ? '' : raw).trim();
+        if (!s) return '';
+        const m = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+        return m ? m[1] : '';
+    }
+
+    function extractDrivePhotoRev(raw) {
+        const s = String(raw == null ? '' : raw).trim();
+        if (!s) return '';
+        const m = s.match(/[?&]v=([a-zA-Z0-9._-]{1,32})/);
+        return m ? m[1] : '';
+    }
+
+    function buildPlayableVideoSpec(rawUrl, sanitizeFn, extractIdFn) {
+        const clean = typeof sanitizeFn === 'function' ? sanitizeFn(rawUrl) : String(rawUrl == null ? '' : rawUrl).trim();
+        if (!clean || !/^https?:\/\//i.test(clean)) return null;
+        const fid = (typeof extractIdFn === 'function' ? extractIdFn(clean) : extractDriveFileIdShared(clean)) || '';
+        if (fid) {
+            return {
+                mode: 'video',
+                fileId: fid,
+                src: 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fid) + '&export=download&confirm=t',
+                altSrc: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fid) + '&confirm=t'
+            };
+        }
+        return { mode: 'video', fileId: '', src: clean, altSrc: '' };
+    }
+
+    function createFreeZoomController(opts) {
+        const cfg = opts || {};
+        const minScale = Number(cfg.minScale) > 0 ? Number(cfg.minScale) : 1;
+        const maxScale = Number(cfg.maxScale) >= 1 ? Number(cfg.maxScale) : 4;
+        const getStage = typeof cfg.getStage === 'function' ? cfg.getStage : function () { return null; };
+        const getImg = typeof cfg.getImg === 'function' ? cfg.getImg : function () { return null; };
+        const z = {
+            scale: 1, x: 0, y: 0,
+            boundStage: null, dragging: false,
+            startX: 0, startY: 0, origX: 0, origY: 0,
+            pinchDist: 0, pinchScale: 1, pinchOrigX: 0, pinchOrigY: 0,
+            pinchStartFx: 0, pinchStartFy: 0, lastTapMs: 0,
+            windowBound: false
+        };
+
+        function getStageCenterOffset(stage, clientX, clientY) {
+            if (!stage || typeof stage.getBoundingClientRect !== 'function') return { fx: 0, fy: 0 };
+            const rect = stage.getBoundingClientRect();
+            return {
+                fx: (Number(clientX) || 0) - (rect.left + rect.width / 2),
+                fy: (Number(clientY) || 0) - (rect.top + rect.height / 2)
+            };
+        }
+
+        function applyTransform() {
+            const img = getImg();
+            const stage = getStage();
+            const sc = Math.max(minScale, Math.min(maxScale, Math.round(z.scale * 100) / 100));
+            z.scale = sc;
+            if (sc <= 1.01) {
+                z.scale = 1;
+                z.x = 0;
+                z.y = 0;
+            } else {
+                const baseW = (img && img.offsetWidth) || (stage && stage.clientWidth) || 320;
+                const baseH = (img && img.offsetHeight) || (stage && stage.clientHeight) || 320;
+                const maxX = Math.max(0, (baseW * (sc - 1)) / 2);
+                const maxY = Math.max(0, (baseH * (sc - 1)) / 2);
+                z.x = Math.max(-maxX, Math.min(maxX, z.x));
+                z.y = Math.max(-maxY, Math.min(maxY, z.y));
+            }
+            if (img && img.style) {
+                img.style.transform = 'translate3d(' + z.x + 'px,' + z.y + 'px,0) scale(' + z.scale + ')';
+            }
+            if (stage && stage.classList) {
+                stage.classList.toggle('is-zoomed', z.scale > 1.01);
+            }
+        }
+
+        function reset() {
+            z.scale = 1;
+            z.x = 0;
+            z.y = 0;
+            z.dragging = false;
+            z.pinchDist = 0;
+            applyTransform();
+        }
+
+        function zoomAroundPoint(targetScale, clientX, clientY) {
+            const stage = getStage();
+            const oldScale = z.scale || 1;
+            const newScale = Math.max(minScale, Math.min(maxScale, Number(targetScale) || 1));
+            if (newScale <= 1.01) {
+                reset();
+                return;
+            }
+            const pt = getStageCenterOffset(stage, clientX, clientY);
+            const ratio = newScale / oldScale;
+            z.x = pt.fx - (pt.fx - z.x) * ratio;
+            z.y = pt.fy - (pt.fy - z.y) * ratio;
+            z.scale = newScale;
+            applyTransform();
+        }
+
+        function bindOnce() {
+            const stage = getStage();
+            if (!stage || typeof stage.addEventListener !== 'function') return;
+            if (z.boundStage === stage) return;
+            z.boundStage = stage;
+            const touchDist = function (t) { return Math.hypot((t[0].clientX - t[1].clientX), (t[0].clientY - t[1].clientY)); };
+            const touchMid = function (t) { return { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }; };
+
+            stage.addEventListener('wheel', function (e) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                zoomAroundPoint((z.scale || 1) + ((e && e.deltaY < 0) ? 0.35 : -0.35), e.clientX, e.clientY);
+            }, { passive: false });
+
+            stage.addEventListener('dblclick', function (e) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (z.scale > 1.05) reset();
+                else zoomAroundPoint(2.5, e.clientX, e.clientY);
+            });
+
+            stage.addEventListener('mousedown', function (e) {
+                if (!e || e.button !== 0 || z.scale <= 1.01) return;
+                z.dragging = true;
+                z.startX = e.clientX;
+                z.startY = e.clientY;
+                z.origX = z.x;
+                z.origY = z.y;
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+            });
+
+            if (!z.windowBound && typeof global !== 'undefined' && typeof global.addEventListener === 'function') {
+                z.windowBound = true;
+                global.addEventListener('mousemove', function (e) {
+                    if (!z.dragging) return;
+                    z.x = z.origX + (e.clientX - z.startX);
+                    z.y = z.origY + (e.clientY - z.startY);
+                    applyTransform();
+                });
+                global.addEventListener('mouseup', function () { z.dragging = false; });
+            }
+
+            stage.addEventListener('touchstart', function (e) {
+                if (!e || !e.touches) return;
+                if (e.touches.length === 2) {
+                    const mid = touchMid(e.touches);
+                    const pt = getStageCenterOffset(stage, mid.x, mid.y);
+                    z.dragging = false;
+                    z.pinchDist = touchDist(e.touches);
+                    z.pinchScale = z.scale;
+                    z.pinchOrigX = z.x;
+                    z.pinchOrigY = z.y;
+                    z.pinchStartFx = pt.fx;
+                    z.pinchStartFy = pt.fy;
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                } else if (e.touches.length === 1) {
+                    const now = Date.now();
+                    const tx = e.touches[0].clientX;
+                    const ty = e.touches[0].clientY;
+                    if (now - z.lastTapMs < 280) {
+                        z.lastTapMs = 0;
+                        if (z.scale > 1.05) reset();
+                        else zoomAroundPoint(2.5, tx, ty);
+                        if (typeof e.preventDefault === 'function') e.preventDefault();
+                        return;
+                    }
+                    z.lastTapMs = now;
+                    if (z.scale > 1.01) {
+                        z.dragging = true;
+                        z.startX = tx;
+                        z.startY = ty;
+                        z.origX = z.x;
+                        z.origY = z.y;
+                    }
+                }
+            }, { passive: false });
+
+            stage.addEventListener('touchmove', function (e) {
+                if (!e || !e.touches) return;
+                if (e.touches.length === 2 && z.pinchDist > 0) {
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                    const mid = touchMid(e.touches);
+                    const curPt = getStageCenterOffset(stage, mid.x, mid.y);
+                    const newScale = Math.max(minScale, Math.min(maxScale, z.pinchScale * (touchDist(e.touches) / z.pinchDist)));
+                    const ratio = newScale / (z.pinchScale || 1);
+                    z.scale = newScale;
+                    z.x = curPt.fx - (z.pinchStartFx - z.pinchOrigX) * ratio;
+                    z.y = curPt.fy - (z.pinchStartFy - z.pinchOrigY) * ratio;
+                    applyTransform();
+                } else if (e.touches.length === 1 && z.dragging && z.scale > 1.01) {
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                    z.x = z.origX + (e.touches[0].clientX - z.startX);
+                    z.y = z.origY + (e.touches[0].clientY - z.startY);
+                    applyTransform();
+                }
+            }, { passive: false });
+
+            stage.addEventListener('touchend', function (e) {
+                if (!e || !e.touches || e.touches.length < 2) z.pinchDist = 0;
+                if (!e || !e.touches || e.touches.length === 0) z.dragging = false;
+            });
+        }
+
+        return {
+            bindOnce: bindOnce,
+            reset: reset,
+            applyTransform: applyTransform,
+            zoomAroundPoint: zoomAroundPoint,
+            getState: function () { return z; }
+        };
+    }
+
+    function escapeAttrShared(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function mountSilentVideoInStage(opts) {
+        const cfg = opts || {};
+        const stage = cfg.stage;
+        const spec = cfg.spec;
+        if (!stage || !spec || !spec.src) return null;
+        const isOpen = typeof cfg.isOpen === 'function' ? cfg.isOpen : function () { return true; };
+        const videoClass = cfg.videoClass || 'inv-video-modal-video';
+        const posterAttr = cfg.posterUrl ? (' poster="' + escapeAttrShared(cfg.posterUrl) + '"') : '';
+        const cachedBlobUrl = cfg.cachedBlobUrl || '';
+        const isDriveVideo = !!(spec.fileId && !cachedBlobUrl);
+        const initialSrc = cachedBlobUrl || (!spec.fileId ? spec.src : '');
+
+        stage.innerHTML =
+            '<video class="' + escapeAttrShared(videoClass) + '"' +
+            (initialSrc ? (' src="' + escapeAttrShared(initialSrc) + '"') : '') +
+            posterAttr +
+            ' autoplay muted loop playsinline webkit-playsinline="true" preload="auto" ' +
+            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+
+        const vidEl = stage.querySelector ? stage.querySelector('video') : null;
+        if (!vidEl) return null;
+
+        const enforceMuted = function () {
+            try {
+                if (!vidEl.muted) vidEl.muted = true;
+                vidEl.defaultMuted = true;
+                if (vidEl.volume !== 0) vidEl.volume = 0;
+            } catch (eVol) {}
+        };
+        const safePlay = function () {
+            if (!isOpen()) return;
+            enforceMuted();
+            try {
+                const p = vidEl.play && vidEl.play();
+                if (p && typeof p.catch === 'function') p.catch(function () {});
+            } catch (ePl) {}
+        };
+        enforceMuted();
+        vidEl.onvolumechange = enforceMuted;
+        vidEl.onloadedmetadata = safePlay;
+        vidEl.onloadeddata = safePlay;
+        vidEl.oncanplay = safePlay;
+
+        const attachSrcAndPlay = function (srcUrl, withCrossOrigin) {
+            if (!srcUrl || !isOpen() || (vidEl.isConnected === false)) return;
+            try {
+                if (withCrossOrigin) vidEl.setAttribute('crossorigin', 'anonymous');
+                else vidEl.removeAttribute('crossorigin');
+            } catch (eAttr) {}
+            vidEl.src = srcUrl;
+            enforceMuted();
+            try { vidEl.load && vidEl.load(); } catch (eLd) {}
+            safePlay();
+        };
+
+        if (initialSrc) {
+            if (!isDriveVideo && typeof cfg.fetchBlobCached === 'function') {
+                let triedBlob = false;
+                vidEl.onerror = function () {
+                    if (triedBlob || !isOpen()) return;
+                    triedBlob = true;
+                    cfg.fetchBlobCached(spec).then(function (blobUrl) {
+                        if (blobUrl) attachSrcAndPlay(blobUrl, false);
+                    }).catch(function () {});
+                };
+            }
+            safePlay();
+            return vidEl;
+        }
+
+        if (typeof cfg.fetchBlobCached === 'function') {
+            cfg.fetchBlobCached(spec).then(function (blobUrl) {
+                if (!isOpen() || (vidEl.isConnected === false)) return;
+                if (blobUrl) attachSrcAndPlay(blobUrl, false);
+                else attachSrcAndPlay(spec.src, true);
+            }).catch(function () {
+                if (isOpen()) attachSrcAndPlay(spec.src, true);
+            });
+        } else {
+            attachSrcAndPlay(spec.src, true);
+        }
+        return vidEl;
+    }
+
     global.CreataImg = {
         parseCurrencyValue: parseCurrencyValue,
         formatCurrencyMXN: formatCurrencyMXN,
         detectProductPieces: detectProductPieces,
         compressImageFast: compressImageFast,
         classifyPhotoRoleHeuristic: classifyPhotoRoleHeuristic,
-        classifyPhotoRoleWithGemini: classifyPhotoRoleWithGemini
+        classifyPhotoRoleWithGemini: classifyPhotoRoleWithGemini,
+        extractDrivePhotoRev: extractDrivePhotoRev,
+        buildPlayableVideoSpec: buildPlayableVideoSpec,
+        createFreeZoomController: createFreeZoomController,
+        mountSilentVideoInStage: mountSilentVideoInStage
     };
 })(window);

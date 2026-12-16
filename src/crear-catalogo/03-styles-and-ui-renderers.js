@@ -1375,7 +1375,7 @@
           <div class="ccat-sec-head">
             <div class="ccat-sec-title-wrap">
               <span class="ccat-sec-badge">1</span>
-              <h3 class="ccat-sec-title">Filtros unificados y selección de productos (${included.length} seleccionados · ${matched.length} resultados${invCount ? (' · ' + invCount + ' de Inventario') : ''})</h3>
+              <h3 id="ccatSec1Title" class="ccat-sec-title" data-matched="${matched.length}" data-inv="${invCount}">Filtros unificados y selección de productos (${included.length} seleccionados · ${matched.length} resultados${invCount ? (' · ' + invCount + ' de Inventario') : ''})</h3>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="ccat-btn ccat-btn-soft-ok" data-ccat-action="include-all">✓ Seleccionar todos</button>
@@ -1673,7 +1673,7 @@
           <span style="color:var(--cc-muted);">·</span>
           <span>${state.deliveryMode === 'url' ? '🔗 Link Interactivo' : '📄 PDF'}</span>
           <span style="color:var(--cc-muted);">·</span>
-          <span>${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
+          <span id="ccatBottomSummaryCount">${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
         </div>
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
           ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ') →')}
@@ -1809,10 +1809,10 @@
     if (state.duplicateConfirmModal) return renderDuplicateConfirmModalHtml();
     if (state.resultModal) return renderResultModalHtml();
 
-    // 1) Zoom HD de foto
+    // 1) Zoom HD libre (pellizco, rueda y arrastre sin botones +, − ni %)
     if (state.zoomModal) {
       const z = state.zoomModal;
-      const scalePct = Math.round((Number(z.scale) || 1) * 100);
+      const hdSrc = String(z.img || '').replace(/=w\d+\b/i, '=w2200');
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
           <div class="ccat-modal" style="max-width:860px;" onclick="event.stopPropagation()">
@@ -1821,16 +1821,10 @@
                 <strong class="ccat-title-sz">${escapeHtml(z.title)}</strong>
                 <div style="color:#E1DBC5;">${escapeHtml(z.sku)} ${z.price ? ('· ' + escapeHtml(z.price)) : ''}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-out">−</button>
-                <span style="font-weight:800;min-width:44px;text-align:center;">${scalePct}%</span>
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-in">+</button>
-                <button type="button" class="ccat-btn" data-ccat-action="zoom-reset">100%</button>
-                <button type="button" class="ccat-modal-close" data-ccat-action="close-zoom" aria-label="Cerrar">✕</button>
-              </div>
+              <button type="button" class="ccat-modal-close" data-ccat-action="close-zoom" aria-label="Cerrar">✕</button>
             </div>
-            <div class="ccat-zoom-stage">
-              <img src="${escapeHtml(z.img)}" alt="${escapeHtml(z.title)}" style="max-width:${scalePct}%;max-height:${z.scale > 1 ? 'none' : '68vh'};object-fit:contain;transition:max-width 0.14s ease;">
+            <div id="ccatZoomStage" class="ccat-zoom-stage" style="overflow:hidden;touch-action:none;user-select:none;">
+              <img id="ccatZoomImg" src="${escapeHtml(hdSrc)}" alt="${escapeHtml(z.title)}" style="max-width:100%;max-height:70vh;object-fit:contain;transform-origin:center center;will-change:transform;pointer-events:none;" draggable="false" oncontextmenu="return false">
             </div>
             <div style="padding:8px 12px;border-top:1px solid var(--cc-border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <span style="color:var(--cc-muted);font-weight:700;">${escapeHtml(z.sub || '')}</span>

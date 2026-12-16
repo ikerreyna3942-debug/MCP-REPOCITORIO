@@ -19704,6 +19704,64 @@ function ensureCatalogosCreadosSheet_(ss) {
   return sh;
 }
 
+function getInvCatalogCacheKey_(catId) {
+  return 'inv_cat_get_v1_' + String(catId || '').trim();
+}
+
+function readInvCatalogCache_(catId) {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return null;
+    const raw = CacheService.getScriptCache().get(getInvCatalogCacheKey_(catId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && parsed.ok === true && parsed.catalogId === catId) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeInvCatalogCache_(catId, obj) {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache || !obj) return;
+    const serialized = JSON.stringify(obj);
+    if (serialized.length <= 95000) {
+      CacheService.getScriptCache().put(getInvCatalogCacheKey_(catId), serialized, 600);
+    }
+  } catch (e) {}
+}
+
+function invalidateInvCatalogCache_(catId) {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache || !catId) return;
+    CacheService.getScriptCache().remove(getInvCatalogCacheKey_(catId));
+  } catch (e) {}
+}
+
+function findInvCatalogRowById_(sh, catId) {
+  if (!sh || sh.getLastRow() < 3) return 0;
+  const numRows = sh.getLastRow() - 2;
+  const colRange = sh.getRange(3, 2, numRows, 1);
+  try {
+    if (colRange && typeof colRange.createTextFinder === 'function') {
+      const finder = colRange.createTextFinder(catId).matchEntireCell(true);
+      const matches = typeof finder.findAll === 'function' ? finder.findAll() : null;
+      if (Array.isArray(matches) && matches.length > 0) {
+        return matches[matches.length - 1].getRow();
+      }
+      if (typeof finder.findNext === 'function') {
+        const hit = finder.findNext();
+        if (hit) return hit.getRow();
+      }
+      return 0;
+    }
+  } catch (eTf) {}
+  const ids = colRange.getValues();
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i][0] || '').trim() === catId) return i + 3;
+  }
+  return 0;
+}
+
 function handleInvCatalogAction_(body, isPublicReply) {
   const b = body || {};
   const sub = String(b.subAction || '').trim().toLowerCase();
@@ -19713,35 +19771,36 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'get') {
     const catId = String(b.catalogId || b.id || '').trim();
     if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
+    const cached = readInvCatalogCache_(catId);
+    if (cached) return cached;
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
+    const rowNum = findInvCatalogRowById_(sh, catId);
+    if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
     const lastCol = Math.max(n, sh.getLastColumn ? sh.getLastColumn() : n);
-    const rows = sh.getRange(3, 1, sh.getLastRow() - 2, Math.min(lastCol, n)).getValues();
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (String(rows[i][1] || '').trim() === catId) {
-        const rawPayload = String(rows[i][14] || '').trim();
-        let parsed = null;
-        if (rawPayload && rawPayload.charAt(0) === '{') {
-          try { parsed = JSON.parse(rawPayload); } catch (eP) { parsed = null; }
-        }
-        return {
-          ok: true,
-          catalogId: catId,
-          payload: parsed,
-          payloadJson: rawPayload,
-          meta: {
-            fecha: (rows[i][0] instanceof Date) ? Utilities.formatDate(rows[i][0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(rows[i][0] || ''),
-            tipo: String(rows[i][2] || 'URL'),
-            nombre: String(rows[i][3] || ''),
-            cliente: String(rows[i][4] || ''),
-            asesor: String(rows[i][5] || ''),
-            estatus: String(rows[i][10] || ''),
-            url: String(rows[i][13] || '')
-          }
-        };
-      }
+    const row = sh.getRange(rowNum, 1, 1, Math.min(lastCol, n)).getValues()[0];
+    const rawPayload = String(row[14] || '').trim();
+    let parsed = null;
+    if (rawPayload && rawPayload.charAt(0) === '{') {
+      try { parsed = JSON.parse(rawPayload); } catch (eP) { parsed = null; }
     }
-    return { ok: false, error: 'Catálogo no encontrado.' };
+    const resp = {
+      ok: true,
+      catalogId: catId,
+      payload: parsed,
+      payloadJson: rawPayload,
+      meta: {
+        fecha: (row[0] instanceof Date) ? Utilities.formatDate(row[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(row[0] || ''),
+        tipo: String(row[2] || 'URL'),
+        nombre: String(row[3] || ''),
+        cliente: String(row[4] || ''),
+        asesor: String(row[5] || ''),
+        estatus: String(row[10] || ''),
+        url: String(row[13] || '')
+      }
+    };
+    writeInvCatalogCache_(catId, resp);
+    return resp;
   }
 
   if (sub === 'reply') {
@@ -19749,11 +19808,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
     if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
-    const ids = sh.getRange(3, 2, sh.getLastRow() - 2, 1).getValues();
-    let rowNum = 0;
-    for (let i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]) === catId) { rowNum = i + 3; break; }
-    }
+    const rowNum = findInvCatalogRowById_(sh, catId);
     if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
     const clientName = sanitizeOverrideTextCell_(String(b.clientName || '').trim(), 80);
     const detail = sanitizeOverrideTextCell_(String(b.detail || '').trim(), 1500);
@@ -19762,6 +19817,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
       formatCancunNow_(),
       escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
     ]]);
+    invalidateInvCatalogCache_(catId);
     try {
       if (typeof registrarEventoHistorial_ === 'function') {
         registrarEventoHistorial_(ss, {
@@ -19825,7 +19881,8 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'register') {
     const tipo = String(b.tipo || '').toUpperCase() === 'PDF' ? 'PDF' : 'URL';
     const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'yyyyMMdd');
-    let catId = String(b.catalogId || '').trim();
+    const requestedCatId = String(b.catalogId || '').trim();
+    let catId = requestedCatId;
     const isValidExistingId = /^CAT-\d{8}-\d{4}$/.test(catId);
     if (!isValidExistingId) catId = 'CAT-' + stamp + '-' + String(Math.floor(1000 + Math.random() * 9000));
     const storeRaw = resolveAuthorizedUserStoreForLog_(advisor, auth.userMatches, b.erpStore || b.sucursal);
@@ -19833,28 +19890,57 @@ function handleInvCatalogAction_(body, isPublicReply) {
     if (!lockState.ok) return { ok: false, retryable: true, error: 'Servidor ocupado; intenta en unos segundos.' };
     try {
       const sh = ensureCatalogosCreadosSheet_(ss);
-      const url = String(b.url || '').slice(0, 45000);
-      const payloadJson = String(b.payloadJson || '').slice(0, 48000);
+      let url = String(b.url || '').slice(0, 45000);
+      let payloadJson = String(b.payloadJson || '').slice(0, 48000);
       const docNameClean = sanitizeOverrideTextCell_(String(b.docName || ''), 120);
       const clientClean = sanitizeOverrideTextCell_(String(b.clientTitle || ''), 120);
       const advisorNameClean = sanitizeOverrideTextCell_(String(advisor.nombre || advisor.correo || 'Usuario'), 100);
       const countNum = Math.max(0, Number(b.count) || 0);
 
       let targetRow = 0;
-      if (b.updateExisting === true && isValidExistingId && sh.getLastRow() >= 3) {
-        const existingRows = sh.getRange(3, 1, sh.getLastRow() - 2, 7).getValues();
+      const existingIdSet = {};
+      if (sh.getLastRow() >= 3) {
+        const existingRows = sh.getRange(3, 2, sh.getLastRow() - 2, 6).getValues();
         for (let i = existingRows.length - 1; i >= 0; i--) {
-          if (String(existingRows[i][1] || '').trim() === catId) {
-            const ownerMail = String(existingRows[i][6] || '').trim().toLowerCase();
+          const rowId = String(existingRows[i][0] || '').trim();
+          if (rowId) existingIdSet[rowId] = true;
+          if (!targetRow && b.updateExisting === true && isValidExistingId && rowId === catId) {
+            const ownerMail = String(existingRows[i][5] || '').trim().toLowerCase();
             if (advisor.isAdmin || !ownerMail || ownerMail === advisorEmail) {
               targetRow = i + 3;
             }
-            break;
           }
         }
       }
 
       const isUpdate = targetRow >= 3;
+      if (!isUpdate && existingIdSet[catId]) {
+        let attempts = 0;
+        while (existingIdSet[catId] && attempts < 64) {
+          catId = 'CAT-' + stamp + '-' + String(Math.floor(1000 + Math.random() * 9000));
+          attempts++;
+        }
+        if (existingIdSet[catId]) {
+          for (let seq = 1000; seq <= 9999; seq++) {
+            const candidate = 'CAT-' + stamp + '-' + String(seq);
+            if (!existingIdSet[candidate]) { catId = candidate; break; }
+          }
+        }
+      }
+      if (requestedCatId && catId !== requestedCatId) {
+        if (url && url.indexOf(requestedCatId) !== -1) {
+          url = url.replace(requestedCatId, catId);
+        }
+        if (payloadJson && payloadJson.charAt(0) === '{') {
+          try {
+            const pObj = JSON.parse(payloadJson);
+            if (pObj && typeof pObj === 'object') {
+              if (pObj.id === requestedCatId || !pObj.id) pObj.id = catId;
+              payloadJson = JSON.stringify(pObj).slice(0, 48000);
+            }
+          } catch (eReId) {}
+        }
+      }
       const writeRow = isUpdate ? targetRow : Math.max(3, sh.getLastRow() + 1);
       if (!isUpdate && sh.getMaxRows && sh.getMaxRows() < writeRow && typeof sh.insertRowAfter === 'function') {
         sh.insertRowAfter(sh.getMaxRows());
@@ -19876,6 +19962,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
         payloadJson
       ]]);
       SpreadsheetApp.flush();
+      invalidateInvCatalogCache_(catId);
       try {
         if (typeof registrarEventoHistorial_ === 'function') {
           registrarEventoHistorial_(ss, {

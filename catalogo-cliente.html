@@ -24,8 +24,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap">
-  <script src="./creata-logo.js"></script>
-  <script src="./creata-back-nav.js?v=2"></script>
+  <script src="./creata-logo.js?v=68b29474"></script>
+  <script src="./creata-back-nav.js?v=be9cedd3"></script>
   <style>
     :root {
       --cc-font: 'Raleway', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -1033,12 +1033,6 @@
           exitMessage: 'Presiona Atrás otra vez para salir',
           steps: [
             {
-              id: 'zoom_modal',
-              isActive: function () { return Boolean(st.zoom); },
-              undo: function () { st.zoom = null; renderModals(); },
-              escapeAllowed: true
-            },
-            {
               id: 'similar_modal',
               isActive: function () { return Boolean(st.similarSku); },
               undo: function () { st.similarSku = ''; renderModals(); },
@@ -1075,15 +1069,7 @@
       }
 
       window.CCApp = {
-        zoom: function (sku) {
-          var it = findKnownItem(sku);
-          if (it) { st.zoom = { it: it, scale: 1 }; renderModals(); syncCatalogBackDepth('zoom'); }
-        },
-        zStep: function (d) {
-          if (st.zoom) { st.zoom.scale = Math.max(1, Math.min(2.6, Number((st.zoom.scale + d).toFixed(2)))); renderModals(); }
-        },
         openSim: function (sku) {
-          st.zoom = null;
           st.similarSku = String(sku || '').toUpperCase();
           renderModals();
           syncCatalogBackDepth('similar');

@@ -1766,9 +1766,10 @@
     };
 
     const _lazyModuleBundlePromises = {};
-    const LAZY_MODULE_FALLBACK_URLS = {
-        seguimiento: './seguimiento-app.js?v=18',
-        historial: './historial-app.js?v=28'
+    const LAZY_MODULE_DEFAULT_PATHS = {
+        seguimiento: './seguimiento-app.js',
+        historial: './historial-app.js',
+        crear_catalogo: './crear-catalogo-app.js'
     };
 
     function resolveLazyModuleBundleUrl(modKey) {
@@ -1781,11 +1782,11 @@
                 }
             }
         } catch (e) {}
-        return LAZY_MODULE_FALLBACK_URLS[modKey] || '';
+        return LAZY_MODULE_DEFAULT_PATHS[modKey] || '';
     }
 
     function ensureInAppModuleBundle(modKey, globalProp, retryAttempt) {
-        if (window[globalProp] && typeof window[globalProp].mount === 'function') {
+        if (window[globalProp] && (typeof window[globalProp].mount === 'function' || typeof window[globalProp].openCatalogViewer === 'function')) {
             return Promise.resolve(window[globalProp]);
         }
         const url = resolveLazyModuleBundleUrl(modKey);
@@ -1831,6 +1832,7 @@
         _lazyModuleBundlePromises[modKey] = p;
         return p;
     }
+    try { window.ensureCreataLazyModule = ensureInAppModuleBundle; } catch (eLazyExp) {}
 
     (function preloadRequestedLazyModuleAtBoot() {
         try {
@@ -1838,6 +1840,7 @@
             const req = String(sp.get('openModule') || sp.get('module') || '').trim().toLowerCase();
             if (req === 'seguimiento') ensureInAppModuleBundle('seguimiento', 'CreataSeguimientoModule', 0);
             else if (req === 'historial') ensureInAppModuleBundle('historial', 'CreataHistorialModule', 0);
+            else if (req === 'crear_catalogo' || req === 'catalogo') ensureInAppModuleBundle('crear_catalogo', 'CreataCrearCatalogoModule', 0);
         } catch (eBootLazy) {}
     })();
 
@@ -1856,7 +1859,7 @@
         };
         if (mountIfStillActive()) return;
         rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">' + loadingLabel + '</div>';
-        if (LAZY_MODULE_FALLBACK_URLS[modKey]) {
+        if (LAZY_MODULE_DEFAULT_PATHS[modKey]) {
             ensureInAppModuleBundle(modKey, globalProp, 0).then(function () {
                 if (!mountIfStillActive() && activeInAppModule === modKey && rootEl) {
                     rootEl.innerHTML = '<div style="padding:24px;text-align:center;font-size:11px;font-weight:700;">No se pudo cargar el módulo. Verifica tu conexión.</div>';
@@ -4729,7 +4732,7 @@
         if (typeof fetch !== 'function') return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         _lazyOfflineWarmedOnce = true;
-        const keys = Object.keys(LAZY_MODULE_FALLBACK_URLS);
+        const keys = Object.keys(LAZY_MODULE_DEFAULT_PATHS);
         setTimeout(function () {
             for (let i = 0; i < keys.length; i++) {
                 const u = resolveLazyModuleBundleUrl(keys[i]);

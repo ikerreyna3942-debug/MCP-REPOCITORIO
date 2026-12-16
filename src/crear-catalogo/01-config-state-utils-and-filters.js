@@ -1121,8 +1121,8 @@
     if (getAdvisorStoreScopeInfoSafe()) {
       return Math.max(0, Number(it.scopeQty) || 0) + lp;
     }
-    const cedisBase = Number(it.cedisQty) > 0 ? Number(it.cedisQty) : (Number(it.bodegaQty) || 0);
-    return Math.max(0, cedisBase) + lp;
+    const cedisBase = Math.max(0, Number(it.cedisQty) || 0);
+    return cedisBase + lp;
   }
 
   function getEditorCardStockQty(it) {
@@ -1139,7 +1139,7 @@
     switch (state.availabilityFilter) {
       case 'mine': locQty = getCatalogMineScopeItemQty(it); break;
       case 'inmediata': locQty = it.bodegaQty + it.pisoQty; break;
-      case 'cedis': locQty = it.cedisQty > 0 ? it.cedisQty : it.bodegaQty; break;
+      case 'cedis': locQty = Math.max(0, Number(it.cedisQty) || 0); break;
       case 'piso': locQty = it.pisoQty; break;
       case 'lppt': locQty = it.lpptQty; break;
       case 'casa': locQty = it.casaQty; break;

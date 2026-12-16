@@ -1847,11 +1847,61 @@
         window.toggleLiveAlertsPermission = enableAndTest;
     })();
 
+    let _embeddedInvDataPromise = null;
+    function loadEmbeddedInventoryDataScriptsIfNeeded() {
+        if (Array.isArray(allItems) && allItems.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (Array.isArray(window.CREATA_INV_DATA) && window.CREATA_INV_DATA.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (typeof window.CREATA_INV_GZ === 'string' && window.CREATA_INV_GZ.length > 0) {
+            return Promise.resolve(true);
+        }
+        if (_embeddedInvDataPromise) return _embeddedInvDataPromise;
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof document.querySelectorAll !== 'function') {
+            return Promise.resolve(false);
+        }
+        const links = Array.from(document.querySelectorAll('link[rel="creata-lazy-data"]'));
+        const list = links
+            .map(function (el) { return el && el.getAttribute ? el.getAttribute('href') : ''; })
+            .filter(Boolean);
+        if (!list.length) {
+            return Promise.resolve(false);
+        }
+        _embeddedInvDataPromise = (async function () {
+            for (let i = 0; i < list.length; i++) {
+                await new Promise(function (resolve) {
+                    let done = false;
+                    const finish = function (ok) {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(t);
+                        resolve(ok);
+                    };
+                    const t = setTimeout(function () { finish(false); }, 8000);
+                    const sc = document.createElement('script');
+                    sc.src = list[i];
+                    sc.async = false;
+                    sc.onload = function () { finish(true); };
+                    sc.onerror = function () { finish(false); };
+                    (document.body || document.head || document.documentElement).appendChild(sc);
+                });
+            }
+            return typeof window.CREATA_INV_GZ === 'string' && window.CREATA_INV_GZ.length > 0;
+        })().catch(function () { return false; });
+        return _embeddedInvDataPromise;
+    }
+    try { window.loadEmbeddedInventoryDataScriptsIfNeeded = loadEmbeddedInventoryDataScriptsIfNeeded; } catch (eEmbExp) {}
+
     document.addEventListener('DOMContentLoaded', async function () {
-        await unpackInitialInventoryIfNeeded();
-        // Usar el último inventario en vivo guardado en este dispositivo (sirve si no hay conexión);
-        // en cuanto responde Google Sheets se reemplaza por el inventario en vivo.
-        await restoreLiveInventoryCacheIfAny();
+        // Ronda 11 (A3): restaurar primero el caché local en vivo (arranque caliente instantáneo).
+        // Solo si no hay caché local válido se descargan y descomprimen inventario-data-1/2/3.js.
+        const restoredFromCache = await restoreLiveInventoryCacheIfAny();
+        if (!restoredFromCache) {
+            await loadEmbeddedInventoryDataScriptsIfNeeded();
+            await unpackInitialInventoryIfNeeded();
+        }
         restoreLpptOrdersFromLocalCache();
         restoreErpCatalogFromLocalCache();
         indexItemsAndGroups();
@@ -2205,25 +2255,10 @@
         if ('serviceWorker' in navigator && window.isSecureContext) {
             const CURRENT_RELEASE_TAG = '2026-12-14-video-stream-v25';
             const RELEASE_TAG_KEY = 'creata_inv_app_release_v1';
-            let invSwReloading = false;
-            let pendingInvSwReload = false;
-            const hadInvController = !!navigator.serviceWorker.controller;
-            const triggerSafeSwReload = function () {
-                if (!hadInvController || invSwReloading) return;
-                const active = document.activeElement;
-                const isTyping = active && /^(INPUT|TEXTAREA|SELECT)$/.test(String(active.tagName || '').toUpperCase());
-                if (isTyping) {
-                    pendingInvSwReload = true;
-                    return;
-                }
-                pendingInvSwReload = false;
-                invSwReloading = true;
-                try { saveInvWorkspaceCheckpointNow(); } catch (eCk2) {}
-                try { window.location.reload(); } catch (eRel) {}
-            };
-            navigator.serviceWorker.addEventListener('controllerchange', triggerSafeSwReload);
-            document.addEventListener('focusout', function () {
-                if (pendingInvSwReload) setTimeout(triggerSafeSwReload, 400);
+            // Ronda 11 (C1): nunca auto-recargar silenciosamente al cambiar el Service Worker;
+            // los avisos rojos de versión y el botón Actualizar controlan el recargado manual.
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                // Sin recarga automática silenciosa
             });
             // Limpieza silenciosa de caché de scripts 1 sola vez por nueva versión (sin cerrar sesión del usuario)
             try {

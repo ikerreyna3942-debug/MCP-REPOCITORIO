@@ -723,6 +723,42 @@
     return null;
   }
 
+  function sendPdfToAndroidBridge(androidBridge, blob, safeName, mode) {
+    if (!androidBridge || !blob) return false;
+    const canChunk = typeof androidBridge.beginPdfChunk === 'function' &&
+      typeof androidBridge.appendPdfChunk === 'function' &&
+      typeof androidBridge.finishPdfChunk === 'function';
+    if (canChunk && typeof blob.slice === 'function') {
+      const tid = 'pdf_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+      const started = androidBridge.beginPdfChunk(tid, safeName, mode);
+      if (started) {
+        const CHUNK_BYTES = 192 * 1024; // múltiplo de 3 bytes para base64 limpio
+        (async function () {
+          try {
+            let offset = 0;
+            while (offset < blob.size) {
+              const part = blob.slice(offset, Math.min(blob.size, offset + CHUNK_BYTES));
+              const b64 = await blobToBase64(part);
+              if (!b64 || !androidBridge.appendPdfChunk(tid, b64)) return;
+              offset += CHUNK_BYTES;
+            }
+            androidBridge.finishPdfChunk(tid);
+          } catch (eCh) {}
+        })();
+        return true;
+      }
+    }
+    if (mode === 'view' && typeof androidBridge.viewPdf === 'function') {
+      blobToBase64(blob).then(function (b64) { if (b64) androidBridge.viewPdf(b64, safeName); });
+      return true;
+    }
+    if (typeof androidBridge.savePdf === 'function') {
+      blobToBase64(blob).then(function (b64) { if (b64) androidBridge.savePdf(b64, safeName, mode === 'share'); });
+      return true;
+    }
+    return false;
+  }
+
   function isCatalogIosDevice() {
     try {
       const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
@@ -740,11 +776,8 @@
     const safeName = /\.pdf$/i.test(String(fileName || '')) ? String(fileName) : (String(fileName || 'Catalogo_CREATA') + '.pdf');
     // Puente nativo APK Android si está disponible (incluyendo cuando corre dentro de iframe de app-creata)
     const androidBridge = getCatalogAndroidPdfBridge();
-    if (androidBridge && typeof androidBridge.savePdf === 'function') {
-      blobToBase64(blob).then(function (b64) {
-        if (b64) androidBridge.savePdf(b64, safeName, false);
-      });
-      return true;
+    if (androidBridge && (typeof androidBridge.beginPdfChunk === 'function' || typeof androidBridge.savePdf === 'function')) {
+      return sendPdfToAndroidBridge(androidBridge, blob, safeName, 'download');
     }
     if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
     try {

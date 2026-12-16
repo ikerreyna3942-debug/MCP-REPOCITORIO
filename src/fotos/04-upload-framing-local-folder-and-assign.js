@@ -2032,160 +2032,23 @@
         }
     };
 
-    const _fotosLightboxZoom = { scale: 1, x: 0, y: 0, bound: false, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, pinchDist: 0, pinchScale: 1, pinchOrigX: 0, pinchOrigY: 0, pinchStartFx: 0, pinchStartFy: 0, lastTapMs: 0 };
-
-    function getFotosStageCenterOffset(stage, clientX, clientY) {
-        if (!stage || typeof stage.getBoundingClientRect !== 'function') return { fx: 0, fy: 0 };
-        const rect = stage.getBoundingClientRect();
-        return {
-            fx: (Number(clientX) || 0) - (rect.left + rect.width / 2),
-            fy: (Number(clientY) || 0) - (rect.top + rect.height / 2)
-        };
-    }
-
-    function applyFotosLightboxZoomTransform() {
-        const img = document.getElementById('photoLightboxImg');
-        const stage = document.getElementById('photoLightboxStage');
-        const sc = Math.max(1, Math.min(4, Math.round(_fotosLightboxZoom.scale * 100) / 100));
-        _fotosLightboxZoom.scale = sc;
-        if (sc <= 1.01) {
-            _fotosLightboxZoom.scale = 1;
-            _fotosLightboxZoom.x = 0;
-            _fotosLightboxZoom.y = 0;
-        } else {
-            const baseW = (img && img.offsetWidth) || (stage && stage.clientWidth) || 360;
-            const baseH = (img && img.offsetHeight) || (stage && stage.clientHeight) || 360;
-            const maxX = Math.max(0, (baseW * (sc - 1)) / 2);
-            const maxY = Math.max(0, (baseH * (sc - 1)) / 2);
-            _fotosLightboxZoom.x = Math.max(-maxX, Math.min(maxX, _fotosLightboxZoom.x));
-            _fotosLightboxZoom.y = Math.max(-maxY, Math.min(maxY, _fotosLightboxZoom.y));
-        }
-        if (img && img.style) {
-            img.style.transform = 'translate3d(' + _fotosLightboxZoom.x + 'px,' + _fotosLightboxZoom.y + 'px,0) scale(' + _fotosLightboxZoom.scale + ')';
-        }
-    }
-
-    function zoomFotosLightboxAroundPoint(targetScale, clientX, clientY) {
-        const stage = document.getElementById('photoLightboxStage');
-        const oldScale = _fotosLightboxZoom.scale || 1;
-        const newScale = Math.max(1, Math.min(4, Number(targetScale) || 1));
-        if (newScale <= 1.01) {
-            window.resetFotosLightboxZoom();
-            return;
-        }
-        const pt = getFotosStageCenterOffset(stage, clientX, clientY);
-        const ratio = newScale / oldScale;
-        _fotosLightboxZoom.x = pt.fx - (pt.fx - _fotosLightboxZoom.x) * ratio;
-        _fotosLightboxZoom.y = pt.fy - (pt.fy - _fotosLightboxZoom.y) * ratio;
-        _fotosLightboxZoom.scale = newScale;
-        applyFotosLightboxZoomTransform();
-    }
+    const _fotosLightboxZoomCtrl = (window.CreataImg && typeof window.CreataImg.createFreeZoomController === 'function')
+        ? window.CreataImg.createFreeZoomController({
+            getStage: function () { return document.getElementById('photoLightboxStage'); },
+            getImg: function () { return document.getElementById('photoLightboxImg'); },
+            minScale: 1,
+            maxScale: 4
+        })
+        : null;
 
     window.resetFotosLightboxZoom = function () {
-        _fotosLightboxZoom.scale = 1;
-        _fotosLightboxZoom.x = 0;
-        _fotosLightboxZoom.y = 0;
-        applyFotosLightboxZoomTransform();
+        if (_fotosLightboxZoomCtrl) { _fotosLightboxZoomCtrl.reset(); return; }
+        const img = document.getElementById('photoLightboxImg');
+        if (img && img.style) img.style.transform = 'translate3d(0px,0px,0) scale(1)';
     };
 
     function bindFotosLightboxZoomOnce() {
-        if (_fotosLightboxZoom.bound) return;
-        const stage = document.getElementById('photoLightboxStage');
-        if (!stage || typeof stage.addEventListener !== 'function') return;
-        _fotosLightboxZoom.bound = true;
-        const touchDist = (t) => Math.hypot((t[0].clientX - t[1].clientX), (t[0].clientY - t[1].clientY));
-        const touchMid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-
-        stage.addEventListener('wheel', function (e) {
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            zoomFotosLightboxAroundPoint((_fotosLightboxZoom.scale || 1) + ((e && e.deltaY < 0) ? 0.35 : -0.35), e.clientX, e.clientY);
-        }, { passive: false });
-
-        stage.addEventListener('dblclick', function (e) {
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            if (_fotosLightboxZoom.scale > 1.05) window.resetFotosLightboxZoom();
-            else zoomFotosLightboxAroundPoint(2.5, e.clientX, e.clientY);
-        });
-
-        stage.addEventListener('mousedown', function (e) {
-            if (!e || e.button !== 0 || _fotosLightboxZoom.scale <= 1.01) return;
-            _fotosLightboxZoom.dragging = true;
-            _fotosLightboxZoom.startX = e.clientX;
-            _fotosLightboxZoom.startY = e.clientY;
-            _fotosLightboxZoom.origX = _fotosLightboxZoom.x;
-            _fotosLightboxZoom.origY = _fotosLightboxZoom.y;
-            if (typeof e.preventDefault === 'function') e.preventDefault();
-        });
-
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            window.addEventListener('mousemove', function (e) {
-                if (!_fotosLightboxZoom.dragging) return;
-                _fotosLightboxZoom.x = _fotosLightboxZoom.origX + (e.clientX - _fotosLightboxZoom.startX);
-                _fotosLightboxZoom.y = _fotosLightboxZoom.origY + (e.clientY - _fotosLightboxZoom.startY);
-                applyFotosLightboxZoomTransform();
-            });
-            window.addEventListener('mouseup', function () { _fotosLightboxZoom.dragging = false; });
-        }
-
-        stage.addEventListener('touchstart', function (e) {
-            if (!e || !e.touches) return;
-            if (e.touches.length === 2) {
-                const mid = touchMid(e.touches);
-                const pt = getFotosStageCenterOffset(stage, mid.x, mid.y);
-                _fotosLightboxZoom.dragging = false;
-                _fotosLightboxZoom.pinchDist = touchDist(e.touches);
-                _fotosLightboxZoom.pinchScale = _fotosLightboxZoom.scale;
-                _fotosLightboxZoom.pinchOrigX = _fotosLightboxZoom.x;
-                _fotosLightboxZoom.pinchOrigY = _fotosLightboxZoom.y;
-                _fotosLightboxZoom.pinchStartFx = pt.fx;
-                _fotosLightboxZoom.pinchStartFy = pt.fy;
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            } else if (e.touches.length === 1) {
-                const now = Date.now();
-                const tx = e.touches[0].clientX;
-                const ty = e.touches[0].clientY;
-                if (now - _fotosLightboxZoom.lastTapMs < 280) {
-                    _fotosLightboxZoom.lastTapMs = 0;
-                    if (_fotosLightboxZoom.scale > 1.05) window.resetFotosLightboxZoom();
-                    else zoomFotosLightboxAroundPoint(2.5, tx, ty);
-                    if (typeof e.preventDefault === 'function') e.preventDefault();
-                    return;
-                }
-                _fotosLightboxZoom.lastTapMs = now;
-                if (_fotosLightboxZoom.scale > 1.01) {
-                    _fotosLightboxZoom.dragging = true;
-                    _fotosLightboxZoom.startX = tx;
-                    _fotosLightboxZoom.startY = ty;
-                    _fotosLightboxZoom.origX = _fotosLightboxZoom.x;
-                    _fotosLightboxZoom.origY = _fotosLightboxZoom.y;
-                }
-            }
-        }, { passive: false });
-
-        stage.addEventListener('touchmove', function (e) {
-            if (!e || !e.touches) return;
-            if (e.touches.length === 2 && _fotosLightboxZoom.pinchDist > 0) {
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-                const mid = touchMid(e.touches);
-                const curPt = getFotosStageCenterOffset(stage, mid.x, mid.y);
-                const newScale = Math.max(1, Math.min(4, _fotosLightboxZoom.pinchScale * (touchDist(e.touches) / _fotosLightboxZoom.pinchDist)));
-                const ratio = newScale / (_fotosLightboxZoom.pinchScale || 1);
-                _fotosLightboxZoom.scale = newScale;
-                _fotosLightboxZoom.x = curPt.fx - (_fotosLightboxZoom.pinchStartFx - _fotosLightboxZoom.pinchOrigX) * ratio;
-                _fotosLightboxZoom.y = curPt.fy - (_fotosLightboxZoom.pinchStartFy - _fotosLightboxZoom.pinchOrigY) * ratio;
-                applyFotosLightboxZoomTransform();
-            } else if (e.touches.length === 1 && _fotosLightboxZoom.dragging && _fotosLightboxZoom.scale > 1.01) {
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-                _fotosLightboxZoom.x = _fotosLightboxZoom.origX + (e.touches[0].clientX - _fotosLightboxZoom.startX);
-                _fotosLightboxZoom.y = _fotosLightboxZoom.origY + (e.touches[0].clientY - _fotosLightboxZoom.startY);
-                applyFotosLightboxZoomTransform();
-            }
-        }, { passive: false });
-
-        stage.addEventListener('touchend', function (e) {
-            if (!e || !e.touches || e.touches.length < 2) _fotosLightboxZoom.pinchDist = 0;
-            if (!e || !e.touches || e.touches.length === 0) _fotosLightboxZoom.dragging = false;
-        });
+        if (_fotosLightboxZoomCtrl) _fotosLightboxZoomCtrl.bindOnce();
     }
 
     let _fotosLightboxHdReqSeq = 0;

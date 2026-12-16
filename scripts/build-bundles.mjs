@@ -401,6 +401,59 @@ export function assembleBundle(bundle, rootDir = DEFAULT_ROOT) {
   };
 }
 
+const VERSIONED_HTML_FILES = [
+  'app-creata.html',
+  'inventario.html',
+  'fotos-productos.html',
+  'catalogo-cliente.html',
+  'descargar.html',
+];
+
+export function syncHtmlAssetVersions(rootDir = DEFAULT_ROOT, { write = false } = {}) {
+  const hashCache = new Map();
+  const getAssetHash8 = (relFile) => {
+    const clean = String(relFile || '').replace(/^\.\//, '').replace(/^\//, '');
+    if (!clean) return '';
+    if (hashCache.has(clean)) return hashCache.get(clean);
+    const full = path.join(rootDir, clean);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      hashCache.set(clean, '');
+      return '';
+    }
+    const h = sha256(fs.readFileSync(full)).slice(0, 8);
+    hashCache.set(clean, h);
+    return h;
+  };
+
+  const tagAttrRe = /(<(?:script|link)\b[^>]*?\b(?:src|href)=["'])([^"']+)(["'])/gi;
+  const drifted = [];
+  const updated = [];
+
+  for (const hf of VERSIONED_HTML_FILES) {
+    const hp = path.join(rootDir, hf);
+    if (!fs.existsSync(hp)) continue;
+    const prev = fs.readFileSync(hp, 'utf8');
+    const next = prev.replace(tagAttrRe, (fullMatch, prefix, rawUrl, quote) => {
+      const trimmed = String(rawUrl || '').trim();
+      if (!trimmed || /^(?:https?:|data:|blob:|mailto:|#)/i.test(trimmed)) return fullMatch;
+      const qIdx = trimmed.indexOf('?');
+      const pathPart = qIdx >= 0 ? trimmed.slice(0, qIdx) : trimmed;
+      if (!/\.(?:js|css)$/i.test(pathPart)) return fullMatch;
+      const hash8 = getAssetHash8(pathPart);
+      if (!hash8) return fullMatch;
+      return `${prefix}${pathPart}?v=${hash8}${quote}`;
+    });
+    if (next !== prev) {
+      drifted.push(hf);
+      if (write) {
+        fs.writeFileSync(hp, next, 'utf8');
+        updated.push(hf);
+      }
+    }
+  }
+  return { ok: drifted.length === 0, drifted, updated };
+}
+
 export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
   const invCorePath = path.join(rootDir, 'src/inventario/01-core-config-and-utils.js');
   const fotosCorePath = path.join(rootDir, 'src/fotos/01-core-state-live-poll-and-api.js');
@@ -548,6 +601,11 @@ export function checkBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
       diskSha256: diskSha,
       errors: matches ? [] : [errors[errors.length - 1]],
     });
+  }
+
+  const htmlVerCheck = syncHtmlAssetVersions(rootDir, { write: false });
+  if (!htmlVerCheck.ok) {
+    errors.push(`[html-versions] Drift detected in: ${htmlVerCheck.drifted.join(', ')}. Run: node scripts/build-bundles.mjs`);
   }
 
   let versionManifest = null;
@@ -707,6 +765,8 @@ export function buildBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
     });
   }
 
+  const htmlSynced = syncHtmlAssetVersions(rootDir, { write: true });
+
   let versionManifest = null;
   const verExpected = buildVersionManifest(rootDir);
   if (verExpected) {
@@ -718,7 +778,7 @@ export function buildBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
     };
   }
 
-  return { ok: true, written, versionManifest };
+  return { ok: true, written, htmlSynced, versionManifest };
 }
 
 export function parseCliArgs(argv) {

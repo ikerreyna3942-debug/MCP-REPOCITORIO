@@ -113,7 +113,7 @@ test('Static cross-project isolation invariants hold across Project A and active
   // 4. App #9 labels updated from SUBIR COTIZACION to SUBIR PREN and cache bumped to ?v=50
   assert.ok(!fotosHtml.includes('SUBIR COTIZACION'), 'fotos-productos.html should use SUBIR PREN label');
   assert.ok(!fotosJs.includes('SUBIR COTIZACION'), 'fotos-productos-app.js should use SUBIR PREN label');
-  assert.match(fotosHtml, /fotos-productos-app\.js\?v=50/);
+  assert.match(fotosHtml, /fotos-productos-app\.js\?v=[0-9a-f]{8}/);
 });
 
 test('App #9 (Feature F8): Auto-acomodar por categoría button removed from fotos-productos.html while Guardar preserves automatic category folder resolution with zero dead DOM refs', () => {
