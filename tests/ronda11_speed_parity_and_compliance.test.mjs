@@ -32,6 +32,9 @@ test('Ronda 11 (C1) — controllerchange NEVER calls location.reload() in app-cr
   assert.ok(invIdx > 0, 'inventario-app.js must still register controllerchange listener');
   const invSnippet = INVENTARIO_APP_JS.slice(invIdx, invIdx + 350);
   assert.ok(!invSnippet.includes('location.reload'), 'inventario-app.js controllerchange must NOT call location.reload()');
+  assert.ok(!INVENTARIO_APP_JS.includes('pendingInvSwReload'), 'inventario-app.js must NOT contain orphaned pendingInvSwReload reference');
+  assert.ok(!INVENTARIO_APP_JS.includes('triggerSafeSwReload'), 'inventario-app.js must NOT contain orphaned triggerSafeSwReload reference');
+  assert.ok(!APP_CREATA_JS.includes('pendingInvSwReload'), 'app-creata.js must NOT contain orphaned pendingInvSwReload reference');
 });
 
 test('Ronda 11 (A3 + M2) — inventario.html loads inventario-data-1/2/3.js and crear-catalogo-app.js lazily, and boots local cache BEFORE embedded unpack', () => {
@@ -306,7 +309,7 @@ test('Ronda 11 (M3 + M4) — Single content-hash ?v= per asset across all non-lo
   // app-creata-sw.js serves ?v= JS/CSS Cache-First and version.json Network-First
   assert.ok(APP_CREATA_SW.includes("url.pathname.endsWith('/version.json')"));
   assert.ok(APP_CREATA_SW.includes('isVersionedCodeAsset'));
-  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.11');
+  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.12');
   assert.equal(VERSION_JSON.minApkCode, 163);
 });
 

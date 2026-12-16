@@ -2299,8 +2299,7 @@
                 }, 10 * 60 * 1000);
                 document.addEventListener('visibilitychange', function () {
                     if (document.visibilityState === 'visible') {
-                        if (pendingInvSwReload) triggerSafeSwReload();
-                        else checkInvSwUpdate();
+                        checkInvSwUpdate();
                     }
                 });
                 window.addEventListener('online', checkInvSwUpdate);
