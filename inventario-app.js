@@ -31,9 +31,9 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.13'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.14'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
-    const CREATA_MIN_APK_VERSION_CODE = 163; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
+    const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
         try {
             const wins = [window];
@@ -25396,7 +25396,6 @@
         const subEl = document.getElementById('settingsUserSubtitle');
         const roleSec = document.getElementById('settingsRoleSwitchSection');
         const teamPresenceSec = document.getElementById('settingsTeamPresenceSection');
-        const adminPermsSec = document.getElementById('settingsAdminPermsSection');
         const histLinkBtn = document.getElementById('btnSettingsOpenHistorialLink');
         const docSec = document.getElementById('settingsDocNameSection');
         const branchSec = document.getElementById('settingsBranchSection');
@@ -25447,30 +25446,6 @@
             }
             if (showTeamPresence && typeof window.renderSettingsTeamPresenceList === 'function') {
                 window.renderSettingsTeamPresenceList();
-            }
-        }
-
-        // 1c) Resumen de permisos por columna desde hoja CUENTAS ADMINISTRATIVAS
-        if (adminPermsSec) {
-            const showAdminPerms = isAdminAcct && !kevinAdvisor;
-            adminPermsSec.classList.toggle('hidden', !showAdminPerms);
-            if (showAdminPerms) {
-                const permsObj = getActiveAdminPermissions() || {};
-                const chipsEl = document.getElementById('settingsAdminPermsChips');
-                const countBadgeEl = document.getElementById('settingsAdminPermsCountBadge');
-                let activeCount = 0;
-                const chipsHtml = ADMIN_PERM_COLUMNS_CLIENT.map(function (def) {
-                    const enabled = permsObj[def.key] === true;
-                    if (enabled) activeCount++;
-                    const cls = enabled ? 'inv-settings-pill-live' : 'inv-settings-badge';
-                    return '<span class="' + cls + '" title="' + escapeHtml(def.header) + '">' + (enabled ? '✓ ' : '✕ ') + escapeHtml(def.label) + '</span>';
-                }).join('');
-                if (chipsEl) chipsEl.innerHTML = chipsHtml;
-                if (countBadgeEl) countBadgeEl.textContent = activeCount + '/' + ADMIN_PERM_COLUMNS_CLIENT.length + ' activos';
-                const cfgUsersBtn = document.getElementById('btnSettingsConfigureUsersPerms');
-                if (cfgUsersBtn) {
-                    cfgUsersBtn.classList.toggle('hidden', !(isRealKevinOwner() && !kevinAdvisor && hasAdminPerm('historial')));
-                }
             }
         }
 

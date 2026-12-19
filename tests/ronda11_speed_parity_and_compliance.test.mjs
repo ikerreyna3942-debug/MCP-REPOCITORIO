@@ -309,17 +309,17 @@ test('Ronda 11 (M3 + M4) — Single content-hash ?v= per asset across all non-lo
   // app-creata-sw.js serves ?v= JS/CSS Cache-First and version.json Network-First
   assert.ok(APP_CREATA_SW.includes("url.pathname.endsWith('/version.json')"));
   assert.ok(APP_CREATA_SW.includes('isVersionedCodeAsset'));
-  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.13');
-  assert.equal(VERSION_JSON.minApkCode, 163);
+  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.14');
+  assert.equal(VERSION_JSON.minApkCode, 164);
 });
 
-test('Ronda 11 Fase B — Electron main.js (A1, A6, A7, M8, B1, B6), Electron upgrade (A8), Android CI (A2, B3, M10, M11), and macOS 15 text (B4)', async () => {
+test('Ronda 11 Fase B — Electron main.js (A1, A6, A7, B1, B6), Electron upgrade (A8), Android CI (A2, B3, M10, M11), and macOS 15 text (B4)', async () => {
   // 1) Simulate Electron main.js on darwin (macOS M3)
   let clearCacheCalls = 0;
   let permHandlerCalls = 0;
   let appMenuTemplate = null;
   let templateImageSet = false;
-  let childProtected = false;
+  let contentProtectionCalled = false;
   let mainLoadFileCalls = 0;
   let mainLoadUrlCalls = 0;
   const webContentsHandlers = new Map();
@@ -337,7 +337,7 @@ test('Ronda 11 Fase B — Electron main.js (A1, A6, A7, M8, B1, B6), Electron up
       };
     }
     on() {}
-    setContentProtection() {}
+    setContentProtection() { contentProtectionCalled = true; }
     isDestroyed() { return this._destroyed; }
     isVisible() { return this._visible; }
     show() {}
@@ -422,11 +422,9 @@ test('Ronda 11 Fase B — Electron main.js (A1, A6, A7, M8, B1, B6), Electron up
     failHandler({}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos.html', false);
     assert.equal(mainLoadFileCalls, 0, 'A6: iframe did-fail-load must NOT kick whole window to offline page');
 
-    // M8: did-create-window enforces setContentProtection(true) on child windows
-    const childHandler = webContentsHandlers.get('did-create-window');
-    assert.equal(typeof childHandler, 'function');
-    childHandler({ setContentProtection: (v) => { childProtected = Boolean(v); } });
-    assert.equal(childProtected, true, 'M8: child windows must receive setContentProtection(true)');
+    // Screenshots allowed: Electron must NOT call setContentProtection or register child protection hook
+    assert.equal(contentProtectionCalled, false, 'Electron must NOT call setContentProtection(true)');
+    assert.equal(webContentsHandlers.has('did-create-window'), false, 'Electron must not register did-create-window setContentProtection hook');
   } finally {
     if (origPlatform) Object.defineProperty(process, 'platform', origPlatform);
   }

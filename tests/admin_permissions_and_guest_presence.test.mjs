@@ -360,11 +360,11 @@ test('Frontend HTML/JS contracts: CUENTAS ADMINISTRATIVAS chips, Invitados filte
   const histJs = fs.readFileSync('historial-app.js', 'utf8');
   const fotosJs = fs.readFileSync('fotos-productos-app.js', 'utf8');
 
-  // HTML hooks for live guests & admin per-column permissions
+  // HTML hooks for live guests; CUENTAS ADMINISTRATIVAS permissions summary removed from Settings modal by owner request
   assert.ok(invHtml.includes('id="settingsTeamFilterGuests"'), 'Missing Invitados filter button in Settings modal');
-  assert.ok(invHtml.includes('id="settingsAdminPermsSection"'), 'Missing CUENTAS ADMINISTRATIVAS summary section in Settings modal');
-  assert.ok(invHtml.includes('id="settingsAdminPermsChips"'), 'Missing #settingsAdminPermsChips container');
-  assert.ok(invHtml.includes('id="settingsAdminPermsCountBadge"'), 'Missing #settingsAdminPermsCountBadge');
+  assert.ok(!invHtml.includes('id="settingsAdminPermsSection"'), 'CUENTAS ADMINISTRATIVAS summary section must be removed from Settings modal');
+  assert.ok(!invHtml.includes('id="settingsAdminPermsChips"'), '#settingsAdminPermsChips must be removed from Settings modal');
+  assert.ok(!invHtml.includes('id="settingsAdminPermsCountBadge"'), '#settingsAdminPermsCountBadge must be removed from Settings modal');
   assert.ok(invHtml.includes('id="btnSettingsOpenHistorialLink"'), 'Missing #btnSettingsOpenHistorialLink');
   assert.ok(invHtml.includes('id="fabFotosAppBtn"'), 'Missing direct #fabFotosAppBtn in inventario.html');
 

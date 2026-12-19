@@ -282,13 +282,13 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
     'Video/photo actions must NEVER double-wrap callWebAppPost inside enqueueFotosWriteTask (causes infinite FIFO deadlock)'
   );
 
-  // Silent anti-download & anti-screenshot protections across Web (creata-guard.js), Electron, and Android APK
+  // Silent anti-download protection kept in creata-guard.js while screenshot/capture blocking is removed across Web, Electron, and Android APK
   assert.match(guardJs, /tag === 'VIDEO' \|\| tag === 'IFRAME'/);
-  assert.match(guardJs, /function isScreenshotShortcut\(/);
-  assert.match(guardJs, /creata-capture-blank/);
-  assert.match(guardJs, /@media print\{html,body\{display:none!important/);
-  assert.match(electronMain, /win\.setContentProtection\(true\)/);
-  assert.match(androidWf, /WindowManager\.LayoutParams\.FLAG_SECURE/);
+  assert.doesNotMatch(guardJs, /function isScreenshotShortcut\(/, 'Screenshot shortcut blocking must be removed from creata-guard.js');
+  assert.doesNotMatch(guardJs, /creata-capture-blank/, 'Capture blank class must be removed from creata-guard.js');
+  assert.doesNotMatch(guardJs, /@media print\{html,body\{display:none!important/, 'Print-blank rule must be removed from creata-guard.js');
+  assert.doesNotMatch(electronMain, /setContentProtection\(true\)/, 'Electron must not block screenshots via setContentProtection(true)');
+  assert.doesNotMatch(androidWf, /WindowManager\.LayoutParams\.FLAG_SECURE/, 'Android APK must not block screenshots via FLAG_SECURE');
   assert.match(androidWf, /setMediaPlaybackRequiresUserGesture\(false\)/, 'Android WebView APK must allow muted video autoplay');
   const creataGs = fs.readFileSync(CREATA_GS, 'utf8');
   assert.match(creataGs, /function uploadVideoToGitHubPagesRepo_\(/, 'Apps Script must support automatic upload to creata-videos GitHub Pages repo');

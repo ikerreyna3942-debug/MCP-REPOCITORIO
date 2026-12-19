@@ -288,10 +288,6 @@ function createWindow() {
     }
   });
 
-  try {
-    win.setContentProtection(true);
-  } catch (_) {}
-
   appWindows.add(win);
   mainWindow = win;
   win.on('focus', () => { mainWindow = win; });
@@ -328,17 +324,6 @@ function createWindow() {
       mainWindow.hide();
     }
   });
-
-  // Ronda 11 (M8): proteger también cualquier ventana hija que Electron permita abrir
-  if (win.webContents && typeof win.webContents.on === 'function') {
-    win.webContents.on('did-create-window', (childWin) => {
-      try {
-        if (childWin && typeof childWin.setContentProtection === 'function') {
-          childWin.setContentProtection(true);
-        }
-      } catch (_) {}
-    });
-  }
 
   // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado; limitar protocolos internos a https y blob
   win.webContents.setWindowOpenHandler(({ url }) => {

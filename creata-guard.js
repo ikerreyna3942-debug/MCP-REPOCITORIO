@@ -128,25 +128,9 @@
         '.creata-img-wrap{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}' +
         '.creata-img-protected{pointer-events:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important;-webkit-user-drag:none!important;}' +
         '.creata-img-shield{position:absolute;inset:0;z-index:2;background:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}' +
-        '.creata-canvas-protected,video{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}' +
-        '.creata-capture-blank img,.creata-capture-blank canvas,.creata-capture-blank video,.creata-capture-blank iframe{visibility:hidden!important;opacity:0!important;}' +
-        '@media print{html,body{display:none!important;visibility:hidden!important;}}';
+        '.creata-canvas-protected,video{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}';
       var target = document.head || document.documentElement;
       if (target) target.appendChild(style);
-    } catch (_) {}
-  }
-
-  var captureBlankTimer = null;
-  function triggerSilentCaptureBlank() {
-    try {
-      var root = document.documentElement;
-      if (!root || !root.classList) return;
-      root.classList.add('creata-capture-blank');
-      if (captureBlankTimer) clearTimeout(captureBlankTimer);
-      captureBlankTimer = setTimeout(function () {
-        try { root.classList.remove('creata-capture-blank'); } catch (_) {}
-        captureBlankTimer = null;
-      }, 900);
     } catch (_) {}
   }
 
@@ -180,16 +164,6 @@
     return false;
   }
 
-  function isScreenshotShortcut(e) {
-    if (!e) return false;
-    var key = String(e.key || '').toLowerCase();
-    var code = e.keyCode || 0;
-    if (key === 'printscreen' || key === 'snapshot' || code === 44) return true;
-    if (e.metaKey && e.shiftKey && (key === '3' || key === '4' || key === '5' || key === 's')) return true;
-    if (e.ctrlKey && e.shiftKey && key === 's') return true;
-    return false;
-  }
-
   function installGlobalListeners() {
     injectSilentStyle();
 
@@ -201,13 +175,6 @@
         var code = e.keyCode || 0;
         var mod = !!(e.ctrlKey || e.metaKey);
 
-        if (isScreenshotShortcut(e)) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerSilentCaptureBlank();
-          return;
-        }
-
         if (
           key === 'f12' ||
           code === 123 ||
@@ -217,20 +184,6 @@
           e.preventDefault();
           e.stopPropagation();
         }
-      },
-      true
-    );
-
-    document.addEventListener(
-      'keyup',
-      function (e) {
-        if (!e || !isScreenshotShortcut(e)) return;
-        triggerSilentCaptureBlank();
-        try {
-          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            navigator.clipboard.writeText('').catch(function () {});
-          }
-        } catch (_) {}
       },
       true
     );
