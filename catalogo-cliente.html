@@ -719,8 +719,8 @@
         }
 
         var layColsRaw = (st.cfg && st.cfg.ly && Number(st.cfg.ly.c)) ? parseInt(String(st.cfg.ly.c), 10) : 0;
-        var gridDeskCols = (layColsRaw >= 1 && layColsRaw <= 4) ? layColsRaw : 3;
-        var rowDeskCols = (layColsRaw >= 1 && layColsRaw <= 2) ? layColsRaw : 1;
+        var gridDeskCols = (layColsRaw >= 1 && layColsRaw <= 10) ? layColsRaw : 3;
+        var rowDeskCols = (layColsRaw >= 1 && layColsRaw <= 3) ? layColsRaw : 1;
         var isDesktopViewport = (typeof window === 'undefined' || window.innerWidth > 760);
 
         if (tp === 'lista') {

@@ -242,10 +242,10 @@
   }
 
   const TEMPLATE_LAYOUT_SPEC = {
-    recuadro:  { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
-    vitrina:   { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
-    lista:     { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 },
-    editorial: { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 }
+    recuadro:  { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 10, minRows: 1, maxRows: 10 },
+    vitrina:   { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 10, minRows: 1, maxRows: 10 },
+    lista:     { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 3,  minRows: 1, maxRows: 10 },
+    editorial: { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 3,  minRows: 1, maxRows: 10 }
   };
 
   function getTemplateLayoutSpec(tplId) {
@@ -446,7 +446,8 @@
     histModal: null, // { history: [], selectedGroupKey: '' }
     replyModal: null,
     zoomModal: null,
-    templatePreviewId: ''
+    templatePreviewId: '',
+    templateLayoutModal: null
   };
 
   function hasVal(v) {

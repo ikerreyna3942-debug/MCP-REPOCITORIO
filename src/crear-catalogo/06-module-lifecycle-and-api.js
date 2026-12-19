@@ -53,6 +53,7 @@
       state.similarEditorModal = null;
       state.clientItemsModalOpen = false;
       state.templatePreviewId = '';
+      state.templateLayoutModal = null;
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       refreshUnseenReplies();
@@ -128,7 +129,7 @@
       if (!_mountedRoot) return isCatalogViewerOpen() ? 1 : 0;
       let w = 1;
       if (isCatalogViewerOpen()) w += 1;
-      if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
+      if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.templateLayoutModal) w += 1;
       if (state.histModal && state.histModal.selectedGroupKey) w += 1;
       return w;
     },
@@ -158,12 +159,13 @@
         render();
         return { handled: true };
       }
-      if (state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) {
+      if (state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.templateLayoutModal) {
         state.histModal = null;
         state.duplicateConfirmModal = null;
         state.resultModal = null;
         state.zoomModal = null;
         state.templatePreviewId = '';
+        state.templateLayoutModal = null;
         render();
         return { handled: true };
       }
@@ -208,6 +210,7 @@
         templateId: normalizeTemplateId(state.templateId),
         templateLayout: getActiveTemplateLayout(),
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+        templateLayoutModalOpen: Boolean(state.templateLayoutModal),
         includeIntroLogoPages: false,
         docName: resolveActiveCatalogDocName(),
         draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,

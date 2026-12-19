@@ -244,6 +244,14 @@
       const tplColsSel = _mountedRoot.querySelector('#ccatTplColsSelect');
       if (tplColsSel && tplColsSel.addEventListener) {
         tplColsSel.addEventListener('change', function (ev) {
+          if (state.templateLayoutModal) {
+            const next = sanitizeTemplateLayoutEntry(state.templateLayoutModal.tplId, {
+              cols: ev.target.value,
+              rows: state.templateLayoutModal.rows
+            });
+            state.templateLayoutModal.cols = next.cols;
+            return;
+          }
           setTemplateLayoutDim(state.templateId, ev.target.value, undefined);
           syncActiveCatalogDraft();
           savePrefs();
@@ -253,6 +261,14 @@
       const tplRowsSel = _mountedRoot.querySelector('#ccatTplRowsSelect');
       if (tplRowsSel && tplRowsSel.addEventListener) {
         tplRowsSel.addEventListener('change', function (ev) {
+          if (state.templateLayoutModal) {
+            const next = sanitizeTemplateLayoutEntry(state.templateLayoutModal.tplId, {
+              cols: state.templateLayoutModal.cols,
+              rows: ev.target.value
+            });
+            state.templateLayoutModal.rows = next.rows;
+            return;
+          }
           setTemplateLayoutDim(state.templateId, undefined, ev.target.value);
           syncActiveCatalogDraft();
           savePrefs();
@@ -842,6 +858,9 @@
     if (act === 'set-template') {
       const tpl = normalizeTemplateId(el.getAttribute('data-tpl'));
       state.templateId = tpl;
+      const curLay = getActiveTemplateLayout(tpl);
+      state.templateLayoutModal = { tplId: tpl, cols: curLay.cols, rows: curLay.rows };
+      syncActiveCatalogDraft();
       savePrefs();
       render();
       return;
@@ -857,10 +876,35 @@
       return;
     }
     if (act === 'choose-previewed-tpl') {
-      const tpl = el.getAttribute('data-tpl');
-      if (tpl) state.templateId = normalizeTemplateId(tpl);
+      const tpl = normalizeTemplateId(el.getAttribute('data-tpl') || state.templateId);
+      state.templateId = tpl;
       state.templatePreviewId = '';
+      const curLay = getActiveTemplateLayout(tpl);
+      state.templateLayoutModal = { tplId: tpl, cols: curLay.cols, rows: curLay.rows };
+      syncActiveCatalogDraft();
       savePrefs();
+      render();
+      return;
+    }
+    if (act === 'apply-tpl-layout-modal') {
+      const m = state.templateLayoutModal;
+      if (m) {
+        const colsEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatTplColsSelect') : null;
+        const rowsEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatTplRowsSelect') : null;
+        const chosenCols = (colsEl && colsEl.value !== '') ? colsEl.value : m.cols;
+        const chosenRows = (rowsEl && rowsEl.value !== '') ? rowsEl.value : m.rows;
+        const targetTpl = normalizeTemplateId(m.tplId);
+        state.templateId = targetTpl;
+        setTemplateLayoutDim(targetTpl, chosenCols, chosenRows);
+        state.templateLayoutModal = null;
+        syncActiveCatalogDraft();
+        savePrefs();
+      }
+      render();
+      return;
+    }
+    if (act === 'close-tpl-layout-modal') {
+      state.templateLayoutModal = null;
       render();
       return;
     }
@@ -1255,6 +1299,7 @@
     if (act === 'close-overlay-bg') {
       state.zoomModal = null;
       state.templatePreviewId = '';
+      state.templateLayoutModal = null;
       render();
       return;
     }

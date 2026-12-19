@@ -105,17 +105,36 @@ function mountCrearCatalogoHarness({ itemsCount = 12, initialStorage = {} } = {}
   const rootEl = makeElement('inAppCrearCatalogoRoot');
   const colsSelEl = makeElement('ccatTplColsSelect');
   const rowsSelEl = makeElement('ccatTplRowsSelect');
+  let renderedActionEls = [];
   rootEl.querySelector = (sel) => {
     if (sel === '#ccatTplColsSelect') return colsSelEl;
     if (sel === '#ccatTplRowsSelect') return rowsSelEl;
     return null;
+  };
+  rootEl.querySelectorAll = (sel) => {
+    if (sel !== '[data-ccat-action]') return [];
+    renderedActionEls = [];
+    const tagRe = /<([a-z0-9]+)([^>]*\bdata-ccat-action="([^"]+)"[^>]*)>/gi;
+    let m;
+    while ((m = tagRe.exec(rootEl.innerHTML)) !== null) {
+      const attrsStr = m[2] || '';
+      const act = m[3] || '';
+      const el = makeElement(act);
+      const attrRe = /([a-z0-9-]+)="([^"]*)"/gi;
+      let am;
+      while ((am = attrRe.exec(attrsStr)) !== null) {
+        el.setAttribute(am[1], am[2]);
+      }
+      renderedActionEls.push(el);
+    }
+    return renderedActionEls;
   };
   const storageMap = new Map(Object.entries(initialStorage));
   const { FakeJsPDF, log } = makeFakeJsPdf();
   const fakeLogoB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
   const document = {
-    getElementById(id) { return id === 'inAppCrearCatalogoRoot' ? rootEl : makeElement(id); },
+    getElementById(id) { return id === 'inAppCrearCatalogoRoot' ? rootEl : null; },
     createElement() { return makeElement('div'); },
     querySelector() { return null; },
     querySelectorAll() { return []; },
@@ -156,75 +175,96 @@ function mountCrearCatalogoHarness({ itemsCount = 12, initialStorage = {} } = {}
     getAllItems: () => items,
     getSession: () => ({ nombre: 'Asesor Prueba', correo: 'a@creata.mx', erpStore: 'CREATA LIVING PLAYA' })
   });
-  return { mod, rootEl, colsSelEl, rowsSelEl, items, log, storageMap, sb };
+
+  function clickAction(action, extraAttrs = {}) {
+    const target = renderedActionEls.find((el) => {
+      if (el.getAttribute('data-ccat-action') !== action) return false;
+      return Object.entries(extraAttrs).every(([k, v]) => el.getAttribute(k) === String(v));
+    });
+    assert.ok(target, `Expected rendered element for data-ccat-action="${action}" (${JSON.stringify(extraAttrs)})`);
+    target.dispatchEvent({ type: 'click', target, preventDefault() {}, stopPropagation() {} });
+  }
+
+  return { mod, rootEl, colsSelEl, rowsSelEl, clickAction, items, log, storageMap, sb };
 }
 
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
-test('Crear Catálogo: selectores independientes de columnas y filas por plantilla (clamping, persistencia, UI minimalista, share URL y HTML imprimible)', () => {
-  const { mod, rootEl, colsSelEl, rowsSelEl, storageMap } = mountCrearCatalogoHarness({ itemsCount: 12 });
+test('Crear Catálogo: pregunta Columnas y Filas al seleccionar plantilla (topes 1-10 según estilo, sin selectores fijos, persistencia y HTML)', () => {
+  const { mod, rootEl, colsSelEl, rowsSelEl, clickAction, storageMap } = mountCrearCatalogoHarness({ itemsCount: 12 });
 
-  // 1) Defaults: recuadro=3x5, vitrina=3x5, lista=1x5, editorial=1x5
+  // 1) Defaults & clean initial screen (no fixed cols/rows selects before tapping a template)
   const snap0 = plain(mod.getStateSnapshot());
   assert.equal(snap0.templateId, 'recuadro');
+  assert.equal(snap0.templateLayoutModalOpen, false);
   assert.deepEqual(snap0.templateLayout, { cols: 3, rows: 5 });
-  assert.deepEqual(snap0.templateLayouts, {
-    recuadro: { cols: 3, rows: 5 },
-    vitrina: { cols: 3, rows: 5 },
-    lista: { cols: 1, rows: 5 },
-    editorial: { cols: 1, rows: 5 }
-  });
-
-  // 2) UI renders only the two compact inline selectors beside "Plantilla del catálogo" and compact dims badge
-  assert.match(rootEl.innerHTML, /id="ccatTplColsSelect"/);
-  assert.match(rootEl.innerHTML, /id="ccatTplRowsSelect"/);
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatTplColsSelect"/, 'No fixed cols selector outside template modal');
+  assert.doesNotMatch(rootEl.innerHTML, /id="ccatTplRowsSelect"/, 'No fixed rows selector outside template modal');
   assert.match(rootEl.innerHTML, /3×5/);
 
-  // 3) Simulate changing recuadro to 2 cols x 4 rows via #ccatTplColsSelect / #ccatTplRowsSelect
-  colsSelEl.value = '2';
+  // 2) Clicking a template card opens the minimal prompt modal with 1..10 options for Recuadro
+  clickAction('set-template', { 'data-tpl': 'recuadro' });
+  const snapOpen = plain(mod.getStateSnapshot());
+  assert.equal(snapOpen.templateLayoutModalOpen, true);
+  assert.match(rootEl.innerHTML, /id="ccatTplColsSelect"/);
+  assert.match(rootEl.innerHTML, /id="ccatTplRowsSelect"/);
+  assert.match(rootEl.innerHTML, /<option value="10">10<\/option>/);
+  assert.match(rootEl.innerHTML, /data-ccat-action="apply-tpl-layout-modal"/);
+
+  // 3) Choose 8 cols x 10 rows and press Aplicar
+  colsSelEl.value = '8';
   colsSelEl.dispatchEvent({ type: 'change', target: colsSelEl });
-  rowsSelEl.value = '4';
+  rowsSelEl.value = '10';
   rowsSelEl.dispatchEvent({ type: 'change', target: rowsSelEl });
+  clickAction('apply-tpl-layout-modal');
 
   const snap1 = plain(mod.getStateSnapshot());
-  assert.deepEqual(snap1.templateLayout, { cols: 2, rows: 4 });
-  // Other templates stay untouched
+  assert.equal(snap1.templateLayoutModalOpen, false);
+  assert.deepEqual(snap1.templateLayout, { cols: 8, rows: 10 });
+  // Other templates keep their own independent layouts
   assert.deepEqual(snap1.templateLayouts.vitrina, { cols: 3, rows: 5 });
   assert.deepEqual(snap1.templateLayouts.lista, { cols: 1, rows: 5 });
   assert.deepEqual(snap1.templateLayouts.editorial, { cols: 1, rows: 5 });
 
-  // 4) Printable HTML reflects 2 cols & 4 rows (rowH = (242 - 9)/4 = 58.25mm)
-  const html2x4 = mod.buildPrintablePdfHtml();
-  assert.match(html2x4, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html2x4, /height:\s*58\.25mm/);
+  // 4) Printable HTML reflects 8 cols x 10 rows (ultraDense gap 1.6mm -> (242 - 14.4)/10 = 22.76mm)
+  const html8x10 = mod.buildPrintablePdfHtml();
+  assert.match(html8x10, /grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(html8x10, /height:\s*22\.76mm/);
 
-  // 5) Share URL stays clean (?n=...&id=...) and buildSharePayload/catalogSignature include ly: { c, r }
-  const shareUrl = mod.buildShareUrl();
-  assert.match(shareUrl, /catalogo-cliente\.html\?n=.*&id=/, 'Share URL must stay clean ?n=...&id=...');
-  const payloadSrc = fs.readFileSync('src/crear-catalogo/02-payload-history-clients-and-replies.js', 'utf8');
-  assert.match(payloadSrc, /ly:\s*\{\s*c:\s*activeLayout\.cols,\s*r:\s*activeLayout\.rows\s*\}/, 'buildSharePayload must emit ly: { c, r }');
-  assert.match(payloadSrc, /getActiveTemplateLayout\(\)\.cols\s*\+\s*'x'\s*\+\s*getActiveTemplateLayout\(\)\.rows/, 'catalogSignature must include cols x rows');
+  // 5) Selecting Lista Ejecutiva opens modal with horizontal style cap: 1..3 cols x 1..10 rows
+  clickAction('set-template', { 'data-tpl': 'lista' });
+  assert.equal(plain(mod.getStateSnapshot()).templateLayoutModalOpen, true);
+  const colsSelectHtml = rootEl.innerHTML.match(/id="ccatTplColsSelect"[\s\S]*?<\/select>/)?.[0] || '';
+  assert.match(colsSelectHtml, /value="3"/, 'Lista must allow up to 3 columns');
+  assert.doesNotMatch(colsSelectHtml, /value="4"/, 'Lista horizontal style must cap at 3 columns');
+  const rowsSelectHtml = rootEl.innerHTML.match(/id="ccatTplRowsSelect"[\s\S]*?<\/select>/)?.[0] || '';
+  assert.match(rowsSelectHtml, /value="10"/, 'Lista must allow up to 10 rows');
+  // Pressing back closes modal cleanly
+  const backRes = mod.handleBackAction();
+  assert.equal(backRes.handled, true);
+  assert.equal(plain(mod.getStateSnapshot()).templateLayoutModalOpen, false);
 
-  // 6) Persisted in localStorage preferences and restored on fresh mount (with out-of-range clamping)
+  // 6) Persisted in localStorage preferences and clamped on reload (recuadro/vitrina 1..10x1..10, lista/editorial 1..3x1..10)
   const rawPrefs = storageMap.get('creata_crear_catalogo_prefs_v2');
   assert.ok(rawPrefs, 'Prefs must be saved to localStorage');
   const parsedPrefs = JSON.parse(rawPrefs);
-  assert.deepEqual(parsedPrefs.templateLayouts.recuadro, { cols: 2, rows: 4 });
+  assert.deepEqual(parsedPrefs.templateLayouts.recuadro, { cols: 8, rows: 10 });
 
-  // Inject out-of-range values to verify clamping on load (lista cols max=2, rows min=2 max=6; vitrina cols max=4)
-  parsedPrefs.templateLayouts.lista = { cols: 9, rows: 1 };
-  parsedPrefs.templateLayouts.vitrina = { cols: 0, rows: 99 };
+  parsedPrefs.templateLayouts.lista = { cols: 99, rows: 0 };
+  parsedPrefs.templateLayouts.vitrina = { cols: 15, rows: 15 };
+  parsedPrefs.templateLayouts.editorial = { cols: 5, rows: 12 };
   const { mod: mod2 } = mountCrearCatalogoHarness({
     itemsCount: 8,
     initialStorage: { creata_crear_catalogo_prefs_v2: JSON.stringify(parsedPrefs) }
   });
   const snap2 = plain(mod2.getStateSnapshot());
-  assert.deepEqual(snap2.templateLayouts.recuadro, { cols: 2, rows: 4 });
-  assert.deepEqual(snap2.templateLayouts.lista, { cols: 2, rows: 2 });
-  assert.deepEqual(snap2.templateLayouts.vitrina, { cols: 1, rows: 6 });
+  assert.deepEqual(snap2.templateLayouts.recuadro, { cols: 8, rows: 10 });
+  assert.deepEqual(snap2.templateLayouts.lista, { cols: 3, rows: 1 });
+  assert.deepEqual(snap2.templateLayouts.vitrina, { cols: 10, rows: 10 });
+  assert.deepEqual(snap2.templateLayouts.editorial, { cols: 3, rows: 10 });
 });
 
-test('Crear Catálogo PDF (jsPDF): respeta ly { c, r } en todas las plantillas (recuadro 2x3, vitrina 4x3, lista 2x4, editorial 2x3) y conserva estilo formal blanco', async () => {
+test('Crear Catálogo PDF (jsPDF): soporta hasta 10x10 en Recuadro/Vitrina y 3x10 en Lista/Editorial sin desbordar hoja Carta y manteniendo blanco formal', async () => {
   async function runCustomPdf(count, templateId, ly) {
     const { mod, items, log } = mountCrearCatalogoHarness({ itemsCount: count });
     const payload = {
@@ -240,38 +280,37 @@ test('Crear Catálogo PDF (jsPDF): respeta ly { c, r } en todas las plantillas (
     return { res, log, snapAfter: plain(mod.getStateSnapshot()) };
   }
 
-  // Recuadro 2x3 = 6/page -> 10 items = 2 pages (6 + 4)
-  const r2x3 = await runCustomPdf(10, 'recuadro', { c: 2, r: 3 });
-  assert.equal(r2x3.res.ok, true);
-  assert.equal(r2x3.log.pages, 2);
-  assert.equal(r2x3.log.roundedRects.filter((r) => r.page === 1).length, 6);
-  assert.equal(r2x3.log.roundedRects.filter((r) => r.page === 2).length, 4);
-  assert.ok(r2x3.log.maxY <= 271.4, `Recuadro 2x3 maxY ${r2x3.log.maxY} must fit Letter page`);
-  // Active builder state must remain untouched after generating saved PDF
-  assert.deepEqual(r2x3.snapAfter.templateLayouts.recuadro, { cols: 3, rows: 5 });
+  // Recuadro 10x10 = 100/page -> 101 items = 2 pages (100 + 1)
+  const r10x10 = await runCustomPdf(101, 'recuadro', { c: 10, r: 10 });
+  assert.equal(r10x10.res.ok, true);
+  assert.equal(r10x10.log.pages, 2);
+  assert.equal(r10x10.log.roundedRects.filter((r) => r.page === 1).length, 100);
+  assert.equal(r10x10.log.roundedRects.filter((r) => r.page === 2).length, 1);
+  assert.ok(r10x10.log.maxY <= 271.4, `Recuadro 10x10 maxY ${r10x10.log.maxY} must fit Letter page`);
+  assert.deepEqual(r10x10.snapAfter.templateLayouts.recuadro, { cols: 3, rows: 5 });
 
-  // Vitrina 4x3 = 12/page -> 12 items = 1 page
-  const v4x3 = await runCustomPdf(12, 'vitrina', { c: 4, r: 3 });
-  assert.equal(v4x3.log.pages, 1);
-  assert.equal(v4x3.log.roundedRects.length, 12);
-  assert.ok(v4x3.log.maxY <= 271.4, `Vitrina 4x3 maxY ${v4x3.log.maxY} must fit Letter page`);
+  // Vitrina 6x8 = 48/page -> 48 items = 1 page
+  const v6x8 = await runCustomPdf(48, 'vitrina', { c: 6, r: 8 });
+  assert.equal(v6x8.log.pages, 1);
+  assert.equal(v6x8.log.roundedRects.length, 48);
+  assert.ok(v6x8.log.maxY <= 271.4, `Vitrina 6x8 maxY ${v6x8.log.maxY} must fit Letter page`);
 
-  // Lista Ejecutiva 2x4 = 8/page -> 9 items = 2 pages (8 + 1)
-  const l2x4 = await runCustomPdf(9, 'lista', { c: 2, r: 4 });
-  assert.equal(l2x4.log.pages, 2);
-  assert.equal(l2x4.log.roundedRects.filter((r) => r.page === 1).length, 8);
-  assert.equal(l2x4.log.roundedRects.filter((r) => r.page === 2).length, 1);
-  assert.ok(l2x4.log.maxY <= 271.4, `Lista 2x4 maxY ${l2x4.log.maxY} must fit Letter page`);
+  // Lista Ejecutiva 3x10 = 30/page -> 31 items = 2 pages (30 + 1)
+  const l3x10 = await runCustomPdf(31, 'lista', { c: 3, r: 10 });
+  assert.equal(l3x10.log.pages, 2);
+  assert.equal(l3x10.log.roundedRects.filter((r) => r.page === 1).length, 30);
+  assert.equal(l3x10.log.roundedRects.filter((r) => r.page === 2).length, 1);
+  assert.ok(l3x10.log.maxY <= 271.4, `Lista 3x10 maxY ${l3x10.log.maxY} must fit Letter page`);
 
-  // Lookbook Editorial 2x3 = 6/page -> 7 items = 2 pages (6 + 1)
-  const e2x3 = await runCustomPdf(7, 'editorial', { c: 2, r: 3 });
-  assert.equal(e2x3.log.pages, 2);
-  assert.equal(e2x3.log.roundedRects.filter((r) => r.page === 1).length, 6);
-  assert.equal(e2x3.log.roundedRects.filter((r) => r.page === 2).length, 1);
-  assert.ok(e2x3.log.maxY <= 271.4, `Editorial 2x3 maxY ${e2x3.log.maxY} must fit Letter page`);
+  // Lookbook Editorial 3x8 = 24/page -> 25 items = 2 pages (24 + 1)
+  const e3x8 = await runCustomPdf(25, 'editorial', { c: 3, r: 8 });
+  assert.equal(e3x8.log.pages, 2);
+  assert.equal(e3x8.log.roundedRects.filter((r) => r.page === 1).length, 24);
+  assert.equal(e3x8.log.roundedRects.filter((r) => r.page === 2).length, 1);
+  assert.ok(e3x8.log.maxY <= 271.4, `Editorial 3x8 maxY ${e3x8.log.maxY} must fit Letter page`);
 
-  // Formal monochrome white check across custom layouts
-  for (const [label, run] of [['recuadro 2x3', r2x3], ['vitrina 4x3', v4x3], ['lista 2x4', l2x4], ['editorial 2x3', e2x3]]) {
+  // Formal monochrome white check across all high-density runs
+  for (const [label, run] of [['recuadro 10x10', r10x10], ['vitrina 6x8', v6x8], ['lista 3x10', l3x10], ['editorial 3x8', e3x8]]) {
     for (const [r, g, b] of run.log.fillColors) {
       assert.deepEqual([r, g, b], [255, 255, 255], `${label}: PDF cards must stay pure white`);
     }
@@ -281,11 +320,11 @@ test('Crear Catálogo PDF (jsPDF): respeta ly { c, r } en todas las plantillas (
   }
 });
 
-test('Catálogo Cliente Web (catalogo-cliente.html): aplica st.cfg.ly.c en desktop para las 4 plantillas (lista, editorial, vitrina, recuadro)', () => {
+test('Catálogo Cliente Web (catalogo-cliente.html): soporta 1..10 cols (Recuadro/Vitrina) y 1..3 cols (Lista/Editorial) en escritorio', () => {
   const clientHtml = fs.readFileSync('catalogo-cliente.html', 'utf8');
   assert.match(clientHtml, /var layColsRaw = \(st\.cfg && st\.cfg\.ly && Number\(st\.cfg\.ly\.c\)\)/);
-  assert.match(clientHtml, /var gridDeskCols = \(layColsRaw >= 1 && layColsRaw <= 4\) \? layColsRaw : 3;/);
-  assert.match(clientHtml, /var rowDeskCols = \(layColsRaw >= 1 && layColsRaw <= 2\) \? layColsRaw : 1;/);
+  assert.match(clientHtml, /var gridDeskCols = \(layColsRaw >= 1 && layColsRaw <= 10\) \? layColsRaw : 3;/);
+  assert.match(clientHtml, /var rowDeskCols = \(layColsRaw >= 1 && layColsRaw <= 3\) \? layColsRaw : 1;/);
   assert.match(clientHtml, /grid-template-columns:repeat\(' \+ rowDeskCols \+ ',minmax\(0,1fr\)\)/);
   assert.match(clientHtml, /grid-template-columns:repeat\(' \+ gridDeskCols \+ ',minmax\(0,1fr\)\)/);
 });

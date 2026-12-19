@@ -258,10 +258,10 @@
   }
 
   const TEMPLATE_LAYOUT_SPEC = {
-    recuadro:  { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
-    vitrina:   { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
-    lista:     { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 },
-    editorial: { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 }
+    recuadro:  { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 10, minRows: 1, maxRows: 10 },
+    vitrina:   { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 10, minRows: 1, maxRows: 10 },
+    lista:     { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 3,  minRows: 1, maxRows: 10 },
+    editorial: { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 3,  minRows: 1, maxRows: 10 }
   };
 
   function getTemplateLayoutSpec(tplId) {
@@ -462,7 +462,8 @@
     histModal: null, // { history: [], selectedGroupKey: '' }
     replyModal: null,
     zoomModal: null,
-    templatePreviewId: ''
+    templatePreviewId: '',
+    templateLayoutModal: null
   };
 
   function hasVal(v) {
@@ -3938,14 +3939,18 @@
     const rows = lay.rows;
     const needed = Math.max(1, cols * rows);
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const dense = cols >= 4 || rows >= 6;
-    const maxSpecs = isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2));
+    const ultraDense = isMultiCol ? (cols >= 6 || rows >= 8) : (cols >= 3 || rows >= 8);
+    const dense = !ultraDense && (cols >= 4 || rows >= 6);
+    const maxSpecs = ultraDense
+      ? (isMultiCol ? 0 : 1)
+      : (isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2)));
     const fsTitle = isMultiCol
-      ? (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px'))
-      : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px'));
+      ? (ultraDense ? (isExpanded ? '4.8px' : '3.2px') : (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px')))
+      : (ultraDense ? (isExpanded ? '5.6px' : '3.8px') : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px')));
     const fsSmall = isMultiCol
-      ? (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px'))
-      : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px'));
+      ? (ultraDense ? (isExpanded ? '4.2px' : '3px') : (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px')))
+      : (ultraDense ? (isExpanded ? '4.8px' : '3.4px') : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px')));
+    const gridGap = ultraDense ? (isExpanded ? '2px' : '1px') : (isExpanded ? '4px' : '2px');
     const logoSrc = getSafeLogoSrc();
 
     const sheetHeaderHtml = `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '4px' : '2px'};flex-shrink:0;">
@@ -3955,64 +3960,66 @@
       </div>`;
 
     function miniMetaLine(it) {
+      if (maxSpecs <= 0) return '';
       const pairs = (isMultiCol ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
     if (isMultiCol) {
+      const showMiniText = isExpanded || (cols <= 7 && rows <= 7);
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${gridGap};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
+            const meta = showMiniText ? miniMetaLine(it) : '';
             const cardBorder = isVitrina ? '1px solid #BDBDBD' : '1px solid #D9D9D9';
-            const cardRadius = isVitrina ? '2px' : '3.5px';
+            const cardRadius = isVitrina ? '1.5px' : (ultraDense ? '2px' : '3.5px');
             const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
-            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${isExpanded ? '2.5px' : '1.4px'};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;border-bottom:${stageBorder};display:flex;align-items:center;justify-content:center;padding:1px;overflow:hidden;">
-                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${ultraDense ? '0.8px' : (isExpanded ? '2.5px' : '1.4px')};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
+                <img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-              </div>
+              </div>` : ''}
             </div>`;
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
-      const imgW = cols > 1 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px');
+      const imgW = cols >= 3 ? (isExpanded ? '24px' : '13px') : (cols === 2 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px'));
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '3px 5px' : '2px 3px'};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${isExpanded ? '5px' : '3px'};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};padding:${ultraDense ? '1.2px 2.5px' : (isExpanded ? '3px 5px' : '2px 3px')};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${ultraDense ? '2px' : (isExpanded ? '5px' : '3px')};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                <div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
+                ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
               </div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 5px' : '1.5px 3px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? (cols > 1 ? '68px' : '120px') : (cols > 1 ? '40px' : '68px')};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${ultraDense ? '1px 2.5px' : (isExpanded ? '2px 5px' : '1.5px 3px')};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? (cols >= 3 ? '46px' : (cols === 2 ? '68px' : '120px')) : (cols >= 3 ? '26px' : (cols === 2 ? '40px' : '68px'))};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
             </div>`;
           }).join('')}
         </div>`;
     } else {
       // 3. Lookbook Editorial (cols × rows alternadas en blanco formal)
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             const isOdd = Math.floor(idx / cols) % 2 === 1;
-            const imgBox = `<div style="background:#FFFFFF;padding:2px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:${isExpanded ? '3.5px 6px' : '2px 3.5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
+            const imgBox = `<div style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:${ultraDense ? '1.5px 2.5px' : (isExpanded ? '3.5px 6px' : '2px 3.5px')};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
               <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
               ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
               ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -4431,35 +4438,9 @@
             </div>
           </div>
 
-          <!-- 4 Plantillas con vista previa de 1 hoja completa y selector compacto de columnas × filas por plantilla -->
+          <!-- 4 Plantillas con vista previa de 1 hoja completa (al elegir pregunta columnas × filas) -->
           <div style="margin-top:12px;">
-            ${(function () {
-              const activeTpl = normalizeTemplateId(state.templateId);
-              const activeSpec = getTemplateLayoutSpec(activeTpl);
-              const activeLay = getActiveTemplateLayout(activeTpl);
-              let colOpts = '';
-              for (let c = activeSpec.minCols; c <= activeSpec.maxCols; c++) {
-                colOpts += '<option value="' + c + '"' + (activeLay.cols === c ? ' selected' : '') + '>' + c + '</option>';
-              }
-              let rowOpts = '';
-              for (let r = activeSpec.minRows; r <= activeSpec.maxRows; r++) {
-                rowOpts += '<option value="' + r + '"' + (activeLay.rows === r ? ' selected' : '') + '>' + r + '</option>';
-              }
-              return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                  <strong>Plantilla del catálogo</strong>
-                  <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
-                      <span>Columnas</span>
-                      <select id="ccatTplColsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Columnas por hoja">${colOpts}</select>
-                    </label>
-                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
-                      <span>Filas</span>
-                      <select id="ccatTplRowsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Filas por hoja">${rowOpts}</select>
-                    </label>
-                  </div>
-                </div>`;
-            })()}
+            <strong style="display:block;margin-bottom:6px;">Plantilla del catálogo</strong>
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
                 const isOn = normalizeTemplateId(state.templateId) === tpl.id;
@@ -4676,6 +4657,45 @@
       `;
     }
 
+    // 3) Pregunta compacta de Columnas y Filas al seleccionar una plantilla
+    if (state.templateLayoutModal) {
+      const m = state.templateLayoutModal;
+      const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(m.tplId); }) || TEMPLATE_OPTIONS[0];
+      const spec = getTemplateLayoutSpec(tpl.id);
+      const cur = sanitizeTemplateLayoutEntry(tpl.id, m);
+      let colOpts = '';
+      for (let c = spec.minCols; c <= spec.maxCols; c++) {
+        colOpts += '<option value="' + c + '"' + (cur.cols === c ? ' selected' : '') + '>' + c + '</option>';
+      }
+      let rowOpts = '';
+      for (let r = spec.minRows; r <= spec.maxRows; r++) {
+        rowOpts += '<option value="' + r + '"' + (cur.rows === r ? ' selected' : '') + '>' + r + '</option>';
+      }
+      return `
+        <div class="ccat-overlay ccat-no-print" data-ccat-action="close-tpl-layout-modal">
+          <div class="ccat-modal" style="max-width:340px;" onclick="event.stopPropagation()">
+            <div class="ccat-modal-head">
+              <strong class="ccat-title-sz">${escapeHtml(tpl.label)}</strong>
+              <button type="button" class="ccat-modal-close" data-ccat-action="close-tpl-layout-modal" aria-label="Cerrar">✕</button>
+            </div>
+            <div style="padding:14px;background:#FFFFFF;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <label style="display:flex;flex-direction:column;gap:4px;font-weight:700;color:var(--cc-dark);">
+                <span>Columnas</span>
+                <select id="ccatTplColsSelect" class="ccat-select" aria-label="Columnas por hoja">${colOpts}</select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-weight:700;color:var(--cc-dark);">
+                <span>Filas</span>
+                <select id="ccatTplRowsSelect" class="ccat-select" aria-label="Filas por hoja">${rowOpts}</select>
+              </label>
+            </div>
+            <div style="padding:10px 14px;border-top:1px solid var(--cc-border);background:#FAF8F4;display:flex;justify-content:flex-end;">
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="apply-tpl-layout-modal">Aplicar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     return '';
   }
 
@@ -4687,19 +4707,22 @@
     const cols = lay.cols;
     const rows = lay.rows;
     const perPage = Math.max(1, cols * rows);
-    const rowGapMm = 3;
+    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
+    const ultraDense = isMultiCol ? (cols >= 6 || rows >= 8) : (cols >= 3 || rows >= 8);
+    const rowGapMm = (rows >= 7 || cols >= 6) ? 1.6 : 3;
     const rowHMm = Number(((242 - rowGapMm * (rows - 1)) / rows).toFixed(2));
-    const stageHMm = Number((rowHMm * 0.54).toFixed(2));
-    const denseGrid = cols >= 4 || rows >= 6;
+    const stageHMm = Number((rowHMm * (ultraDense ? 0.57 : 0.54)).toFixed(2));
+    const denseGrid = !ultraDense && (cols >= 4 || rows >= 6);
     const spaciousGrid = cols <= 2 && rows <= 4;
-    const gridTitlePt = denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6);
-    const gridPricePt = denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4);
-    const gridSpecPt = denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5);
-    const rowTitlePt = cols > 1 ? (rows >= 6 ? 6.8 : 7.6) : (rows >= 6 ? 7.8 : 8.8);
-    const rowPricePt = cols > 1 ? (rows >= 6 ? 6.5 : 7.2) : (rows >= 6 ? 7.4 : 8.2);
-    const rowSpecPt = cols > 1 ? (rows >= 6 ? 5.4 : 6.0) : (rows >= 6 ? 6.2 : 6.9);
-    const listaImgW = cols > 1 ? '26mm' : '48mm';
-    const listaPriceW = cols > 1 ? '24mm' : '42mm';
+    const gridTitlePt = ultraDense ? (cols >= 8 ? 3.8 : 4.6) : (denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6));
+    const gridPricePt = ultraDense ? (cols >= 8 ? 3.6 : 4.4) : (denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4));
+    const gridSpecPt = ultraDense ? 3.4 : (denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5));
+    const gridMaxPairs = ultraDense ? 0 : (denseGrid ? (cols >= 5 || rows >= 7 ? 1 : 2) : (spaciousGrid ? 4 : 3));
+    const rowTitlePt = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rows >= 6 ? 6.8 : 7.6) : (rows >= 6 ? 7.8 : 8.8));
+    const rowPricePt = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rows >= 6 ? 6.5 : 7.2) : (rows >= 6 ? 7.4 : 8.2));
+    const rowSpecPt = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rows >= 6 ? 5.4 : 6.0) : (rows >= 6 ? 6.2 : 6.9));
+    const listaImgW = cols >= 3 ? '17mm' : (cols === 2 ? '26mm' : (rows >= 8 ? '34mm' : '48mm'));
+    const listaPriceW = cols >= 3 ? '17mm' : (cols === 2 ? '24mm' : (rows >= 8 ? '32mm' : '42mm'));
     const f = state.fields;
     const logoSrc = getSafeLogoSrc();
     const pdfFileTitle = buildCatalogPdfFileBase();
@@ -4717,7 +4740,7 @@
           const isVitrina = normTpl === 'vitrina';
           pageBodyHtml = `<div class="ccat-pdf-grid-15${isVitrina ? ' is-vitrina' : ''}">
             ${pageItems.map(function (it) {
-              const pairs = collectCompactRecuadroSpecPairs(it).slice(0, denseGrid ? 2 : (spaciousGrid ? 4 : 3));
+              const pairs = gridMaxPairs > 0 ? collectCompactRecuadroSpecPairs(it).slice(0, gridMaxPairs) : [];
               return `<article class="ccat-pdf-card-15${isVitrina ? ' is-vitrina' : ''}">
                 <div class="ccat-pdf-stage-15">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
@@ -4735,7 +4758,7 @@
         } else if (normTpl === 'lista') {
           pageBodyHtml = `<div class="ccat-pdf-stack-5">
             ${pageItems.map(function (it) {
-              const pairs = collectItemSpecPairs(it);
+              const pairs = collectItemSpecPairs(it).slice(0, ultraDense ? 2 : 6);
               const specLine = pairs.map(function (pair) {
                 return `<span><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</span>`;
               }).join(' · ');
@@ -4755,7 +4778,7 @@
           // Lookbook Editorial: cols × rows alternadas en estilo formal blanco
           pageBodyHtml = `<div class="ccat-pdf-stack-5">
             ${pageItems.map(function (it, idx) {
-              const pairs = collectItemSpecPairs(it).slice(0, cols > 1 ? 4 : 6);
+              const pairs = collectItemSpecPairs(it).slice(0, ultraDense ? 2 : (cols > 1 ? 4 : 6));
               const isOdd = Math.floor(idx / cols) % 2 === 1;
               const imgHtml = `<div class="ccat-pdf-ed-img">
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
@@ -4799,35 +4822,35 @@
     .pdf-cat-head { display: flex; align-items: center; justify-content: center; height: 14mm; margin-bottom: 3mm; }
     /* ${cols} columnas × ${rows} filas = ${perPage} fichas por hoja Carta (${rowHMm} mm por fila) */
     .ccat-pdf-grid-15 { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: ${rowGapMm}mm; }
-    .ccat-pdf-card-15 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-card-15 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.2mm' : '2mm'}; overflow: hidden; background: #FFFFFF; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
     .ccat-pdf-card-15.is-vitrina { border: 0.35mm solid #BDBDBD; border-radius: 1mm; }
-    .ccat-pdf-stage-15 { height: ${stageHMm}mm; padding: 1.4mm; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .ccat-pdf-stage-15 { height: ${stageHMm}mm; padding: ${ultraDense ? '0.6mm' : '1.4mm'}; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .ccat-pdf-card-15.is-vitrina .ccat-pdf-stage-15 { border-bottom: 0.35mm solid #111111; }
     .ccat-pdf-stage-15 img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-pdf-body-15 { padding: 1.2mm 2mm; background: #FFFFFF; display: flex; flex-direction: column; gap: 0.45mm; overflow: hidden; flex: 1; }
-    .ccat-pdf-name-15 { font-size: ${gridTitlePt}pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-price-15 { font-size: ${gridPricePt}pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-body-15 { padding: ${ultraDense ? '0.6mm 1mm' : '1.2mm 2mm'}; background: #FFFFFF; display: flex; flex-direction: column; gap: ${ultraDense ? '0.25mm' : '0.45mm'}; overflow: hidden; flex: 1; }
+    .ccat-pdf-name-15 { font-size: ${gridTitlePt}pt; line-height: 1.12; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-price-15 { font-size: ${gridPricePt}pt; line-height: 1.12; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-pdf-spec-15 { font-size: ${gridSpecPt}pt; line-height: 1.16; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ccat-pdf-spec-15 strong { font-size: ${gridSpecPt}pt; font-weight: 700; color: #222222; }
     /* ${cols} columna(s) × ${rows} filas en Lista Ejecutiva y Lookbook Editorial */
     .ccat-pdf-stack-5 { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: ${rowGapMm}mm; }
-    .ccat-pdf-lista-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; padding: 2mm 2.5mm; background: #FFFFFF; display: grid; grid-template-columns: ${listaImgW} minmax(0, 1fr) auto; gap: ${cols > 1 ? '2.5mm' : '4mm'}; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
-    .ccat-pdf-lista-img { height: calc(${rowHMm}mm - 6mm); background: #FFFFFF; padding: 1mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: 2.5mm; }
+    .ccat-pdf-lista-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.4mm' : '2mm'}; padding: ${ultraDense ? '1mm 1.5mm' : '2mm 2.5mm'}; background: #FFFFFF; display: grid; grid-template-columns: ${listaImgW} minmax(0, 1fr) auto; gap: ${ultraDense ? '1.6mm' : (cols > 1 ? '2.5mm' : '4mm')}; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
+    .ccat-pdf-lista-img { height: calc(${rowHMm}mm - ${ultraDense ? '3mm' : '6mm'}); background: #FFFFFF; padding: 0.8mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: ${ultraDense ? '1.4mm' : '2.5mm'}; }
     .ccat-pdf-lista-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.2mm; }
-    .ccat-pdf-row-name { font-size: ${rowTitlePt}pt; line-height: 1.2; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-row-specs { font-size: ${rowSpecPt}pt; line-height: 1.28; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: ${rows >= 6 ? 3 : 4}; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: ${ultraDense ? '0.6mm' : '1.2mm'}; }
+    .ccat-pdf-row-name { font-size: ${rowTitlePt}pt; line-height: 1.16; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-row-specs { font-size: ${rowSpecPt}pt; line-height: 1.2; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : (rows >= 6 ? 3 : 4)}; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-pdf-row-specs strong { font-size: ${rowSpecPt}pt; font-weight: 700; color: #222222; }
-    .ccat-pdf-lista-price { min-width: ${listaPriceW}; max-width: ${cols > 1 ? '28mm' : '44mm'}; border-left: 0.25mm solid #D9D9D9; padding: 2mm 0 2mm 2.5mm; background: #FFFFFF; color: #111111; font-size: ${rowPricePt}pt; font-weight: 800; text-align: center; line-height: 1.22; }
-    .ccat-pdf-ed-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-lista-price { min-width: ${listaPriceW}; max-width: ${cols >= 3 ? '20mm' : (cols === 2 ? '28mm' : '44mm')}; border-left: 0.25mm solid #D9D9D9; padding: ${ultraDense ? '1mm 0 1mm 1.4mm' : '2mm 0 2mm 2.5mm'}; background: #FFFFFF; color: #111111; font-size: ${rowPricePt}pt; font-weight: 800; text-align: center; line-height: 1.18; }
+    .ccat-pdf-ed-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.4mm' : '2mm'}; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
     .ccat-pdf-ed-5.is-odd { grid-template-columns: 55% 45%; }
-    .ccat-pdf-ed-img { height: ${rowHMm}mm; background: #FFFFFF; padding: 2mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
+    .ccat-pdf-ed-img { height: ${rowHMm}mm; background: #FFFFFF; padding: ${ultraDense ? '1mm' : '2mm'}; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
     .ccat-pdf-ed-5.is-odd .ccat-pdf-ed-img { border-right: none; border-left: 0.22mm solid #E8E8E8; }
     .ccat-pdf-ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-pdf-ed-info { padding: 2.5mm 3.5mm; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: 1mm; overflow: hidden; }
-    .ccat-pdf-ed-price { font-size: ${rowPricePt}pt; font-weight: 800; color: #111111; line-height: 1.2; }
-    .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(${cols > 1 ? 1 : 2}, minmax(0, 1fr)); gap: 0.6mm 2.5mm; }
-    .ccat-pdf-ed-spec { font-size: ${rowSpecPt}pt; line-height: 1.2; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-pdf-ed-info { padding: ${ultraDense ? '1.2mm 2mm' : '2.5mm 3.5mm'}; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: ${ultraDense ? '0.5mm' : '1mm'}; overflow: hidden; }
+    .ccat-pdf-ed-price { font-size: ${rowPricePt}pt; font-weight: 800; color: #111111; line-height: 1.16; }
+    .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(${cols > 1 || ultraDense ? 1 : 2}, minmax(0, 1fr)); gap: 0.5mm 2mm; }
+    .ccat-pdf-ed-spec { font-size: ${rowSpecPt}pt; line-height: 1.18; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ccat-pdf-ed-spec strong { font-size: ${rowSpecPt}pt; font-weight: 700; color: #222222; }
     .ccat-no-print, button, .ccat-btn, .ccat-link-actions, .ccat-qty-stepper { display: none !important; }
   </style>
@@ -5114,9 +5137,10 @@
     const activeLay = getActiveTemplateLayout(normTpl);
     const cols = activeLay.cols;
     const rowsPerPage = activeLay.rows;
-    const rowGap = 3;
+    const ultraDense = isMultiCol ? (cols >= 6 || rowsPerPage >= 8) : (cols >= 3 || rowsPerPage >= 8);
+    const rowGap = (rowsPerPage >= 7 || cols >= 6) ? 1.6 : 3;
     const rowH = Number(((242 - rowGap * (rowsPerPage - 1)) / rowsPerPage).toFixed(2));
-    const denseGrid = cols >= 4 || rowsPerPage >= 6;
+    const denseGrid = !ultraDense && (cols >= 4 || rowsPerPage >= 6);
     const spaciousGrid = cols <= 2 && rowsPerPage <= 4;
 
     function fitPdfSingleLine(text, maxW) {
@@ -5158,19 +5182,21 @@
     }
 
     if (normTpl === 'recuadro' || normTpl === 'vitrina') {
-      // cols × rowsPerPage fichas por hoja Carta (estilo formal blanco sin color)
+      // cols (1..10) × rowsPerPage (1..10) fichas por hoja Carta (estilo formal blanco sin color)
       const isVitrina = normTpl === 'vitrina';
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
       const cardH = rowH;
-      const stageH = Number((cardH * 0.54).toFixed(2));
-      const titleFs = denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6);
-      const priceFs = denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4);
-      const specFs = denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5);
-      const lineStepTitle = denseGrid ? 2.2 : (spaciousGrid ? 3.2 : 2.6);
-      const lineStepPrice = denseGrid ? 2.1 : (spaciousGrid ? 3.0 : 2.5);
-      const lineStepSpec = denseGrid ? 2.0 : (spaciousGrid ? 2.8 : 2.3);
-      const maxPairs = denseGrid ? 2 : (spaciousGrid ? 4 : 3);
+      const stageH = Number((cardH * (ultraDense ? 0.57 : 0.54)).toFixed(2));
+      const imgPad = ultraDense ? 0.7 : 1.4;
+      const textPadX = ultraDense ? 1.0 : 2.0;
+      const titleFs = ultraDense ? (cols >= 8 ? 3.8 : 4.6) : (denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6));
+      const priceFs = ultraDense ? (cols >= 8 ? 3.6 : 4.4) : (denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4));
+      const specFs = ultraDense ? 3.4 : (denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5));
+      const lineStepTitle = ultraDense ? 1.55 : (denseGrid ? 2.2 : (spaciousGrid ? 3.2 : 2.6));
+      const lineStepPrice = ultraDense ? 1.45 : (denseGrid ? 2.1 : (spaciousGrid ? 3.0 : 2.5));
+      const lineStepSpec = ultraDense ? 1.35 : (denseGrid ? 2.0 : (spaciousGrid ? 2.8 : 2.3));
+      const maxPairs = ultraDense ? 0 : (denseGrid ? (cols >= 5 || rowsPerPage >= 7 ? 1 : 2) : (spaciousGrid ? 4 : 3));
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + cardH > maxY + 0.5) startNewCatalogPage();
@@ -5178,21 +5204,21 @@
           const it = items[i + c];
           const cx = margin + c * (cardW + gap);
           const cy = cursorY;
-          const pairs = collectCompactRecuadroSpecPairs(it).slice(0, maxPairs);
+          const pairs = maxPairs > 0 ? collectCompactRecuadroSpecPairs(it).slice(0, maxPairs) : [];
 
           pdf.setFillColor(255, 255, 255);
           if (isVitrina) {
             pdf.setDrawColor(189, 189, 189);
             pdf.setLineWidth(0.35);
-            pdf.roundedRect(cx, cy, cardW, cardH, 1.0, 1.0, 'FD');
+            pdf.roundedRect(cx, cy, cardW, cardH, ultraDense ? 0.6 : 1.0, ultraDense ? 0.6 : 1.0, 'FD');
           } else {
             pdf.setDrawColor(217, 217, 217);
             pdf.setLineWidth(0.28);
-            pdf.roundedRect(cx, cy, cardW, cardH, 2.0, 2.0, 'FD');
+            pdf.roundedRect(cx, cy, cardW, cardH, ultraDense ? 1.0 : 2.0, ultraDense ? 1.0 : 2.0, 'FD');
           }
 
-          // Foto con margen interior compacto de 1.4 mm sobre fondo blanco puro
-          drawPdfImageContain(pdf, imgMap[it.id], cx + 1.4, cy + 1.4, cardW - 2.8, stageH - 2.8);
+          // Foto con margen interior proporcional sobre fondo blanco puro
+          drawPdfImageContain(pdf, imgMap[it.id], cx + imgPad, cy + imgPad, Math.max(2, cardW - imgPad * 2), Math.max(2, stageH - imgPad * 2));
           if (isVitrina) {
             pdf.setDrawColor(17, 17, 17);
             pdf.setLineWidth(0.35);
@@ -5203,45 +5229,61 @@
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
           // Cuerpo de datos formal en blanco y negro/gris
-          let ty = cy + stageH + 3.0;
-          const textW = cardW - 4.0;
+          let ty = cy + stageH + (ultraDense ? 1.9 : 3.0);
+          const textW = Math.max(4, cardW - textPadX * 2);
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
-          const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
-          pdf.text(nameLines, cx + 2.0, ty);
-          ty += nameLines.length * lineStepTitle + 0.4;
+          if (ultraDense) {
+            if (ty <= cy + cardH - 0.8) {
+              pdf.text(fitPdfSingleLine(it.name, textW), cx + textPadX, ty);
+              ty += lineStepTitle + 0.25;
+            }
+          } else {
+            const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
+            pdf.text(nameLines, cx + textPadX, ty);
+            ty += nameLines.length * lineStepTitle + 0.4;
+          }
 
-          if (f.precio && Number(it.priceNum) > 0 && ty <= cy + cardH - 1.8) {
+          if (f.precio && Number(it.priceNum) > 0 && ty <= cy + cardH - (ultraDense ? 0.7 : 1.8)) {
             pdf.setFont('helvetica', 'bold');
             pdf.setFontSize(priceFs);
             pdf.setTextColor(17, 17, 17);
-            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), textW).slice(0, 2);
-            pdf.text(pLines, cx + 2.0, ty);
-            ty += pLines.length * lineStepPrice + 0.4;
+            if (ultraDense) {
+              pdf.text(fitPdfSingleLine(formatItemPrice(it), textW), cx + textPadX, ty);
+              ty += lineStepPrice + 0.2;
+            } else {
+              const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), textW).slice(0, 2);
+              pdf.text(pLines, cx + textPadX, ty);
+              ty += pLines.length * lineStepPrice + 0.4;
+            }
           }
 
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(specFs);
-          pdf.setTextColor(74, 74, 74);
-          for (let s = 0; s < pairs.length && ty <= cy + cardH - 1.6; s++) {
-            const line = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], textW);
-            pdf.text(line, cx + 2.0, ty);
-            ty += lineStepSpec;
+          if (pairs.length > 0) {
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(specFs);
+            pdf.setTextColor(74, 74, 74);
+            for (let s = 0; s < pairs.length && ty <= cy + cardH - 1.6; s++) {
+              const line = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], textW);
+              pdf.text(line, cx + textPadX, ty);
+              ty += lineStepSpec;
+            }
           }
         }
         cursorY += cardH + gap;
       }
     } else if (normTpl === 'lista') {
-      // cols (1..2) × rowsPerPage fichas horizontales en hoja Carta (estilo formal blanco sin cajas de color)
+      // cols (1..3) × rowsPerPage (1..10) fichas horizontales en hoja Carta (estilo formal blanco sin cajas de color)
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
-      const imgColW = cols > 1 ? Math.min(28, cardW * 0.30) : 48;
-      const priceColW = f.precio ? (cols > 1 ? Math.min(26, cardW * 0.27) : 44) : 0;
-      const infoColW = Math.max(20, cardW - imgColW - priceColW - (priceColW ? (cols > 1 ? 8 : 12) : 8));
-      const titleFs = cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8);
-      const specFs = cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.2 : 6.9);
-      const priceFs = cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2);
+      const imgColW = cols >= 3 ? Math.min(18, cardW * 0.27) : (cols === 2 ? Math.min(28, cardW * 0.30) : (rowsPerPage >= 8 ? 34 : 48));
+      const priceColW = f.precio ? (cols >= 3 ? Math.min(18, cardW * 0.27) : (cols === 2 ? Math.min(26, cardW * 0.27) : (rowsPerPage >= 8 ? 34 : 44))) : 0;
+      const padH = ultraDense ? 4 : (cols > 1 ? 8 : 12);
+      const infoColW = Math.max(12, cardW - imgColW - priceColW - (priceColW ? padH : (ultraDense ? 4 : 8)));
+      const titleFs = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8));
+      const specFs = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.2 : 6.9));
+      const priceFs = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2));
+      const imgMargin = ultraDense ? 1.2 : 2.0;
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + rowH > maxY + 0.5) startNewCatalogPage();
@@ -5254,30 +5296,35 @@
           pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(217, 217, 217);
           pdf.setLineWidth(0.28);
-          pdf.roundedRect(cx, ry, cardW, rowH, 2.0, 2.0, 'FD');
+          pdf.roundedRect(cx, ry, cardW, rowH, ultraDense ? 1.2 : 2.0, ultraDense ? 1.2 : 2.0, 'FD');
 
           // Foto izquierda sobre blanco puro + separador sutil gris
-          drawPdfImageContain(pdf, imgMap[it.id], cx + 2.0, ry + 2.0, imgColW - 3.5, rowH - 4.0);
+          drawPdfImageContain(pdf, imgMap[it.id], cx + imgMargin, ry + imgMargin, Math.max(3, imgColW - imgMargin * 1.8), Math.max(3, rowH - imgMargin * 2));
           pdf.setDrawColor(232, 232, 232);
           pdf.setLineWidth(0.22);
-          pdf.line(cx + imgColW + 0.8, ry + 2.5, cx + imgColW + 0.8, ry + rowH - 2.5);
+          pdf.line(cx + imgColW + 0.6, ry + imgMargin, cx + imgColW + 0.6, ry + rowH - imgMargin);
 
           // Info central formal
-          const ix = cx + imgColW + (cols > 1 ? 3.0 : 4.5);
-          let ty = ry + Math.min(7.5, rowH * 0.22);
+          const ix = cx + imgColW + (ultraDense ? 1.8 : (cols > 1 ? 3.0 : 4.5));
+          let ty = ry + Math.min(ultraDense ? 5.2 : 7.5, rowH * (ultraDense ? 0.30 : 0.22));
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
-          const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
-          pdf.text(nm, ix, ty);
-          ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 1.0;
+          if (ultraDense) {
+            pdf.text(fitPdfSingleLine(it.name, infoColW), ix, ty);
+            ty += (cols >= 3 ? 2.4 : 2.8) + 0.6;
+          } else {
+            const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
+            pdf.text(nm, ix, ty);
+            ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 1.0;
+          }
 
-          const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
-          if (specText && ty <= ry + rowH - 2.2) {
+          const specText = pairs.slice(0, ultraDense ? 2 : pairs.length).map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
+          if (specText && ty <= ry + rowH - (ultraDense ? 1.4 : 2.2)) {
             pdf.setFont('helvetica', 'normal');
             pdf.setFontSize(specFs);
             pdf.setTextColor(74, 74, 74);
-            const maxSpecLines = Math.max(1, Math.min(rowsPerPage <= 3 ? 7 : 4, Math.floor((ry + rowH - 2.0 - ty) / (cols > 1 ? 2.5 : 3.0)) + 1));
+            const maxSpecLines = ultraDense ? 2 : Math.max(1, Math.min(rowsPerPage <= 3 ? 7 : 4, Math.floor((ry + rowH - 2.0 - ty) / (cols > 1 ? 2.5 : 3.0)) + 1));
             const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, maxSpecLines);
             pdf.text(spLines, ix, ty);
           }
@@ -5287,26 +5334,29 @@
             const px = cx + cardW - priceColW;
             pdf.setDrawColor(217, 217, 217);
             pdf.setLineWidth(0.25);
-            pdf.line(px, ry + 3.5, px, ry + rowH - 3.5);
+            pdf.line(px, ry + imgMargin, px, ry + rowH - imgMargin);
             pdf.setFont('helvetica', 'bold');
             pdf.setFontSize(priceFs);
             pdf.setTextColor(17, 17, 17);
-            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
-            const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1.2;
+            const pLines = ultraDense
+              ? [fitPdfSingleLine(formatItemPrice(it), Math.max(6, priceColW - 2.2))]
+              : pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
+            const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1.0;
             pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
           }
         }
         cursorY += rowH + rowGap;
       }
     } else {
-      // Plantilla 3: Lookbook Editorial (cols (1..2) × rowsPerPage filas alternadas, fondo blanco puro)
+      // Plantilla 3: Lookbook Editorial (cols (1..3) × rowsPerPage (1..10) filas alternadas, fondo blanco puro)
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
       const imgW = cardW * 0.45;
       const infoW = cardW - imgW;
-      const titleFs = cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8);
-      const priceFs = cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2);
-      const specFs = cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.0 : 6.7);
+      const titleFs = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8));
+      const priceFs = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2));
+      const specFs = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.0 : 6.7));
+      const edPad = ultraDense ? 1.4 : 2.5;
 
       for (let i = 0; i < items.length; i += cols) {
         if (cursorY + rowH > maxY + 0.5) startNewCatalogPage();
@@ -5319,45 +5369,55 @@
           const imgX = isOdd ? (cx + infoW) : cx;
           const infoX = isOdd ? cx : (cx + imgW);
           const sepX = isOdd ? (cx + infoW) : (cx + imgW);
-          const pairs = collectItemSpecPairs(it).slice(0, cols > 1 ? 4 : 6);
+          const pairs = collectItemSpecPairs(it).slice(0, ultraDense ? 2 : (cols > 1 ? 4 : 6));
 
           pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(217, 217, 217);
           pdf.setLineWidth(0.28);
-          pdf.roundedRect(cx, ry, cardW, rowH, 2.0, 2.0, 'FD');
+          pdf.roundedRect(cx, ry, cardW, rowH, ultraDense ? 1.2 : 2.0, ultraDense ? 1.2 : 2.0, 'FD');
 
           pdf.setDrawColor(232, 232, 232);
           pdf.setLineWidth(0.22);
           pdf.line(sepX, ry, sepX, ry + rowH);
 
-          drawPdfImageContain(pdf, imgMap[it.id], imgX + 2.5, ry + 2.5, imgW - 5, rowH - 5);
+          drawPdfImageContain(pdf, imgMap[it.id], imgX + edPad, ry + edPad, Math.max(3, imgW - edPad * 2), Math.max(3, rowH - edPad * 2));
 
-          let ty = ry + Math.min(7.5, rowH * 0.22);
-          const tx = infoX + (cols > 1 ? 3.0 : 4.5);
-          const tw = infoW - (cols > 1 ? 6.0 : 9.0);
+          let ty = ry + Math.min(ultraDense ? 5.0 : 7.5, rowH * (ultraDense ? 0.28 : 0.22));
+          const tx = infoX + (ultraDense ? 1.8 : (cols > 1 ? 3.0 : 4.5));
+          const tw = Math.max(8, infoW - (ultraDense ? 3.6 : (cols > 1 ? 6.0 : 9.0)));
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
-          const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
-          pdf.text(nm, tx, ty);
-          ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 0.8;
+          if (ultraDense) {
+            pdf.text(fitPdfSingleLine(it.name, tw), tx, ty);
+            ty += (cols >= 3 ? 2.3 : 2.7) + 0.5;
+          } else {
+            const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
+            pdf.text(nm, tx, ty);
+            ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 0.8;
+          }
 
-          if (f.precio && Number(it.priceNum) > 0 && ty <= ry + rowH - 2.4) {
+          if (f.precio && Number(it.priceNum) > 0 && ty <= ry + rowH - (ultraDense ? 1.4 : 2.4)) {
             pdf.setFont('helvetica', 'bold');
             pdf.setFontSize(priceFs);
             pdf.setTextColor(17, 17, 17);
-            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
-            pdf.text(pLines, tx, ty);
-            ty += pLines.length * (cols > 1 ? 2.8 : 3.4) + 1.0;
+            if (ultraDense) {
+              pdf.text(fitPdfSingleLine(formatItemPrice(it), tw), tx, ty);
+              ty += (cols >= 3 ? 2.2 : 2.5) + 0.5;
+            } else {
+              const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
+              pdf.text(pLines, tx, ty);
+              ty += pLines.length * (cols > 1 ? 2.8 : 3.4) + 1.0;
+            }
           }
 
           pdf.setFont('helvetica', 'normal');
           pdf.setFontSize(specFs);
           pdf.setTextColor(74, 74, 74);
-          if (cols > 1) {
-            for (let s = 0; s < pairs.length && ty <= ry + rowH - 2.2; s++) {
+          if (cols > 1 || ultraDense) {
+            for (let s = 0; s < pairs.length && ty <= ry + rowH - (ultraDense ? 1.2 : 2.2); s++) {
               pdf.text(fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], tw), tx, ty);
-              ty += 2.8;
+              ty += (ultraDense ? 2.0 : 2.8);
             }
           } else {
             const colW2 = (tw - 3) / 2;
@@ -6048,7 +6108,7 @@
       if (parsedPayload.ly && typeof parsedPayload.ly === 'object') {
         setTemplateLayoutDim(savedTplId, parsedPayload.ly.c, parsedPayload.ly.r);
       } else {
-        setTemplateLayoutDim(savedTplId, savedSpec.defCols, savedSpec.defRows);
+        setTemplateLayoutDim(savedTplId, savedSpec.defaultCols, savedSpec.defaultRows);
       }
       state.clientTitle = String(parsedPayload.ct || meta.cliente || '').trim();
       state.clientNote = String(parsedPayload.cn || '').trim();
@@ -6387,6 +6447,14 @@
       const tplColsSel = _mountedRoot.querySelector('#ccatTplColsSelect');
       if (tplColsSel && tplColsSel.addEventListener) {
         tplColsSel.addEventListener('change', function (ev) {
+          if (state.templateLayoutModal) {
+            const next = sanitizeTemplateLayoutEntry(state.templateLayoutModal.tplId, {
+              cols: ev.target.value,
+              rows: state.templateLayoutModal.rows
+            });
+            state.templateLayoutModal.cols = next.cols;
+            return;
+          }
           setTemplateLayoutDim(state.templateId, ev.target.value, undefined);
           syncActiveCatalogDraft();
           savePrefs();
@@ -6396,6 +6464,14 @@
       const tplRowsSel = _mountedRoot.querySelector('#ccatTplRowsSelect');
       if (tplRowsSel && tplRowsSel.addEventListener) {
         tplRowsSel.addEventListener('change', function (ev) {
+          if (state.templateLayoutModal) {
+            const next = sanitizeTemplateLayoutEntry(state.templateLayoutModal.tplId, {
+              cols: state.templateLayoutModal.cols,
+              rows: ev.target.value
+            });
+            state.templateLayoutModal.rows = next.rows;
+            return;
+          }
           setTemplateLayoutDim(state.templateId, undefined, ev.target.value);
           syncActiveCatalogDraft();
           savePrefs();
@@ -6985,6 +7061,9 @@
     if (act === 'set-template') {
       const tpl = normalizeTemplateId(el.getAttribute('data-tpl'));
       state.templateId = tpl;
+      const curLay = getActiveTemplateLayout(tpl);
+      state.templateLayoutModal = { tplId: tpl, cols: curLay.cols, rows: curLay.rows };
+      syncActiveCatalogDraft();
       savePrefs();
       render();
       return;
@@ -7000,10 +7079,35 @@
       return;
     }
     if (act === 'choose-previewed-tpl') {
-      const tpl = el.getAttribute('data-tpl');
-      if (tpl) state.templateId = normalizeTemplateId(tpl);
+      const tpl = normalizeTemplateId(el.getAttribute('data-tpl') || state.templateId);
+      state.templateId = tpl;
       state.templatePreviewId = '';
+      const curLay = getActiveTemplateLayout(tpl);
+      state.templateLayoutModal = { tplId: tpl, cols: curLay.cols, rows: curLay.rows };
+      syncActiveCatalogDraft();
       savePrefs();
+      render();
+      return;
+    }
+    if (act === 'apply-tpl-layout-modal') {
+      const m = state.templateLayoutModal;
+      if (m) {
+        const colsEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatTplColsSelect') : null;
+        const rowsEl = _mountedRoot && _mountedRoot.querySelector ? _mountedRoot.querySelector('#ccatTplRowsSelect') : null;
+        const chosenCols = (colsEl && colsEl.value !== '') ? colsEl.value : m.cols;
+        const chosenRows = (rowsEl && rowsEl.value !== '') ? rowsEl.value : m.rows;
+        const targetTpl = normalizeTemplateId(m.tplId);
+        state.templateId = targetTpl;
+        setTemplateLayoutDim(targetTpl, chosenCols, chosenRows);
+        state.templateLayoutModal = null;
+        syncActiveCatalogDraft();
+        savePrefs();
+      }
+      render();
+      return;
+    }
+    if (act === 'close-tpl-layout-modal') {
+      state.templateLayoutModal = null;
       render();
       return;
     }
@@ -7398,6 +7502,7 @@
     if (act === 'close-overlay-bg') {
       state.zoomModal = null;
       state.templatePreviewId = '';
+      state.templateLayoutModal = null;
       render();
       return;
     }
@@ -7458,6 +7563,7 @@
       state.similarEditorModal = null;
       state.clientItemsModalOpen = false;
       state.templatePreviewId = '';
+      state.templateLayoutModal = null;
       _liveRenderLimit = getCatalogGridPageSize();
       render();
       refreshUnseenReplies();
@@ -7533,7 +7639,7 @@
       if (!_mountedRoot) return isCatalogViewerOpen() ? 1 : 0;
       let w = 1;
       if (isCatalogViewerOpen()) w += 1;
-      if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) w += 1;
+      if (state.similarEditorModal || state.clientItemsModalOpen || state.replyModal || state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.templateLayoutModal) w += 1;
       if (state.histModal && state.histModal.selectedGroupKey) w += 1;
       return w;
     },
@@ -7563,12 +7669,13 @@
         render();
         return { handled: true };
       }
-      if (state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId) {
+      if (state.histModal || state.duplicateConfirmModal || state.resultModal || state.zoomModal || state.templatePreviewId || state.templateLayoutModal) {
         state.histModal = null;
         state.duplicateConfirmModal = null;
         state.resultModal = null;
         state.zoomModal = null;
         state.templatePreviewId = '';
+        state.templateLayoutModal = null;
         render();
         return { handled: true };
       }
@@ -7613,6 +7720,7 @@
         templateId: normalizeTemplateId(state.templateId),
         templateLayout: getActiveTemplateLayout(),
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+        templateLayoutModalOpen: Boolean(state.templateLayoutModal),
         includeIntroLogoPages: false,
         docName: resolveActiveCatalogDocName(),
         draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,

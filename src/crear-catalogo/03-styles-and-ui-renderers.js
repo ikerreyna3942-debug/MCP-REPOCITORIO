@@ -1137,14 +1137,18 @@
     const rows = lay.rows;
     const needed = Math.max(1, cols * rows);
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const dense = cols >= 4 || rows >= 6;
-    const maxSpecs = isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2));
+    const ultraDense = isMultiCol ? (cols >= 6 || rows >= 8) : (cols >= 3 || rows >= 8);
+    const dense = !ultraDense && (cols >= 4 || rows >= 6);
+    const maxSpecs = ultraDense
+      ? (isMultiCol ? 0 : 1)
+      : (isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2)));
     const fsTitle = isMultiCol
-      ? (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px'))
-      : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px'));
+      ? (ultraDense ? (isExpanded ? '4.8px' : '3.2px') : (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px')))
+      : (ultraDense ? (isExpanded ? '5.6px' : '3.8px') : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px')));
     const fsSmall = isMultiCol
-      ? (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px'))
-      : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px'));
+      ? (ultraDense ? (isExpanded ? '4.2px' : '3px') : (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px')))
+      : (ultraDense ? (isExpanded ? '4.8px' : '3.4px') : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px')));
+    const gridGap = ultraDense ? (isExpanded ? '2px' : '1px') : (isExpanded ? '4px' : '2px');
     const logoSrc = getSafeLogoSrc();
 
     const sheetHeaderHtml = `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '4px' : '2px'};flex-shrink:0;">
@@ -1154,64 +1158,66 @@
       </div>`;
 
     function miniMetaLine(it) {
+      if (maxSpecs <= 0) return '';
       const pairs = (isMultiCol ? collectCompactRecuadroSpecPairs(it) : collectItemSpecPairs(it)).slice(0, maxSpecs);
       return pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join(' · ');
     }
 
     let bodyHtml = '';
     if (isMultiCol) {
+      const showMiniText = isExpanded || (cols <= 7 && rows <= 7);
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${gridGap};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
-            const meta = miniMetaLine(it);
+            const meta = showMiniText ? miniMetaLine(it) : '';
             const cardBorder = isVitrina ? '1px solid #BDBDBD' : '1px solid #D9D9D9';
-            const cardRadius = isVitrina ? '2px' : '3.5px';
+            const cardRadius = isVitrina ? '1.5px' : (ultraDense ? '2px' : '3.5px');
             const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
-            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${isExpanded ? '2.5px' : '1.4px'};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;border-bottom:${stageBorder};display:flex;align-items:center;justify-content:center;padding:1px;overflow:hidden;">
-                <img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+            return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${ultraDense ? '0.8px' : (isExpanded ? '2.5px' : '1.4px')};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
+              <div style="flex:1;min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
+                <img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              <div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
-              </div>
+              </div>` : ''}
             </div>`;
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
-      const imgW = cols > 1 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px');
+      const imgW = cols >= 3 ? (isExpanded ? '24px' : '13px') : (cols === 2 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px'));
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '3px 5px' : '2px 3px'};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${isExpanded ? '5px' : '3px'};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};padding:${ultraDense ? '1.2px 2.5px' : (isExpanded ? '3px 5px' : '2px 3px')};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${ultraDense ? '2px' : (isExpanded ? '5px' : '3px')};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
-                <div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
+                ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
               </div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 5px' : '1.5px 3px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? (cols > 1 ? '68px' : '120px') : (cols > 1 ? '40px' : '68px')};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${ultraDense ? '1px 2.5px' : (isExpanded ? '2px 5px' : '1.5px 3px')};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? (cols >= 3 ? '46px' : (cols === 2 ? '68px' : '120px')) : (cols >= 3 ? '26px' : (cols === 2 ? '40px' : '68px'))};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
             </div>`;
           }).join('')}
         </div>`;
     } else {
       // 3. Lookbook Editorial (cols × rows alternadas en blanco formal)
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             const isOdd = Math.floor(idx / cols) % 2 === 1;
-            const imgBox = `<div style="background:#FFFFFF;padding:2px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:${isExpanded ? '3.5px 6px' : '2px 3.5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
+            const imgBox = `<div style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const txtBox = `<div style="padding:${ultraDense ? '1.5px 2.5px' : (isExpanded ? '3.5px 6px' : '2px 3.5px')};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
               <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
               ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
               ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -1630,35 +1636,9 @@
             </div>
           </div>
 
-          <!-- 4 Plantillas con vista previa de 1 hoja completa y selector compacto de columnas × filas por plantilla -->
+          <!-- 4 Plantillas con vista previa de 1 hoja completa (al elegir pregunta columnas × filas) -->
           <div style="margin-top:12px;">
-            ${(function () {
-              const activeTpl = normalizeTemplateId(state.templateId);
-              const activeSpec = getTemplateLayoutSpec(activeTpl);
-              const activeLay = getActiveTemplateLayout(activeTpl);
-              let colOpts = '';
-              for (let c = activeSpec.minCols; c <= activeSpec.maxCols; c++) {
-                colOpts += '<option value="' + c + '"' + (activeLay.cols === c ? ' selected' : '') + '>' + c + '</option>';
-              }
-              let rowOpts = '';
-              for (let r = activeSpec.minRows; r <= activeSpec.maxRows; r++) {
-                rowOpts += '<option value="' + r + '"' + (activeLay.rows === r ? ' selected' : '') + '>' + r + '</option>';
-              }
-              return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                  <strong>Plantilla del catálogo</strong>
-                  <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
-                      <span>Columnas</span>
-                      <select id="ccatTplColsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Columnas por hoja">${colOpts}</select>
-                    </label>
-                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
-                      <span>Filas</span>
-                      <select id="ccatTplRowsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Filas por hoja">${rowOpts}</select>
-                    </label>
-                  </div>
-                </div>`;
-            })()}
+            <strong style="display:block;margin-bottom:6px;">Plantilla del catálogo</strong>
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
                 const isOn = normalizeTemplateId(state.templateId) === tpl.id;
@@ -1869,6 +1849,45 @@
                 <button type="button" class="ccat-btn" data-ccat-action="close-tpl-preview">Cerrar</button>
                 <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="choose-previewed-tpl" data-tpl="${tpl.id}">✓ Elegir</button>
               </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 3) Pregunta compacta de Columnas y Filas al seleccionar una plantilla
+    if (state.templateLayoutModal) {
+      const m = state.templateLayoutModal;
+      const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(m.tplId); }) || TEMPLATE_OPTIONS[0];
+      const spec = getTemplateLayoutSpec(tpl.id);
+      const cur = sanitizeTemplateLayoutEntry(tpl.id, m);
+      let colOpts = '';
+      for (let c = spec.minCols; c <= spec.maxCols; c++) {
+        colOpts += '<option value="' + c + '"' + (cur.cols === c ? ' selected' : '') + '>' + c + '</option>';
+      }
+      let rowOpts = '';
+      for (let r = spec.minRows; r <= spec.maxRows; r++) {
+        rowOpts += '<option value="' + r + '"' + (cur.rows === r ? ' selected' : '') + '>' + r + '</option>';
+      }
+      return `
+        <div class="ccat-overlay ccat-no-print" data-ccat-action="close-tpl-layout-modal">
+          <div class="ccat-modal" style="max-width:340px;" onclick="event.stopPropagation()">
+            <div class="ccat-modal-head">
+              <strong class="ccat-title-sz">${escapeHtml(tpl.label)}</strong>
+              <button type="button" class="ccat-modal-close" data-ccat-action="close-tpl-layout-modal" aria-label="Cerrar">✕</button>
+            </div>
+            <div style="padding:14px;background:#FFFFFF;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <label style="display:flex;flex-direction:column;gap:4px;font-weight:700;color:var(--cc-dark);">
+                <span>Columnas</span>
+                <select id="ccatTplColsSelect" class="ccat-select" aria-label="Columnas por hoja">${colOpts}</select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-weight:700;color:var(--cc-dark);">
+                <span>Filas</span>
+                <select id="ccatTplRowsSelect" class="ccat-select" aria-label="Filas por hoja">${rowOpts}</select>
+              </label>
+            </div>
+            <div style="padding:10px 14px;border-top:1px solid var(--cc-border);background:#FAF8F4;display:flex;justify-content:flex-end;">
+              <button type="button" class="ccat-btn ccat-btn-dark" data-ccat-action="apply-tpl-layout-modal">Aplicar</button>
             </div>
           </div>
         </div>
