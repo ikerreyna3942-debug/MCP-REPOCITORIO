@@ -162,9 +162,11 @@ test('Project A: handleFotosSubirAssign_ moves SUBIR PREN file to category folde
     driveFileId: 'pren_file_001'
   });
   assert.equal(assignOk.ok, true);
-  assert.equal(assignOk.destFolderId, IDS.FOTOS_SALAS);
+  assert.equal(assignOk.categoryFolderId || assignOk.destFolderId, IDS.FOTOS_SALAS);
   assert.equal(assignOk.rowNumber, 3);
-  assert.ok(env.foldersById.get(IDS.FOTOS_SALAS)._state.fileIds.has('pren_file_001'));
+  const destFldObj1 = env.foldersById.get(assignOk.destFolderId);
+  assert.ok(destFldObj1 && destFldObj1._state.fileIds.has('pren_file_001'));
+  assert.ok(assignOk.destFolderId === IDS.FOTOS_SALAS || (destFldObj1._state.parentIds && destFldObj1._state.parentIds.has(IDS.FOTOS_SALAS)));
   assert.ok(!env.foldersById.get(IDS.SUBIR_PREN)._state.fileIds.has('pren_file_001'));
   assert.equal(sh1.getRange(3, 4).getValue(), 'https://drive.google.com/file/d/pren_file_001/view?usp=sharing');
 
@@ -457,14 +459,19 @@ test('Project A (User Requirements 2, 3, 5, 7): preserves exact original filenam
   assert.equal(assignRes.fileName, 'SALA MILAN BEIGE.jpg', 'Original filename must be preserved without renaming');
   const f1 = env.filesById.get('pren_file_001');
   assert.equal(f1.getName(), 'SALA MILAN BEIGE.jpg');
-  assert.equal(f1._state.parentIds.has(IDS.FOTOS_SALAS), true, 'Must auto-place into FOTOS SALAS from Sheets');
+  const f1DestFld = env.foldersById.get(assignRes.destFolderId);
+  assert.equal(
+    f1._state.parentIds.has(IDS.FOTOS_SALAS) || Boolean(f1DestFld && f1._state.parentIds.has(assignRes.destFolderId) && f1DestFld._state.parentIds && f1DestFld._state.parentIds.has(IDS.FOTOS_SALAS)),
+    true,
+    'Must auto-place into FOTOS SALAS or its model subfolder from Sheets'
+  );
   assert.equal(f1._state.parentIds.has(IDS.SUBIR_PREN), false, 'Must move out of SUBIR PREN');
   assert.equal(f1._state.sharing && f1._state.sharing.access, 'ANYONE_WITH_LINK');
   assert.equal(env.foldersById.get(IDS.FOTOS_SALAS)._state.sharing && env.foldersById.get(IDS.FOTOS_SALAS)._state.sharing.access, 'ANYONE_WITH_LINK');
   assert.equal(env.foldersById.get(IDS.SUBIR_PREN)._state.sharing && env.foldersById.get(IDS.SUBIR_PREN)._state.sharing.access, 'ANYONE_WITH_LINK');
   assert.equal(env.filesById.get('pren_dup_copy_01').isTrashed(), true, 'Duplicate inside SUBIR PREN extraction folder must be cleaned up');
 
-  // 2) 1-step direct upload (fotos_direct_upload_assign) places photo straight into Sheets category folder with exact filename + public sharing
+  // 2) 1-step direct upload (fotos_direct_upload_assign) places photo straight into Sheets category folder (or model subfolder) with exact filename + public sharing
   const directResp = env.context.doPost({
     postData: {
       contents: JSON.stringify({
@@ -479,10 +486,14 @@ test('Project A (User Requirements 2, 3, 5, 7): preserves exact original filenam
   const directJson = JSON.parse(directResp.getContent());
   assert.equal(directJson.ok, true, `Direct upload failed: ${directJson.error || ''}`);
   assert.equal(directJson.fileName, 'Mi Comedor Alba Original.jpg');
-  assert.equal(directJson.destFolderId, IDS.FOTOS_COMEDORES, 'Must auto-resolve FOTOS COMEDORES from INVENTARIO_EN_VIVO');
+  assert.equal(directJson.categoryFolderId || directJson.destFolderId, IDS.FOTOS_COMEDORES, 'Must auto-resolve FOTOS COMEDORES from INVENTARIO_EN_VIVO');
   const uploadedDirectFile = env.filesById.get(directJson.fileId);
   assert.ok(uploadedDirectFile, 'Uploaded direct file must exist in Drive');
-  assert.equal(uploadedDirectFile._state.parentIds.has(IDS.FOTOS_COMEDORES), true);
+  const directDestFld = env.foldersById.get(directJson.destFolderId);
+  assert.equal(
+    uploadedDirectFile._state.parentIds.has(IDS.FOTOS_COMEDORES) || Boolean(directDestFld && uploadedDirectFile._state.parentIds.has(directJson.destFolderId) && directDestFld._state.parentIds && directDestFld._state.parentIds.has(IDS.FOTOS_COMEDORES)),
+    true
+  );
   assert.equal(uploadedDirectFile._state.sharing && uploadedDirectFile._state.sharing.access, 'ANYONE_WITH_LINK');
   const sh1 = env.spreadsheetsById.get(IDS.SHEET_CONTROL).getSheetByName('1');
   assert.match(String(sh1.getRange(4, 4).getValue()), new RegExp(directJson.fileId), 'Hoja 1 Col D must be updated');

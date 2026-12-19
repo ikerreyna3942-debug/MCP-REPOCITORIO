@@ -27,7 +27,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.14'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.15'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -272,6 +272,95 @@
         const ovr = invProductOverridesMap['VVID:' + cleanSku];
         if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
         return sanitizeVisualOverrideUrl(ovr.note);
+    }
+
+    function parseProductViewsOverrideNote(rawNote) {
+        const s = String(rawNote || '').trim();
+        if (!s || s.charAt(0) !== '[') return [];
+        const out = [];
+        const seen = {};
+        try {
+            const parsed = JSON.parse(s);
+            if (!Array.isArray(parsed)) return [];
+            for (let i = 0; i < parsed.length; i++) {
+                const it = parsed[i];
+                const rawId = typeof it === 'string'
+                    ? ((typeof extractDriveFileId === 'function' ? extractDriveFileId(it) : '') || it)
+                    : (it && typeof it === 'object'
+                        ? ((typeof extractDriveFileId === 'function' ? extractDriveFileId(it.id || it.url || '') : '') || String(it.id || '').trim())
+                        : '');
+                if (!/^[A-Za-z0-9_-]{20,}$/.test(rawId) || seen[rawId]) continue;
+                seen[rawId] = true;
+                out.push({
+                    id: rawId,
+                    url: 'https://drive.google.com/file/d/' + rawId + '/view?usp=sharing',
+                    name: (it && typeof it === 'object' && it.n) ? String(it.n).trim().slice(0, 80) : ''
+                });
+                if (out.length >= 8) break;
+            }
+        } catch (eParseViewsInv) {}
+        return out;
+    }
+
+    function getProductViewsForItem(it) {
+        const out = [];
+        const seenIds = {};
+        const seenUrls = {};
+        const pushView = function (rawUrlOrId, labelRaw, isPrimary) {
+            const rawStr = String(rawUrlOrId || '').trim();
+            if (!rawStr) return;
+            const fid = (typeof extractDriveFileId === 'function' ? extractDriveFileId(rawStr) : '') ||
+                (/^[A-Za-z0-9_-]{20,}$/.test(rawStr) ? rawStr : '');
+            if (fid) {
+                if (seenIds[fid]) return;
+                seenIds[fid] = true;
+                out.push({
+                    id: fid,
+                    url: /^https?:\/\//i.test(rawStr) ? rawStr : ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
+                    label: String(labelRaw || '').trim(),
+                    isPrimary: !!isPrimary
+                });
+            } else if (/^https?:\/\//i.test(rawStr)) {
+                if (seenUrls[rawStr]) return;
+                seenUrls[rawStr] = true;
+                out.push({
+                    id: '',
+                    url: rawStr,
+                    label: String(labelRaw || '').trim(),
+                    isPrimary: !!isPrimary
+                });
+            }
+        };
+        if (it && it.f) {
+            pushView(it.f, 'Principal', true);
+        }
+        const skuUp = String((it && it.s) || '').trim().toUpperCase();
+        if (skuUp && invProductOverridesMap) {
+            const skuOvr = invProductOverridesMap['VGAL:' + skuUp];
+            if (skuOvr && skuOvr.status !== 'ELIMINADO' && skuOvr.status !== 'ARCHIVADO') {
+                const skuViews = parseProductViewsOverrideNote(skuOvr.note);
+                for (let i = 0; i < skuViews.length; i++) {
+                    pushView(skuViews[i].id, skuViews[i].name || ('Vista ' + (i + 1)), false);
+                }
+            }
+            if (typeof getCoverOverrideKeyForGroup === 'function' && it && (it.mo || it.n)) {
+                try {
+                    const gKey = (typeof buildProductGroupKey === 'function') ? buildProductGroupKey(it) : '';
+                    const covOvKey = gKey ? getCoverOverrideKeyForGroup(gKey) : '';
+                    const covStem = covOvKey ? covOvKey.replace(/^VCOV:/i, '') : '';
+                    if (covStem) {
+                        const covOvr = invProductOverridesMap['VGAL:COV:' + covStem.slice(0, 64)];
+                        if (covOvr && covOvr.status !== 'ELIMINADO' && covOvr.status !== 'ARCHIVADO') {
+                            const covViews = parseProductViewsOverrideNote(covOvr.note);
+                            for (let j = 0; j < covViews.length; j++) {
+                                pushView(covViews[j].id, covViews[j].name || ('Vista ' + (j + 1)), false);
+                            }
+                        }
+                    }
+                } catch (eCovGal) {}
+            }
+        }
+        return out;
     }
 
     function firstVideoSkuInItems(items) {

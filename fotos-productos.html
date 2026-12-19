@@ -24,7 +24,7 @@
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <style id="fotosCriticalFailsafe">.hidden{display:none!important}body{background:#14161a;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;margin:0}svg{max-width:24px;max-height:24px}</style>
-    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=b49e07dd">
+    <link id="fotosMainStylesheet" rel="stylesheet" href="./fotos-productos-styles.css?v=4995b1e0">
     <script src="./creata-guard.js?v=d058b60d"></script>
 </head>
 <body class="fotos-studio-v2">
@@ -305,6 +305,26 @@
 
                                 <div id="assignFeedbackBox" class="assign-feedback-banner hidden"></div>
 
+                                <!-- VISTAS ADICIONALES DEL PRODUCTO (VGAL:<SKU> · CARPETA POR MODELO EN DRIVE) -->
+                                <div id="skuViewsBar" class="sku-views-bar hidden">
+                                    <div class="sku-video-bar-head">
+                                        <span class="sku-video-bar-title">🖼️ Vistas</span>
+                                        <div class="sku-views-head-right">
+                                            <span id="skuViewsCountBadge" class="sku-video-status-badge">0 vistas</span>
+                                            <label id="btnUploadSkuViewsLabel" class="sku-video-upload-btn" title="Subir una o varias vistas del producto">
+                                                🖼️ Subir vistas
+                                                <input type="file" id="skuViewsFileInput" accept="image/*" multiple class="sr-only-file-input" onchange="uploadSelectedSkuViewsFiles(this)">
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <label id="skuViewsModelScopeWrap" class="sku-video-scope-wrap hidden">
+                                        <input type="checkbox" id="skuViewsModelScopeChk" checked>
+                                        <span id="skuViewsModelScopeLabel"></span>
+                                    </label>
+                                    <div id="skuViewsThumbList" class="sku-views-thumb-list hidden"></div>
+                                    <div id="skuViewsFeedback" class="sku-video-feedback hidden"></div>
+                                </div>
+
                                 <!-- VIDEO DEL PRODUCTO (SUBIR ARCHIVO O PEGAR LINK DE DRIVE) -->
                                 <div id="skuVideoBar" class="sku-video-bar hidden">
                                     <div class="sku-video-bar-head">
@@ -411,6 +431,22 @@
                                     <button type="button" id="btnAssignVisualGalleryPhoto" class="btn-secondary-upload hidden" onclick="assignGalleryPhotoToVisualTarget()" disabled>
                                         Guardar
                                     </button>
+                                </div>
+
+                                <!-- VISTAS DEL MODELO (SOLO MODO PORTADAS · CARPETA <CATEGORIA>/<MODELO>) -->
+                                <div id="visualCoverViewsBar" class="sku-views-bar hidden">
+                                    <div class="sku-video-bar-head">
+                                        <span class="sku-video-bar-title">🖼️ Vistas del modelo</span>
+                                        <div class="sku-views-head-right">
+                                            <span id="visualCoverViewsCountBadge" class="sku-video-status-badge">0 vistas</span>
+                                            <label id="btnUploadCoverViewsLabel" class="sku-video-upload-btn" title="Subir una o varias vistas del modelo">
+                                                🖼️ Subir vistas
+                                                <input type="file" id="visualCoverViewsFileInput" accept="image/*" multiple class="sr-only-file-input" onchange="uploadVisualCoverViewsFiles(this)">
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div id="visualCoverViewsThumbList" class="sku-views-thumb-list hidden"></div>
+                                    <div id="visualCoverViewsFeedback" class="sku-video-feedback hidden"></div>
                                 </div>
 
                                 <div id="visualCoverPiecesSection" class="visual-cover-pieces-box hidden">
@@ -581,7 +617,7 @@
     <script src="./creata-back-nav.js?v=be9cedd3"></script>
     <script src="./creata-live-alerts.js?v=3827373d"></script>
     <script src="./creata-img.js?v=6652bab6"></script>
-    <script src="./fotos-productos-app.js?v=9a19eff0"></script>
+    <script src="./fotos-productos-app.js?v=0a130785"></script>
     <script>
     (function () {
         function isMainCssLoaded() {

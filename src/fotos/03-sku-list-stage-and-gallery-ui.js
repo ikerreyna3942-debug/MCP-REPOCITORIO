@@ -457,6 +457,9 @@
             if (curArchiveBtn) curArchiveBtn.classList.add('hidden');
             if (curDeleteBtn) curDeleteBtn.classList.add('hidden');
             if (curCanvas) curCanvas.innerHTML = '<div class="photo-empty-placeholder">Sin foto</div>';
+            if (typeof renderSelectedSkuViewsControls === 'function') {
+                renderSelectedSkuViewsControls(null);
+            }
             if (typeof renderSelectedSkuVideoControls === 'function') {
                 renderSelectedSkuVideoControls(null);
             }
@@ -480,7 +483,11 @@
         if (destSel && prod.destFolderId) destSel.value = prod.destFolderId;
 
         const shortCatName = prod.destFolderName.replace(/^FOTOS\s+(DE\s+)?/i, '');
-        if (autoDestPill) autoDestPill.textContent = '📁 Auto: ' + shortCatName;
+        const cleanModelPill = cleanStr(prod.modelo || '').toUpperCase();
+        const folderPathLabel = (cleanModelPill && cleanModelPill.length >= 2 && !/^(?:ESTANDAR|STANDARD|PRODUCTO|ACCESORIO|ACCESORIOS|SIN|VARIOS|OTRO|OTROS|GENERICO|GENERAL|MUEBLE|MUEBLES|N\/A|NA|-+)$/i.test(cleanModelPill))
+            ? (shortCatName + ' / ' + cleanModelPill)
+            : shortCatName;
+        if (autoDestPill) autoDestPill.textContent = '📁 ' + folderPathLabel;
         if (colASku) colASku.textContent = prod.sku;
         if (colBName) colBName.textContent = prod.colBName || prod.displayName;
         if (catLabel) catLabel.textContent = shortCatName;
@@ -708,6 +715,9 @@
             }
         }
 
+        if (typeof renderSelectedSkuViewsControls === 'function') {
+            renderSelectedSkuViewsControls(prod);
+        }
         if (typeof renderSelectedSkuVideoControls === 'function') {
             renderSelectedSkuVideoControls(prod);
         }

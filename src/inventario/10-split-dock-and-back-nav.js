@@ -603,6 +603,9 @@
             if (typeof refreshDetailProductVideoButton === 'function' && typeof currentDetailItem !== 'undefined' && currentDetailItem) {
                 refreshDetailProductVideoButton(currentDetailItem);
             }
+            if (ovKey.indexOf('VGAL:') === 0 && typeof refreshDetailProductViewsStrip === 'function' && typeof currentDetailItem !== 'undefined' && currentDetailItem) {
+                try { refreshDetailProductViewsStrip(currentDetailItem); } catch (eGalSync) {}
+            }
             if (ovKey.indexOf('VVID:') === 0 && typeof refreshInvNotificationsBadgeUI === 'function') {
                 try { refreshInvNotificationsBadgeUI(); } catch (eVidN) {}
             }
@@ -635,6 +638,12 @@
                     if (ev.preventDefault) ev.preventDefault();
                     if (typeof window.openProductVideoModal === 'function') {
                         window.openProductVideoModal(el.getAttribute('data-sku') || '');
+                    }
+                    return;
+                } else if (act === 'det-view-select') {
+                    if (ev.stopPropagation) ev.stopPropagation();
+                    if (typeof window.selectDetailProductView === 'function') {
+                        window.selectDetailProductView(el.getAttribute('data-view-idx') || '0');
                     }
                     return;
                 } else if (act === 'upload-model-opt') {

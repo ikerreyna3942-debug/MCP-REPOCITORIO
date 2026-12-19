@@ -1173,6 +1173,7 @@
                         productName: prod.displayName,
                         categoria: prod.categoria,
                         tipo: prod.tipo,
+                        modelo: prod.modelo || '',
                         targetFolderId: targetDestMeta.id
                     }, buildOwnerAuthPayload()), 45000);
 
@@ -1189,6 +1190,7 @@
                                 productName: prod.displayName,
                                 categoria: prod.categoria,
                                 tipo: prod.tipo,
+                                modelo: prod.modelo || '',
                                 driveFileId: upRes.file.id,
                                 fromLoaded: false,
                                 targetFolderId: targetDestMeta.id,
@@ -1647,6 +1649,7 @@
                 productName: prod.displayName,
                 categoria: prod.categoria,
                 tipo: prod.tipo,
+                modelo: prod.modelo || '',
                 driveFileId: activeFileId,
                 shortcutId: cleanStr(selPhoto.shortcutId),
                 fromLoaded: !!selPhoto.fromLoaded,

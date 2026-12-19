@@ -574,7 +574,7 @@ test('All static and dynamic <img> tags across modifiable pages/apps declare dim
     }
   }
 
-  assert.equal(totalImgs, 44, 'Expected all 44 <img> tags across modifiable files to be audited');
+  assert.equal(totalImgs, 46, 'Expected all 46 <img> tags across modifiable files to be audited');
 
   // Verify specific above-the-fold logos & primary stages use fetchpriority="high" (never loading="lazy")
   const invHtml = fs.readFileSync(path.join(REPO_ROOT, 'inventario.html'), 'utf8');

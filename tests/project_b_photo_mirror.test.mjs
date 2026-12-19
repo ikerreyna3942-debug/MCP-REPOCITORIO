@@ -192,11 +192,12 @@ for (const mode of ['main', 'parche']) {
       skipListReturn: true
     });
     assert.equal(assignRes.ok, true);
-    assert.equal(assignRes.destFolderId, IDS.PA_SALAS);
+    assert.equal(assignRes.categoryFolderId || assignRes.destFolderId, IDS.PA_SALAS);
     assert.equal(assignRes.projectBMirror.ok, true);
     assert.equal(assignRes.projectBMirror.mirrored, true);
     assert.equal(assignRes.projectBMirror.targetFolderId, IDS.PB_SALAS);
-    assert.ok(env.foldersById.get(IDS.PA_SALAS)._state.fileIds.has(inboxFileId), 'Original file stays in Project A category');
+    const paAssignDest = env.foldersById.get(assignRes.destFolderId);
+    assert.ok(paAssignDest && paAssignDest._state.fileIds.has(inboxFileId), 'Original file stays in Project A category or model subfolder');
     assert.equal(env.foldersById.get(IDS.PB_SALAS)._state.fileIds.size, 1, 'Project B FOTOS SALAS gets 1 copy');
     assert.notEqual(assignRes.projectBMirror.mirroredFileId, inboxFileId, 'Project B file must be an independent makeCopy');
 
@@ -208,7 +209,7 @@ for (const mode of ['main', 'parche']) {
       dataUrl: SAMPLE_JPEG_DATA_URL
     });
     assert.equal(directRes.ok, true);
-    assert.equal(directRes.destFolderId, IDS.PA_ACCESORIOS);
+    assert.equal(directRes.categoryFolderId || directRes.destFolderId, IDS.PA_ACCESORIOS);
     assert.equal(directRes.projectBMirror.mirrored, true);
     assert.equal(directRes.projectBMirror.targetFolderId, IDS.PB_ACCESORIOS);
     assert.equal(env.foldersById.get(IDS.PB_ACCESORIOS)._state.fileIds.size, 1);
@@ -310,7 +311,7 @@ for (const mode of ['main', 'parche']) {
       dataUrl: SAMPLE_JPEG_DATA_URL
     });
     assert.equal(safeRes.ok, true, 'Primary Project A upload must succeed even if Project B folder is inaccessible');
-    assert.equal(safeRes.destFolderId, IDS.PA_MESA_CENTRO);
+    assert.equal(safeRes.categoryFolderId || safeRes.destFolderId, IDS.PA_MESA_CENTRO);
     assert.equal(safeRes.projectBMirror.ok, false);
     assert.equal(safeRes.projectBMirror.mirrored, false);
     assert.equal(safeRes.projectBMirror.reason, 'mirror_error');

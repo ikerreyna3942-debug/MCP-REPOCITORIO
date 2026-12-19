@@ -964,7 +964,7 @@ function readProductOverridesMap_(ss) {
       ? Number(priceRaw)
       : null;
     const noteStr = String(vals[i][5] || '').trim();
-    if (/^V(?:FAB|COV|WOD|VID):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
+    if (/^V(?:FAB|COV|WOD|VID|GAL):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
     out[sku] = {
       sku: sku,
       status: (status === 'ARCHIVADO' || status === 'ELIMINADO') ? status : 'VISIBLE',
@@ -1047,10 +1047,11 @@ function handleInvProductOverrideSave_(body, optsInternal) {
 
   const isVisualOverrideKey = /^V(?:COV|FAB|WOD):/i.test(sku);
   const isProductVideoKey = /^VVID:/i.test(sku);
-  if ((isVisualOverrideKey || isProductVideoKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
+  const isProductGalleryKey = /^VGAL:/i.test(sku);
+  if ((isVisualOverrideKey || isProductVideoKey || isProductGalleryKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
     const rawNoteCheck = String(b.note || '').trim();
-    if (/^blob:/i.test(rawNoteCheck) || /^data:/i.test(rawNoteCheck)) {
-      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera, portada o video.' };
+    if (/^blob:/i.test(rawNoteCheck) || /^data:/i.test(rawNoteCheck) || (isProductGalleryKey && /"(?:blob|data):/i.test(rawNoteCheck))) {
+      return { ok: false, error: 'No se permiten enlaces temporales (blob:/data:) en fotos de tela, madera, portada, vistas o video.' };
     }
   }
 
@@ -1086,8 +1087,8 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     if (op === 'ARCHIVE') nextStatus = 'ARCHIVADO';
     else if (op === 'DELETE') nextStatus = 'ELIMINADO';
     else if (op === 'RESTORE') nextStatus = 'VISIBLE';
-    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
-    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey || isProductGalleryKey) && (reqStatus === 'ELIMINADO' || reqStatus === 'ARCHIVADO')) nextStatus = reqStatus;
+    else if (op === 'SAVE' && (isVisualOverrideKey || isProductVideoKey || isCoverPiecesKey || isProductGalleryKey || (prevStatus !== 'ARCHIVADO' && prevStatus !== 'ELIMINADO'))) nextStatus = 'VISIBLE';
 
     const nextName = (b.name !== undefined)
       ? sanitizeOverrideTextCell_(b.name, 140)
@@ -1103,7 +1104,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       nextPrice = existingRow[4];
     }
     const nextNote = (b.note !== undefined)
-      ? (isCoverPiecesKey ? sanitizeOverrideTextCell_(b.note, 2500) : sanitizeOverrideTextCell_(b.note, 900))
+      ? ((isCoverPiecesKey || isProductGalleryKey) ? sanitizeOverrideTextCell_(b.note, 2500) : sanitizeOverrideTextCell_(b.note, 900))
       : (existingRow ? String(existingRow[5] || '').trim() : '');
     const nowStr = formatCancunNow_();
 

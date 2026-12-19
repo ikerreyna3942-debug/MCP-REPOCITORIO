@@ -208,6 +208,21 @@
             if (typeof window.openProductVideoModalInFotos === 'function') {
                 window.openProductVideoModalInFotos(el.getAttribute('data-sku') || '');
             }
+        } else if (act === 'sku-view-promote') {
+            ev.stopPropagation();
+            if (typeof window.promoteSelectedSkuViewToPrimary === 'function') {
+                window.promoteSelectedSkuViewToPrimary(el.getAttribute('data-fid') || '');
+            }
+        } else if (act === 'sku-view-remove') {
+            ev.stopPropagation();
+            if (typeof window.removeSelectedSkuView === 'function') {
+                window.removeSelectedSkuView(el.getAttribute('data-fid') || '');
+            }
+        } else if (act === 'cover-view-remove') {
+            ev.stopPropagation();
+            if (typeof window.removeVisualCoverView === 'function') {
+                window.removeVisualCoverView(el.getAttribute('data-fid') || '');
+            }
         } else if (act === 'photo-op') {
             ev.stopPropagation();
             if (typeof window.runFotosLifecycleAction === 'function') {

@@ -309,7 +309,7 @@ test('Ronda 11 (M3 + M4) — Single content-hash ?v= per asset across all non-lo
   // app-creata-sw.js serves ?v= JS/CSS Cache-First and version.json Network-First
   assert.ok(APP_CREATA_SW.includes("url.pathname.endsWith('/version.json')"));
   assert.ok(APP_CREATA_SW.includes('isVersionedCodeAsset'));
-  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.14');
+  assert.equal(VERSION_JSON.invVersion, 'inv-2026-12-15.15');
   assert.equal(VERSION_JSON.minApkCode, 164);
 });
 

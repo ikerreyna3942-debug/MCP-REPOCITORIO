@@ -1595,6 +1595,7 @@
             if (provRow) provRow.classList.add('hidden');
             if (provInp) provInp.value = '';
             if (piecesSec) piecesSec.classList.add('hidden');
+            if (typeof renderVisualCoverViewsControls === 'function') renderVisualCoverViewsControls(null);
             if (badgeEl) badgeEl.textContent = 'Foto';
             if (curCanvas) {
                 curCanvas.onclick = null;
@@ -1672,6 +1673,7 @@
         }
         if (delBtn) delBtn.classList.remove('hidden');
         if (urlInp) urlInp.value = curUrl || '';
+        if (typeof renderVisualCoverViewsControls === 'function') renderVisualCoverViewsControls(target, effTargetSkus);
         renderVisualCoverPiecesSection(target, effTargetSkus);
         if (!skipGallerySync) syncVisualStageSelectedGalleryPreview();
     }
@@ -2244,6 +2246,8 @@
                 overrideKey: ovKey,
                 kind: kindParam,
                 label: label,
+                categoria: kindParam === 'cover' ? cleanStr(target && target.categoria) : '',
+                modelName: kindParam === 'cover' ? cleanStr(label) : '',
                 categoryTag: categoryTag,
                 fileName: safeFileName,
                 dataUrl: dataUrl
@@ -3825,6 +3829,500 @@
         });
     }
 
+    // ========================================================================
+    // VISTAS ADICIONALES DE PRODUCTO Y MODELO (VGAL:<SKU> / VGAL:COV:<KEY>)
+    // ========================================================================
+    const FOTOS_MAX_EXTRA_VIEWS_UI = 8;
+    let _fotosViewsBusy = false;
+    let _lastViewsScopeRenderedSku = '';
+
+    function getProductViewsOverrideKeyInFotos(skuRaw) {
+        const clean = cleanStr(skuRaw).toUpperCase().replace(/^VGAL:/i, '');
+        return clean ? ('VGAL:' + clean) : '';
+    }
+
+    function getCoverViewsOverrideKeyInFotos(coverOvKeyRaw) {
+        const clean = cleanStr(coverOvKeyRaw).toUpperCase().replace(/^VGAL:/i, '').replace(/^VCOV:/i, '');
+        return clean ? ('VGAL:COV:' + clean.slice(0, 64)) : '';
+    }
+
+    function parseProductViewsNoteInFotos(rawNote) {
+        const s = cleanStr(rawNote);
+        if (!s || s.charAt(0) !== '[') return [];
+        const out = [];
+        const seen = new Set();
+        try {
+            const parsed = JSON.parse(s);
+            if (!Array.isArray(parsed)) return [];
+            for (let i = 0; i < parsed.length; i++) {
+                const it = parsed[i];
+                const rawId = typeof it === 'string'
+                    ? (extractDriveFileId(it) || it)
+                    : (it && typeof it === 'object' ? (extractDriveFileId(it.id || it.url || '') || cleanStr(it.id)) : '');
+                if (!/^[A-Za-z0-9_-]{20,}$/.test(rawId) || seen.has(rawId)) continue;
+                seen.add(rawId);
+                out.push({
+                    id: rawId,
+                    n: (it && typeof it === 'object' && it.n) ? cleanStr(it.n).slice(0, 80) : '',
+                    ts: (it && typeof it === 'object' && Number(it.ts)) ? Number(it.ts) : 0
+                });
+                if (out.length >= FOTOS_MAX_EXTRA_VIEWS_UI) break;
+            }
+        } catch (eParseViews) {}
+        return out;
+    }
+
+    function getProductViewsListByOverrideKeyInFotos(ovKey) {
+        const key = cleanStr(ovKey).toUpperCase();
+        if (!key) return [];
+        const map = visualState && visualState.overridesMap;
+        if (!map || !Object.prototype.hasOwnProperty.call(map, key)) return [];
+        const ovr = map[key];
+        if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return [];
+        return parseProductViewsNoteInFotos(ovr.note);
+    }
+
+    function getProductViewsListInFotos(skuRaw) {
+        return getProductViewsListByOverrideKeyInFotos(getProductViewsOverrideKeyInFotos(skuRaw));
+    }
+
+    function getCoverViewsListInFotos(coverOvKeyRaw) {
+        return getProductViewsListByOverrideKeyInFotos(getCoverViewsOverrideKeyInFotos(coverOvKeyRaw));
+    }
+
+    function setSkuViewsFeedbackInFotos(text, tone) {
+        const fb = document.getElementById('skuViewsFeedback');
+        if (!fb) return;
+        const msg = cleanStr(text);
+        if (!msg) {
+            fb.textContent = '';
+            fb.className = 'sku-video-feedback hidden';
+            return;
+        }
+        fb.textContent = msg;
+        fb.className = 'sku-video-feedback' + (tone ? (' is-' + tone) : '');
+    }
+
+    function setCoverViewsFeedbackInFotos(text, tone) {
+        const fb = document.getElementById('visualCoverViewsFeedback');
+        if (!fb) return;
+        const msg = cleanStr(text);
+        if (!msg) {
+            fb.textContent = '';
+            fb.className = 'sku-video-feedback hidden';
+            return;
+        }
+        fb.textContent = msg;
+        fb.className = 'sku-video-feedback' + (tone ? (' is-' + tone) : '');
+    }
+
+    function applyProductViewsOverridesInFotos(overridesObj) {
+        if (!overridesObj || typeof overridesObj !== 'object') return;
+        const keys = Object.keys(overridesObj);
+        for (let i = 0; i < keys.length; i++) {
+            const k = cleanStr(keys[i]).toUpperCase();
+            const ov = overridesObj[keys[i]];
+            if (!k || !ov) continue;
+            visualState.overridesMap[k] = ov;
+            broadcastVisualOverrideUpdateToCotizador(k, ov, ov.status === 'ELIMINADO');
+        }
+        saveVisualOverridesToLocalStorage();
+    }
+
+    function getActiveViewsTargetSelectionInFotos(prod) {
+        const groupInfo = getSameModelSameFinishSiblingsInFotos(prod);
+        const scopeWrap = document.getElementById('skuViewsModelScopeWrap');
+        const scopeChk = document.getElementById('skuViewsModelScopeChk');
+        const applyGroup = Boolean(
+            groupInfo.items.length > 1 &&
+            scopeWrap && !scopeWrap.classList.contains('hidden') &&
+            scopeChk && scopeChk.checked
+        );
+        const chosen = applyGroup ? groupInfo.items.slice() : (prod && prod.sku ? [prod] : []);
+        return {
+            items: chosen,
+            applyGroup: chosen.length > 1,
+            modelLabel: groupInfo.modelLabel,
+            finishLabel: groupInfo.finishLabel
+        };
+    }
+
+    function renderViewsThumbsHtmlInFotos(views, scopeKind) {
+        if (!Array.isArray(views) || !views.length) return '';
+        return views.map(function (v, idx) {
+            const fid = cleanStr(v && v.id);
+            if (!fid) return '';
+            const thumbSrc = buildPhotoThumbUrl(fid, 220);
+            const fullSrc = buildPhotoThumbUrl(fid, 1000);
+            const altLbl = cleanStr((v && v.n) || ('Vista ' + (idx + 1)));
+            const promoteBtn = scopeKind === 'SKU'
+                ? ('<button type="button" class="sku-view-thumb-btn is-primary" title="Usar como foto principal" aria-label="Hacer foto principal" data-fotos-act="sku-view-promote" data-fid="' + escapeHtml(fid) + '">★</button>')
+                : '';
+            const rmAct = scopeKind === 'SKU' ? 'sku-view-remove' : 'cover-view-remove';
+            return '<div class="sku-view-thumb-card" title="' + escapeHtml(altLbl) + '">' +
+                '<img width="62" height="62" loading="lazy" decoding="async" src="' + escapeHtml(thumbSrc) + '" alt="' + escapeHtml(altLbl) + '" referrerpolicy="no-referrer" ' +
+                'data-drive-id="' + escapeHtml(fid) + '" data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(fullSrc) + '" onerror="handlePhotoImgError(this)">' +
+                '<div class="sku-view-thumb-actions">' +
+                    promoteBtn +
+                    '<button type="button" class="sku-view-thumb-btn is-danger" title="Quitar vista" aria-label="Quitar vista" data-fotos-act="' + rmAct + '" data-fid="' + escapeHtml(fid) + '">✕</button>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+    }
+
+    function renderSelectedSkuViewsControls(prod) {
+        const bar = document.getElementById('skuViewsBar');
+        const badge = document.getElementById('skuViewsCountBadge');
+        const listEl = document.getElementById('skuViewsThumbList');
+        const scopeWrap = document.getElementById('skuViewsModelScopeWrap');
+        const scopeChk = document.getElementById('skuViewsModelScopeChk');
+        const scopeLbl = document.getElementById('skuViewsModelScopeLabel');
+        if (!bar) return;
+        if (!prod || !prod.sku) {
+            _lastViewsScopeRenderedSku = '';
+            bar.classList.add('hidden');
+            if (listEl) { listEl.innerHTML = ''; listEl.classList.add('hidden'); }
+            if (scopeWrap) scopeWrap.classList.add('hidden');
+            setSkuViewsFeedbackInFotos('', '');
+            return;
+        }
+        bar.classList.remove('hidden');
+        const views = getProductViewsListInFotos(prod.sku);
+        if (badge) {
+            badge.textContent = views.length + (views.length === 1 ? ' vista' : ' vistas');
+            badge.classList.toggle('has-video', views.length > 0);
+        }
+        if (listEl) {
+            if (views.length) {
+                listEl.innerHTML = renderViewsThumbsHtmlInFotos(views, 'SKU');
+                listEl.classList.remove('hidden');
+            } else {
+                listEl.innerHTML = '';
+                listEl.classList.add('hidden');
+            }
+        }
+        if (scopeWrap && scopeChk && scopeLbl) {
+            const skuUp = cleanStr(prod.sku).toUpperCase();
+            const groupInfo = getSameModelSameFinishSiblingsInFotos(prod);
+            if (groupInfo.items.length > 1) {
+                const extraCount = groupInfo.items.length - 1;
+                scopeLbl.textContent = 'Aplicar a todo el modelo ' + groupInfo.modelLabel + ' (' + groupInfo.finishLabel + ' · +' + extraCount + ' ' + (extraCount === 1 ? 'variante' : 'variantes') + ')';
+                if (_lastViewsScopeRenderedSku !== skuUp) {
+                    scopeChk.checked = true;
+                    _lastViewsScopeRenderedSku = skuUp;
+                }
+                scopeWrap.classList.remove('hidden');
+            } else {
+                _lastViewsScopeRenderedSku = skuUp;
+                scopeWrap.classList.add('hidden');
+            }
+        }
+    }
+
+    function renderVisualCoverViewsControls(target, effSkusOpt) {
+        const bar = document.getElementById('visualCoverViewsBar');
+        const badge = document.getElementById('visualCoverViewsCountBadge');
+        const listEl = document.getElementById('visualCoverViewsThumbList');
+        if (!bar) return;
+        const isCover = visualState && visualState.workMode === 'COVER';
+        if (!target || !isCover || !target.overrideKey) {
+            bar.classList.add('hidden');
+            if (listEl) { listEl.innerHTML = ''; listEl.classList.add('hidden'); }
+            setCoverViewsFeedbackInFotos('', '');
+            return;
+        }
+        bar.classList.remove('hidden');
+        const views = getCoverViewsListInFotos(target.overrideKey);
+        if (badge) {
+            badge.textContent = views.length + (views.length === 1 ? ' vista' : ' vistas');
+            badge.classList.toggle('has-video', views.length > 0);
+        }
+        if (listEl) {
+            if (views.length) {
+                listEl.innerHTML = renderViewsThumbsHtmlInFotos(views, 'COVER');
+                listEl.classList.remove('hidden');
+            } else {
+                listEl.innerHTML = '';
+                listEl.classList.add('hidden');
+            }
+        }
+    }
+
+    window.uploadSelectedSkuViewsFiles = async function (inputEl) {
+        const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+        if (inputEl) { try { inputEl.value = ''; } catch (eClr) {} }
+        if (!files.length) return;
+        const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
+        if (!prod || !prod.sku) {
+            setSkuViewsFeedbackInFotos('Selecciona primero un SKU.', 'err');
+            return;
+        }
+        if (_fotosViewsBusy) {
+            setSkuViewsFeedbackInFotos('Espera a que termine la subida actual...', 'info');
+            return;
+        }
+        const imageFiles = files.filter((f) => f && (/^image\//i.test(String(f.type || '')) || /\.(?:jpe?g|png|webp|gif|heic|heif)$/i.test(String(f.name || ''))));
+        if (!imageFiles.length) {
+            setSkuViewsFeedbackInFotos('Selecciona archivos de imagen válidos.', 'err');
+            return;
+        }
+        const existingCount = getProductViewsListInFotos(prod.sku).length;
+        const slotsLeft = Math.max(0, FOTOS_MAX_EXTRA_VIEWS_UI - existingCount);
+        if (slotsLeft <= 0) {
+            setSkuViewsFeedbackInFotos('Máximo ' + FOTOS_MAX_EXTRA_VIEWS_UI + ' vistas adicionales por producto. Quita una primero.', 'err');
+            return;
+        }
+        const queue = imageFiles.slice(0, slotsLeft);
+        const selScope = getActiveViewsTargetSelectionInFotos(prod);
+        const targetItemsPayload = selScope.items.map((it) => ({
+            sku: cleanStr(it.sku).toUpperCase(),
+            productName: cleanStr(it.colBName || it.displayName || it.sku)
+        }));
+
+        _fotosViewsBusy = true;
+        let uploadedOk = 0;
+        let lastFolderName = '';
+        let lastError = '';
+        try {
+            for (let i = 0; i < queue.length; i++) {
+                const file = queue[i];
+                setSkuViewsFeedbackInFotos('Subiendo vista ' + (i + 1) + '/' + queue.length + '...', 'info');
+                const dataUrl = await readFileAsOptimizedDataUrl(file);
+                const safeFileName = cleanStr(file.name) || (prod.sku + '_vista_' + (existingCount + i + 1) + '.jpg');
+                const res = await callWebAppPost('fotos_product_views', Object.assign({
+                    op: 'ADD_UPLOAD',
+                    sku: prod.sku,
+                    productName: prod.colBName || prod.displayName || prod.sku,
+                    categoria: prod.categoria || '',
+                    tipo: prod.tipo || '',
+                    modelo: prod.modelo || '',
+                    fileName: safeFileName,
+                    dataUrl: dataUrl,
+                    targetItems: targetItemsPayload
+                }, buildOwnerAuthPayload()), 45000);
+                if (res && res.ok) {
+                    uploadedOk++;
+                    if (res.destFolderName) lastFolderName = cleanStr(res.destFolderName);
+                    if (res.overrides) applyProductViewsOverridesInFotos(res.overrides);
+                    if (res.recentUploads && typeof mergeRecentUploadsFromServer === 'function') {
+                        mergeRecentUploadsFromServer(res.recentUploads);
+                    }
+                    renderSelectedSkuViewsControls(state.selectedSku ? state.productBySku.get(state.selectedSku) : prod);
+                } else {
+                    lastError = cleanStr((res && res.error) || 'No se pudo subir la vista.');
+                    if (/Acci[óo]n no reconocida/i.test(lastError)) {
+                        lastError = 'Actualiza/implementa la nueva versión de Apps Script para guardar vistas.';
+                        break;
+                    }
+                }
+            }
+            if (uploadedOk > 0) {
+                const folderNote = lastFolderName ? (' en ' + lastFolderName) : '';
+                const scopeNote = selScope.applyGroup ? (' (' + selScope.items.length + ' variantes)') : '';
+                setSkuViewsFeedbackInFotos('✅ ' + uploadedOk + (uploadedOk === 1 ? ' vista guardada' : ' vistas guardadas') + folderNote + scopeNote + '.', 'ok');
+            } else if (lastError) {
+                setSkuViewsFeedbackInFotos(lastError, 'err');
+            }
+        } catch (errUpV) {
+            setSkuViewsFeedbackInFotos((errUpV && errUpV.message) || 'Error al subir vistas.', 'err');
+        } finally {
+            _fotosViewsBusy = false;
+            renderSelectedSkuViewsControls(state.selectedSku ? state.productBySku.get(state.selectedSku) : null);
+        }
+    };
+
+    window.removeSelectedSkuView = async function (fileIdRaw) {
+        const fid = cleanStr(fileIdRaw);
+        const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
+        if (!fid || !prod || !prod.sku || _fotosViewsBusy) return;
+        const selScope = getActiveViewsTargetSelectionInFotos(prod);
+        const targetItemsPayload = selScope.items.map((it) => ({
+            sku: cleanStr(it.sku).toUpperCase(),
+            productName: cleanStr(it.colBName || it.displayName || it.sku)
+        }));
+        _fotosViewsBusy = true;
+        setSkuViewsFeedbackInFotos('Quitando vista...', 'info');
+        try {
+            const res = await callWebAppPost('fotos_product_views', Object.assign({
+                op: 'REMOVE',
+                sku: prod.sku,
+                productName: prod.colBName || prod.displayName || prod.sku,
+                fileId: fid,
+                targetItems: targetItemsPayload
+            }, buildOwnerAuthPayload()), 30000);
+            if (res && res.ok) {
+                if (res.overrides) applyProductViewsOverridesInFotos(res.overrides);
+                setSkuViewsFeedbackInFotos('Vista quitada.', 'ok');
+            } else {
+                setSkuViewsFeedbackInFotos(cleanStr((res && res.error) || 'No se pudo quitar la vista.'), 'err');
+            }
+        } catch (errRmV) {
+            setSkuViewsFeedbackInFotos((errRmV && errRmV.message) || 'Error al quitar la vista.', 'err');
+        } finally {
+            _fotosViewsBusy = false;
+            renderSelectedSkuViewsControls(state.selectedSku ? state.productBySku.get(state.selectedSku) : null);
+        }
+    };
+
+    window.promoteSelectedSkuViewToPrimary = async function (fileIdRaw) {
+        const fid = cleanStr(fileIdRaw);
+        const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
+        if (!fid || !prod || !prod.sku || _fotosViewsBusy) return;
+        _fotosViewsBusy = true;
+        setSkuViewsFeedbackInFotos('Cambiando foto principal...', 'info');
+        try {
+            const res = await callWebAppPost('fotos_product_views', Object.assign({
+                op: 'SET_PRIMARY',
+                sku: prod.sku,
+                productName: prod.colBName || prod.displayName || prod.sku,
+                fileId: fid
+            }, buildOwnerAuthPayload()), 30000);
+            if (res && res.ok) {
+                if (res.newUrl) {
+                    prod.photoUrl = res.newUrl;
+                    prod.hasPhoto = true;
+                }
+                if (res.overrides) applyProductViewsOverridesInFotos(res.overrides);
+                setSkuViewsFeedbackInFotos('✅ Foto principal actualizada (la anterior quedó en vistas).', 'ok');
+                renderSelectedSkuPanel();
+                renderSkuList();
+            } else {
+                setSkuViewsFeedbackInFotos(cleanStr((res && res.error) || 'No se pudo cambiar la foto principal.'), 'err');
+            }
+        } catch (errProm) {
+            setSkuViewsFeedbackInFotos((errProm && errProm.message) || 'Error al cambiar la foto principal.', 'err');
+        } finally {
+            _fotosViewsBusy = false;
+            renderSelectedSkuViewsControls(state.selectedSku ? state.productBySku.get(state.selectedSku) : null);
+        }
+    };
+
+    window.uploadVisualCoverViewsFiles = async function (inputEl) {
+        const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+        if (inputEl) { try { inputEl.value = ''; } catch (eClr) {} }
+        if (!files.length) return;
+        const target = getSelectedVisualTargetObj();
+        if (!target || visualState.workMode !== 'COVER' || !target.overrideKey) {
+            setCoverViewsFeedbackInFotos('Selecciona primero un modelo en Portadas.', 'err');
+            return;
+        }
+        if (_fotosViewsBusy) {
+            setCoverViewsFeedbackInFotos('Espera a que termine la subida actual...', 'info');
+            return;
+        }
+        const imageFiles = files.filter((f) => f && (/^image\//i.test(String(f.type || '')) || /\.(?:jpe?g|png|webp|gif|heic|heif)$/i.test(String(f.name || ''))));
+        if (!imageFiles.length) {
+            setCoverViewsFeedbackInFotos('Selecciona archivos de imagen válidos.', 'err');
+            return;
+        }
+        const coverGalKey = getCoverViewsOverrideKeyInFotos(target.overrideKey);
+        const existingCount = getCoverViewsListInFotos(target.overrideKey).length;
+        const slotsLeft = Math.max(0, FOTOS_MAX_EXTRA_VIEWS_UI - existingCount);
+        if (slotsLeft <= 0) {
+            setCoverViewsFeedbackInFotos('Máximo ' + FOTOS_MAX_EXTRA_VIEWS_UI + ' vistas por modelo. Quita una primero.', 'err');
+            return;
+        }
+        const queue = imageFiles.slice(0, slotsLeft);
+        const label = getVisualTargetDisplayNameInFotos(target, false) || cleanStr(target.label || target.overrideKey);
+        const effSkus = getEffectiveVisualTargetSkusInFotos(target, 'COVER');
+        const targetItemsPayload = [{ overrideKey: coverGalKey, name: label }];
+        for (let sIdx = 0; sIdx < effSkus.length && targetItemsPayload.length < 60; sIdx++) {
+            const sk = cleanStr(effSkus[sIdx]).toUpperCase();
+            if (!sk) continue;
+            const pObj = state.productBySku && state.productBySku.get(sk);
+            targetItemsPayload.push({
+                sku: sk,
+                productName: pObj ? cleanStr(pObj.colBName || pObj.displayName || sk) : label
+            });
+        }
+
+        _fotosViewsBusy = true;
+        let uploadedOk = 0;
+        let lastFolderName = '';
+        let lastError = '';
+        try {
+            for (let i = 0; i < queue.length; i++) {
+                const file = queue[i];
+                setCoverViewsFeedbackInFotos('Subiendo vista ' + (i + 1) + '/' + queue.length + '...', 'info');
+                const dataUrl = await readFileAsOptimizedDataUrl(file);
+                const safeFileName = cleanStr(file.name) || (label.replace(/[^a-zA-Z0-9_-]+/g, '_') + '_vista_' + (existingCount + i + 1) + '.jpg');
+                const res = await callWebAppPost('fotos_product_views', Object.assign({
+                    op: 'ADD_UPLOAD',
+                    overrideKey: coverGalKey,
+                    productName: label,
+                    categoria: cleanStr(target.categoria || ''),
+                    modelo: label,
+                    fileName: safeFileName,
+                    dataUrl: dataUrl,
+                    targetItems: targetItemsPayload
+                }, buildOwnerAuthPayload()), 45000);
+                if (res && res.ok) {
+                    uploadedOk++;
+                    if (res.destFolderName) lastFolderName = cleanStr(res.destFolderName);
+                    if (res.overrides) applyProductViewsOverridesInFotos(res.overrides);
+                    if (res.recentUploads && typeof mergeRecentUploadsFromServer === 'function') {
+                        mergeRecentUploadsFromServer(res.recentUploads);
+                    }
+                    renderVisualCoverViewsControls(getSelectedVisualTargetObj());
+                } else {
+                    lastError = cleanStr((res && res.error) || 'No se pudo subir la vista.');
+                    if (/Acci[óo]n no reconocida/i.test(lastError)) {
+                        lastError = 'Actualiza/implementa la nueva versión de Apps Script para guardar vistas.';
+                        break;
+                    }
+                }
+            }
+            if (uploadedOk > 0) {
+                const folderNote = lastFolderName ? (' en ' + lastFolderName) : '';
+                const pzaNote = effSkus.length ? (' · ' + effSkus.length + ' pieza(s)') : '';
+                setCoverViewsFeedbackInFotos('✅ ' + uploadedOk + (uploadedOk === 1 ? ' vista guardada' : ' vistas guardadas') + folderNote + pzaNote + '.', 'ok');
+            } else if (lastError) {
+                setCoverViewsFeedbackInFotos(lastError, 'err');
+            }
+        } catch (errCovV) {
+            setCoverViewsFeedbackInFotos((errCovV && errCovV.message) || 'Error al subir vistas del modelo.', 'err');
+        } finally {
+            _fotosViewsBusy = false;
+            renderVisualCoverViewsControls(getSelectedVisualTargetObj());
+        }
+    };
+
+    window.removeVisualCoverView = async function (fileIdRaw) {
+        const fid = cleanStr(fileIdRaw);
+        const target = getSelectedVisualTargetObj();
+        if (!fid || !target || visualState.workMode !== 'COVER' || !target.overrideKey || _fotosViewsBusy) return;
+        const coverGalKey = getCoverViewsOverrideKeyInFotos(target.overrideKey);
+        const label = getVisualTargetDisplayNameInFotos(target, false) || cleanStr(target.label || target.overrideKey);
+        const effSkus = getEffectiveVisualTargetSkusInFotos(target, 'COVER');
+        const targetItemsPayload = [{ overrideKey: coverGalKey, name: label }];
+        for (let sIdx = 0; sIdx < effSkus.length && targetItemsPayload.length < 60; sIdx++) {
+            const sk = cleanStr(effSkus[sIdx]).toUpperCase();
+            if (sk) targetItemsPayload.push({ sku: sk, productName: label });
+        }
+        _fotosViewsBusy = true;
+        setCoverViewsFeedbackInFotos('Quitando vista...', 'info');
+        try {
+            const res = await callWebAppPost('fotos_product_views', Object.assign({
+                op: 'REMOVE',
+                overrideKey: coverGalKey,
+                productName: label,
+                fileId: fid,
+                targetItems: targetItemsPayload
+            }, buildOwnerAuthPayload()), 30000);
+            if (res && res.ok) {
+                if (res.overrides) applyProductViewsOverridesInFotos(res.overrides);
+                setCoverViewsFeedbackInFotos('Vista quitada.', 'ok');
+            } else {
+                setCoverViewsFeedbackInFotos(cleanStr((res && res.error) || 'No se pudo quitar la vista.'), 'err');
+            }
+        } catch (errRmCov) {
+            setCoverViewsFeedbackInFotos((errRmCov && errRmCov.message) || 'Error al quitar la vista.', 'err');
+        } finally {
+            _fotosViewsBusy = false;
+            renderVisualCoverViewsControls(getSelectedVisualTargetObj());
+        }
+    };
+
     window.__CREATA_FOTOS_VISUAL_TEST__ = {
         compactVisualOverrideKeyFotos: compactVisualOverrideKeyFotos,
         cleanFabricVariationNameFotos: cleanFabricVariationNameFotos,
@@ -3833,6 +4331,11 @@
         getVisualOverridePhotoUrlInFotos: getVisualOverridePhotoUrlInFotos,
         getProductVideoOverrideKeyInFotos: getProductVideoOverrideKeyInFotos,
         getProductVideoUrlInFotos: getProductVideoUrlInFotos,
+        getProductViewsOverrideKeyInFotos: getProductViewsOverrideKeyInFotos,
+        getCoverViewsOverrideKeyInFotos: getCoverViewsOverrideKeyInFotos,
+        parseProductViewsNoteInFotos: parseProductViewsNoteInFotos,
+        getProductViewsListInFotos: getProductViewsListInFotos,
+        getCoverViewsListInFotos: getCoverViewsListInFotos,
         getCanonicalFinishMetaInFotos: getCanonicalFinishMetaInFotos,
         getSameModelSameFinishSiblingsInFotos: getSameModelSameFinishSiblingsInFotos,
         buildPlayableVideoSpecInFotos: buildPlayableVideoSpecInFotos,

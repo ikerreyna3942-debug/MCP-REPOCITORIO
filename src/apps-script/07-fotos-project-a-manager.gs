@@ -1021,8 +1021,182 @@ function ensureProjectAPublicFolders_(forceNow) {
   return { ok: true, cached: false, updated: updated };
 }
 
+const FOTOS_MAX_EXTRA_VIEWS_ = 8;
+const PROJECT_A_MODEL_SUBFOLDER_CACHE_PREFIX_ = 'PROJ_A_MODEL_SUBFLD_V1:';
+const FOTOS_GENERIC_MODEL_FOLDER_RE_ = /^(?:ESTANDAR|STANDARD|PRODUCTO|ACCESORIO|ACCESORIOS|SIN|SIN MODELO|VARIOS|OTRO|OTROS|GENERICO|GENERAL|MUEBLE|MUEBLES|N\s*\/?\s*A|-+)$/i;
+
+function normalizeDriveModelFolderName_(rawModel) {
+  let s = String(rawModel || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\\/:*?"<>|#%]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  if (s.length > 60) s = s.slice(0, 60).trim();
+  if (!s || s.length < 2 || FOTOS_GENERIC_MODEL_FOLDER_RE_.test(s)) return '';
+  return s;
+}
+
+function resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, rawModel, opts) {
+  const cfg = opts || {};
+  const fallback = {
+    folder: destCategoryFolder,
+    id: (destMeta && destMeta.id) || (destCategoryFolder && typeof destCategoryFolder.getId === 'function' ? destCategoryFolder.getId() : ''),
+    name: (destMeta && destMeta.name) || (destCategoryFolder && typeof destCategoryFolder.getName === 'function' ? destCategoryFolder.getName() : ''),
+    categoryFolderId: (destMeta && destMeta.id) || '',
+    categoryFolderName: (destMeta && destMeta.name) || '',
+    modelFolderName: ''
+  };
+  if (!destCategoryFolder || !fallback.id || isForbiddenProjectBFolderId_(fallback.id)) return fallback;
+  if (!isDestCategoryFolderId_(fallback.id)) return fallback;
+
+  const modelFolderName = normalizeDriveModelFolderName_(rawModel);
+  if (!modelFolderName) return fallback;
+
+  const cacheKey = PROJECT_A_MODEL_SUBFOLDER_CACHE_PREFIX_ + fallback.id + ':' + modelFolderName.slice(0, 80);
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function') {
+      const cachedId = String(CacheService.getScriptCache().get(cacheKey) || '').trim();
+      if (cachedId && !isForbiddenProjectBFolderId_(cachedId)) {
+        const cachedFld = DriveApp.getFolderById(cachedId);
+        if (cachedFld && !(cachedFld.isTrashed && cachedFld.isTrashed())) {
+          return {
+            folder: cachedFld,
+            id: cachedId,
+            name: fallback.categoryFolderName + ' / ' + modelFolderName,
+            categoryFolderId: fallback.categoryFolderId,
+            categoryFolderName: fallback.categoryFolderName,
+            modelFolderName: modelFolderName
+          };
+        }
+      }
+    }
+  } catch (eCacheSub) {}
+
+  const findExistingSub = function () {
+    try {
+      if (typeof destCategoryFolder.getFoldersByName === 'function') {
+        const byNameIt = destCategoryFolder.getFoldersByName(modelFolderName);
+        while (byNameIt && byNameIt.hasNext()) {
+          const f = byNameIt.next();
+          if (f && !(f.isTrashed && f.isTrashed())) return f;
+        }
+      }
+      if (typeof destCategoryFolder.getFolders === 'function') {
+        const allIt = destCategoryFolder.getFolders();
+        const targetNorm = normalizeTextSimple_(modelFolderName);
+        while (allIt && allIt.hasNext()) {
+          const f = allIt.next();
+          if (!f || (f.isTrashed && f.isTrashed())) continue;
+          if (normalizeTextSimple_(f.getName()) === targetNorm) return f;
+        }
+      }
+    } catch (eFindSub) {}
+    return null;
+  };
+
+  let existing = findExistingSub();
+  if (!existing && cfg.createIfMissing !== false) {
+    let localLock = null;
+    if (!cfg.alreadyLocked) {
+      const lockState = acquireScriptLockSafe_(8000);
+      if (lockState && lockState.ok) localLock = lockState.lock;
+    }
+    try {
+      existing = findExistingSub();
+      if (!existing && typeof destCategoryFolder.createFolder === 'function') {
+        existing = destCategoryFolder.createFolder(modelFolderName);
+        ensurePublicSharingItem_(existing);
+      }
+    } catch (eCreateSub) {
+      existing = null;
+    } finally {
+      if (localLock) {
+        try { localLock.releaseLock(); } catch (eRelSub) {}
+      }
+    }
+  }
+
+  if (!existing) return fallback;
+  const subId = String(existing.getId() || '').trim();
+  if (!subId || isForbiddenProjectBFolderId_(subId)) return fallback;
+  ensurePublicSharingItem_(existing);
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function') {
+      CacheService.getScriptCache().put(cacheKey, subId, 600);
+    }
+  } catch (ePutSub) {}
+  return {
+    folder: existing,
+    id: subId,
+    name: fallback.categoryFolderName + ' / ' + modelFolderName,
+    categoryFolderId: fallback.categoryFolderId,
+    categoryFolderName: fallback.categoryFolderName,
+    modelFolderName: modelFolderName
+  };
+}
+
+function parseProductViewsNoteServer_(rawNote) {
+  const s = String(rawNote || '').trim();
+  if (!s) return [];
+  const out = [];
+  const seen = {};
+  const pushEntry = function (idRaw, nameRaw, tsRaw) {
+    const id = String(idRaw || '').trim();
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) return;
+    if (isForbiddenProjectBFolderId_(id) || seen[id]) return;
+    if (out.length >= FOTOS_MAX_EXTRA_VIEWS_) return;
+    seen[id] = true;
+    const nm = String(nameRaw || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 90);
+    const ts = Number(tsRaw) || 0;
+    const entry = { id: id };
+    if (nm) entry.n = nm;
+    if (ts > 0) entry.ts = ts;
+    out.push(entry);
+  };
+  try {
+    if (s.charAt(0) === '[') {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) {
+        for (let i = 0; i < parsed.length; i++) {
+          const item = parsed[i];
+          if (typeof item === 'string') {
+            pushEntry(extractDriveFileIdFromCell_(item) || item, '', 0);
+          } else if (item && typeof item === 'object') {
+            const fid = extractDriveFileIdFromCell_(item.id || item.url || '') || String(item.id || '').trim();
+            pushEntry(fid, item.n || item.name || '', item.ts || 0);
+          }
+        }
+      }
+      return out;
+    }
+  } catch (eParseGal) {}
+  return out;
+}
+
+function serializeProductViewsNoteServer_(viewsArr) {
+  const clean = [];
+  const seen = {};
+  const list = Array.isArray(viewsArr) ? viewsArr : [];
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (!it || typeof it !== 'object') continue;
+    const id = String(it.id || '').trim();
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(id) || seen[id] || isForbiddenProjectBFolderId_(id)) continue;
+    seen[id] = true;
+    const row = { id: id };
+    const nm = String(it.n || it.name || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+    if (nm) row.n = nm;
+    const ts = Number(it.ts) || 0;
+    if (ts > 0) row.ts = ts;
+    clean.push(row);
+    if (clean.length >= FOTOS_MAX_EXTRA_VIEWS_) break;
+  }
+  return clean.length ? JSON.stringify(clean) : '';
+}
+
 function lookupInvMetaFast_(ss, skuUpper) {
-  const out = { nombre: '', tipo: '', categoria: '' };
+  const out = { nombre: '', tipo: '', categoria: '', modelo: '' };
   if (!ss || !skuUpper) return out;
   try {
     const shInv = ss.getSheetByName(CONFIG.TAB_INVENTORY || 'INVENTARIO_EN_VIVO');
@@ -1034,6 +1208,7 @@ function lookupInvMetaFast_(ss, skuUpper) {
         const r = shInv.getRange(hit.getRow(), 1, 1, 7).getValues()[0];
         return {
           tipo: cleanInvCell_(r[1]),
+          modelo: cleanInvCell_(r[2]),
           nombre: cleanInvCell_(r[3]),
           categoria: cleanInvCell_(r[6])
         };
@@ -1045,6 +1220,7 @@ function lookupInvMetaFast_(ss, skuUpper) {
       if (cleanInvCell_(invVals[i][0]).toUpperCase() === skuUpper) {
         return {
           tipo: cleanInvCell_(invVals[i][1]),
+          modelo: cleanInvCell_(invVals[i][2]),
           nombre: cleanInvCell_(invVals[i][3]),
           categoria: cleanInvCell_(invVals[i][6])
         };
@@ -1583,9 +1759,9 @@ function collectProjectADriveInventory_(forceRefresh) {
   const seenArch = {};
   let complete = true;
 
-  const folderSpecs = CATEGORIAS_DEST_FOLDERS_.map((c) => ({ id: c.id, name: c.name }));
-  folderSpecs.push({ id: CATEGORIAS_DEST_ROOT_FOLDER_ID_, name: 'CATEGORIAS MUEBLES Y ACCESORIOS' });
-  folderSpecs.push({ id: FOTOS_NUEVAS_CARGADO_FOLDER_ID_, name: 'FOTOS NUEVAS CARGADO' });
+  const folderSpecs = CATEGORIAS_DEST_FOLDERS_.map((c) => ({ id: c.id, name: c.name, scanModelSubfolders: true }));
+  folderSpecs.push({ id: CATEGORIAS_DEST_ROOT_FOLDER_ID_, name: 'CATEGORIAS MUEBLES Y ACCESORIOS', scanModelSubfolders: false });
+  folderSpecs.push({ id: FOTOS_NUEVAS_CARGADO_FOLDER_ID_, name: 'FOTOS NUEVAS CARGADO', scanModelSubfolders: false });
 
   for (let i = 0; i < folderSpecs.length; i++) {
     if ((Date.now() - startMs) > MAX_INV_MS) { complete = false; break; }
@@ -1604,6 +1780,33 @@ function collectProjectADriveInventory_(forceRefresh) {
         seenLoaded[dto.id] = true;
         loadedFileNames[dto.id] = dto.name;
         loadedDriveFiles.push(dto);
+      }
+      if (complete && spec.scanModelSubfolders && typeof fld.getFolders === 'function') {
+        const subIt = fld.getFolders();
+        while (subIt && subIt.hasNext()) {
+          if ((Date.now() - startMs) > MAX_INV_MS) { complete = false; break; }
+          const subFld = subIt.next();
+          if (!subFld || (subFld.isTrashed && subFld.isTrashed())) continue;
+          const subId = String((subFld.getId && subFld.getId()) || '').trim();
+          if (!subId || isForbiddenProjectBFolderId_(subId)) continue;
+          const subName = String((subFld.getName && subFld.getName()) || '').trim();
+          const subSpec = {
+            id: subId,
+            name: subName ? (spec.name + ' / ' + subName) : spec.name
+          };
+          const subFiles = subFld.getFiles();
+          while (subFiles && subFiles.hasNext()) {
+            if ((Date.now() - startMs) > MAX_INV_MS) { complete = false; break; }
+            const sf = subFiles.next();
+            if (!sf || (sf.isTrashed && sf.isTrashed())) continue;
+            const sdto = buildDriveFileItemDto_(sf, subSpec);
+            if (!sdto || seenLoaded[sdto.id]) continue;
+            if (subName) sdto.modelFolderName = subName;
+            seenLoaded[sdto.id] = true;
+            loadedFileNames[sdto.id] = sdto.name;
+            loadedDriveFiles.push(sdto);
+          }
+        }
       }
     } catch (eScanCat) {}
   }
@@ -2277,15 +2480,20 @@ function handleFotosSubirAssign_(body) {
     const invMeta = {
       nombre: sheetInvMeta.nombre || providedName,
       tipo: sheetInvMeta.tipo || String((body && body.tipo) || '').trim(),
-      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim()
+      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim(),
+      modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim()
     };
 
     // Siempre acomodar automáticamente según la información de Sheets (a menos que se pida forceTargetFolderId explícito)
     const destMeta = (body && body.forceTargetFolderId && reqDestMeta)
       ? reqDestMeta
       : resolveCategoryDestFolderForProduct_(invMeta.categoria, invMeta.tipo, invMeta.nombre);
-    const destFolder = DriveApp.getFolderById(destMeta.id);
-    ensurePublicSharingItem_(destFolder);
+    const destCategoryFolder = DriveApp.getFolderById(destMeta.id);
+    ensurePublicSharingItem_(destCategoryFolder);
+    const modelDest = resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, invMeta.modelo, { createIfMissing: true });
+    const destFolder = modelDest.folder;
+    const effectiveDestName = modelDest.name || destMeta.name;
+    const effectiveDestId = modelDest.id || destMeta.id;
 
     // Pre-lectura fuera del lock para saber si el archivo ya está en uso por otro SKU (copy vs move)
     let isUsedByOtherSku = false;
@@ -2462,7 +2670,7 @@ function handleFotosSubirAssign_(body) {
         usuario: actorName + ' (' + actorEmail + ')',
         sucursal: 'ADMINISTRACIÓN GENERAL',
         referencia: skuUpper + ' · Fila ' + primaryRowNumber,
-        detalle: (reuseFromLoaded ? 'Tomada de fotos cargadas hacia "' : 'Movida de SUBIR PREN a "') + destMeta.name + '" conservando nombre "' + finalFileName + '"' +
+        detalle: (reuseFromLoaded ? 'Tomada de fotos cargadas hacia "' : 'Movida de SUBIR PREN a "') + effectiveDestName + '" conservando nombre "' + finalFileName + '"' +
           (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
           ' · Guardada en Hoja "1"!D' + primaryRowNumber + ': ' + driveViewUrl,
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto en Columna D.'
@@ -2484,9 +2692,11 @@ function handleFotosSubirAssign_(body) {
       fileId: finalFileId,
       fileName: finalFileName,
       destFolderKey: destMeta.key,
-      destFolderId: destMeta.id,
-      destFolderName: destMeta.name,
-      destFolderUrl: 'https://drive.google.com/drive/folders/' + destMeta.id,
+      categoryFolderId: destMeta.id,
+      destFolderId: effectiveDestId,
+      destFolderName: effectiveDestName,
+      modelFolderName: modelDest.modelFolderName || '',
+      destFolderUrl: 'https://drive.google.com/drive/folders/' + effectiveDestId,
       projectBMirror: projectBMirror,
       remainingFiles: (body && body.skipListReturn) ? undefined : listSubirInboxFilesInternal_(),
       timestamp: formatCancunNow_()
@@ -2534,16 +2744,21 @@ function handleFotosDirectUploadAssign_(body) {
 
     ensureProjectAPublicFolders_(false);
 
-    // Acomodar siempre automáticamente según Sheets (INVENTARIO_EN_VIVO)
+    // Acomodar siempre automáticamente según Sheets (INVENTARIO_EN_VIVO) en subcarpeta por Modelo
     const sheetInvMeta = lookupInvMetaFast_(ss, skuUpper);
     const invMeta = {
       nombre: sheetInvMeta.nombre || String((body && body.productName) || '').trim() || skuUpper,
       tipo: sheetInvMeta.tipo || String((body && body.tipo) || '').trim(),
-      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim()
+      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim(),
+      modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim()
     };
     const destMeta = resolveCategoryDestFolderForProduct_(invMeta.categoria, invMeta.tipo, invMeta.nombre);
-    const destFolder = DriveApp.getFolderById(destMeta.id);
-    ensurePublicSharingItem_(destFolder);
+    const destCategoryFolder = DriveApp.getFolderById(destMeta.id);
+    ensurePublicSharingItem_(destCategoryFolder);
+    const modelDest = resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, invMeta.modelo, { createIfMissing: true });
+    const destFolder = modelDest.folder;
+    const effectiveDestName = modelDest.name || destMeta.name;
+    const effectiveDestId = modelDest.id || destMeta.id;
 
     // Adquirir ScriptLock ANTES de crear archivo en Drive para que ningún reintento genere duplicados en Drive
     const lockState = acquireScriptLockSafe_(15000);
@@ -2572,7 +2787,7 @@ function handleFotosDirectUploadAssign_(body) {
         created.setDescription(
           'SKU: ' + skuUpper +
           ' | Producto: ' + invMeta.nombre +
-          ' | Categoría Drive: ' + destMeta.name +
+          ' | Categoría Drive: ' + effectiveDestName +
           ' | Subido directo por: ' + actorEmail +
           ' | Fecha: ' + formatCancunNow_()
         );
@@ -2644,7 +2859,7 @@ function handleFotosDirectUploadAssign_(body) {
         fileName: finalFileName,
         viewUrl: driveViewUrl,
         thumbUrl: 'https://lh3.googleusercontent.com/d/' + finalFileId + '=w800',
-        destFolderName: destMeta.name,
+        destFolderName: effectiveDestName,
         actorEmail: actorEmail,
         ts: Date.now()
       });
@@ -2672,7 +2887,7 @@ function handleFotosDirectUploadAssign_(body) {
         usuario: actorName + ' (' + actorEmail + ')',
         sucursal: 'ADMINISTRACIÓN GENERAL',
         referencia: skuUpper + ' · Fila ' + primaryRowNumber,
-        detalle: 'Subida directa a "' + destMeta.name + '" conservando nombre "' + finalFileName + '"' +
+        detalle: 'Subida directa a "' + effectiveDestName + '" conservando nombre "' + finalFileName + '"' +
           (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
           ' · Hoja "1"!D' + primaryRowNumber + ': ' + driveViewUrl,
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto.'
@@ -2693,9 +2908,11 @@ function handleFotosDirectUploadAssign_(body) {
       fileId: finalFileId,
       fileName: finalFileName,
       destFolderKey: destMeta.key,
-      destFolderId: destMeta.id,
-      destFolderName: destMeta.name,
-      destFolderUrl: 'https://drive.google.com/drive/folders/' + destMeta.id,
+      categoryFolderId: destMeta.id,
+      destFolderId: effectiveDestId,
+      destFolderName: effectiveDestName,
+      modelFolderName: modelDest.modelFolderName || '',
+      destFolderUrl: 'https://drive.google.com/drive/folders/' + effectiveDestId,
       projectBMirror: projectBMirror,
       timestamp: formatCancunNow_()
     };
@@ -2743,7 +2960,20 @@ function handleFotosUploadVisualOverride_(body) {
     }
 
     ensureProjectAPublicFolders_(false);
-    const targetFolder = DriveApp.getFolderById(FOTOS_NUEVAS_CARGADO_FOLDER_ID_);
+    let targetFolder = DriveApp.getFolderById(FOTOS_NUEVAS_CARGADO_FOLDER_ID_);
+    if (kind === 'cover') {
+      const coverModelRaw = String(b.modelName || b.modelo || '').trim();
+      const coverCatRaw = String(b.categoria || '').trim();
+      if (coverModelRaw || coverCatRaw) {
+        try {
+          const coverDestMeta = resolveCategoryDestFolderForProduct_(coverCatRaw, '', label);
+          const coverCatFolder = DriveApp.getFolderById(coverDestMeta.id);
+          ensurePublicSharingItem_(coverCatFolder);
+          const coverModelDest = resolveOrCreateModelSubfolder_(coverCatFolder, coverDestMeta, coverModelRaw || label, { createIfMissing: true });
+          if (coverModelDest && coverModelDest.folder) targetFolder = coverModelDest.folder;
+        } catch (eCoverFld) {}
+      }
+    }
     ensurePublicSharingItem_(targetFolder);
 
     let finalFileId = '';
@@ -3316,6 +3546,433 @@ function handleFotosSaveProductVideo_(body) {
     return {
       ok: false,
       error: (errVid && errVid.message) ? errVid.message : String(errVid)
+    };
+  }
+}
+
+function handleFotosProductViews_(body) {
+  try {
+    const b = body || {};
+    const ss = getSpreadsheet_();
+    let auth = verifyExclusiveKevinOwner_(ss, b);
+    if (!auth.ok) {
+      const erpMeta = readErpAdvisorsFromPlantilla_(ss);
+      const advAuth = resolveAuthenticatedAdvisor_(ss, erpMeta.advisors, b);
+      if (advAuth && advAuth.ok && advAuth.advisor && advAuth.advisor.isAdmin && userHasAdminPerm_(advAuth.advisor, 'gestionProductos')) {
+        auth = { ok: true, advisor: advAuth.advisor };
+      } else {
+        return auth;
+      }
+    } else if (auth.advisor && auth.advisor.adminPermissions && auth.advisor.adminPermissions.gestionProductos === false) {
+      return {
+        ok: false,
+        forbidden: true,
+        error: 'Tu cuenta tiene desactivado VER_GESTION_PRODUCTOS en CUENTAS ADMINISTRATIVAS.'
+      };
+    }
+    const actorEmail = String((auth.advisor && auth.advisor.correo) || OWNER_FOTOS_EMAIL_).trim();
+    const actorName = String((auth.advisor && auth.advisor.nombre) || 'Kevin Reyna').trim();
+
+    const op = String(b.op || 'ADD_UPLOAD').trim().toUpperCase();
+    const normalizeGalTargetKey = function (rawKey) {
+      const s = String(rawKey || '').trim().toUpperCase().replace(/^VGAL:/i, '');
+      if (!s || s.length > 74) return '';
+      return 'VGAL:' + s;
+    };
+
+    const rawPrimary = String(b.overrideKey || b.sku || '').trim().toUpperCase().replace(/^VGAL:/i, '');
+    if (!rawPrimary || rawPrimary.length > 74) {
+      return { ok: false, error: 'SKU o modelo inválido para vistas del producto.' };
+    }
+    const isCoverScope = rawPrimary.indexOf('COV:') === 0;
+    const primaryOvKey = 'VGAL:' + rawPrimary;
+    const productNameInput = String(b.productName || b.name || rawPrimary).trim().slice(0, 140);
+
+    const targetEntries = [];
+    const seenKeys = {};
+    const pushTarget = function (rawKey, nameRaw) {
+      const ovKey = normalizeGalTargetKey(rawKey);
+      if (!ovKey || seenKeys[ovKey] || targetEntries.length >= 60) return;
+      seenKeys[ovKey] = true;
+      const cleanStem = ovKey.slice(5);
+      targetEntries.push({
+        sku: cleanStem,
+        ovKey: ovKey,
+        name: String(nameRaw || productNameInput || cleanStem).trim().slice(0, 140) || cleanStem
+      });
+    };
+    pushTarget(rawPrimary, productNameInput);
+    if (Array.isArray(b.targetItems)) {
+      for (let ti = 0; ti < b.targetItems.length; ti++) {
+        const itObj = b.targetItems[ti];
+        if (!itObj) continue;
+        if (typeof itObj === 'string') pushTarget(itObj, '');
+        else if (typeof itObj === 'object') pushTarget(itObj.overrideKey || itObj.sku, itObj.productName || itObj.name || '');
+      }
+    }
+    if (Array.isArray(b.skus)) {
+      for (let si = 0; si < b.skus.length; si++) {
+        pushTarget(b.skus[si], '');
+      }
+    }
+
+    if (op === 'REMOVE') {
+      const rmFileId = String(b.fileId || '').trim();
+      if (!/^[A-Za-z0-9_-]{20,}$/.test(rmFileId)) {
+        return { ok: false, error: 'ID de vista inválido.' };
+      }
+      const lockState = acquireScriptLockSafe_(15000);
+      if (!lockState.ok) {
+        return { ok: false, retryable: true, error: 'Otro guardado está en curso, reintentando...' };
+      }
+      const lock = lockState.lock;
+      try {
+        const currentOverrides = readProductOverridesMap_(ss);
+        const savedOverrides = {};
+        let primaryViews = [];
+        for (let i = 0; i < targetEntries.length; i++) {
+          const entry = targetEntries[i];
+          const curOvr = currentOverrides[entry.ovKey];
+          const curList = (curOvr && curOvr.status !== 'ELIMINADO' && curOvr.status !== 'ARCHIVADO')
+            ? parseProductViewsNoteServer_(curOvr.note)
+            : [];
+          const nextList = curList.filter((v) => v && v.id !== rmFileId);
+          if (i === 0) primaryViews = nextList;
+          const nextNote = serializeProductViewsNoteServer_(nextList);
+          const saveRes = handleInvProductOverrideSave_({
+            authToken: b.authToken || '',
+            advisorEmail: b.advisorEmail || actorEmail,
+            accessKey: b.accessKey || '',
+            sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+            sku: entry.ovKey,
+            op: nextList.length ? 'RESTORE' : 'DELETE',
+            name: entry.name,
+            category: 'PRODUCT_GALLERY',
+            price: '',
+            note: nextNote
+          }, { skipLock: true });
+          if (saveRes && saveRes.ok && saveRes.override) {
+            savedOverrides[entry.ovKey] = saveRes.override;
+          }
+        }
+        const nextRev = bumpFotosInboxRev_();
+        return {
+          ok: true,
+          op: 'REMOVE',
+          rev: nextRev,
+          sku: rawPrimary,
+          overrideKey: primaryOvKey,
+          removedFileId: rmFileId,
+          views: primaryViews,
+          overrides: savedOverrides,
+          timestamp: formatCancunNow_()
+        };
+      } finally {
+        try { lock.releaseLock(); } catch (eRelRm) {}
+      }
+    }
+
+    if (op === 'SET_PRIMARY') {
+      if (isCoverScope) {
+        return { ok: false, error: 'Usa la pestaña SKUs para definir la foto principal de un SKU.' };
+      }
+      const promoteFileId = String(b.fileId || '').trim();
+      if (!/^[A-Za-z0-9_-]{20,}$/.test(promoteFileId) || isForbiddenProjectBFolderId_(promoteFileId)) {
+        return { ok: false, error: 'ID de foto inválido para foto principal.' };
+      }
+      const sh1 = ss.getSheetByName('1');
+      if (!sh1) {
+        return { ok: false, error: 'No se encontró la hoja "1" en el documento maestro.' };
+      }
+      const promoteUrl = 'https://drive.google.com/file/d/' + promoteFileId + '/view?usp=sharing';
+      try {
+        const drvFile = DriveApp.getFileById(promoteFileId);
+        if (drvFile && !isFileInForbiddenProjectBFolder_(drvFile)) {
+          ensurePublicSharingItem_(drvFile);
+        }
+      } catch (eShareProm) {}
+
+      const lockState = acquireScriptLockSafe_(15000);
+      if (!lockState.ok) {
+        return { ok: false, retryable: true, error: 'Otro guardado está en curso, reintentando...' };
+      }
+      const lock = lockState.lock;
+      try {
+        let previousUrl = '';
+        let primaryRowNumber = 0;
+        const lastRow1 = Math.max(2, sh1.getLastRow());
+        const matchedRows = [];
+        if (lastRow1 >= 3) {
+          const vals1 = sh1.getRange(3, 1, lastRow1 - 2, 4).getDisplayValues();
+          for (let i = 0; i < vals1.length; i++) {
+            if (String(vals1[i][0] || '').trim().toUpperCase() === rawPrimary) {
+              const rNum = i + 3;
+              matchedRows.push(rNum);
+              if (!previousUrl && vals1[i][3]) previousUrl = String(vals1[i][3]).trim();
+            }
+          }
+        }
+        if (matchedRows.length > 0) {
+          primaryRowNumber = matchedRows[0];
+          for (let m = 0; m < matchedRows.length; m++) {
+            sh1.getRange(matchedRows[m], 4).setValue(promoteUrl);
+          }
+        } else {
+          primaryRowNumber = Math.max(3, lastRow1 + 1);
+          if (primaryRowNumber > sh1.getMaxRows()) sh1.insertRowAfter(sh1.getMaxRows());
+          const colACell = sh1.getRange(primaryRowNumber, 1);
+          if (typeof colACell.setNumberFormat === 'function') colACell.setNumberFormat('@');
+          colACell.setValue(rawPrimary);
+          sh1.getRange(primaryRowNumber, 4).setValue(promoteUrl);
+        }
+        SpreadsheetApp.flush();
+
+        const prevFileId = extractDriveFileIdFromCell_(previousUrl);
+        const currentOverrides = readProductOverridesMap_(ss);
+        const curOvr = currentOverrides[primaryOvKey];
+        const curList = (curOvr && curOvr.status !== 'ELIMINADO' && curOvr.status !== 'ARCHIVADO')
+          ? parseProductViewsNoteServer_(curOvr.note)
+          : [];
+        const nextList = curList.filter((v) => v && v.id !== promoteFileId);
+        if (prevFileId && prevFileId !== promoteFileId && !nextList.some((v) => v.id === prevFileId)) {
+          nextList.unshift({ id: prevFileId, n: 'principal_anterior.jpg', ts: Date.now() });
+        }
+        const trimmedList = nextList.slice(0, FOTOS_MAX_EXTRA_VIEWS_);
+        const nextNote = serializeProductViewsNoteServer_(trimmedList);
+        const saveRes = handleInvProductOverrideSave_({
+          authToken: b.authToken || '',
+          advisorEmail: b.advisorEmail || actorEmail,
+          accessKey: b.accessKey || '',
+          sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+          sku: primaryOvKey,
+          op: trimmedList.length ? 'RESTORE' : 'DELETE',
+          name: productNameInput,
+          category: 'PRODUCT_GALLERY',
+          price: '',
+          note: nextNote
+        }, { skipLock: true });
+        const savedOverrides = {};
+        if (saveRes && saveRes.ok && saveRes.override) savedOverrides[primaryOvKey] = saveRes.override;
+        const nextRev = bumpFotosInboxRev_();
+        return {
+          ok: true,
+          op: 'SET_PRIMARY',
+          rev: nextRev,
+          sku: rawPrimary,
+          rowNumber: primaryRowNumber,
+          newUrl: promoteUrl,
+          previousUrl: previousUrl,
+          fileId: promoteFileId,
+          views: trimmedList,
+          overrides: savedOverrides,
+          timestamp: formatCancunNow_()
+        };
+      } finally {
+        try { lock.releaseLock(); } catch (eRelProm) {}
+      }
+    }
+
+    if (op !== 'ADD_UPLOAD' && op !== 'ADD_EXISTING') {
+      return { ok: false, error: 'Operación de vistas no soportada: ' + op };
+    }
+
+    ensureProjectAPublicFolders_(false);
+    const sheetInvMeta = !isCoverScope ? lookupInvMetaFast_(ss, rawPrimary) : { nombre: '', tipo: '', categoria: '', modelo: '' };
+    const invMeta = {
+      nombre: sheetInvMeta.nombre || productNameInput || rawPrimary,
+      tipo: sheetInvMeta.tipo || String(b.tipo || '').trim(),
+      categoria: sheetInvMeta.categoria || String(b.categoria || '').trim(),
+      modelo: sheetInvMeta.modelo || String(b.modelo || b.modelName || (isCoverScope ? productNameInput : '')).trim()
+    };
+    const destMeta = resolveCategoryDestFolderForProduct_(invMeta.categoria, invMeta.tipo, invMeta.nombre);
+    const destCategoryFolder = DriveApp.getFolderById(destMeta.id);
+    ensurePublicSharingItem_(destCategoryFolder);
+    const modelDest = resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, invMeta.modelo, { createIfMissing: true });
+    const targetFolder = modelDest.folder;
+    const effectiveDestName = modelDest.name || destMeta.name;
+    const effectiveDestId = modelDest.id || destMeta.id;
+
+    let finalFileId = '';
+    let finalFileName = '';
+    let createdUploadFile = null;
+    let fileForMirror = null;
+
+    if (op === 'ADD_UPLOAD') {
+      const parsedImg = parseUploadImageDataUrl_(b.dataUrl, b.fileName, (invMeta.modelo || rawPrimary).replace(/[^a-zA-Z0-9_-]+/g, '_') + '_vista');
+      if (!parsedImg.ok) return parsedImg;
+      // Subir binario a Drive FUERA de ScriptLock; rollback a papelera si el candado falla
+      createdUploadFile = targetFolder.createFile(parsedImg.blob);
+      ensurePublicSharingItem_(createdUploadFile);
+      try {
+        createdUploadFile.setDescription(
+          'Vista producto: ' + rawPrimary +
+          (invMeta.modelo ? (' | Modelo: ' + invMeta.modelo) : '') +
+          ' | Carpeta Drive: ' + effectiveDestName +
+          ' | Subido por: ' + actorEmail +
+          ' | Fecha: ' + formatCancunNow_()
+        );
+      } catch (eDescView) {}
+      finalFileId = String(createdUploadFile.getId() || '').trim();
+      finalFileName = String(createdUploadFile.getName() || parsedImg.fileName).trim();
+      fileForMirror = createdUploadFile;
+    } else {
+      const srcId = String(b.driveFileId || b.fileId || '').trim();
+      if (!/^[A-Za-z0-9_-]{20,}$/.test(srcId) || isForbiddenProjectBFolderId_(srcId)) {
+        return { ok: false, forbiddenFolder: true, error: 'Archivo origen inválido o fuera de Proyecto A.' };
+      }
+      const srcFile = DriveApp.getFileById(srcId);
+      const srcCheck = validateProjectASourceFile_(srcFile, 'fotos_product_views');
+      if (!srcCheck.ok) return srcCheck;
+      const origName = String(srcFile.getName() || (rawPrimary + '_vista.jpg')).trim();
+      let destFile = srcFile;
+      if (srcCheck.readOnlySource) {
+        destFile = srcFile.makeCopy(origName, targetFolder);
+        createdUploadFile = destFile;
+      } else if (!b.fromLoaded) {
+        srcFile.moveTo(targetFolder);
+        cleanDuplicatesInSubirInbox_(srcFile, origName, b.shortcutId, null);
+      }
+      ensurePublicSharingItem_(destFile);
+      finalFileId = String(destFile.getId() || '').trim();
+      finalFileName = String(destFile.getName() || origName).trim();
+      fileForMirror = destFile;
+    }
+
+    const driveViewUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
+    const lockState = acquireScriptLockSafe_(15000);
+    if (!lockState.ok) {
+      if (createdUploadFile) {
+        try { createdUploadFile.setTrashed(true); } catch (eRollbackView) {}
+      }
+      return { ok: false, retryable: true, error: 'Otro guardado está en curso, reintentando...' };
+    }
+    const lock = lockState.lock;
+    let primaryViews = [];
+    const savedOverrides = {};
+    const savedSkus = [];
+    let nextRev = '';
+    let recentUploads = [];
+    try {
+      const currentOverrides = readProductOverridesMap_(ss);
+      const nowMs = Date.now();
+      for (let i = 0; i < targetEntries.length; i++) {
+        const entry = targetEntries[i];
+        const curOvr = currentOverrides[entry.ovKey];
+        const curList = (curOvr && curOvr.status !== 'ELIMINADO' && curOvr.status !== 'ARCHIVADO')
+          ? parseProductViewsNoteServer_(curOvr.note)
+          : [];
+        const dedup = curList.filter((v) => v && v.id !== finalFileId);
+        if (dedup.length >= FOTOS_MAX_EXTRA_VIEWS_) {
+          if (i === 0) {
+            if (createdUploadFile) {
+              try { createdUploadFile.setTrashed(true); } catch (eRbMax) {}
+            }
+            return {
+              ok: false,
+              error: 'Límite máximo alcanzado (' + FOTOS_MAX_EXTRA_VIEWS_ + ' vistas adicionales por producto). Elimina una vista primero.'
+            };
+          }
+          continue;
+        }
+        dedup.push({ id: finalFileId, n: finalFileName.slice(0, 80), ts: nowMs });
+        if (i === 0) primaryViews = dedup;
+        const nextNote = serializeProductViewsNoteServer_(dedup);
+        const saveRes = handleInvProductOverrideSave_({
+          authToken: b.authToken || '',
+          advisorEmail: b.advisorEmail || actorEmail,
+          accessKey: b.accessKey || '',
+          sheetTab: b.sheetTab || TAB_CUENTAS_ADMIN_,
+          sku: entry.ovKey,
+          op: 'RESTORE',
+          name: entry.name,
+          category: 'PRODUCT_GALLERY',
+          price: '',
+          note: nextNote
+        }, { skipLock: true });
+        if (!saveRes || !saveRes.ok) {
+          if (i === 0) {
+            if (createdUploadFile) {
+              try { createdUploadFile.setTrashed(true); } catch (eRbSave) {}
+            }
+            return { ok: false, error: (saveRes && saveRes.error) || 'No se pudo guardar la vista del producto.' };
+          }
+          continue;
+        }
+        savedSkus.push(entry.sku);
+        if (saveRes.override) savedOverrides[entry.ovKey] = saveRes.override;
+      }
+      invalidateLoadedFileNamesCache_();
+      nextRev = bumpFotosInboxRev_();
+      recentUploads = recordFotosRecentUpload_({
+        id: finalFileId,
+        fileId: finalFileId,
+        targetKey: rawPrimary,
+        targetLabel: invMeta.nombre,
+        targetKind: isCoverScope ? 'PORTADA' : 'SKU',
+        kind: 'image',
+        ext: String(finalFileName.split('.').pop() || 'jpg').toLowerCase(),
+        fileName: finalFileName,
+        viewUrl: driveViewUrl,
+        thumbUrl: 'https://lh3.googleusercontent.com/d/' + finalFileId + '=w800',
+        destFolderName: effectiveDestName,
+        actorEmail: actorEmail,
+        ts: nowMs
+      });
+    } finally {
+      try { lock.releaseLock(); } catch (eRelAdd) {}
+    }
+
+    const projectBMirror = mirrorFileToProjectBOdoo_(fileForMirror, {
+      mirrorType: 'auto',
+      sku: rawPrimary,
+      categoryKey: destMeta.key,
+      categoria: invMeta.categoria,
+      tipo: invMeta.tipo,
+      nombre: invMeta.nombre,
+      fileName: finalFileName
+    });
+
+    try {
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: 'AppsScript · Gestor Fotos (Vistas)',
+        evento: 'VISTA DE PRODUCTO AGREGADA',
+        estado: '✅ OK',
+        usuario: actorName + ' (' + actorEmail + ')',
+        sucursal: 'ADMINISTRACIÓN GENERAL',
+        referencia: rawPrimary,
+        detalle: 'Vista "' + finalFileName + '" guardada en "' + effectiveDestName + '" (' + savedSkus.length + ' destino(s)) · ' + driveViewUrl,
+        analisis: 'Guardado en Drive Proyecto A por carpeta de modelo y _INV_PRODUCT_OVERRIDES (' + primaryOvKey + ').'
+      });
+    } catch (eHistView) {}
+
+    return {
+      ok: true,
+      op: op,
+      rev: nextRev,
+      recentUploads: recentUploads,
+      sku: rawPrimary,
+      skus: savedSkus,
+      count: savedSkus.length,
+      overrideKey: primaryOvKey,
+      fileId: finalFileId,
+      fileName: finalFileName,
+      newUrl: driveViewUrl,
+      thumbUrl: 'https://lh3.googleusercontent.com/d/' + finalFileId + '=w800',
+      destFolderKey: destMeta.key,
+      destFolderId: effectiveDestId,
+      destFolderName: effectiveDestName,
+      modelFolderName: modelDest.modelFolderName || '',
+      destFolderUrl: 'https://drive.google.com/drive/folders/' + effectiveDestId,
+      views: primaryViews,
+      overrides: savedOverrides,
+      projectBMirror: projectBMirror,
+      timestamp: formatCancunNow_()
+    };
+  } catch (errViews) {
+    return {
+      ok: false,
+      error: (errViews && errViews.message) ? errViews.message : String(errViews)
     };
   }
 }

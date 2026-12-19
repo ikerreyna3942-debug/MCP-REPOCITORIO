@@ -585,6 +585,7 @@ function doPost(e) {
       action === 'fotos_direct_upload_assign' ||
       action === 'fotos_upload_visual_override' ||
       action === 'fotos_save_product_video' ||
+      action === 'fotos_product_views' ||
       action === 'fotos_reorganize_from_sheets' ||
       action === 'fotos_photo_action' ||
       action === 'fotos_delete' ||
@@ -628,6 +629,7 @@ function doPost(e) {
       else if (action === 'fotos_direct_upload_assign') fotosRes = handleFotosDirectUploadAssign_(body);
       else if (action === 'fotos_upload_visual_override') fotosRes = handleFotosUploadVisualOverride_(body);
       else if (action === 'fotos_save_product_video') fotosRes = handleFotosSaveProductVideo_(body);
+      else if (action === 'fotos_product_views') fotosRes = handleFotosProductViews_(body);
       else if (action === 'fotos_reorganize_from_sheets') fotosRes = handleFotosReorganizeFromSheets_(body);
       else if (action === 'fotos_sync_skus') fotosRes = handleFotosSyncSkus_(body);
       else if (action === 'fotos_photo_action') fotosRes = handleFotosPhotoAction_(body);
@@ -5099,3 +5101,15 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     if (lock) { try { lock.releaseLock(); } catch (eRel) {} }
   }
 }
+
+function handleFotosProductViews_(body) {
+  try {
+    if (typeof normalizeDriveModelFolderName_ !== 'function') {
+      return { ok: false, error: 'Actualiza el despliegue principal de AppsScript_Creata_Drive_Sheets.gs para vistas por modelo.' };
+    }
+    return { ok: false, error: 'Usa el despliegue maestro AppsScript_Creata_Drive_Sheets.gs.' };
+  } catch (ePv) {
+    return { ok: false, error: (ePv && ePv.message) ? ePv.message : String(ePv) };
+  }
+}
+

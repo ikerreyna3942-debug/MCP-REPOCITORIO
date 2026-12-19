@@ -5697,6 +5697,91 @@ label {
     margin-left: 1px;
 }
 
+.sku-views-bar {
+    margin-top: 7px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
+    background: var(--bg-subtle, rgba(255, 255, 255, 0.04));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sku-views-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.sku-views-thumb-list {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 0;
+    scrollbar-width: thin;
+}
+
+.sku-view-thumb-card {
+    position: relative;
+    flex: 0 0 62px;
+    width: 62px;
+    height: 62px;
+    border-radius: 7px;
+    border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.16));
+    background: #ffffff;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.sku-view-thumb-card img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    cursor: zoom-in;
+}
+
+.sku-view-thumb-actions {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: flex;
+    gap: 2px;
+    z-index: 2;
+}
+
+.sku-view-thumb-btn {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    border: none;
+    background: rgba(15, 23, 42, 0.78);
+    color: #f8fafc;
+    font-size: 10px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+}
+
+.sku-view-thumb-btn:hover {
+    background: rgba(15, 23, 42, 0.96);
+}
+
+.sku-view-thumb-btn.is-primary {
+    color: #fbbf24;
+}
+
+.sku-view-thumb-btn.is-danger:hover {
+    background: #dc2626;
+}
+
 .sku-video-bar {
     margin-top: 7px;
     padding: 7px 8px;
