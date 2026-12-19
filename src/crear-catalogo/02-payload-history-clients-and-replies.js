@@ -175,6 +175,9 @@
 
     const parentCid = (state.replyingToEntry && (state.replyingToEntry.parentId || state.replyingToEntry.id)) || '';
 
+    const activeTplId = normalizeTemplateId(state.templateId);
+    const activeLayout = getActiveTemplateLayout(activeTplId);
+
     return {
       v: 4,
       dn: resolveActiveCatalogDocName(),
@@ -185,7 +188,8 @@
       pcid: parentCid,
       an: String(sess.nombre || '').trim(),
       st: String(sess.erpStore || sess.branchLabel || '').trim(),
-      tp: normalizeTemplateId(state.templateId),
+      tp: activeTplId,
+      ly: { c: activeLayout.cols, r: activeLayout.rows },
       sm: state.sortMode,
       pf: safeDisc > 0 ? 'descuento' : state.priceFormat,
       dp: safeDisc,
@@ -365,7 +369,7 @@
   function catalogSignature(inc) {
     const raw = JSON.stringify([
       (inc || []).map(function (it) { return it.sku + ':' + getPartidaQty(it.id) + ':' + getPartidaNote(it.id); }).sort(),
-      state.templateId, state.deliveryMode, resolveActiveCatalogDocName(),
+      state.templateId, getActiveTemplateLayout().cols + 'x' + getActiveTemplateLayout().rows, state.deliveryMode, resolveActiveCatalogDocName(),
       state.clientTitle, state.sortMode, state.priceFormat, state.discountPct, state.qtyMode,
       Object.keys(state.fields).filter(function (k) { return state.fields[k]; }),
       state.deliveryMode === 'url' ? Object.keys(state.linkOpts).filter(function (k) { return state.linkOpts[k]; }) : [],

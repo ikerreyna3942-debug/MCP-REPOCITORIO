@@ -718,8 +718,13 @@
           return idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         }
 
+        var layColsRaw = (st.cfg && st.cfg.ly && Number(st.cfg.ly.c)) ? parseInt(String(st.cfg.ly.c), 10) : 0;
+        var gridDeskCols = (layColsRaw >= 1 && layColsRaw <= 4) ? layColsRaw : 3;
+        var rowDeskCols = (layColsRaw >= 1 && layColsRaw <= 2) ? layColsRaw : 1;
+        var isDesktopViewport = (typeof window === 'undefined' || window.innerWidth > 760);
+
         if (tp === 'lista') {
-          return list.map(function (it, idx) {
+          var listHtml = list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
             return '<article class="cc-dossier-row">' +
               '<div class="cc-dossier-img"><img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)"></div>' +
@@ -735,11 +740,15 @@
               ) : '') +
               '</article>';
           }).join('');
+          return (rowDeskCols > 1 && isDesktopViewport)
+            ? '<div style="display:grid;grid-template-columns:repeat(' + rowDeskCols + ',minmax(0,1fr));gap:10px;">' + listHtml + '</div>'
+            : listHtml;
         }
 
         if (tp === 'editorial') {
-          return list.map(function (it, idx) {
+          var edHtml = list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
+            var isOdd = Math.floor(idx / rowDeskCols) % 2 === 1;
             var imgB = '<div class="cc-editorial-img"><img src="' + esc(it.image) + '" data-orig-src="' + esc(it.image) + '" alt="" referrerpolicy="no-referrer" ' + imgLoadAttrs(idx) + ' onerror="window.__ccHandleImgError&&window.__ccHandleImgError(this)"></div>';
             var infB = '<div class="cc-editorial-info">' +
               '<h3 class="cc-title-sz" style="margin:4px 0 6px;font-weight:800;">' + esc(it.name) + '</h3>' +
@@ -747,12 +756,16 @@
               '<div class="cc-editorial-specs">' +
               pairs.map(function (p) { return '<div><strong>' + esc(p[0]) + ':</strong> ' + esc(p[1]) + '</div>'; }).join('') +
               '</div>' + renderItemActions(it) + '</div>';
-            return '<article class="cc-editorial-row ' + (idx % 2 === 1 ? 'is-odd' : 'is-even') + '">' + (idx % 2 === 1 ? (infB + imgB) : (imgB + infB)) + '</article>';
+            return '<article class="cc-editorial-row ' + (isOdd ? 'is-odd' : 'is-even') + '">' + (isOdd ? (infB + imgB) : (imgB + infB)) + '</article>';
           }).join('');
+          return (rowDeskCols > 1 && isDesktopViewport)
+            ? '<div style="display:grid;grid-template-columns:repeat(' + rowDeskCols + ',minmax(0,1fr));gap:10px;">' + edHtml + '</div>'
+            : edHtml;
         }
 
         if (tp === 'vitrina') {
-          return '<div class="cc-vitrina-grid">' + list.map(function (it, idx) {
+          var vitStyle = isDesktopViewport ? (' style="grid-template-columns:repeat(' + gridDeskCols + ',minmax(0,1fr));"') : '';
+          return '<div class="cc-vitrina-grid"' + vitStyle + '>' + list.map(function (it, idx) {
             var pairs = collectSpecPairs(it);
             return '<article class="cc-vitrina-card">' +
               '<div class="cc-vitrina-stage">' +
@@ -769,7 +782,8 @@
           }).join('') + '</div>';
         }
 
-        return '<div class="cc-grid-recuadro">' + list.map(function (it, idx) {
+        var recStyle = isDesktopViewport ? (' style="grid-template-columns:repeat(' + gridDeskCols + ',minmax(0,1fr));"') : '';
+        return '<div class="cc-grid-recuadro"' + recStyle + '>' + list.map(function (it, idx) {
           var pairs = collectSpecPairs(it);
           return '<article class="cc-item-card">' +
             '<div class="cc-item-stage">' +

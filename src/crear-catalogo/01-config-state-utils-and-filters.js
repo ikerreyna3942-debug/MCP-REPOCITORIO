@@ -241,6 +241,70 @@
     return 'recuadro';
   }
 
+  const TEMPLATE_LAYOUT_SPEC = {
+    recuadro:  { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
+    vitrina:   { defaultCols: 3, defaultRows: 5, minCols: 1, maxCols: 4, minRows: 2, maxRows: 6 },
+    lista:     { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 },
+    editorial: { defaultCols: 1, defaultRows: 5, minCols: 1, maxCols: 2, minRows: 2, maxRows: 6 }
+  };
+
+  function getTemplateLayoutSpec(tplId) {
+    const id = normalizeTemplateId(tplId);
+    return TEMPLATE_LAYOUT_SPEC[id] || TEMPLATE_LAYOUT_SPEC.recuadro;
+  }
+
+  function buildDefaultTemplateLayoutsState() {
+    return {
+      recuadro:  { cols: 3, rows: 5 },
+      lista:     { cols: 1, rows: 5 },
+      editorial: { cols: 1, rows: 5 },
+      vitrina:   { cols: 3, rows: 5 }
+    };
+  }
+
+  function sanitizeTemplateLayoutEntry(tplId, rawEntry) {
+    const spec = getTemplateLayoutSpec(tplId);
+    const rawC = rawEntry && (rawEntry.cols !== undefined ? rawEntry.cols : rawEntry.c);
+    const rawR = rawEntry && (rawEntry.rows !== undefined ? rawEntry.rows : rawEntry.r);
+    const parsedC = parseInt(String(rawC), 10);
+    const parsedR = parseInt(String(rawR), 10);
+    const cols = isFinite(parsedC) ? Math.min(spec.maxCols, Math.max(spec.minCols, parsedC)) : spec.defaultCols;
+    const rows = isFinite(parsedR) ? Math.min(spec.maxRows, Math.max(spec.minRows, parsedR)) : spec.defaultRows;
+    return { cols: cols, rows: rows };
+  }
+
+  function sanitizeTemplateLayoutsMap(rawMap) {
+    const out = buildDefaultTemplateLayoutsState();
+    if (!rawMap || typeof rawMap !== 'object') return out;
+    Object.keys(out).forEach(function (k) {
+      if (rawMap[k] && typeof rawMap[k] === 'object') {
+        out[k] = sanitizeTemplateLayoutEntry(k, rawMap[k]);
+      }
+    });
+    return out;
+  }
+
+  function getActiveTemplateLayout(tplIdOpt) {
+    const id = normalizeTemplateId(tplIdOpt || (state && state.templateId));
+    const map = (state && state.templateLayouts && typeof state.templateLayouts === 'object')
+      ? state.templateLayouts
+      : buildDefaultTemplateLayoutsState();
+    return sanitizeTemplateLayoutEntry(id, map[id]);
+  }
+
+  function setTemplateLayoutDim(tplId, colsVal, rowsVal) {
+    const id = normalizeTemplateId(tplId || state.templateId);
+    if (!state.templateLayouts || typeof state.templateLayouts !== 'object') {
+      state.templateLayouts = buildDefaultTemplateLayoutsState();
+    }
+    const cur = getActiveTemplateLayout(id);
+    state.templateLayouts[id] = sanitizeTemplateLayoutEntry(id, {
+      cols: (colsVal !== undefined && colsVal !== null) ? colsVal : cur.cols,
+      rows: (rowsVal !== undefined && rowsVal !== null) ? rowsVal : cur.rows
+    });
+    return state.templateLayouts[id];
+  }
+
   // Información general presente en todos los productos del inventario (Foto y Nombre siempre incluidos)
   const FIELD_OPTIONS = [
     { key: 'precio', label: 'Precio' },
@@ -350,6 +414,7 @@
     deliveryMode: 'url', // 'url' (Link Interactivo) | 'pdf' (PDF No Interactivo: solo logo arriba derecha + productos)
     includeIntroLogoPages: false,
     templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'vitrina'
+    templateLayouts: buildDefaultTemplateLayoutsState(),
     sortMode: 'price-asc',
     priceFormat: 'desde',
     discountPct: 0,
@@ -690,6 +755,9 @@
       const p = JSON.parse(raw);
       if (!p || typeof p !== 'object') return;
       if (p.templateId) state.templateId = normalizeTemplateId(p.templateId);
+      if (p.templateLayouts && typeof p.templateLayouts === 'object') {
+        state.templateLayouts = sanitizeTemplateLayoutsMap(p.templateLayouts);
+      }
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
       state.includeIntroLogoPages = false;
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
@@ -719,6 +787,7 @@
       const linkOptsToSave = Object.assign({}, state.linkOpts, { showSimilar: false });
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({
         templateId: state.templateId,
+        templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
         deliveryMode: state.deliveryMode,
         includeIntroLogoPages: false,
         advisorWhatsapp: state.advisorWhatsapp,
@@ -755,6 +824,7 @@
       clientMode: state.clientMode || 'none',
       deliveryMode: state.deliveryMode || 'url',
       templateId: normalizeTemplateId(state.templateId),
+      templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
       sortMode: state.sortMode || 'price-asc',
       priceFormat: state.priceFormat || 'desde',
       discountPct: Number(state.discountPct) || 0,
@@ -782,6 +852,9 @@
     state.clientMode = d.clientMode || (state.clientTitle ? 'search' : 'none');
     state.deliveryMode = d.deliveryMode === 'pdf' ? 'pdf' : 'url';
     state.templateId = normalizeTemplateId(d.templateId);
+    if (d.templateLayouts && typeof d.templateLayouts === 'object') {
+      state.templateLayouts = sanitizeTemplateLayoutsMap(d.templateLayouts);
+    }
     state.sortMode = d.sortMode || 'price-asc';
     state.priceFormat = d.priceFormat || 'desde';
     state.discountPct = Math.max(0, Math.min(95, Number(d.discountPct) || 0));

@@ -1,9 +1,24 @@
-  // Generación del documento PDF estrictamente NO interactivo: logotipo CREATA compacto arriba y 5 filas formales por hoja Carta
+  // Generación del documento PDF estrictamente NO interactivo: logotipo CREATA compacto arriba y columnas × filas elegidas por plantilla en hoja Carta
   function buildPrintablePdfHtmlDocument() {
     const included = getIncludedItems();
     const normTpl = normalizeTemplateId(state.templateId);
-    const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
-    const perPage = isMultiCol ? 15 : 5;
+    const lay = getActiveTemplateLayout(normTpl);
+    const cols = lay.cols;
+    const rows = lay.rows;
+    const perPage = Math.max(1, cols * rows);
+    const rowGapMm = 3;
+    const rowHMm = Number(((242 - rowGapMm * (rows - 1)) / rows).toFixed(2));
+    const stageHMm = Number((rowHMm * 0.54).toFixed(2));
+    const denseGrid = cols >= 4 || rows >= 6;
+    const spaciousGrid = cols <= 2 && rows <= 4;
+    const gridTitlePt = denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6);
+    const gridPricePt = denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4);
+    const gridSpecPt = denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5);
+    const rowTitlePt = cols > 1 ? (rows >= 6 ? 6.8 : 7.6) : (rows >= 6 ? 7.8 : 8.8);
+    const rowPricePt = cols > 1 ? (rows >= 6 ? 6.5 : 7.2) : (rows >= 6 ? 7.4 : 8.2);
+    const rowSpecPt = cols > 1 ? (rows >= 6 ? 5.4 : 6.0) : (rows >= 6 ? 6.2 : 6.9);
+    const listaImgW = cols > 1 ? '26mm' : '48mm';
+    const listaPriceW = cols > 1 ? '24mm' : '42mm';
     const f = state.fields;
     const logoSrc = getSafeLogoSrc();
     const pdfFileTitle = buildCatalogPdfFileBase();
@@ -21,7 +36,7 @@
           const isVitrina = normTpl === 'vitrina';
           pageBodyHtml = `<div class="ccat-pdf-grid-15${isVitrina ? ' is-vitrina' : ''}">
             ${pageItems.map(function (it) {
-              const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
+              const pairs = collectCompactRecuadroSpecPairs(it).slice(0, denseGrid ? 2 : (spaciousGrid ? 4 : 3));
               return `<article class="ccat-pdf-card-15${isVitrina ? ' is-vitrina' : ''}">
                 <div class="ccat-pdf-stage-15">
                   <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
@@ -56,10 +71,11 @@
             }).join('')}
           </div>`;
         } else {
-          // Lookbook Editorial: 1 columna × 5 filas alternadas (46 mm) en estilo formal blanco
+          // Lookbook Editorial: cols × rows alternadas en estilo formal blanco
           pageBodyHtml = `<div class="ccat-pdf-stack-5">
             ${pageItems.map(function (it, idx) {
-              const pairs = collectItemSpecPairs(it).slice(0, 6);
+              const pairs = collectItemSpecPairs(it).slice(0, cols > 1 ? 4 : 6);
+              const isOdd = Math.floor(idx / cols) % 2 === 1;
               const imgHtml = `<div class="ccat-pdf-ed-img">
                 <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>`;
@@ -70,7 +86,7 @@
                   return `<div class="ccat-pdf-ed-spec"><strong>${escapeHtml(pair[0])}:</strong> ${escapeHtml(pair[1])}</div>`;
                 }).join('')}</div>` : ''}
               </div>`;
-              return `<article class="ccat-pdf-ed-5${idx % 2 === 1 ? ' is-odd' : ''}">${idx % 2 === 1 ? (infoHtml + imgHtml) : (imgHtml + infoHtml)}</article>`;
+              return `<article class="ccat-pdf-ed-5${isOdd ? ' is-odd' : ''}">${isOdd ? (infoHtml + imgHtml) : (imgHtml + infoHtml)}</article>`;
             }).join('')}
           </div>`;
         }
@@ -100,38 +116,38 @@
     .pdf-page { break-after: page; page-break-after: always; }
     .pdf-page.pdf-page-last { break-after: auto; page-break-after: auto; }
     .pdf-cat-head { display: flex; align-items: center; justify-content: center; height: 14mm; margin-bottom: 3mm; }
-    /* 3 columnas × 5 filas = 15 fichas por hoja Carta (46 mm × 5 + 3 mm × 4 = 242 mm) */
-    .ccat-pdf-grid-15 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm; }
-    .ccat-pdf-card-15 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+    /* ${cols} columnas × ${rows} filas = ${perPage} fichas por hoja Carta (${rowHMm} mm por fila) */
+    .ccat-pdf-grid-15 { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: ${rowGapMm}mm; }
+    .ccat-pdf-card-15 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
     .ccat-pdf-card-15.is-vitrina { border: 0.35mm solid #BDBDBD; border-radius: 1mm; }
-    .ccat-pdf-stage-15 { height: 25mm; padding: 1.4mm; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .ccat-pdf-stage-15 { height: ${stageHMm}mm; padding: 1.4mm; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .ccat-pdf-card-15.is-vitrina .ccat-pdf-stage-15 { border-bottom: 0.35mm solid #111111; }
     .ccat-pdf-stage-15 img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .ccat-pdf-body-15 { padding: 1.2mm 2mm; background: #FFFFFF; display: flex; flex-direction: column; gap: 0.45mm; overflow: hidden; flex: 1; }
-    .ccat-pdf-name-15 { font-size: 6.6pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-price-15 { font-size: 6.4pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-spec-15 { font-size: 5.5pt; line-height: 1.16; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ccat-pdf-spec-15 strong { font-size: 5.5pt; font-weight: 700; color: #222222; }
-    /* 1 columna × 5 filas = 5 fichas por hoja Carta (46 mm × 5 + 3 mm × 4 = 242 mm) */
-    .ccat-pdf-stack-5 { display: flex; flex-direction: column; gap: 3mm; }
-    .ccat-pdf-lista-5 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; padding: 2.5mm 3mm; background: #FFFFFF; display: grid; grid-template-columns: 48mm minmax(0, 1fr) auto; gap: 4mm; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
-    .ccat-pdf-lista-img { height: 40mm; background: #FFFFFF; padding: 1mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: 3mm; }
+    .ccat-pdf-name-15 { font-size: ${gridTitlePt}pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-price-15 { font-size: ${gridPricePt}pt; line-height: 1.15; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-spec-15 { font-size: ${gridSpecPt}pt; line-height: 1.16; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-pdf-spec-15 strong { font-size: ${gridSpecPt}pt; font-weight: 700; color: #222222; }
+    /* ${cols} columna(s) × ${rows} filas en Lista Ejecutiva y Lookbook Editorial */
+    .ccat-pdf-stack-5 { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: ${rowGapMm}mm; }
+    .ccat-pdf-lista-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; padding: 2mm 2.5mm; background: #FFFFFF; display: grid; grid-template-columns: ${listaImgW} minmax(0, 1fr) auto; gap: ${cols > 1 ? '2.5mm' : '4mm'}; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
+    .ccat-pdf-lista-img { height: calc(${rowHMm}mm - 6mm); background: #FFFFFF; padding: 1mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: 2.5mm; }
     .ccat-pdf-lista-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.5mm; }
-    .ccat-pdf-row-name { font-size: 8.8pt; line-height: 1.2; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-row-specs { font-size: 6.9pt; line-height: 1.3; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-    .ccat-pdf-row-specs strong { font-size: 6.9pt; font-weight: 700; color: #222222; }
-    .ccat-pdf-lista-price { min-width: 38mm; max-width: 44mm; border-left: 0.25mm solid #D9D9D9; padding: 2mm 0 2mm 3.5mm; background: #FFFFFF; color: #111111; font-size: 8.2pt; font-weight: 800; text-align: center; line-height: 1.22; }
-    .ccat-pdf-ed-5 { height: 46mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.2mm; }
+    .ccat-pdf-row-name { font-size: ${rowTitlePt}pt; line-height: 1.2; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-row-specs { font-size: ${rowSpecPt}pt; line-height: 1.28; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: ${rows >= 6 ? 3 : 4}; -webkit-box-orient: vertical; overflow: hidden; }
+    .ccat-pdf-row-specs strong { font-size: ${rowSpecPt}pt; font-weight: 700; color: #222222; }
+    .ccat-pdf-lista-price { min-width: ${listaPriceW}; max-width: ${cols > 1 ? '28mm' : '44mm'}; border-left: 0.25mm solid #D9D9D9; padding: 2mm 0 2mm 2.5mm; background: #FFFFFF; color: #111111; font-size: ${rowPricePt}pt; font-weight: 800; text-align: center; line-height: 1.22; }
+    .ccat-pdf-ed-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: 2mm; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
     .ccat-pdf-ed-5.is-odd { grid-template-columns: 55% 45%; }
-    .ccat-pdf-ed-img { height: 46mm; background: #FFFFFF; padding: 2.5mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
+    .ccat-pdf-ed-img { height: ${rowHMm}mm; background: #FFFFFF; padding: 2mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
     .ccat-pdf-ed-5.is-odd .ccat-pdf-ed-img { border-right: none; border-left: 0.22mm solid #E8E8E8; }
     .ccat-pdf-ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ccat-pdf-ed-info { padding: 3mm 4mm; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: 1.2mm; overflow: hidden; }
-    .ccat-pdf-ed-price { font-size: 8.2pt; font-weight: 800; color: #111111; line-height: 1.2; }
-    .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8mm 3mm; }
-    .ccat-pdf-ed-spec { font-size: 6.7pt; line-height: 1.22; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ccat-pdf-ed-spec strong { font-size: 6.7pt; font-weight: 700; color: #222222; }
+    .ccat-pdf-ed-info { padding: 2.5mm 3.5mm; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: 1mm; overflow: hidden; }
+    .ccat-pdf-ed-price { font-size: ${rowPricePt}pt; font-weight: 800; color: #111111; line-height: 1.2; }
+    .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(${cols > 1 ? 1 : 2}, minmax(0, 1fr)); gap: 0.6mm 2.5mm; }
+    .ccat-pdf-ed-spec { font-size: ${rowSpecPt}pt; line-height: 1.2; color: #4A4A4A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ccat-pdf-ed-spec strong { font-size: ${rowSpecPt}pt; font-weight: 700; color: #222222; }
     .ccat-no-print, button, .ccat-btn, .ccat-link-actions, .ccat-qty-stepper { display: none !important; }
   </style>
 </head>
@@ -414,8 +430,13 @@
     const margin = 8;
     const contentW = pageW - margin * 2;              // 199.9 mm
     const maxY = pageH - margin;                      // 271.4 mm
-    const rowH = 46;                                  // 5 filas × 46 mm + 4 × 3 mm = 242 mm (25 + 242 = 267 mm <= 271.4 mm)
+    const activeLay = getActiveTemplateLayout(normTpl);
+    const cols = activeLay.cols;
+    const rowsPerPage = activeLay.rows;
     const rowGap = 3;
+    const rowH = Number(((242 - rowGap * (rowsPerPage - 1)) / rowsPerPage).toFixed(2));
+    const denseGrid = cols >= 4 || rowsPerPage >= 6;
+    const spaciousGrid = cols <= 2 && rowsPerPage <= 4;
 
     function fitPdfSingleLine(text, maxW) {
       const clean = pdfSafeText(text);
@@ -456,21 +477,27 @@
     }
 
     if (normTpl === 'recuadro' || normTpl === 'vitrina') {
-      // 3 columnas × 5 filas = 15 fichas por hoja Carta (estilo formal blanco sin color)
+      // cols × rowsPerPage fichas por hoja Carta (estilo formal blanco sin color)
       const isVitrina = normTpl === 'vitrina';
-      const cols = 3;
       const gap = rowGap;
-      const cardW = (contentW - gap * (cols - 1)) / cols; // ~64.63 mm
-      const cardH = rowH;                                  // 46 mm
-      const stageH = 25;
+      const cardW = (contentW - gap * (cols - 1)) / cols;
+      const cardH = rowH;
+      const stageH = Number((cardH * 0.54).toFixed(2));
+      const titleFs = denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6);
+      const priceFs = denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4);
+      const specFs = denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5);
+      const lineStepTitle = denseGrid ? 2.2 : (spaciousGrid ? 3.2 : 2.6);
+      const lineStepPrice = denseGrid ? 2.1 : (spaciousGrid ? 3.0 : 2.5);
+      const lineStepSpec = denseGrid ? 2.0 : (spaciousGrid ? 2.8 : 2.3);
+      const maxPairs = denseGrid ? 2 : (spaciousGrid ? 4 : 3);
 
       for (let i = 0; i < items.length; i += cols) {
-        if (cursorY + cardH > maxY) startNewCatalogPage();
+        if (cursorY + cardH > maxY + 0.5) startNewCatalogPage();
         for (let c = 0; c < cols && (i + c) < items.length; c++) {
           const it = items[i + c];
           const cx = margin + c * (cardW + gap);
           const cy = cursorY;
-          const pairs = collectCompactRecuadroSpecPairs(it).slice(0, 3);
+          const pairs = collectCompactRecuadroSpecPairs(it).slice(0, maxPairs);
 
           pdf.setFillColor(255, 255, 255);
           if (isVitrina) {
@@ -494,154 +521,177 @@
           }
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
-          // Cuerpo de datos formal en blanco y negro/gris (máx. 15 fichas por hoja)
+          // Cuerpo de datos formal en blanco y negro/gris
           let ty = cy + stageH + 3.0;
           const textW = cardW - 4.0;
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(6.6);
+          pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
           const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
           pdf.text(nameLines, cx + 2.0, ty);
-          ty += nameLines.length * 2.6 + 0.4;
+          ty += nameLines.length * lineStepTitle + 0.4;
 
-          if (f.precio && Number(it.priceNum) > 0) {
+          if (f.precio && Number(it.priceNum) > 0 && ty <= cy + cardH - 1.8) {
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(6.4);
+            pdf.setFontSize(priceFs);
             pdf.setTextColor(17, 17, 17);
             const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), textW).slice(0, 2);
             pdf.text(pLines, cx + 2.0, ty);
-            ty += pLines.length * 2.5 + 0.4;
+            ty += pLines.length * lineStepPrice + 0.4;
           }
 
           pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(5.5);
+          pdf.setFontSize(specFs);
           pdf.setTextColor(74, 74, 74);
           for (let s = 0; s < pairs.length && ty <= cy + cardH - 1.6; s++) {
             const line = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], textW);
             pdf.text(line, cx + 2.0, ty);
-            ty += 2.3;
+            ty += lineStepSpec;
           }
         }
         cursorY += cardH + gap;
       }
     } else if (normTpl === 'lista') {
-      // 1 columna × 5 filas = 5 fichas por hoja Carta (46 mm, estilo formal blanco sin cajas de color)
-      const imgColW = 48;
-      const priceColW = f.precio ? 44 : 0;
-      const infoColW = contentW - imgColW - priceColW - (priceColW ? 12 : 8);
+      // cols (1..2) × rowsPerPage fichas horizontales en hoja Carta (estilo formal blanco sin cajas de color)
+      const gap = rowGap;
+      const cardW = (contentW - gap * (cols - 1)) / cols;
+      const imgColW = cols > 1 ? Math.min(28, cardW * 0.30) : 48;
+      const priceColW = f.precio ? (cols > 1 ? Math.min(26, cardW * 0.27) : 44) : 0;
+      const infoColW = Math.max(20, cardW - imgColW - priceColW - (priceColW ? (cols > 1 ? 8 : 12) : 8));
+      const titleFs = cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8);
+      const specFs = cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.2 : 6.9);
+      const priceFs = cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2);
 
-      for (let i = 0; i < items.length; i++) {
-        if (cursorY + rowH > maxY) startNewCatalogPage();
-        const it = items[i];
-        const ry = cursorY;
-        const pairs = collectItemSpecPairs(it);
+      for (let i = 0; i < items.length; i += cols) {
+        if (cursorY + rowH > maxY + 0.5) startNewCatalogPage();
+        for (let c = 0; c < cols && (i + c) < items.length; c++) {
+          const it = items[i + c];
+          const cx = margin + c * (cardW + gap);
+          const ry = cursorY;
+          const pairs = collectItemSpecPairs(it);
 
-        pdf.setFillColor(255, 255, 255);
-        pdf.setDrawColor(217, 217, 217);
-        pdf.setLineWidth(0.28);
-        pdf.roundedRect(margin, ry, contentW, rowH, 2.0, 2.0, 'FD');
-
-        // Foto izquierda sobre blanco puro + separador sutil gris
-        drawPdfImageContain(pdf, imgMap[it.id], margin + 2.5, ry + 2.5, imgColW - 4, rowH - 5);
-        pdf.setDrawColor(232, 232, 232);
-        pdf.setLineWidth(0.22);
-        pdf.line(margin + imgColW + 1, ry + 3, margin + imgColW + 1, ry + rowH - 3);
-
-        // Info central formal
-        const ix = margin + imgColW + 4.5;
-        let ty = ry + 7.5;
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.8);
-        pdf.setTextColor(17, 17, 17);
-        const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
-        pdf.text(nm, ix, ty);
-        ty += nm.length * 3.6 + 1.4;
-
-        const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
-        if (specText) {
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(6.9);
-          pdf.setTextColor(74, 74, 74);
-          const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, 5);
-          pdf.text(spLines, ix, ty);
-        }
-
-        // Columna derecha formal (Precio sobre blanco, separado por línea gris neutra, sin relleno de color)
-        if (priceColW > 0 && Number(it.priceNum) > 0) {
-          const px = pageW - margin - priceColW;
+          pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(217, 217, 217);
-          pdf.setLineWidth(0.25);
-          pdf.line(px, ry + 4, px, ry + rowH - 4);
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(8.2);
-          pdf.setTextColor(17, 17, 17);
-          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 5).slice(0, 3);
-          const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.8) + 1.2;
-          pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
-        }
+          pdf.setLineWidth(0.28);
+          pdf.roundedRect(cx, ry, cardW, rowH, 2.0, 2.0, 'FD');
 
+          // Foto izquierda sobre blanco puro + separador sutil gris
+          drawPdfImageContain(pdf, imgMap[it.id], cx + 2.0, ry + 2.0, imgColW - 3.5, rowH - 4.0);
+          pdf.setDrawColor(232, 232, 232);
+          pdf.setLineWidth(0.22);
+          pdf.line(cx + imgColW + 0.8, ry + 2.5, cx + imgColW + 0.8, ry + rowH - 2.5);
+
+          // Info central formal
+          const ix = cx + imgColW + (cols > 1 ? 3.0 : 4.5);
+          let ty = ry + Math.min(7.5, rowH * 0.22);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(titleFs);
+          pdf.setTextColor(17, 17, 17);
+          const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
+          pdf.text(nm, ix, ty);
+          ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 1.0;
+
+          const specText = pairs.map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
+          if (specText && ty <= ry + rowH - 2.2) {
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(specFs);
+            pdf.setTextColor(74, 74, 74);
+            const maxSpecLines = Math.max(1, Math.min(rowsPerPage <= 3 ? 7 : 4, Math.floor((ry + rowH - 2.0 - ty) / (cols > 1 ? 2.5 : 3.0)) + 1));
+            const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, maxSpecLines);
+            pdf.text(spLines, ix, ty);
+          }
+
+          // Columna derecha formal (Precio sobre blanco, separado por línea gris neutra, sin relleno de color)
+          if (priceColW > 0 && Number(it.priceNum) > 0) {
+            const px = cx + cardW - priceColW;
+            pdf.setDrawColor(217, 217, 217);
+            pdf.setLineWidth(0.25);
+            pdf.line(px, ry + 3.5, px, ry + rowH - 3.5);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(priceFs);
+            pdf.setTextColor(17, 17, 17);
+            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
+            const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1.2;
+            pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
+          }
+        }
         cursorY += rowH + rowGap;
       }
     } else {
-      // Plantilla 3: Lookbook Editorial (1 columna × 5 filas alternadas = 5 fichas por hoja, fondo blanco puro)
-      const imgW = contentW * 0.45;
-      const infoW = contentW - imgW;
+      // Plantilla 3: Lookbook Editorial (cols (1..2) × rowsPerPage filas alternadas, fondo blanco puro)
+      const gap = rowGap;
+      const cardW = (contentW - gap * (cols - 1)) / cols;
+      const imgW = cardW * 0.45;
+      const infoW = cardW - imgW;
+      const titleFs = cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8);
+      const priceFs = cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2);
+      const specFs = cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.0 : 6.7);
 
-      for (let i = 0; i < items.length; i++) {
-        if (cursorY + rowH > maxY) startNewCatalogPage();
-        const it = items[i];
-        const ry = cursorY;
-        const isOdd = (i % 2 === 1);
-        const imgX = isOdd ? (margin + infoW) : margin;
-        const infoX = isOdd ? margin : (margin + imgW);
-        const sepX = isOdd ? (margin + infoW) : (margin + imgW);
-        const pairs = collectItemSpecPairs(it).slice(0, 6);
+      for (let i = 0; i < items.length; i += cols) {
+        if (cursorY + rowH > maxY + 0.5) startNewCatalogPage();
+        const rowIndex = Math.floor(i / cols);
+        const isOdd = (rowIndex % 2 === 1);
+        for (let c = 0; c < cols && (i + c) < items.length; c++) {
+          const it = items[i + c];
+          const cx = margin + c * (cardW + gap);
+          const ry = cursorY;
+          const imgX = isOdd ? (cx + infoW) : cx;
+          const infoX = isOdd ? cx : (cx + imgW);
+          const sepX = isOdd ? (cx + infoW) : (cx + imgW);
+          const pairs = collectItemSpecPairs(it).slice(0, cols > 1 ? 4 : 6);
 
-        pdf.setFillColor(255, 255, 255);
-        pdf.setDrawColor(217, 217, 217);
-        pdf.setLineWidth(0.28);
-        pdf.roundedRect(margin, ry, contentW, rowH, 2.0, 2.0, 'FD');
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(217, 217, 217);
+          pdf.setLineWidth(0.28);
+          pdf.roundedRect(cx, ry, cardW, rowH, 2.0, 2.0, 'FD');
 
-        pdf.setDrawColor(232, 232, 232);
-        pdf.setLineWidth(0.22);
-        pdf.line(sepX, ry, sepX, ry + rowH);
+          pdf.setDrawColor(232, 232, 232);
+          pdf.setLineWidth(0.22);
+          pdf.line(sepX, ry, sepX, ry + rowH);
 
-        drawPdfImageContain(pdf, imgMap[it.id], imgX + 3, ry + 3, imgW - 6, rowH - 6);
+          drawPdfImageContain(pdf, imgMap[it.id], imgX + 2.5, ry + 2.5, imgW - 5, rowH - 5);
 
-        let ty = ry + 7.5;
-        const tx = infoX + 4.5;
-        const tw = infoW - 9;
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.8);
-        pdf.setTextColor(17, 17, 17);
-        const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
-        pdf.text(nm, tx, ty);
-        ty += nm.length * 3.6 + 1.0;
-
-        if (f.precio && Number(it.priceNum) > 0) {
+          let ty = ry + Math.min(7.5, rowH * 0.22);
+          const tx = infoX + (cols > 1 ? 3.0 : 4.5);
+          const tw = infoW - (cols > 1 ? 6.0 : 9.0);
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(8.2);
+          pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
-          const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
-          pdf.text(pLines, tx, ty);
-          ty += pLines.length * 3.4 + 1.2;
-        }
+          const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
+          pdf.text(nm, tx, ty);
+          ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 0.8;
 
-        const colW2 = (tw - 3) / 2;
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(6.7);
-        pdf.setTextColor(74, 74, 74);
-        for (let s = 0; s < pairs.length; s += 2) {
-          if (ty > ry + rowH - 2.8) break;
-          const leftStr = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], colW2);
-          pdf.text(leftStr, tx, ty);
-          if (pairs[s + 1]) {
-            const rightStr = fitPdfSingleLine(pairs[s + 1][0] + ': ' + pairs[s + 1][1], colW2);
-            pdf.text(rightStr, tx + colW2 + 3, ty);
+          if (f.precio && Number(it.priceNum) > 0 && ty <= ry + rowH - 2.4) {
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(priceFs);
+            pdf.setTextColor(17, 17, 17);
+            const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
+            pdf.text(pLines, tx, ty);
+            ty += pLines.length * (cols > 1 ? 2.8 : 3.4) + 1.0;
           }
-          ty += 3.3;
-        }
 
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(specFs);
+          pdf.setTextColor(74, 74, 74);
+          if (cols > 1) {
+            for (let s = 0; s < pairs.length && ty <= ry + rowH - 2.2; s++) {
+              pdf.text(fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], tw), tx, ty);
+              ty += 2.8;
+            }
+          } else {
+            const colW2 = (tw - 3) / 2;
+            for (let s = 0; s < pairs.length; s += 2) {
+              if (ty > ry + rowH - 2.6) break;
+              const leftStr = fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], colW2);
+              pdf.text(leftStr, tx, ty);
+              if (pairs[s + 1]) {
+                const rightStr = fitPdfSingleLine(pairs[s + 1][0] + ': ' + pairs[s + 1][1], colW2);
+                pdf.text(rightStr, tx + colW2 + 3, ty);
+              }
+              ty += 3.2;
+            }
+          }
+        }
         cursorY += rowH + rowGap;
       }
     }
@@ -1298,6 +1348,7 @@
     // Snapshot & restore builder state strictly inside try/finally so active drafts are never touched
     const prevSnapshot = {
       templateId: state.templateId,
+      templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
       clientTitle: state.clientTitle,
       clientNote: state.clientNote,
       deliveryMode: state.deliveryMode,
@@ -1311,6 +1362,13 @@
     try {
       state.deliveryMode = 'pdf';
       if (parsedPayload.tp) state.templateId = normalizeTemplateId(parsedPayload.tp);
+      const savedTplId = normalizeTemplateId(state.templateId);
+      const savedSpec = getTemplateLayoutSpec(savedTplId);
+      if (parsedPayload.ly && typeof parsedPayload.ly === 'object') {
+        setTemplateLayoutDim(savedTplId, parsedPayload.ly.c, parsedPayload.ly.r);
+      } else {
+        setTemplateLayoutDim(savedTplId, savedSpec.defCols, savedSpec.defRows);
+      }
       state.clientTitle = String(parsedPayload.ct || meta.cliente || '').trim();
       state.clientNote = String(parsedPayload.cn || '').trim();
       state.priceFormat = String(parsedPayload.pf || 'normal');
@@ -1389,6 +1447,7 @@
       };
     } finally {
       state.templateId = prevSnapshot.templateId;
+      state.templateLayouts = prevSnapshot.templateLayouts;
       state.clientTitle = prevSnapshot.clientTitle;
       state.clientNote = prevSnapshot.clientNote;
       state.deliveryMode = prevSnapshot.deliveryMode;

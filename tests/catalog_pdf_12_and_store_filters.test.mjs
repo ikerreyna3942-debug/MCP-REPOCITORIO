@@ -134,9 +134,9 @@ test('Config 1 (Catálogo PDF formal 5 filas en todas las plantillas + 3 cols en
   const pdfSrc = fs.readFileSync('src/crear-catalogo/04-pdf-generator-and-sharing.js', 'utf8');
   const clientHtml = fs.readFileSync('catalogo-cliente.html', 'utf8');
 
-  // Verify preview uses 15 slots (3x5) for multi-col & 5 (1x5) for single-col, and 3 columns on desktop vitrina in catalogo-cliente.html
+  // Verify preview uses dynamic cols x rows (defaults 3x5=15 multi-col, 1x5=5 single-col), and 3 columns default on desktop vitrina in catalogo-cliente.html
   assert.match(uiSrc, /function collectCompactRecuadroSpecPairs\(/);
-  assert.match(uiSrc, /const needed = isMultiCol \? 15 : 5;/);
+  assert.match(uiSrc, /const needed = Math\.max\(1, cols \* rows\);/);
   assert.match(pdfSrc, /function fitPdfSingleLine\(/);
   assert.match(clientHtml, /\.cc-vitrina-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 

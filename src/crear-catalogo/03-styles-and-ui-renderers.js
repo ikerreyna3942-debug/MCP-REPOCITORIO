@@ -1126,17 +1126,25 @@
     return out;
   }
 
-  // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + 5 filas formales sin color en fichas)
+  // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + columnas × filas elegidas por plantilla)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
     const normTpl = normalizeTemplateId(tplId);
     const isMultiCol = normTpl === 'recuadro' || normTpl === 'vitrina';
     const isVitrina = normTpl === 'vitrina';
-    const needed = isMultiCol ? 15 : 5;
+    const lay = getActiveTemplateLayout(normTpl);
+    const cols = lay.cols;
+    const rows = lay.rows;
+    const needed = Math.max(1, cols * rows);
     const items = buildFullSheetPreviewItems(previewItems, needed);
-    const maxSpecs = isMultiCol ? (isExpanded ? 2 : 1) : (isExpanded ? 3 : 2);
-    const fsTitle = isMultiCol ? (isExpanded ? '7px' : '4.8px') : (isExpanded ? '8.5px' : '6px');
-    const fsSmall = isMultiCol ? (isExpanded ? '6px' : '4.2px') : (isExpanded ? '7.5px' : '5.2px');
+    const dense = cols >= 4 || rows >= 6;
+    const maxSpecs = isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2));
+    const fsTitle = isMultiCol
+      ? (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px'))
+      : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px'));
+    const fsSmall = isMultiCol
+      ? (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px'))
+      : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px'));
     const logoSrc = getSafeLogoSrc();
 
     const sheetHeaderHtml = `<div style="display:flex;justify-content:center;align-items:center;margin-bottom:${isExpanded ? '4px' : '2px'};flex-shrink:0;">
@@ -1153,7 +1161,7 @@
     let bodyHtml = '';
     if (isMultiCol) {
       bodyHtml = `
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4px' : '2px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
@@ -1173,36 +1181,37 @@
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
+      const imgW = cols > 1 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px');
       bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '4px 6px' : '2px 3.5px'};display:grid;grid-template-columns:${isExpanded ? '54px 1fr auto' : '30px 1fr auto'};gap:${isExpanded ? '6px' : '3.5px'};align-items:center;background:#FFFFFF;min-height:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 3px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;padding:${isExpanded ? '3px 5px' : '2px 3px'};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${isExpanded ? '5px' : '3px'};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
+              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 <div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta || formatUniversalCategory(it))}</div>
               </div>
-              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 6px' : '1.5px 4px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? '120px' : '68px'};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
+              ${f.precio && Number(it.priceNum) > 0 ? `<div style="background:#FFFFFF;color:#111111;border-left:1px solid #D9D9D9;padding:${isExpanded ? '2px 5px' : '1.5px 3px'};font-size:${fsSmall};font-weight:800;white-space:nowrap;max-width:${isExpanded ? (cols > 1 ? '68px' : '120px') : (cols > 1 ? '40px' : '68px')};overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
             </div>`;
           }).join('')}
         </div>`;
     } else {
-      // 3. Lookbook Editorial (1 columna × 5 filas alternadas en blanco formal)
+      // 3. Lookbook Editorial (cols × rows alternadas en blanco formal)
       bodyHtml = `
-        <div style="display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${isExpanded ? '4.5px' : '2.5px'};flex:1;min-height:0;">
           ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
-            const isOdd = idx % 2 === 1;
+            const isOdd = Math.floor(idx / cols) % 2 === 1;
             const imgBox = `<div style="background:#FFFFFF;padding:2px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
-            const txtBox = `<div style="padding:${isExpanded ? '4px 7px' : '2px 4px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
+            const txtBox = `<div style="padding:${isExpanded ? '3.5px 6px' : '2px 3.5px'};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
               <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
               ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
               ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
-            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:4px;display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -1231,7 +1240,7 @@
     const matched = getMatchedItems();
     const included = getIncludedItems(matched);
     const cols = getDynamicCategoryColumns();
-    const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 6);
+    const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 24);
 
     const topFabrics = collectRankedTokens(state.allItems, 'fabricTokens', state.fabricQuery, 40);
     const topWoodTones = collectRankedTokens(state.allItems, 'woodToneTokens', state.woodToneQuery, 40);
@@ -1621,14 +1630,39 @@
             </div>
           </div>
 
-          <!-- 4 Plantillas con vista previa de 1 hoja completa y CERO texto debajo de los nombres -->
+          <!-- 4 Plantillas con vista previa de 1 hoja completa y selector compacto de columnas × filas por plantilla -->
           <div style="margin-top:12px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong>Plantilla del catálogo</strong>
-            </div>
+            ${(function () {
+              const activeTpl = normalizeTemplateId(state.templateId);
+              const activeSpec = getTemplateLayoutSpec(activeTpl);
+              const activeLay = getActiveTemplateLayout(activeTpl);
+              let colOpts = '';
+              for (let c = activeSpec.minCols; c <= activeSpec.maxCols; c++) {
+                colOpts += '<option value="' + c + '"' + (activeLay.cols === c ? ' selected' : '') + '>' + c + '</option>';
+              }
+              let rowOpts = '';
+              for (let r = activeSpec.minRows; r <= activeSpec.maxRows; r++) {
+                rowOpts += '<option value="' + r + '"' + (activeLay.rows === r ? ' selected' : '') + '>' + r + '</option>';
+              }
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong>Plantilla del catálogo</strong>
+                  <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
+                      <span>Columnas</span>
+                      <select id="ccatTplColsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Columnas por hoja">${colOpts}</select>
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--cc-dark);">
+                      <span>Filas</span>
+                      <select id="ccatTplRowsSelect" class="ccat-select" style="width:auto;min-width:54px;padding:3px 6px;" aria-label="Filas por hoja">${rowOpts}</select>
+                    </label>
+                  </div>
+                </div>`;
+            })()}
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
                 const isOn = normalizeTemplateId(state.templateId) === tpl.id;
+                const tLay = getActiveTemplateLayout(tpl.id);
                 return `
                   <div class="ccat-tpl-card ${isOn ? 'is-on' : ''}" data-ccat-action="set-template" data-tpl="${tpl.id}">
                     <div class="ccat-tpl-ref-stage">
@@ -1637,7 +1671,7 @@
                     </div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                       <strong style="color:var(--cc-dark);">${escapeHtml(tpl.label)}</strong>
-                      <span style="font-weight:800;color:${isOn ? '#A38251' : '#6F6860'};">${isOn ? '✓' : ''}</span>
+                      <span style="font-weight:800;color:${isOn ? '#A38251' : '#6F6860'};">${tLay.cols}×${tLay.rows}${isOn ? ' ✓' : ''}</span>
                     </div>
                   </div>
                 `;
@@ -1818,7 +1852,8 @@
     // 2) Vista previa ampliada de 1 hoja completa de plantilla (sin texto descriptivo debajo)
     if (state.templatePreviewId) {
       const tpl = TEMPLATE_OPTIONS.find(function (t) { return t.id === normalizeTemplateId(state.templatePreviewId); }) || TEMPLATE_OPTIONS[0];
-      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, tpl.id === 'recuadro' ? 12 : 6);
+      const prevLay = getActiveTemplateLayout(tpl.id);
+      const previewItems = ((included && included.length) ? included : state.allItems).slice(0, Math.max(1, prevLay.cols * prevLay.rows));
       return `
         <div class="ccat-overlay ccat-no-print" data-ccat-action="close-overlay-bg">
           <div class="ccat-modal" style="max-width:560px;" onclick="event.stopPropagation()">

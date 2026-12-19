@@ -241,6 +241,24 @@
           render();
         });
       }
+      const tplColsSel = _mountedRoot.querySelector('#ccatTplColsSelect');
+      if (tplColsSel && tplColsSel.addEventListener) {
+        tplColsSel.addEventListener('change', function (ev) {
+          setTemplateLayoutDim(state.templateId, ev.target.value, undefined);
+          syncActiveCatalogDraft();
+          savePrefs();
+          render();
+        });
+      }
+      const tplRowsSel = _mountedRoot.querySelector('#ccatTplRowsSelect');
+      if (tplRowsSel && tplRowsSel.addEventListener) {
+        tplRowsSel.addEventListener('change', function (ev) {
+          setTemplateLayoutDim(state.templateId, undefined, ev.target.value);
+          syncActiveCatalogDraft();
+          savePrefs();
+          render();
+        });
+      }
     }
 
     if (_mountedRoot.querySelectorAll) {
@@ -355,6 +373,9 @@
     state.clientMode = state.clientTitle ? 'search' : 'none';
     state.docName = resolveActiveCatalogDocName();
     if (p.tp) state.templateId = normalizeTemplateId(p.tp);
+    if (p.ly && typeof p.ly === 'object') {
+      setTemplateLayoutDim(state.templateId, p.ly.c, p.ly.r);
+    }
     if (p.sm) state.sortMode = p.sm;
     if (p.pf) state.priceFormat = p.pf;
     if (p.dp !== undefined) state.discountPct = Math.min(getActiveMaxDiscountPct(), Math.max(0, Number(p.dp) || 0));

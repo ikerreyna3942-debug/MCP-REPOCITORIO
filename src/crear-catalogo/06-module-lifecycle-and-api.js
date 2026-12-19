@@ -206,6 +206,8 @@
         catalogViewerOpen: isCatalogViewerOpen(),
         deliveryMode: state.deliveryMode,
         templateId: normalizeTemplateId(state.templateId),
+        templateLayout: getActiveTemplateLayout(),
+        templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
         includeIntroLogoPages: false,
         docName: resolveActiveCatalogDocName(),
         draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,
