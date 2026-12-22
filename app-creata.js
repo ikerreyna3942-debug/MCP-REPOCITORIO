@@ -107,7 +107,7 @@
     }
 
     // ── Bóveda de sesión compartida del Programa PC: iniciar sesión 1 vez sirve para todas las ventanas/.exe ──
-    const SHARED_VAULT_KEYS = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, HIST_SESSION_KEY, DEVICE_ID_KEY, REMEMBER_CREDS_KEY];
+    const SHARED_VAULT_KEYS = [APP4_SESSION_KEY, INV_SESSION_KEY, FOTOS_SESSION_KEY, HIST_SESSION_KEY, DEVICE_ID_KEY];
     let lastVaultPushSig = '';
     function getDesktopVaultBridge() {
         try { return (window.creataNative && window.creataNative.isDesktopApp) ? window.creataNative : null; } catch (e) { return null; }
@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.17';
+    const CREATA_APP_VERSION = 'shell-2026-12-15.18';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1221,6 +1221,7 @@
     }
 
     window.addEventListener('message', (ev) => {
+        if (ev && ev.origin && typeof window !== 'undefined' && window.location && window.location.origin && ev.origin !== window.location.origin) return;
         const d = ev && ev.data;
         if (!d || typeof d !== 'object') return;
         if (d.type === 'CREATA_LIVE_ALERT' || d.type === 'CREATA_NATIVE_NOTIFY') {

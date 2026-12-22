@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const FOTOS_APP_VERSION = 'fotos-2026-12-15.9';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-15.10';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -13274,7 +13274,7 @@
             '<video class="fotos-video-modal-video"' +
             (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
             posterAttr + ' autoplay muted loop playsinline webkit-playsinline="true" preload="auto" ' +
-            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            'disablePictureInPicture disableRemotePlayback></video>';
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return;
         const enforceMuted = function () { try { vidEl.muted = true; vidEl.defaultMuted = true; vidEl.volume = 0; } catch (eVol) {} };

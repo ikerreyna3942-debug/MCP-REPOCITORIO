@@ -282,8 +282,10 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
     'Video/photo actions must NEVER double-wrap callWebAppPost inside enqueueFotosWriteTask (causes infinite FIFO deadlock)'
   );
 
-  // Silent anti-download protection kept in creata-guard.js while screenshot/capture blocking is removed across Web, Electron, and Android APK
-  assert.match(guardJs, /tag === 'VIDEO' \|\| tag === 'IFRAME'/);
+  // Screenshot/capture AND photo anti-download blocking must be removed across Web, Electron, and Android APK
+  assert.doesNotMatch(guardJs, /function isProtectedMediaTarget\(/, 'Photo/media blocking must be removed from creata-guard.js');
+  assert.doesNotMatch(guardJs, /creata-img-shield/, 'Photo shield overlay must be removed from creata-guard.js');
+  assert.doesNotMatch(guardJs, /addEventListener\(\s*['"]contextmenu['"]/, 'contextmenu blocking must be removed from creata-guard.js');
   assert.doesNotMatch(guardJs, /function isScreenshotShortcut\(/, 'Screenshot shortcut blocking must be removed from creata-guard.js');
   assert.doesNotMatch(guardJs, /creata-capture-blank/, 'Capture blank class must be removed from creata-guard.js');
   assert.doesNotMatch(guardJs, /@media print\{html,body\{display:none!important/, 'Print-blank rule must be removed from creata-guard.js');

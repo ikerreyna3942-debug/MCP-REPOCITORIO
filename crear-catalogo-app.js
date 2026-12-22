@@ -4621,7 +4621,7 @@
               <button type="button" class="ccat-modal-close" data-ccat-action="close-zoom" aria-label="Cerrar">✕</button>
             </div>
             <div id="ccatZoomStage" class="ccat-zoom-stage" style="overflow:hidden;touch-action:none;user-select:none;">
-              <img id="ccatZoomImg" src="${escapeHtml(hdSrc)}" alt="${escapeHtml(z.title)}" style="max-width:100%;max-height:70vh;object-fit:contain;transform-origin:center center;will-change:transform;pointer-events:none;" draggable="false" oncontextmenu="return false">
+              <img id="ccatZoomImg" src="${escapeHtml(hdSrc)}" alt="${escapeHtml(z.title)}" style="max-width:100%;max-height:70vh;object-fit:contain;transform-origin:center center;will-change:transform;pointer-events:none;">
             </div>
             <div style="padding:8px 12px;border-top:1px solid var(--cc-border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <span style="color:var(--cc-muted);font-weight:700;">${escapeHtml(z.sub || '')}</span>

@@ -502,7 +502,7 @@
     const INV_SHARED_VAULT_KEYS = [
         'creata_inv_advisor_session_v1', 'creata_app4_pilot_session_v1',
         'creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1',
-        'creata_inv_presence_dev_v1', 'creata_app4_saved_creds_v1'
+        'creata_inv_presence_dev_v1'
     ];
     function getDesktopVaultBridge() {
         try {

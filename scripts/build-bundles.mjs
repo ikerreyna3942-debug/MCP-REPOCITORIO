@@ -373,7 +373,7 @@ export function assembleBundle(bundle, rootDir = DEFAULT_ROOT) {
 
   for (const relMod of bundle.modules) {
     const modPath = path.join(srcRoot, relMod);
-    const content = fs.readFileSync(modPath, 'utf8');
+    const content = fs.readFileSync(modPath, 'utf8').replace(/\r\n/g, '\n');
     const bytes = Buffer.byteLength(content, 'utf8');
     const lines = content.length === 0 ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
     parts.push(content);
@@ -420,7 +420,9 @@ export function syncHtmlAssetVersions(rootDir = DEFAULT_ROOT, { write = false } 
       hashCache.set(clean, '');
       return '';
     }
-    const h = sha256(fs.readFileSync(full)).slice(0, 8);
+    const rawBuf = fs.readFileSync(full);
+    const isTextAsset = /\.(?:js|gs|css|html|json|mjs|txt|svg)$/i.test(clean);
+    const h = sha256(isTextAsset ? rawBuf.toString('utf8').replace(/\r\n/g, '\n') : rawBuf).slice(0, 8);
     hashCache.set(clean, h);
     return h;
   };
@@ -577,7 +579,7 @@ export function checkBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
       continue;
     }
 
-    const diskContent = fs.readFileSync(outPath, 'utf8');
+    const diskContent = fs.readFileSync(outPath, 'utf8').replace(/\r\n/g, '\n');
     const diskBytes = Buffer.byteLength(diskContent, 'utf8');
     const diskSha = sha256(diskContent);
     const matches = diskSha === assembled.sha256 && diskBytes === assembled.bytes && diskContent === assembled.content;
@@ -617,7 +619,7 @@ export function checkBundles({ rootDir = DEFAULT_ROOT, bundles = BUNDLES } = {})
       errors.push(msg);
       versionManifest = { outputFile: verExpected.outputFile, ok: false, bytes: verExpected.bytes, sha256: verExpected.sha256, errors: [msg] };
     } else {
-      const diskVer = fs.readFileSync(verPath, 'utf8');
+      const diskVer = fs.readFileSync(verPath, 'utf8').replace(/\r\n/g, '\n');
       const okVer = diskVer === verExpected.content;
       if (!okVer) {
         const msg = `[version] Drift detected in ${verExpected.outputFile}. Run: node scripts/build-bundles.mjs`;

@@ -54,7 +54,41 @@ async function clearSessionCacheAndReload(targetUrl) {
 const RELOAD_IPC_DEBOUNCE_MS = 90000;
 let lastIpcReloadAtMs = 0;
 
+const APP_ORIGIN = 'https://ikerreyna3942-debug.github.io';
+const ALLOWED_VAULT_KEYS = new Set([
+  'creata_app4_pilot_session_v1',
+  'creata_inv_advisor_session_v1',
+  'creata_private_kevin_fotos_v1',
+  'creata_private_kevin_hist_v1',
+  'creata_inv_presence_dev_v1'
+]);
+const MAX_VAULT_VALUE_BYTES = 16384;
+
+function isTrustedAppUrl(rawUrl) {
+  try {
+    const s = String(rawUrl || '').trim();
+    if (!s) return false;
+    if (typeof URL === 'function') {
+      const u = new URL(s);
+      return u.origin === APP_ORIGIN || u.protocol === 'file:';
+    }
+    return s === APP_ORIGIN || s.startsWith(APP_ORIGIN + '/') || s.startsWith('file://');
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTrustedIpcEvent(ev) {
+  try {
+    const url = (ev && ev.senderFrame && ev.senderFrame.url) || (ev && ev.sender && typeof ev.sender.getURL === 'function' ? ev.sender.getURL() : '');
+    return isTrustedAppUrl(url);
+  } catch (_) {
+    return false;
+  }
+}
+
 ipcMain.handle('creata:clear-cache-and-reload', async (ev, targetUrl) => {
+  if (!isTrustedIpcEvent(ev)) return { ok: false, error: 'untrusted_origin' };
   const now = Date.now();
   if (lastIpcReloadAtMs > 0 && (now - lastIpcReloadAtMs) < RELOAD_IPC_DEBOUNCE_MS) {
     return { ok: false, debounced: true };
@@ -71,12 +105,31 @@ ipcMain.handle('creata:clear-cache-and-reload', async (ev, targetUrl) => {
 function vaultPath() {
   return path.join(app.getPath('userData'), 'creata-shared-auth-v1.json');
 }
+function sanitizeVaultItems(rawItems) {
+  const clean = {};
+  if (rawItems && typeof rawItems === 'object') {
+    Object.keys(rawItems).forEach((k) => {
+      if (!ALLOWED_VAULT_KEYS.has(k)) return;
+      const val = rawItems[k];
+      if (typeof val === 'string' && Buffer.byteLength(val, 'utf8') <= MAX_VAULT_VALUE_BYTES) {
+        clean[k] = val;
+      }
+    });
+  }
+  return clean;
+}
 function readVault() {
   try {
     const j = JSON.parse(fs.readFileSync(vaultPath(), 'utf8'));
-    if (j && typeof j === 'object') return { items: (j.items && typeof j.items === 'object') ? j.items : {}, explicitLogout: Boolean(j.explicitLogout) };
+    if (j && typeof j === 'object') {
+      return {
+        items: sanitizeVaultItems(j.items),
+        explicitLogout: Boolean(j.explicitLogout),
+        revision: Number(j.revision || 0)
+      };
+    }
   } catch (_) {}
-  return { items: {}, explicitLogout: false };
+  return { items: {}, explicitLogout: false, revision: 0 };
 }
 function writeVault(v) {
   try {
@@ -85,7 +138,10 @@ function writeVault(v) {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(tmp, JSON.stringify(v), 'utf8');
     fs.renameSync(tmp, p);
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 function broadcastVault(channel, sender) {
   appWindows.forEach((w) => {
@@ -94,24 +150,43 @@ function broadcastVault(channel, sender) {
     } catch (_) {}
   });
 }
-ipcMain.on('creata:read-shared-auth-sync', (ev) => { ev.returnValue = readVault(); });
-ipcMain.handle('creata:read-shared-auth', () => readVault());
+ipcMain.on('creata:read-shared-auth-sync', (ev) => {
+  ev.returnValue = isTrustedIpcEvent(ev) ? readVault() : { items: {}, explicitLogout: false, revision: 0 };
+});
+ipcMain.handle('creata:read-shared-auth', (ev) => {
+  return isTrustedIpcEvent(ev) ? readVault() : { items: {}, explicitLogout: false, revision: 0 };
+});
 ipcMain.handle('creata:write-shared-auth', (ev, items) => {
+  if (!isTrustedIpcEvent(ev)) return false;
   const cur = readVault();
-  const clean = {};
+  const clean = sanitizeVaultItems(items);
+  if (!Object.keys(clean).length) return false;
+  const hasExplicitSession = Boolean(clean.creata_app4_pilot_session_v1 || clean.creata_inv_advisor_session_v1);
+  if (cur.explicitLogout && !hasExplicitSession) return false;
+  const nextItems = Object.assign({}, cur.items, clean);
   if (items && typeof items === 'object') {
-    Object.keys(items).forEach((k) => { if (typeof items[k] === 'string' && /^creata_|^inv_|^app4_|^fotos_|^hist_/i.test(k)) clean[k] = items[k]; });
+    Object.keys(items).forEach((k) => {
+      if (ALLOWED_VAULT_KEYS.has(k) && (items[k] === null || items[k] === '')) {
+        delete nextItems[k];
+      }
+    });
   }
-  writeVault({ items: Object.assign({}, cur.items, clean), explicitLogout: false });
-  broadcastVault('creata:shared-auth-changed', ev.sender);
-  return true;
+  const ok = writeVault({ items: nextItems, explicitLogout: false, revision: (cur.revision || 0) + 1 });
+  if (ok) broadcastVault('creata:shared-auth-changed', ev.sender);
+  return ok;
 });
 ipcMain.handle('creata:clear-shared-auth', (ev) => {
-  writeVault({ items: {}, explicitLogout: true });
-  broadcastVault('creata:shared-auth-changed', ev.sender);
+  if (!isTrustedIpcEvent(ev)) return false;
+  const cur = readVault();
+  const ok = writeVault({ items: {}, explicitLogout: true, revision: (cur.revision || 0) + 1 });
+  if (ok) broadcastVault('creata:shared-auth-changed', ev.sender);
+  return ok;
+});
+ipcMain.handle('creata:open-new-window', (ev) => {
+  if (!isTrustedIpcEvent(ev)) return false;
+  createWindow();
   return true;
 });
-ipcMain.handle('creata:open-new-window', () => { createWindow(); return true; });
 
 const gotLock = app.requestSingleInstanceLock ? app.requestSingleInstanceLock() : true;
 if (!gotLock) {
@@ -237,7 +312,12 @@ function configureAppSessionOnce() {
   sessionPermissionsConfigured = true;
   try {
     const appSession = session.fromPartition('persist:creata_app');
-    appSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    appSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      const reqUrl = webContents && typeof webContents.getURL === 'function' ? webContents.getURL() : '';
+      if (!isTrustedAppUrl(reqUrl)) {
+        callback(false);
+        return;
+      }
       const allowed = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
       callback(allowed.includes(permission));
     });
@@ -325,21 +405,26 @@ function createWindow() {
     }
   });
 
-  // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado; limitar protocolos internos a https y blob
+  // Restringir navegación del marco principal al origen oficial de CREATA; abrir externos en navegador del sistema
+  win.webContents.on('will-navigate', (ev, targetUrl) => {
+    if (isTrustedAppUrl(targetUrl)) return;
+    ev.preventDefault();
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+        shell.openExternal(targetUrl);
+      }
+    } catch (_) {}
+  });
+
+  // Abrir enlaces externos (WhatsApp, Google Drive, PDFs externos) en el navegador predeterminado sin exponer preload
   win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === 'blob:') {
+      if (parsed.protocol === 'blob:' || parsed.origin === APP_ORIGIN) {
         return { action: 'allow' };
       }
-      if (parsed.protocol === 'https:') {
-        if (ALLOWED_HOSTS.has(parsed.hostname)) {
-          return { action: 'allow' };
-        }
-        shell.openExternal(url);
-        return { action: 'deny' };
-      }
-      if (parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
         shell.openExternal(url);
         return { action: 'deny' };
       }

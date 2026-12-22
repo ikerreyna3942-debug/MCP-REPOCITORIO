@@ -574,16 +574,24 @@ test('Negative gates (src/ tree orphans): rejects stray src/ file, stray src/ su
     assert.match(r2.stderr, /src\/rogue-bundle\//);
     fs.rmSync(strayDir, { recursive: true, force: true });
 
-    // 3) Symlink inside src/fotos/
+    // 3) Symlink inside src/fotos/ (skip only if OS denies symlink creation without elevated/dev privileges)
     const symlinkPath = path.join(tmpRoot, 'src/fotos/99-symlink-orphan.js');
-    fs.symlinkSync(
-      path.join(tmpRoot, 'src/fotos/01-core-state-live-poll-and-api.js'),
-      symlinkPath
-    );
-    const r3 = runBuildCli(['--root', tmpRoot, '--check']);
-    assert.notEqual(r3.status, 0, 'Expected --check to fail for symlink in src/fotos/');
-    assert.match(r3.stderr, /src\/fotos\/99-symlink-orphan\.js/);
-    fs.rmSync(symlinkPath);
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(
+        path.join(tmpRoot, 'src/fotos/01-core-state-live-poll-and-api.js'),
+        symlinkPath
+      );
+      symlinkCreated = true;
+    } catch (eSym) {
+      if (!eSym || (eSym.code !== 'EPERM' && eSym.code !== 'EACCES')) throw eSym;
+    }
+    if (symlinkCreated) {
+      const r3 = runBuildCli(['--root', tmpRoot, '--check']);
+      assert.notEqual(r3.status, 0, 'Expected --check to fail for symlink in src/fotos/');
+      assert.match(r3.stderr, /src\/fotos\/99-symlink-orphan\.js/);
+      fs.rmSync(symlinkPath);
+    }
 
     // 4) Empty directory inside src/fotos/
     const emptyDirPath = path.join(tmpRoot, 'src/fotos/empty-orphan-dir');

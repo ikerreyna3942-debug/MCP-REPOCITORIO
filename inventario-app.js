@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.17'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-15.18'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -12279,7 +12279,7 @@
     const INV_SHARED_VAULT_KEYS = [
         'creata_inv_advisor_session_v1', 'creata_app4_pilot_session_v1',
         'creata_private_kevin_fotos_v1', 'creata_private_kevin_hist_v1',
-        'creata_inv_presence_dev_v1', 'creata_app4_saved_creds_v1'
+        'creata_inv_presence_dev_v1'
     ];
     function getDesktopVaultBridge() {
         try {
@@ -25430,7 +25430,7 @@
             (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
             posterAttr +
             ' autoplay muted loop playsinline webkit-playsinline preload="auto" ' +
-            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            'disablePictureInPicture disableRemotePlayback></video>';
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return;
         const enforceMuted = function () { try { vidEl.muted = true; vidEl.defaultMuted = true; vidEl.volume = 0; } catch (eVol) {} };

@@ -120,183 +120,16 @@
   }
 
   function injectSilentStyle() {
-    try {
-      if (document.getElementById('creata-guard-style')) return;
-      var style = document.createElement('style');
-      style.id = 'creata-guard-style';
-      style.textContent =
-        '.creata-img-wrap{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}' +
-        '.creata-img-protected{pointer-events:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important;-webkit-user-drag:none!important;}' +
-        '.creata-img-shield{position:absolute;inset:0;z-index:2;background:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}' +
-        '.creata-canvas-protected,video{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}';
-      var target = document.head || document.documentElement;
-      if (target) target.appendChild(style);
-    } catch (_) {}
-  }
-
-  function preventSilent(e) {
-    if (e) {
-      e.preventDefault();
-    }
-    return false;
-  }
-
-  function isProtectedMediaTarget(target) {
-    if (!target || target.nodeType !== 1) return false;
-    var tag = target.tagName;
-    if (tag === 'IMG' || tag === 'CANVAS' || tag === 'VIDEO' || tag === 'IFRAME') return true;
-    if (
-      target.classList &&
-      (target.classList.contains('creata-img-shield') ||
-        target.classList.contains('creata-img-protected') ||
-        target.classList.contains('creata-img-wrap') ||
-        target.classList.contains('creata-canvas-protected') ||
-        target.classList.contains('inv-video-modal-stage') ||
-        target.classList.contains('fotos-video-modal-stage') ||
-        target.classList.contains('inv-visual-lightbox-stage') ||
-        target.classList.contains('fotos-lightbox-stage'))
-    ) {
-      return true;
-    }
-    if (typeof target.closest === 'function') {
-      return !!target.closest('.creata-img-wrap, .creata-img-shield, .creata-img-protected, .creata-canvas-protected, .inv-video-modal-stage, .fotos-video-modal-stage, .inv-visual-lightbox-stage, .fotos-lightbox-stage, img, canvas, video, iframe');
-    }
-    return false;
-  }
-
-  function installGlobalListeners() {
-    injectSilentStyle();
-
-    document.addEventListener(
-      'keydown',
-      function (e) {
-        if (!e) return;
-        var key = String(e.key || '').toLowerCase();
-        var code = e.keyCode || 0;
-        var mod = !!(e.ctrlKey || e.metaKey);
-
-        if (
-          key === 'f12' ||
-          code === 123 ||
-          (mod && !e.altKey && (key === 's' || key === 'u' || key === 'p')) ||
-          (mod && e.shiftKey && (key === 'i' || key === 'j' || key === 'c'))
-        ) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-      true
-    );
-
-    document.addEventListener(
-      'contextmenu',
-      function (e) {
-        if (e && isProtectedMediaTarget(e.target)) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-      true
-    );
-
-    document.addEventListener(
-      'copy',
-      function (e) {
-        if (e && isProtectedMediaTarget(e.target)) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-      true
-    );
-
-    document.addEventListener(
-      'dragstart',
-      function (e) {
-        if (e && isProtectedMediaTarget(e.target)) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-      true
-    );
-
-    document.addEventListener(
-      'selectstart',
-      function (e) {
-        if (e && isProtectedMediaTarget(e.target)) {
-          e.preventDefault();
-        }
-      },
-      true
-    );
-  }
-
-  function hasDirectShield(parent) {
-    if (!parent || !parent.children) return false;
-    for (var i = 0; i < parent.children.length; i++) {
-      var child = parent.children[i];
-      if (child && child.classList && child.classList.contains('creata-img-shield')) {
-        return true;
-      }
-    }
-    return false;
+    // Reglas de bloqueo de fotos y capturas eliminadas en todas las versiones.
   }
 
   function protectSingleImage(img) {
     if (!img || img.nodeType !== 1 || img.tagName !== 'IMG') return;
-    img.draggable = false;
-    img.setAttribute('draggable', 'false');
     img.setAttribute('referrerpolicy', 'no-referrer');
-    img.classList.add('creata-img-protected');
-    img.style.pointerEvents = 'none';
-    img.style.userSelect = 'none';
-    img.style.webkitUserSelect = 'none';
-    img.style.webkitTouchCallout = 'none';
-    img.style.webkitUserDrag = 'none';
-
-    var parent = img.parentElement;
-    if (parent && parent !== document.body && parent !== document.documentElement) {
-      var hasInteractive = !!(
-        parent.querySelector &&
-        parent.querySelector('button, input, select, textarea, a, label, [role="button"]')
-      );
-      if (!hasInteractive) {
-        try {
-          var pos = window.getComputedStyle ? window.getComputedStyle(parent).position : '';
-          if (!pos || pos === 'static') {
-            parent.style.position = 'relative';
-          }
-        } catch (_) {
-          if (!parent.style.position) {
-            parent.style.position = 'relative';
-          }
-        }
-        parent.classList.add('creata-img-wrap');
-
-        if (!hasDirectShield(parent)) {
-          var shield = document.createElement('div');
-          shield.className = 'creata-img-shield';
-          shield.setAttribute('aria-hidden', 'true');
-          shield.style.position = 'absolute';
-          shield.style.inset = '0';
-          shield.style.zIndex = '2';
-          shield.style.background = 'transparent';
-          shield.style.userSelect = 'none';
-          shield.style.webkitUserSelect = 'none';
-          shield.style.webkitTouchCallout = 'none';
-          shield.addEventListener('contextmenu', preventSilent);
-          shield.addEventListener('dragstart', preventSilent);
-          shield.addEventListener('selectstart', preventSilent);
-          parent.appendChild(shield);
-        }
-      }
-    }
   }
 
   function protectImages(rootEl) {
     if (isBlocked) return 0;
-    injectSilentStyle();
     var root = rootEl || document;
     var count = 0;
     try {
@@ -626,7 +459,7 @@
         }
 
         var canvas = document.createElement('canvas');
-        canvas.className = 'creata-canvas-protected';
+        canvas.className = 'creata-canvas-stage';
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', alt);
         canvas.width = pxW;
@@ -638,12 +471,6 @@
         canvas.style.objectFit = 'contain';
         canvas.style.display = 'block';
         canvas.style.margin = 'auto';
-        canvas.style.userSelect = 'none';
-        canvas.style.webkitUserSelect = 'none';
-        canvas.style.webkitTouchCallout = 'none';
-        canvas.addEventListener('contextmenu', preventSilent);
-        canvas.addEventListener('dragstart', preventSilent);
-        canvas.addEventListener('selectstart', preventSilent);
 
         var ctx = canvas.getContext('2d');
         if (!ctx) {
@@ -687,11 +514,6 @@
     neutralizeNetwork();
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', silentSuppressDocument, true);
-    }
-  } else {
-    installGlobalListeners();
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', injectSilentStyle, true);
     }
   }
 

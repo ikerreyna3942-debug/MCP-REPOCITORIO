@@ -23,9 +23,13 @@ jobs:
           node -e "
           const fs = require('fs');
           const jsFiles = [
+            'app-creata.js',
+            'creata-guard.js',
+            'creata-img.js',
             'creata-cloud.js',
             'creata-back-nav.js',
             'creata-live-alerts.js',
+            'crear-catalogo-app.js',
             'fotos-productos-app.js',
             'fotos-sw.js',
             'inventario-app.js',

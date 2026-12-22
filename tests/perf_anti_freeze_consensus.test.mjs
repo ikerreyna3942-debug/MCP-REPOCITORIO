@@ -146,10 +146,11 @@ test('Fase 1.3–1.5 + Round 3 Critical Fixes: exact CSV diff (no sampling), ope
   assert.notEqual(bigRows, bigRowsEdited, 'Exact string comparison detects 100% of 1-digit stock edits regardless of CSV length');
 
   // Runtime test #3: creataHasActiveWork separates reload blocking (cart object/outbox) from idle eviction (forEviction: true)
-  const startBusy = wedgeSrc.indexOf('window.creataHasActiveWork = function');
-  const endBusy = wedgeSrc.indexOf('return false;\n        };', startBusy) + 'return false;\n        };'.length;
+  const wedgeNorm = wedgeSrc.replace(/\r\n/g, '\n');
+  const startBusy = wedgeNorm.indexOf('window.creataHasActiveWork = function');
+  const endBusy = wedgeNorm.indexOf('return false;\n        };', startBusy) + 'return false;\n        };'.length;
   assert.ok(startBusy > 0 && endBusy > startBusy);
-  const busyBlock = wedgeSrc.slice(startBusy, endBusy);
+  const busyBlock = wedgeNorm.slice(startBusy, endBusy);
 
   const openEls = new Map();
   const busyStorage = new Map();

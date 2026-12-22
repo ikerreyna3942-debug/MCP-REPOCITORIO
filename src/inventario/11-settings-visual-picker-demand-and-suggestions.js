@@ -601,7 +601,7 @@
             (initialSrc ? (' src="' + escapeHtml(initialSrc) + '"') : '') +
             posterAttr +
             ' autoplay muted loop playsinline webkit-playsinline preload="auto" ' +
-            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            'disablePictureInPicture disableRemotePlayback></video>';
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return;
         const enforceMuted = function () { try { vidEl.muted = true; vidEl.defaultMuted = true; vidEl.volume = 0; } catch (eVol) {} };

@@ -985,7 +985,7 @@
             (initialSrc ? (' src="' + escapeAttrShared(initialSrc) + '"') : '') +
             posterAttr +
             ' autoplay muted loop playsinline webkit-playsinline="true" preload="auto" ' +
-            'disablePictureInPicture disableRemotePlayback oncontextmenu="return false"></video>';
+            'disablePictureInPicture disableRemotePlayback></video>';
 
         const vidEl = stage.querySelector ? stage.querySelector('video') : null;
         if (!vidEl) return null;

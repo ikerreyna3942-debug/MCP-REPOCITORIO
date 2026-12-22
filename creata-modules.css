@@ -452,19 +452,6 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-user-drag: none;
-}
-
-#inAppSeguimientoRoot .cm-img-stage .creata-img-shield,
-#inAppHistorialRoot .cm-img-stage .creata-img-shield {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: transparent;
 }
 
 /* ----------------------------------------------------------------------------

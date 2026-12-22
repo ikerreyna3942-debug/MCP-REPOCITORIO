@@ -337,6 +337,8 @@ test('Ronda 8 — Electron main.js enforces 90s IPC debounce on creata:clear-cac
 
   const sandbox = {
     Date: DateProxy,
+    URL,
+    Buffer,
     console,
     process: { platform: 'win32' },
     __dirname: path.join(REPO_ROOT, 'native-app/electron'),
@@ -359,15 +361,22 @@ test('Ronda 8 — Electron main.js enforces 90s IPC debounce on creata:clear-cac
   const baseLoadCount = loadUrlCalls;
   const baseClearCount = clearCacheCalls;
 
+  const trustedEv = { sender: {}, senderFrame: { url: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html' } };
+
+  // 0) Untrusted IPC origin is rejected
+  const rUntrusted = await reloadHandler({ sender: {}, senderFrame: { url: 'https://evil.example/app' } }, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=0');
+  assert.equal(rUntrusted.ok, false);
+  assert.equal(rUntrusted.error, 'untrusted_origin');
+
   // 1) First IPC reload runs cleanly
-  const r1 = await reloadHandler({ sender: {} }, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=1');
+  const r1 = await reloadHandler(trustedEv, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=1');
   assert.equal(r1, true);
   assert.equal(clearCacheCalls, baseClearCount + 1);
   assert.equal(loadUrlCalls, baseLoadCount + 1);
 
   // 2) Second IPC reload 20s later is DEBOUNCED
   nowRef.value += 20_000;
-  const r2 = await reloadHandler({ sender: {} }, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=2');
+  const r2 = await reloadHandler(trustedEv, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=2');
   assert.equal(r2.ok, false);
   assert.equal(r2.debounced, true);
   assert.equal(clearCacheCalls, baseClearCount + 1);
@@ -375,7 +384,7 @@ test('Ronda 8 — Electron main.js enforces 90s IPC debounce on creata:clear-cac
 
   // 3) After 90s (+1s), IPC reload is allowed again
   nowRef.value += 71_000;
-  const r3 = await reloadHandler({ sender: {} }, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=3');
+  const r3 = await reloadHandler(trustedEv, 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/app-creata.html?r=3');
   assert.equal(r3, true);
   assert.equal(clearCacheCalls, baseClearCount + 2);
 

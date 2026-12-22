@@ -3413,9 +3413,8 @@
       <article class="cm-hist-photo-card" data-hist-open-photo="${idx}">
         <div class="cm-img-stage cm-hist-photo-stage">
           ${p.previewUrl
-            ? `<img width="240" height="240" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
+            ? `<img width="240" height="240" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
             : '<div class="cm-empty" style="border:none;">—</div>'}
-          <span class="creata-img-shield" aria-hidden="true"></span>
         </div>
         <div class="cm-hist-photo-info">
           <div class="cm-hist-photo-sku">${escapeHtml(p.sku)}</div>
@@ -4340,9 +4339,8 @@
     bodyEl.innerHTML = `
       <div id="hist_photoCanvasHost" class="cm-img-stage cm-hist-lightbox-stage" style="margin-bottom:10px;">
         ${p.previewUrl
-          ? `<img width="640" height="480" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
+          ? `<img width="640" height="480" src="${escapeHtml(p.previewUrl)}" alt="${escapeHtml(p.nombreProducto)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)">`
           : '<div class="cm-empty" style="border:none;">—</div>'}
-        <span class="creata-img-shield" aria-hidden="true"></span>
       </div>
       <div class="cm-hist-kv-grid">
         <div class="cm-hist-kv"><div class="cm-hist-kv-label">SKU</div><div class="cm-hist-kv-val cm-mono">${escapeHtml(p.sku)}</div></div>
