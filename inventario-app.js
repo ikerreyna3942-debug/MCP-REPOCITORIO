@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-24.4'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.5'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -3313,12 +3313,140 @@
         return '';
     }
 
+    const COVER_GENERIC_TYPE_TOKENS = new Set([
+        'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+        'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
+        'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'RECIBIDOR',
+        'RECAMARA', 'PORTADA', 'SET', 'CONJUNTO', 'JUEGO'
+    ]);
+
+    function normalizeCoverMatchTokens(rawText) {
+        const clean = plainModelToken(String(rawText || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' '))
+            .replace(/\bSALAS\b/g, 'SALA')
+            .replace(/\bSOFAS\b/g, 'SOFA')
+            .replace(/\bCAMAS\b/g, 'CAMA')
+            .replace(/\bMODULARES\b/g, 'MODULAR')
+            .replace(/\bSILLONES\b/g, 'SILLON')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!clean) return { full: '', allTokens: [], modelTokens: [] };
+        const allTokens = clean.split(/\s+/).filter(t => t.length >= 2 || t === 'L');
+        const modelTokens = allTokens.filter(t => t.length >= 2 && !COVER_GENERIC_TYPE_TOKENS.has(t));
+        return { full: clean, allTokens: allTokens, modelTokens: modelTokens };
+    }
+
+    function parseGroupKeyForCoverMatch(groupKey) {
+        const raw = cleanStr(groupKey);
+        if (!raw) return { typePart: '', modelPart: '', fullHint: '' };
+        const mTypeMo = raw.match(/^type_(.+?)__mo_(.+)$/i);
+        if (mTypeMo) {
+            return {
+                typePart: mTypeMo[1].replace(/[_-]+/g, ' '),
+                modelPart: mTypeMo[2].replace(/[_-]+/g, ' '),
+                fullHint: (mTypeMo[1] + ' ' + mTypeMo[2]).replace(/[_-]+/g, ' ')
+            };
+        }
+        if (raw.indexOf('::') !== -1) {
+            const parts = raw.split('::').map(cleanStr).filter(Boolean);
+            const modelPart = parts.length ? parts[parts.length - 1] : raw;
+            const typePart = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
+            return { typePart: typePart, modelPart: modelPart, fullHint: parts.join(' ') };
+        }
+        if (typeof groupsByKey !== 'undefined' && groupsByKey && groupsByKey.has(raw)) {
+            const grp = groupsByKey.get(raw);
+            if (grp && grp.title) {
+                return { typePart: cleanStr(grp.typeLabel || ''), modelPart: cleanStr(grp.mo || grp.title), fullHint: cleanStr(grp.title) };
+            }
+        }
+        return { typePart: '', modelPart: raw, fullHint: raw };
+    }
+
+    function matchPortadaAssetForGroupKey(groupKey) {
+        if (typeof mcpTaxonomyAssetsByCategory === 'undefined' || !mcpTaxonomyAssetsByCategory) return '';
+        const list = Array.isArray(mcpTaxonomyAssetsByCategory.portadas) ? mcpTaxonomyAssetsByCategory.portadas : [];
+        if (!list.length) return '';
+
+        const parsedKey = parseGroupKeyForCoverMatch(groupKey);
+        const fullInfo = normalizeCoverMatchTokens(parsedKey.fullHint);
+        const modelInfo = normalizeCoverMatchTokens(parsedKey.modelPart);
+        const typeInfo = normalizeCoverMatchTokens(parsedKey.typePart);
+        const targetModelTokens = modelInfo.modelTokens.length ? modelInfo.modelTokens : fullInfo.modelTokens;
+        if (!targetModelTokens.length) return '';
+
+        const targetAllSet = new Set(fullInfo.allTokens.concat(modelInfo.allTokens, typeInfo.allTokens));
+        const targetFullSorted = fullInfo.allTokens.slice().sort().join(' ');
+        let bestUrl = '';
+        let bestScore = 0;
+
+        for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            if (!it) continue;
+            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '');
+            const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
+            if (!rawName || !url) continue;
+
+            const assetInfo = normalizeCoverMatchTokens(rawName);
+            if (!assetInfo.allTokens.length) continue;
+            const assetAllSet = new Set(assetInfo.allTokens);
+            const assetSorted = assetInfo.allTokens.slice().sort().join(' ');
+
+            let score = 0;
+            if (fullInfo.full && (assetInfo.full === fullInfo.full || assetSorted === targetFullSorted)) {
+                score = 130;
+            } else if (assetInfo.modelTokens.length > 0) {
+                const allTargetModelsInAsset = targetModelTokens.every(t => assetAllSet.has(t));
+                const allAssetModelsInTarget = assetInfo.modelTokens.every(t => targetAllSet.has(t));
+                if (allTargetModelsInAsset && allAssetModelsInTarget) {
+                    score = 100;
+                    // Bonus when furniture-type words (SALA, MODULAR, L, EXTERIOR, etc.) also align
+                    const typeTokens = fullInfo.allTokens.filter(t => COVER_GENERIC_TYPE_TOKENS.has(t) || t === 'L');
+                    for (let ti = 0; ti < typeTokens.length; ti++) {
+                        if (assetAllSet.has(typeTokens[ti])) score += 8;
+                    }
+                    // Penalize conflicting explicit type (e.g. EXTERIOR vs non-EXTERIOR, COMEDOR vs SALA)
+                    if (assetAllSet.has('EXTERIOR') !== targetAllSet.has('EXTERIOR') && typeTokens.length > 0) score -= 20;
+                    if (assetAllSet.has('COMEDOR') && targetAllSet.has('SALA')) score -= 40;
+                    if (assetAllSet.has('SALA') && targetAllSet.has('COMEDOR')) score -= 40;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestUrl = url;
+            }
+        }
+        return bestScore >= 90 ? bestUrl : '';
+    }
+
     function getGroupVisualCoverPhotoUrl(groupKey) {
-        return getVisualOverridePhotoUrl(buildVisualCoverOverrideKey(groupKey));
+        const ovKey = buildVisualCoverOverrideKey(groupKey);
+        if (ovKey && invProductOverridesMap && typeof invProductOverridesMap === 'object' && Object.prototype.hasOwnProperty.call(invProductOverridesMap, ovKey)) {
+            const ovr = invProductOverridesMap[ovKey];
+            if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
+            const ovUrl = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
+            if (ovUrl) return ovUrl;
+        }
+        const direct = getVisualOverridePhotoUrl(ovKey);
+        if (direct) return direct;
+        return matchPortadaAssetForGroupKey(groupKey);
     }
 
     let _vfabIndexMapRef = null;
+    let _vfabIndexTaxRev = -1;
     let _vfabIndexEntries = [];
+    let _vwodIndexTaxRev = -1;
+    let _vmatIndexTaxRev = -1;
+    let _vmatIndexEntries = [];
+    let _vtmdIndexTaxRev = -1;
+    let _vtmdIndexEntries = [];
+
+    function invalidateVisualSwatchIndexes() {
+        _vfabIndexMapRef = null;
+        _vfabIndexTaxRev = -1;
+        _vwodIndexMapRef = null;
+        _vwodIndexTaxRev = -1;
+        _vmatIndexTaxRev = -1;
+        _vtmdIndexTaxRev = -1;
+    }
     const VFAB_GENERIC_SINGLE_TOKENS = new Set([
         'TELA', 'COLOR', 'ESTANDAR', 'MODULAR', 'SALA', 'SOFA', 'SILLON', 'SILLA',
         'DERECHO', 'IZQUIERDO', 'CENTRAL', 'CON', 'SIN', 'BRAZO', 'BRAZOS',
@@ -3352,18 +3480,14 @@
     }
 
     function getUploadedFabricSwatchEntries() {
-        if (!invProductOverridesMap || typeof invProductOverridesMap !== 'object') return [];
-        if (_vfabIndexMapRef === invProductOverridesMap) return _vfabIndexEntries;
+        const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
+        if (_vfabIndexMapRef === invProductOverridesMap && _vfabIndexTaxRev === curTaxRev) return _vfabIndexEntries;
         const entries = [];
-        const keys = Object.keys(invProductOverridesMap);
-        for (let i = 0; i < keys.length; i++) {
-            const k = String(keys[i] || '').trim().toUpperCase();
-            if (k.indexOf('VFAB:') !== 0) continue;
-            const ovr = invProductOverridesMap[k];
-            if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') continue;
-            const url = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
-            if (!url) continue;
-            const rawLabel = cleanStr(ovr.name) || k.slice(5);
+        const seenKeys = new Set();
+        const pushFabricEntry = (k, rawLabel, url) => {
+            if (!k || !url || seenKeys.has(k)) return;
+            const ovrCheck = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
+            if (ovrCheck && (ovrCheck.status === 'ELIMINADO' || ovrCheck.status === 'ARCHIVADO')) return;
             const rawNorm = canonicalizeFabricAliases(plainModelToken(rawLabel));
             let normName = normalizeFabricLookupKey(rawLabel) || rawNorm;
             const rawTokens = rawNorm.split(/\s+/).filter(t => t.length >= 2);
@@ -3375,7 +3499,8 @@
             // Limpiar ruido de madera incrustado en claves VFAB mixtas (ej. "OCASIONAL SAND 07 ROSA MORADA TONO NATURAL")
             normName = stripWoodNoiseFromFabricSwatchNorm(normName);
             const tokens = normName.split(/\s+/).filter(t => t.length >= 2);
-            if (!normName || !tokens.length) continue;
+            if (!normName || !tokens.length) return;
+            seenKeys.add(k);
             const sortedSig = tokens.slice().sort().join(' ');
             entries.push({
                 overrideKey: k,
@@ -3385,10 +3510,42 @@
                 sortedSig: sortedSig,
                 url: url
             });
+        };
+
+        if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
+            const keys = Object.keys(invProductOverridesMap);
+            for (let i = 0; i < keys.length; i++) {
+                const k = String(keys[i] || '').trim().toUpperCase();
+                if (k.indexOf('VFAB:') !== 0) continue;
+                const ovr = invProductOverridesMap[k];
+                if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') continue;
+                const url = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
+                if (!url) continue;
+                pushFabricEntry(k, cleanStr(ovr.name) || k.slice(5), url);
+            }
+        }
+        // Fusionar 4. TELAS directamente desde Fotos-anipa MCP (funciona incluso con _INV_PRODUCT_OVERRIDES vacío)
+        const mcpTelas = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.telas))
+            ? mcpTaxonomyAssetsByCategory.telas
+            : [];
+        for (let m = 0; m < mcpTelas.length; m++) {
+            const it = mcpTelas[m];
+            if (!it) continue;
+            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/[_]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
+            if (!rawName || !url) continue;
+            const k = compactVisualOverrideKey('VFAB:', rawName);
+            pushFabricEntry(k, rawName, url);
         }
         // Prefer more specific (more tokens / longer) fabric names first
         entries.sort((a, b) => (b.tokens.length - a.tokens.length) || (b.normName.length - a.normName.length));
         _vfabIndexMapRef = invProductOverridesMap;
+        _vfabIndexTaxRev = curTaxRev;
         _vfabIndexEntries = entries;
         return entries;
     }
@@ -3626,7 +3783,8 @@
     }
 
     function getUploadedWoodSwatchEntries() {
-        if (_vwodIndexMapRef === invProductOverridesMap && _vwodIndexEntries.length > 0) {
+        const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
+        if (_vwodIndexMapRef === invProductOverridesMap && _vwodIndexTaxRev === curTaxRev && _vwodIndexEntries.length > 0) {
             return _vwodIndexEntries;
         }
         const mergedByKey = new Map();
@@ -3651,6 +3809,26 @@
                 if (!url) continue;
                 mergedByKey.set(k, { ovr: ovr, isDefault: false });
             }
+        }
+        // Fusionar 5. MADERAS en vivo desde Fotos-anipa MCP
+        const mcpMaderas = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.maderas))
+            ? mcpTaxonomyAssetsByCategory.maderas
+            : [];
+        for (let m = 0; m < mcpMaderas.length; m++) {
+            const it = mcpMaderas[m];
+            if (!it) continue;
+            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/[_]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
+            if (!rawName || !url) continue;
+            const k = compactVisualOverrideKey('VWOD:', rawName);
+            if (!k || mergedByKey.has(k)) continue;
+            const ovrCheck = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
+            if (ovrCheck && (ovrCheck.status === 'ELIMINADO' || ovrCheck.status === 'ARCHIVADO')) continue;
+            mergedByKey.set(k, { ovr: { sku: k, status: 'VISIBLE', name: rawName, category: 'WOOD_SWATCH', note: url }, isDefault: false });
         }
         const entries = [];
         mergedByKey.forEach((meta, k) => {
@@ -3685,8 +3863,120 @@
         });
         entries.sort((a, b) => (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (b.tokens.length - a.tokens.length) || a.label.localeCompare(b.label));
         _vwodIndexMapRef = invProductOverridesMap;
+        _vwodIndexTaxRev = curTaxRev;
         _vwodIndexEntries = entries;
         return entries;
+    }
+
+    function getUploadedMaterialSwatchEntries() {
+        const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
+        if (_vmatIndexTaxRev === curTaxRev && _vmatIndexEntries.length > 0) return _vmatIndexEntries;
+        const out = [];
+        const seen = new Set();
+        const addMat = (k, rawLabel, url) => {
+            if (!k || !url || seen.has(k)) return;
+            const ov = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
+            if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) return;
+            const norm = plainModelToken(rawLabel);
+            const tokens = norm.split(/\s+/).filter(t => t.length >= 2);
+            if (!norm || !tokens.length) return;
+            seen.add(k);
+            out.push({ overrideKey: k, label: rawLabel.toUpperCase(), normName: norm, tokens: tokens, url: url });
+        };
+        if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
+            Object.keys(invProductOverridesMap).forEach((rk) => {
+                const k = cleanStr(rk).toUpperCase();
+                if (k.indexOf('VMAT:') !== 0) return;
+                const ov = invProductOverridesMap[rk];
+                if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                addMat(k, cleanStr(ov.name) || k.slice(5), sanitizeVisualOverrideUrl(cleanStr(ov.note)));
+            });
+        }
+        const mcpMats = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.materiales))
+            ? mcpTaxonomyAssetsByCategory.materiales
+            : [];
+        for (let i = 0; i < mcpMats.length; i++) {
+            const it = mcpMats[i];
+            if (!it) continue;
+            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
+            if (!rawName || !url) continue;
+            addMat(compactVisualOverrideKey('VMAT:', rawName), rawName, url);
+        }
+        out.sort((a, b) => b.tokens.length - a.tokens.length);
+        _vmatIndexTaxRev = curTaxRev;
+        _vmatIndexEntries = out;
+        return out;
+    }
+
+    function matchMaterialTextAgainstUploadedSwatches(rawCandidateText) {
+        const norm = plainModelToken(rawCandidateText);
+        if (!norm) return null;
+        const candSet = new Set(norm.split(/\s+/).filter(t => t.length >= 2));
+        if (!candSet.size) return null;
+        const entries = getUploadedMaterialSwatchEntries();
+        for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            if (e.normName === norm || e.tokens.every(t => candSet.has(t))) {
+                return { overrideKey: e.overrideKey, label: e.label, url: e.url };
+            }
+        }
+        return null;
+    }
+
+    function getUploadedComboSwatchEntries() {
+        const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
+        if (_vtmdIndexTaxRev === curTaxRev && _vtmdIndexEntries.length > 0) return _vtmdIndexEntries;
+        const out = [];
+        const seen = new Set();
+        const addCombo = (k, rawLabel, url) => {
+            if (!k || !url || seen.has(k)) return;
+            const ov = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
+            if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) return;
+            const norm = plainModelToken(rawLabel);
+            const tokens = norm.split(/\s+/).filter(t => t.length >= 2);
+            if (!norm || !tokens.length) return;
+            seen.add(k);
+            out.push({ overrideKey: k, label: rawLabel.toUpperCase(), normName: norm, tokens: tokens, tokenSet: new Set(tokens), url: url });
+        };
+        if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
+            Object.keys(invProductOverridesMap).forEach((rk) => {
+                const k = cleanStr(rk).toUpperCase();
+                if (k.indexOf('VTMD:') !== 0) return;
+                const ov = invProductOverridesMap[rk];
+                if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                addCombo(k, cleanStr(ov.name) || k.slice(5), sanitizeVisualOverrideUrl(cleanStr(ov.note)));
+            });
+        }
+        const mcpCombos = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.tela_madera))
+            ? mcpTaxonomyAssetsByCategory.tela_madera
+            : [];
+        for (let i = 0; i < mcpCombos.length; i++) {
+            const it = mcpCombos[i];
+            if (!it) continue;
+            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
+            if (!rawName || !url) continue;
+            addCombo(compactVisualOverrideKey('VTMD:', rawName), rawName, url);
+        }
+        out.sort((a, b) => b.tokens.length - a.tokens.length);
+        _vtmdIndexTaxRev = curTaxRev;
+        _vtmdIndexEntries = out;
+        return out;
+    }
+
+    function matchFabricWoodComboAgainstUploadedSwatches(fabricText, woodText) {
+        const fToks = plainModelToken(fabricText).split(/\s+/).filter(t => t.length >= 2);
+        const wToks = plainModelToken(woodText).split(/\s+/).filter(t => t.length >= 2);
+        if (!fToks.length || !wToks.length) return null;
+        const entries = getUploadedComboSwatchEntries();
+        for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            if (fToks.every(t => e.tokenSet.has(t)) && wToks.every(t => e.tokenSet.has(t))) {
+                return { overrideKey: e.overrideKey, label: e.label, url: e.url };
+            }
+        }
+        return null;
     }
 
     function matchWoodTextAgainstUploadedSwatches(rawCandidateText, provHint) {
@@ -12705,6 +12995,9 @@
                 if (cleanStr(freshSess.authToken) && typeof window.syncMcpCatalogPhotosLive === 'function') {
                     window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
                 }
+                if (cleanStr(freshSess.authToken) && typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                    window.syncMcpTaxonomyAssetsLive(true).catch(function () { return false; });
+                }
             }
         });
     }
@@ -17278,6 +17571,9 @@
             }
             if (typeof window.syncMcpCatalogPhotosLive === 'function') {
                 tasks.push(window.syncMcpCatalogPhotosLive(Boolean(forceManual)).catch(function () { return false; }));
+            }
+            if (typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                tasks.push(window.syncMcpTaxonomyAssetsLive(Boolean(forceManual)).catch(function () { return false; }));
             }
             if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
@@ -23129,6 +23425,8 @@
     }
 
     let mcpPhotoSyncInFlight = false;
+    let mcpTaxonomySyncInFlight = false;
+    let mcpTaxonomyRevision = 0;
     const mcpCatalogRevBySku = new Map();
     const mcpTaxonomyPhotoByOverrideKey = new Map();
     const mcpTaxonomyAssetsByCategory = {
@@ -23142,7 +23440,7 @@
 
     function registerMcpTaxonomyAssetsList(category, items) {
         const cat = cleanStr(category).toLowerCase();
-        if (!cat || !Array.isArray(items)) return;
+        if (!cat || !Array.isArray(items)) return false;
         mcpTaxonomyAssetsByCategory[cat] = items.slice();
         const prefixMap = {
             portadas: 'VCOV:',
@@ -23152,30 +23450,40 @@
             materiales: 'VMAT:'
         };
         const prefix = prefixMap[cat];
-        if (!prefix || typeof compactVisualOverrideKey !== 'function') return;
-        for (let i = 0; i < items.length; i++) {
-            const it = items[i];
-            if (!it || !it.file_id) continue;
-            const rawName = cleanStr(it.label || it.file_name || '')
-                .replace(/\.[a-z0-9]{2,5}$/i, '')
-                .replace(/[_]+/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-            if (!rawName) continue;
-            const ovKey = compactVisualOverrideKey(prefix, rawName);
-            const url = cleanStr(it.drive_view_url || it.thumbnail_url || ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing'));
-            if (ovKey && url && !mcpTaxonomyPhotoByOverrideKey.has(ovKey)) {
-                mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+        if (prefix && typeof compactVisualOverrideKey === 'function') {
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                if (!it) continue;
+                const fid = cleanStr(it.file_id || '');
+                const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
+                    .replace(/\.[a-z0-9]{2,5}$/i, '')
+                    .replace(/\.[a-z0-9]{2,5}$/i, '')
+                    .replace(/[_]+/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                if (!rawName) continue;
+                const ovKey = compactVisualOverrideKey(prefix, rawName);
+                const url = cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (fid ? ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing') : ''));
+                if (ovKey && url) {
+                    mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+                }
             }
+        }
+        mcpTaxonomyRevision++;
+        if (typeof invalidateVisualSwatchIndexes === 'function') {
+            invalidateVisualSwatchIndexes();
         }
         if (typeof window !== 'undefined') {
             window.__CREATA_MCP_TAXONOMY_ASSETS__ = mcpTaxonomyAssetsByCategory;
         }
+        return true;
     }
 
     async function syncMcpTaxonomyAssetsLive(forceRefresh) {
+        if (mcpTaxonomySyncInFlight) return false;
         const nowMs = Date.now();
-        if (forceRefresh !== true && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
+        const hasLoadedAny = Object.keys(mcpTaxonomyAssetsByCategory).some((k) => Array.isArray(mcpTaxonomyAssetsByCategory[k]) && mcpTaxonomyAssetsByCategory[k].length > 0);
+        if (forceRefresh !== true && hasLoadedAny && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
             return false;
         }
         const categories = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
@@ -23184,42 +23492,56 @@
             : null;
         const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
         if (!directCfg && !tok) return false;
-        lastMcpTaxonomySyncMs = nowMs;
+        mcpTaxonomySyncInFlight = true;
         let updatedAny = false;
-        for (let c = 0; c < categories.length; c++) {
-            const cat = categories[c];
-            try {
-                let res = null;
-                if (directCfg && cleanStr(directCfg.apiKey)) {
-                    const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
-                    const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
-                        method: 'GET',
-                        headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
-                        cache: 'no-store'
-                    });
-                    if (resp && resp.ok) {
-                        const parsed = await resp.json();
-                        res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+        try {
+            const results = await Promise.all(categories.map(async (cat) => {
+                try {
+                    let res = null;
+                    if (directCfg && cleanStr(directCfg.apiKey)) {
+                        const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                        const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
+                            method: 'GET',
+                            headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
+                            cache: 'no-store'
+                        });
+                        if (resp && resp.ok) {
+                            const parsed = await resp.json();
+                            res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+                        }
+                    } else if (tok && typeof callInvWebAppPost === 'function') {
+                        res = await callInvWebAppPost('mcp_catalog_assets', {
+                            authToken: tok,
+                            category: cat,
+                            page: 1,
+                            pageSize: 200,
+                            forceRefresh: forceRefresh === true
+                        }, 18000, true);
                     }
-                } else if (tok && typeof callInvWebAppPost === 'function') {
-                    res = await callInvWebAppPost('mcp_catalog_assets', {
-                        authToken: tok,
-                        category: cat,
-                        page: 1,
-                        pageSize: 200,
-                        forceRefresh: forceRefresh === true
-                    }, 18000, true);
+                    return { cat, items: (res && res.ok && Array.isArray(res.items)) ? res.items : null };
+                } catch (eCat) {
+                    return { cat, items: null };
                 }
-                if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
-                    registerMcpTaxonomyAssetsList(cat, res.items);
+            }));
+            for (let i = 0; i < results.length; i++) {
+                const r = results[i];
+                if (r && Array.isArray(r.items) && r.items.length > 0) {
+                    registerMcpTaxonomyAssetsList(r.cat, r.items);
                     updatedAny = true;
                 }
-            } catch (eCat) {}
+            }
+            if (updatedAny) {
+                lastMcpTaxonomySyncMs = Date.now();
+                if (typeof rerenderCatalogAfterOverrideChange === 'function') {
+                    try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
+                } else if (typeof indexItemsAndGroups === 'function') {
+                    try { indexItemsAndGroups(); } catch (eIdx) {}
+                }
+            }
+            return updatedAny;
+        } finally {
+            mcpTaxonomySyncInFlight = false;
         }
-        if (updatedAny && typeof rerenderCatalogAfterOverrideChange === 'function') {
-            try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
-        }
-        return updatedAny;
     }
     window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
 
@@ -23653,6 +23975,7 @@
                 verifyActiveGuestSessionLive().catch(() => {});
             }
             syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+            syncMcpTaxonomyAssetsLive(Boolean(forceNow)).catch(() => {});
             if (forceNow === true || (Date.now() - lastOverridesSyncMs) > 45000) {
                 lastOverridesSyncMs = Date.now();
                 syncProductOverridesFromCloud(true, { silent: forceNow !== true }).catch(() => {});
@@ -23673,6 +23996,7 @@
             }
             if (Array.isArray(allItems) && allItems.length > 0) {
                 syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+                syncMcpTaxonomyAssetsLive(Boolean(forceNow)).catch(() => {});
                 syncDatosGeneralReadonlyLive(Boolean(forceNow)).catch(() => {});
             }
             setLiveConnectionStatus(!!ok);
@@ -30198,6 +30522,10 @@
             isWoodOnlyProductForFabricGuard: isWoodOnlyProductForFabricGuard,
             getUploadedWoodSwatchEntries: getUploadedWoodSwatchEntries,
             matchWoodTextAgainstUploadedSwatches: matchWoodTextAgainstUploadedSwatches,
+            matchMaterialTextAgainstUploadedSwatches: matchMaterialTextAgainstUploadedSwatches,
+            matchFabricWoodComboAgainstUploadedSwatches: matchFabricWoodComboAgainstUploadedSwatches,
+            registerMcpTaxonomyAssetsList: registerMcpTaxonomyAssetsList,
+            syncMcpTaxonomyAssetsLive: syncMcpTaxonomyAssetsLive,
             getWoodSwatchPhotoUrl: getWoodSwatchPhotoUrl,
             findMatchingWoodSwatchForItem: findMatchingWoodSwatchForItem,
             resolveVisualImgSrc: resolveVisualImgSrc,

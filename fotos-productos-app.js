@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const FOTOS_APP_VERSION = 'fotos-2026-12-24.4';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-24.5';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -9567,6 +9567,9 @@
         }
         loadVisualOverridesFromLocalStorage();
         rebuildVisualTargetsCatalog();
+        if (typeof hydrateAllMcpTaxonomyCategoriesInFotos === 'function') {
+            hydrateAllMcpTaxonomyCategoriesInFotos(false);
+        }
     }
 
     // ========================================================================
@@ -9671,7 +9674,12 @@
     }
 
     function stripImageExtensionFotos(rawName) {
-        return cleanStr(rawName).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+        return cleanStr(rawName)
+            .replace(/\.[a-z0-9]{2,5}$/i, '')
+            .replace(/\.[a-z0-9]{2,5}$/i, '')
+            .replace(/[_]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
     }
 
     function getTaxonomyAssetsForCategoryFotos(mcpCategory) {
@@ -9688,8 +9696,8 @@
             if (!fid || byFid.has(fid)) continue;
             byFid.set(fid, {
                 fileId: fid,
-                name: cleanStr(it.file_name || it.label || fid),
-                viewUrl: cleanStr(it.drive_view_url || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing')),
+                name: cleanStr(it.display_name || it.label || it.file_name || it.raw_name || fid),
+                viewUrl: cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing')),
                 thumbUrl: cleanStr(it.thumbnail_url || ''),
                 folderName: cleanStr(it.folder_path || it.folder_name || '')
             });
@@ -9703,7 +9711,7 @@
             if (!fid || byFid.has(fid)) continue;
             byFid.set(fid, {
                 fileId: fid,
-                name: cleanStr(df.name || fid),
+                name: cleanStr(df.display_name || df.label || df.name || fid),
                 viewUrl: cleanStr(df.viewUrl || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing')),
                 thumbUrl: cleanStr(df.thumbUrl || ''),
                 folderName: cleanStr(df.folderName || '')
@@ -9714,14 +9722,16 @@
 
     async function hydrateVisualTargetsFromMcpCategoryInFotos(modeRaw, forceRefresh) {
         const meta = VISUAL_WORK_MODE_META_FOTOS[modeRaw];
-        if (!meta || !meta.mcpCategory) return;
+        if (!meta || !meta.mcpCategory) return false;
         const cat = meta.mcpCategory;
         const now = Date.now();
+        const existingItems = visualState.mcpTaxonomyAssetsByCategory && visualState.mcpTaxonomyAssetsByCategory[cat];
         const lastAt = Number((visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[cat]) || 0);
-        if (!forceRefresh && lastAt && (now - lastAt) < 120000) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (typeof callWebAppPost !== 'function') return;
-        visualState.mcpTaxonomyLoadedAt[cat] = now;
+        if (!forceRefresh && Array.isArray(existingItems) && existingItems.length > 0 && lastAt && (now - lastAt) < 120000) {
+            return false;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+        if (typeof callWebAppPost !== 'function') return false;
         try {
             const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
             const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
@@ -9730,11 +9740,19 @@
                 pageSize: 200,
                 forceRefresh: !!forceRefresh
             }, auth), 15000);
-            if (res && res.ok && Array.isArray(res.items)) {
+            if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
+                visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
                 visualState.mcpTaxonomyAssetsByCategory[cat] = res.items.slice();
                 rebuildVisualTargetsCatalog();
+                return true;
             }
         } catch (eMcpAssets) {}
+        return false;
+    }
+
+    function hydrateAllMcpTaxonomyCategoriesInFotos(forceRefresh) {
+        const modes = ['COVER', 'FABRIC_WOOD', 'FABRIC', 'WOOD', 'MATERIAL'];
+        return Promise.all(modes.map((m) => hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false)));
     }
 
     function compactVisualOverrideKeyFotos(prefix, rawKey) {
@@ -11034,8 +11052,10 @@
             return out;
         };
 
-        // Fusionar archivos en vivo de 1.2 PORTADAS
+        // Fusionar archivos en vivo de 1.2 PORTADAS (emparejando también con portadas del catálogo por tokens de modelo)
         const portadaAssets = getTaxonomyAssetsForCategoryFotos('portadas');
+        const covGenericSet = new Set(['SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS', 'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL', 'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'PORTADA']);
+        const covModelTokens = (txt) => plainVisToken(txt).replace(/\bSALAS\b/g, 'SALA').split(/\s+/).filter((t) => t.length >= 2 && !covGenericSet.has(t));
         for (let pi = 0; pi < portadaAssets.length; pi++) {
             const pa = portadaAssets[pi];
             const stem = stripImageExtensionFotos(pa.name).toUpperCase();
@@ -11044,9 +11064,25 @@
             if (!k) continue;
             const ov = ovMapAll[k];
             if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
-            if (covByKey.has(k)) {
-                const exCov = covByKey.get(k);
-                if (!exCov.drivePhotoUrl) exCov.drivePhotoUrl = pa.viewUrl;
+            const paModToks = covModelTokens(stem);
+            let matchedExisting = covByKey.get(k) || null;
+            if (!matchedExisting && paModToks.length > 0) {
+                const paSet = new Set(plainVisToken(stem).split(/\s+/).filter((t) => t.length >= 2));
+                for (let ci = 0; ci < covers.length; ci++) {
+                    const c = covers[ci];
+                    if (!c || c.fromDriveTaxonomy) continue;
+                    const cModToks = covModelTokens(c.title || c.groupKey || '');
+                    if (!cModToks.length) continue;
+                    const cSet = new Set(plainVisToken(c.title || c.groupKey || '').split(/\s+/).filter((t) => t.length >= 2));
+                    if (cModToks.every((t) => paSet.has(t)) && paModToks.every((t) => cSet.has(t))) {
+                        matchedExisting = c;
+                        break;
+                    }
+                }
+            }
+            if (matchedExisting) {
+                if (!matchedExisting.drivePhotoUrl) matchedExisting.drivePhotoUrl = pa.viewUrl;
+                if (!matchedExisting.samplePhoto) matchedExisting.samplePhoto = pa.viewUrl;
             } else {
                 const driveCov = {
                     groupKey: stem.toLowerCase(),

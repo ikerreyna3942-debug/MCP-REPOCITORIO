@@ -1086,6 +1086,8 @@
     }
 
     let mcpPhotoSyncInFlight = false;
+    let mcpTaxonomySyncInFlight = false;
+    let mcpTaxonomyRevision = 0;
     const mcpCatalogRevBySku = new Map();
     const mcpTaxonomyPhotoByOverrideKey = new Map();
     const mcpTaxonomyAssetsByCategory = {
@@ -1099,7 +1101,7 @@
 
     function registerMcpTaxonomyAssetsList(category, items) {
         const cat = cleanStr(category).toLowerCase();
-        if (!cat || !Array.isArray(items)) return;
+        if (!cat || !Array.isArray(items)) return false;
         mcpTaxonomyAssetsByCategory[cat] = items.slice();
         const prefixMap = {
             portadas: 'VCOV:',
@@ -1109,30 +1111,40 @@
             materiales: 'VMAT:'
         };
         const prefix = prefixMap[cat];
-        if (!prefix || typeof compactVisualOverrideKey !== 'function') return;
-        for (let i = 0; i < items.length; i++) {
-            const it = items[i];
-            if (!it || !it.file_id) continue;
-            const rawName = cleanStr(it.label || it.file_name || '')
-                .replace(/\.[a-z0-9]{2,5}$/i, '')
-                .replace(/[_]+/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-            if (!rawName) continue;
-            const ovKey = compactVisualOverrideKey(prefix, rawName);
-            const url = cleanStr(it.drive_view_url || it.thumbnail_url || ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing'));
-            if (ovKey && url && !mcpTaxonomyPhotoByOverrideKey.has(ovKey)) {
-                mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+        if (prefix && typeof compactVisualOverrideKey === 'function') {
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                if (!it) continue;
+                const fid = cleanStr(it.file_id || '');
+                const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
+                    .replace(/\.[a-z0-9]{2,5}$/i, '')
+                    .replace(/\.[a-z0-9]{2,5}$/i, '')
+                    .replace(/[_]+/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                if (!rawName) continue;
+                const ovKey = compactVisualOverrideKey(prefix, rawName);
+                const url = cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (fid ? ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing') : ''));
+                if (ovKey && url) {
+                    mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+                }
             }
+        }
+        mcpTaxonomyRevision++;
+        if (typeof invalidateVisualSwatchIndexes === 'function') {
+            invalidateVisualSwatchIndexes();
         }
         if (typeof window !== 'undefined') {
             window.__CREATA_MCP_TAXONOMY_ASSETS__ = mcpTaxonomyAssetsByCategory;
         }
+        return true;
     }
 
     async function syncMcpTaxonomyAssetsLive(forceRefresh) {
+        if (mcpTaxonomySyncInFlight) return false;
         const nowMs = Date.now();
-        if (forceRefresh !== true && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
+        const hasLoadedAny = Object.keys(mcpTaxonomyAssetsByCategory).some((k) => Array.isArray(mcpTaxonomyAssetsByCategory[k]) && mcpTaxonomyAssetsByCategory[k].length > 0);
+        if (forceRefresh !== true && hasLoadedAny && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
             return false;
         }
         const categories = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
@@ -1141,42 +1153,56 @@
             : null;
         const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
         if (!directCfg && !tok) return false;
-        lastMcpTaxonomySyncMs = nowMs;
+        mcpTaxonomySyncInFlight = true;
         let updatedAny = false;
-        for (let c = 0; c < categories.length; c++) {
-            const cat = categories[c];
-            try {
-                let res = null;
-                if (directCfg && cleanStr(directCfg.apiKey)) {
-                    const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
-                    const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
-                        method: 'GET',
-                        headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
-                        cache: 'no-store'
-                    });
-                    if (resp && resp.ok) {
-                        const parsed = await resp.json();
-                        res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+        try {
+            const results = await Promise.all(categories.map(async (cat) => {
+                try {
+                    let res = null;
+                    if (directCfg && cleanStr(directCfg.apiKey)) {
+                        const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                        const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
+                            method: 'GET',
+                            headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
+                            cache: 'no-store'
+                        });
+                        if (resp && resp.ok) {
+                            const parsed = await resp.json();
+                            res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+                        }
+                    } else if (tok && typeof callInvWebAppPost === 'function') {
+                        res = await callInvWebAppPost('mcp_catalog_assets', {
+                            authToken: tok,
+                            category: cat,
+                            page: 1,
+                            pageSize: 200,
+                            forceRefresh: forceRefresh === true
+                        }, 18000, true);
                     }
-                } else if (tok && typeof callInvWebAppPost === 'function') {
-                    res = await callInvWebAppPost('mcp_catalog_assets', {
-                        authToken: tok,
-                        category: cat,
-                        page: 1,
-                        pageSize: 200,
-                        forceRefresh: forceRefresh === true
-                    }, 18000, true);
+                    return { cat, items: (res && res.ok && Array.isArray(res.items)) ? res.items : null };
+                } catch (eCat) {
+                    return { cat, items: null };
                 }
-                if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
-                    registerMcpTaxonomyAssetsList(cat, res.items);
+            }));
+            for (let i = 0; i < results.length; i++) {
+                const r = results[i];
+                if (r && Array.isArray(r.items) && r.items.length > 0) {
+                    registerMcpTaxonomyAssetsList(r.cat, r.items);
                     updatedAny = true;
                 }
-            } catch (eCat) {}
+            }
+            if (updatedAny) {
+                lastMcpTaxonomySyncMs = Date.now();
+                if (typeof rerenderCatalogAfterOverrideChange === 'function') {
+                    try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
+                } else if (typeof indexItemsAndGroups === 'function') {
+                    try { indexItemsAndGroups(); } catch (eIdx) {}
+                }
+            }
+            return updatedAny;
+        } finally {
+            mcpTaxonomySyncInFlight = false;
         }
-        if (updatedAny && typeof rerenderCatalogAfterOverrideChange === 'function') {
-            try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
-        }
-        return updatedAny;
     }
     window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
 
@@ -1610,6 +1636,7 @@
                 verifyActiveGuestSessionLive().catch(() => {});
             }
             syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+            syncMcpTaxonomyAssetsLive(Boolean(forceNow)).catch(() => {});
             if (forceNow === true || (Date.now() - lastOverridesSyncMs) > 45000) {
                 lastOverridesSyncMs = Date.now();
                 syncProductOverridesFromCloud(true, { silent: forceNow !== true }).catch(() => {});
@@ -1630,6 +1657,7 @@
             }
             if (Array.isArray(allItems) && allItems.length > 0) {
                 syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+                syncMcpTaxonomyAssetsLive(Boolean(forceNow)).catch(() => {});
                 syncDatosGeneralReadonlyLive(Boolean(forceNow)).catch(() => {});
             }
             setLiveConnectionStatus(!!ok);

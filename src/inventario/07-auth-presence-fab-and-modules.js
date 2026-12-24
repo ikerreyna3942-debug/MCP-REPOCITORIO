@@ -652,6 +652,9 @@
                 if (cleanStr(freshSess.authToken) && typeof window.syncMcpCatalogPhotosLive === 'function') {
                     window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
                 }
+                if (cleanStr(freshSess.authToken) && typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                    window.syncMcpTaxonomyAssetsLive(true).catch(function () { return false; });
+                }
             }
         });
     }
@@ -5225,6 +5228,9 @@
             }
             if (typeof window.syncMcpCatalogPhotosLive === 'function') {
                 tasks.push(window.syncMcpCatalogPhotosLive(Boolean(forceManual)).catch(function () { return false; }));
+            }
+            if (typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                tasks.push(window.syncMcpTaxonomyAssetsLive(Boolean(forceManual)).catch(function () { return false; }));
             }
             if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));

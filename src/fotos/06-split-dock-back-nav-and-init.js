@@ -669,4 +669,7 @@
         }
         loadVisualOverridesFromLocalStorage();
         rebuildVisualTargetsCatalog();
+        if (typeof hydrateAllMcpTaxonomyCategoriesInFotos === 'function') {
+            hydrateAllMcpTaxonomyCategoriesInFotos(false);
+        }
     }

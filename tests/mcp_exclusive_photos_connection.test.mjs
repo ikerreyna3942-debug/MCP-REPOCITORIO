@@ -84,8 +84,8 @@ test('MCP-03: Cotizador VM populates and unlinks item photos exclusively from MC
     }),
     URL,
     URLSearchParams,
-    setTimeout: () => 1,
-    clearTimeout: () => {},
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
     setInterval: () => 1,
     clearInterval: () => {},
     requestAnimationFrame: (fn) => fn(),
@@ -498,3 +498,120 @@ for (const [label, scripts] of [
     assert.equal(parsedCsv.SKU_ARC, undefined, 'ARCHIVADO SKU must be excluded');
   });
 }
+
+test('MCP-06: Cotizador VM triggers syncMcpTaxonomyAssetsLive on refreshLiveSheetNow (already logged in) and resolves Portadas, Telas, Maderas, Tela-Madera & Materiales with empty overrides', async () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const fetchedUrls = [];
+  const assetsByCat = {
+    portadas: [
+      { file_id: '1PortadaDylan00001', display_name: 'DYLAN SALA', file_name: 'DYLAN SALA.jpg', drive_view_url: 'https://drive.google.com/file/d/1PortadaDylan00001/view?usp=sharing' },
+      { file_id: '1PortadaAmareto001', display_name: 'SALA EN L AMARETO', file_name: 'SALA EN L AMARETO.jpg', drive_view_url: 'https://drive.google.com/file/d/1PortadaAmareto001/view?usp=sharing' }
+    ],
+    telas: [
+      { file_id: '1TelaAlanisBeige01', display_name: 'ALANIS BEIGE', file_name: 'ALANIS BEIGE.jpg', drive_view_url: 'https://drive.google.com/file/d/1TelaAlanisBeige01/view?usp=sharing' },
+      { file_id: '1TelaKleinSilver01', display_name: 'KLEIN SILVER', file_name: 'KLEIN SILVER.jpg', drive_view_url: 'https://drive.google.com/file/d/1TelaKleinSilver01/view?usp=sharing' }
+    ],
+    maderas: [
+      { file_id: '1MadParotaSkanor01', display_name: 'PAROTA SKANOR', file_name: 'PAROTA SKANOR.jpg', drive_view_url: 'https://drive.google.com/file/d/1MadParotaSkanor01/view?usp=sharing' }
+    ],
+    tela_madera: [
+      { file_id: '1ComboLullabyTeca1', display_name: 'LULLABY OLIVE - TECA ENTINTADO', file_name: 'LULLABY OLIVE - TECA ENTINTADO.jpg', drive_view_url: 'https://drive.google.com/file/d/1ComboLullabyTeca1/view?usp=sharing' }
+    ],
+    materiales: [
+      { file_id: '1MatTravertino0001', display_name: 'MARMOL TRAVERTINO', file_name: 'MARMOL TRAVERTINO.jpg', drive_view_url: 'https://drive.google.com/file/d/1MatTravertino0001/view?usp=sharing' }
+    ]
+  };
+
+  const sb = {
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} }
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    fetch: async (url) => {
+      const u = String(url || '');
+      fetchedUrls.push(u);
+      const mCat = u.match(/category=([a-z_]+)/i);
+      if (u.includes('/api/v1/catalog/assets') && mCat) {
+        const cat = mCat[1].toLowerCase();
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, category: cat, items: assetsByCat[cat] || [] }),
+          text: async () => JSON.stringify({ ok: true, category: cat, items: assetsByCat[cat] || [] })
+        };
+      }
+      if (u.includes('/api/v1/catalog/sheet-feed.csv')) {
+        return { ok: true, status: 200, text: async () => 'SKU,URL_FOTO,URL_DRIVE,ESTADO,REV\n', json: async () => ({ ok: true }) };
+      }
+      return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+    },
+    URL,
+    URLSearchParams,
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.CREATA_MCP_DIRECT_CONFIG = {
+    baseUrl: 'https://fotos-anipa.kevin-reyna.workers.dev',
+    apiKey: 'mcp_test_key_taxonomy'
+  };
+  sb.window.CREATA_INV_DATA = [
+    { s: 'DYLAN-01', tp: 'SALA', mo: 'DYLAN', n: 'SALA DYLAN ALANIS BEIGE', tl: 'ALANIS BEIGE', ct: 'BEIGE', f: '', c: 'SALAS', p: 'ARMONY', pr: '$25,000.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__CREATA_INV_AUDIT__ = {'
+  );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+
+  // Trigger refreshLiveSheetNow (simulating already-logged-in user startup/refresh, NOT saveAdvisorSession)
+  sb.window.refreshLiveSheetNow(true);
+  // Wait for async fetch microtasks of syncMcpTaxonomyAssetsLive triggered inside refreshLiveSheetNow
+  await new Promise((r) => globalThis.setTimeout(r, 40));
+
+  const assetFetches = fetchedUrls.filter((u) => u.includes('/api/v1/catalog/assets'));
+  assert.ok(assetFetches.some((u) => u.includes('category=portadas')), 'refreshLiveSheetNow must trigger portadas fetch');
+  assert.ok(assetFetches.some((u) => u.includes('category=telas')), 'refreshLiveSheetNow must trigger telas fetch');
+  assert.ok(assetFetches.some((u) => u.includes('category=maderas')), 'refreshLiveSheetNow must trigger maderas fetch');
+  assert.ok(assetFetches.some((u) => u.includes('category=tela_madera')), 'refreshLiveSheetNow must trigger tela_madera fetch');
+  assert.ok(assetFetches.some((u) => u.includes('category=materiales')), 'refreshLiveSheetNow must trigger materiales fetch');
+
+  const audit = sb.window.__CREATA_INV_AUDIT__;
+  // Empty _INV_PRODUCT_OVERRIDES: Telas must resolve directly from MCP 4. TELAS
+  const alanis = audit.matchFabricTextAgainstUploadedSwatches('ALANIS BEIGE');
+  assert.ok(alanis && alanis.url.includes('1TelaAlanisBeige01'), `Expected ALANIS BEIGE from MCP 4. TELAS, got ${JSON.stringify(alanis)}`);
+  const klein = audit.matchFabricTextAgainstUploadedSwatches('KLEIN SILVER');
+  assert.ok(klein && klein.url.includes('1TelaKleinSilver01'), `Expected KLEIN SILVER from MCP 4. TELAS, got ${JSON.stringify(klein)}`);
+
+  // Portadas: normalized token matching against 1.2 PORTADAS
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('SALA::DYLAN').includes('1PortadaDylan00001'), 'SALA::DYLAN must match DYLAN SALA.jpg');
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('type_sala__mo_dylan').includes('1PortadaDylan00001'), 'type_sala__mo_dylan must match DYLAN SALA.jpg');
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('DYLAN').includes('1PortadaDylan00001'), 'DYLAN must match DYLAN SALA.jpg');
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('SALAS EN L::AMARETO').includes('1PortadaAmareto001'), 'SALAS EN L::AMARETO must match SALA EN L AMARETO.jpg');
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('type_sala en l__mo_amareto').includes('1PortadaAmareto001'), 'type_sala en l__mo_amareto must match SALA EN L AMARETO.jpg');
+  assert.equal(audit.getGroupVisualCoverPhotoUrl('SALA::MILAN'), '', 'Unrelated model SALA::MILAN must NOT false-match');
+
+  // Maderas, Materiales & Tela-Madera
+  const wood = audit.matchWoodTextAgainstUploadedSwatches('PAROTA', 'SKANOR');
+  assert.ok(wood && wood.url, 'Wood swatch must resolve');
+  const mat = audit.matchMaterialTextAgainstUploadedSwatches('CUBIERTA DE MARMOL TRAVERTINO');
+  assert.ok(mat && mat.url.includes('1MatTravertino0001'), `Expected MARMOL TRAVERTINO from 6. MATERIALES, got ${JSON.stringify(mat)}`);
+  const combo = audit.matchFabricWoodComboAgainstUploadedSwatches('LULLABY OLIVE', 'TECA ENTINTADO');
+  assert.ok(combo && combo.url.includes('1ComboLullabyTeca1'), `Expected LULLABY OLIVE - TECA ENTINTADO from 3. TELA - MADERA, got ${JSON.stringify(combo)}`);
+});
