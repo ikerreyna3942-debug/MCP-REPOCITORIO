@@ -1,4 +1,4 @@
-    const FOTOS_APP_VERSION = 'fotos-2026-12-24.5';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-24.6';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -1014,7 +1014,8 @@
             action === 'fotos_sync_skus' ||
             action === 'inv_product_overrides_get' ||
             action === 'inv_product_override_save' ||
-            action === 'inv_upload_product_photo';
+            action === 'inv_upload_product_photo' ||
+            action === 'mcp_catalog_assets';
     }
 
     function isTransientLockError(res) {

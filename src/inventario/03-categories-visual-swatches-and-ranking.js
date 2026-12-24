@@ -537,37 +537,76 @@
         return /\b(MESA|COMEDOR|CREDENZA|BUFETERA|BURO|CONSOLA|ESCRITORIO|LIBRERO|MUEBLE\s+TV|PEDESTAL|BASE|CUBIERTA|ESPEJO|CUADRO|CAJONERA|COMODA|TOCADOR|VITRINA|CANTINA|BARRA|PERCHERO|REPISA|LAMPARA|CANDIL|ARBOTANTE|MACETA|FLORERO|JARRON|FOLLAJE|BOTELLA|ESCULTURA|RELOJ)\b/i.test(typeNameNorm);
     }
 
+    const MCP_TAXONOMY_SUPPLIER_TOKENS_INV = new Set([
+        'BARSA', 'ARMONY', 'SKANOR', 'ARTEX', 'YOI', 'CHAVOYA', 'REVICA',
+        'KASAM', 'VANGARDI', 'MOBEL', 'INN', 'BLOQUEART', 'ATX', 'ARTC',
+        'CASA', 'AURA', 'LUX', 'FACTORI', 'FACTORY', 'LUIS', 'PEDRO', 'FURNITURE'
+    ]);
+
+    function cleanMcpTaxonomyAssetLabel(rawName) {
+        let s = cleanStr(rawName)
+            .replace(/\.[a-z0-9]{2,5}$/i, '')
+            .replace(/\.[a-z0-9]{2,5}$/i, '')
+            .replace(/^V(?:COV|FAB|WOD|MAT|TMD)(?:TYPE)?[_:\-\s]+/i, '')
+            .replace(/__MO_/gi, ' ')
+            .replace(/(?:\s*[_-]\s*\d{10,14})+$/g, '')
+            .replace(/[_]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return s;
+    }
+
+    function cleanTaxonomyMatchTokens(rawText, stripSuppliers) {
+        const norm = plainModelToken(String(rawText || '').replace(/[^A-Za-z0-9\u00C0-\u024F]+/g, ' '))
+            .replace(/[^A-Z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!norm) return [];
+        const raw = norm.split(/\s+/).filter(t => t.length >= 2);
+        if (!stripSuppliers) return raw;
+        const stripped = raw.filter(t => !MCP_TAXONOMY_SUPPLIER_TOKENS_INV.has(t));
+        return stripped.length ? stripped : raw;
+    }
+
     function getVisualOverridePhotoUrl(overrideKey) {
         const k = String(overrideKey || '').trim().toUpperCase();
         if (!k) return '';
         if (invProductOverridesMap && typeof invProductOverridesMap === 'object' && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) {
             const ovr = invProductOverridesMap[k];
             if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
-            return sanitizeVisualOverrideUrl(cleanStr(ovr.note));
+            const ovUrl = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
+            if (ovUrl) return ovUrl;
+            // R4: si override VISIBLE tiene note vacío, NO bloquear fallback hacia MCP / defaults
+        }
+        // R3: MCP vivo tiene prioridad sobre los IDs hardcodeados de DEFAULT_WOOD_SWATCHES_CATALOG
+        if (typeof mcpTaxonomyPhotoByOverrideKey !== 'undefined' && mcpTaxonomyPhotoByOverrideKey && mcpTaxonomyPhotoByOverrideKey.has(k)) {
+            const mcpUrl = sanitizeVisualOverrideUrl(cleanStr(mcpTaxonomyPhotoByOverrideKey.get(k)));
+            if (mcpUrl) return mcpUrl;
         }
         if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_CATALOG[k]) {
             return sanitizeVisualOverrideUrl(cleanStr(DEFAULT_WOOD_SWATCHES_CATALOG[k].note));
-        }
-        if (typeof mcpTaxonomyPhotoByOverrideKey !== 'undefined' && mcpTaxonomyPhotoByOverrideKey && mcpTaxonomyPhotoByOverrideKey.has(k)) {
-            return sanitizeVisualOverrideUrl(cleanStr(mcpTaxonomyPhotoByOverrideKey.get(k)));
         }
         return '';
     }
 
     const COVER_GENERIC_TYPE_TOKENS = new Set([
         'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
-        'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
-        'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'RECIBIDOR',
-        'RECAMARA', 'PORTADA', 'SET', 'CONJUNTO', 'JUEGO'
+        'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
+        'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'COMEDORES', 'MESA', 'MESAS',
+        'RECIBIDOR', 'RECAMARA', 'RECAMARAS', 'PORTADA', 'SET', 'CONJUNTO', 'JUEGO'
     ]);
 
     function normalizeCoverMatchTokens(rawText) {
-        const clean = plainModelToken(String(rawText || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' '))
+        const clean = plainModelToken(cleanMcpTaxonomyAssetLabel(rawText).replace(/[_-]+/g, ' '))
             .replace(/\bSALAS\b/g, 'SALA')
             .replace(/\bSOFAS\b/g, 'SOFA')
             .replace(/\bCAMAS\b/g, 'CAMA')
             .replace(/\bMODULARES\b/g, 'MODULAR')
             .replace(/\bSILLONES\b/g, 'SILLON')
+            .replace(/\bRECAMARAS\b/g, 'RECAMARA')
+            .replace(/\bCOMEDORES\b/g, 'COMEDOR')
+            .replace(/\bLOVESEATS\b/g, 'LOVESEAT')
+            .replace(/\bMESAS\b/g, 'MESA')
             .replace(/\s+/g, ' ')
             .trim();
         if (!clean) return { full: '', allTokens: [], modelTokens: [] };
@@ -675,8 +714,10 @@
     let _vfabIndexTaxRev = -1;
     let _vfabIndexEntries = [];
     let _vwodIndexTaxRev = -1;
+    let _vmatIndexMapRef = null;
     let _vmatIndexTaxRev = -1;
     let _vmatIndexEntries = [];
+    let _vtmdIndexMapRef = null;
     let _vtmdIndexTaxRev = -1;
     let _vtmdIndexEntries = [];
 
@@ -685,7 +726,9 @@
         _vfabIndexTaxRev = -1;
         _vwodIndexMapRef = null;
         _vwodIndexTaxRev = -1;
+        _vmatIndexMapRef = null;
         _vmatIndexTaxRev = -1;
+        _vtmdIndexMapRef = null;
         _vtmdIndexTaxRev = -1;
     }
     const VFAB_GENERIC_SINGLE_TOKENS = new Set([
@@ -772,12 +815,7 @@
         for (let m = 0; m < mcpTelas.length; m++) {
             const it = mcpTelas[m];
             if (!it) continue;
-            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
-                .replace(/\.[a-z0-9]{2,5}$/i, '')
-                .replace(/\.[a-z0-9]{2,5}$/i, '')
-                .replace(/[_]+/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
+            const rawName = cleanMcpTaxonomyAssetLabel(it.display_name || it.label || it.file_name || it.raw_name || '');
             const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
             if (!rawName || !url) continue;
             const k = compactVisualOverrideKey('VFAB:', rawName);
@@ -1029,21 +1067,12 @@
             return _vwodIndexEntries;
         }
         const mergedByKey = new Map();
-        const defKeys = Object.keys(DEFAULT_WOOD_SWATCHES_CATALOG);
-        for (let i = 0; i < defKeys.length; i++) {
-            const k = defKeys[i];
-            const ovr = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k))
-                ? invProductOverridesMap[k]
-                : null;
-            if (ovr && (ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO')) continue;
-            const effective = (ovr && sanitizeVisualOverrideUrl(cleanStr(ovr.note))) ? ovr : DEFAULT_WOOD_SWATCHES_CATALOG[k];
-            mergedByKey.set(k, { ovr: effective, isDefault: !ovr });
-        }
+        // 1) Explicit overrides first (honoring ELIMINADO/ARCHIVADO)
         if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
             const ovKeys = Object.keys(invProductOverridesMap);
             for (let i = 0; i < ovKeys.length; i++) {
                 const k = String(ovKeys[i] || '').trim().toUpperCase();
-                if (k.indexOf('VWOD:') !== 0 || mergedByKey.has(k)) continue;
+                if (k.indexOf('VWOD:') !== 0) continue;
                 const ovr = invProductOverridesMap[k];
                 if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') continue;
                 const url = sanitizeVisualOverrideUrl(cleanStr(ovr.note));
@@ -1051,18 +1080,14 @@
                 mergedByKey.set(k, { ovr: ovr, isDefault: false });
             }
         }
-        // Fusionar 5. MADERAS en vivo desde Fotos-anipa MCP
+        // 2) R3: Live MCP 5. MADERAS takes precedence over hardcoded DEFAULT_WOOD_SWATCHES_CATALOG
         const mcpMaderas = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.maderas))
             ? mcpTaxonomyAssetsByCategory.maderas
             : [];
         for (let m = 0; m < mcpMaderas.length; m++) {
             const it = mcpMaderas[m];
             if (!it) continue;
-            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
-                .replace(/\.[a-z0-9]{2,5}$/i, '')
-                .replace(/[_]+/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
+            const rawName = cleanMcpTaxonomyAssetLabel(it.display_name || it.label || it.file_name || it.raw_name || '');
             const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
             if (!rawName || !url) continue;
             const k = compactVisualOverrideKey('VWOD:', rawName);
@@ -1070,6 +1095,17 @@
             const ovrCheck = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
             if (ovrCheck && (ovrCheck.status === 'ELIMINADO' || ovrCheck.status === 'ARCHIVADO')) continue;
             mergedByKey.set(k, { ovr: { sku: k, status: 'VISIBLE', name: rawName, category: 'WOOD_SWATCH', note: url }, isDefault: false });
+        }
+        // 3) Hardcoded DEFAULT_WOOD_SWATCHES_CATALOG as offline fallback only
+        const defKeys = Object.keys(DEFAULT_WOOD_SWATCHES_CATALOG);
+        for (let i = 0; i < defKeys.length; i++) {
+            const k = defKeys[i];
+            if (mergedByKey.has(k)) continue;
+            const ovr = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k))
+                ? invProductOverridesMap[k]
+                : null;
+            if (ovr && (ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO')) continue;
+            mergedByKey.set(k, { ovr: DEFAULT_WOOD_SWATCHES_CATALOG[k], isDefault: true });
         }
         const entries = [];
         mergedByKey.forEach((meta, k) => {
@@ -1111,18 +1147,17 @@
 
     function getUploadedMaterialSwatchEntries() {
         const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
-        if (_vmatIndexTaxRev === curTaxRev && _vmatIndexEntries.length > 0) return _vmatIndexEntries;
+        if (_vmatIndexMapRef === invProductOverridesMap && _vmatIndexTaxRev === curTaxRev) return _vmatIndexEntries;
         const out = [];
         const seen = new Set();
         const addMat = (k, rawLabel, url) => {
             if (!k || !url || seen.has(k)) return;
             const ov = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
             if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) return;
-            const norm = plainModelToken(rawLabel);
-            const tokens = norm.split(/\s+/).filter(t => t.length >= 2);
-            if (!norm || !tokens.length) return;
+            const tokens = cleanTaxonomyMatchTokens(rawLabel, false);
+            if (!tokens.length) return;
             seen.add(k);
-            out.push({ overrideKey: k, label: rawLabel.toUpperCase(), normName: norm, tokens: tokens, url: url });
+            out.push({ overrideKey: k, label: rawLabel.toUpperCase(), normName: tokens.join(' '), tokens: tokens, url: url });
         };
         if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
             Object.keys(invProductOverridesMap).forEach((rk) => {
@@ -1139,22 +1174,23 @@
         for (let i = 0; i < mcpMats.length; i++) {
             const it = mcpMats[i];
             if (!it) continue;
-            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const rawName = cleanMcpTaxonomyAssetLabel(it.display_name || it.label || it.file_name || it.raw_name || '');
             const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
             if (!rawName || !url) continue;
             addMat(compactVisualOverrideKey('VMAT:', rawName), rawName, url);
         }
         out.sort((a, b) => b.tokens.length - a.tokens.length);
+        _vmatIndexMapRef = invProductOverridesMap;
         _vmatIndexTaxRev = curTaxRev;
         _vmatIndexEntries = out;
         return out;
     }
 
     function matchMaterialTextAgainstUploadedSwatches(rawCandidateText) {
-        const norm = plainModelToken(rawCandidateText);
-        if (!norm) return null;
-        const candSet = new Set(norm.split(/\s+/).filter(t => t.length >= 2));
-        if (!candSet.size) return null;
+        const candTokens = cleanTaxonomyMatchTokens(rawCandidateText, false);
+        if (!candTokens.length) return null;
+        const norm = candTokens.join(' ');
+        const candSet = new Set(candTokens);
         const entries = getUploadedMaterialSwatchEntries();
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
@@ -1165,20 +1201,49 @@
         return null;
     }
 
+    function findMatchingMaterialSwatchForItem(it) {
+        if (!it) return null;
+        if (it._materialSwatchKey === '__NONE__') return null;
+        if (it._materialSwatchKey) {
+            const exUrl = getVisualOverridePhotoUrl(it._materialSwatchKey);
+            if (exUrl) {
+                const ov = invProductOverridesMap && invProductOverridesMap[it._materialSwatchKey];
+                return { overrideKey: it._materialSwatchKey, label: cleanStr((ov && ov.name) || it._materialSwatchKey.slice(5)).toUpperCase(), url: exUrl };
+            }
+        }
+        const candidates = [it.mt, it.vr, it.md, it.cm, it.n].map(cleanStr).filter(Boolean);
+        for (let i = 0; i < candidates.length; i++) {
+            const m = matchMaterialTextAgainstUploadedSwatches(candidates[i]);
+            if (m) return m;
+        }
+        return null;
+    }
+
     function getUploadedComboSwatchEntries() {
         const curTaxRev = (typeof mcpTaxonomyRevision === 'number') ? mcpTaxonomyRevision : 0;
-        if (_vtmdIndexTaxRev === curTaxRev && _vtmdIndexEntries.length > 0) return _vtmdIndexEntries;
+        if (_vtmdIndexMapRef === invProductOverridesMap && _vtmdIndexTaxRev === curTaxRev) return _vtmdIndexEntries;
         const out = [];
         const seen = new Set();
-        const addCombo = (k, rawLabel, url) => {
+        const addCombo = (k, rawLabel, url, parsedOpt) => {
             if (!k || !url || seen.has(k)) return;
             const ov = (invProductOverridesMap && Object.prototype.hasOwnProperty.call(invProductOverridesMap, k)) ? invProductOverridesMap[k] : null;
             if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) return;
-            const norm = plainModelToken(rawLabel);
-            const tokens = norm.split(/\s+/).filter(t => t.length >= 2);
-            if (!norm || !tokens.length) return;
+            const allTokens = cleanTaxonomyMatchTokens(rawLabel, false);
+            if (!allTokens.length) return;
+            const coreTokens = cleanTaxonomyMatchTokens(rawLabel, true);
+            const fabPart = (parsedOpt && parsedOpt.fabric) ? parsedOpt.fabric : (rawLabel.indexOf('-') !== -1 ? rawLabel.split('-')[0] : '');
+            const woodPart = (parsedOpt && parsedOpt.wood) ? parsedOpt.wood : (rawLabel.indexOf('-') !== -1 ? rawLabel.split('-').slice(1).join(' ') : '');
             seen.add(k);
-            out.push({ overrideKey: k, label: rawLabel.toUpperCase(), normName: norm, tokens: tokens, tokenSet: new Set(tokens), url: url });
+            out.push({
+                overrideKey: k,
+                label: rawLabel.toUpperCase(),
+                normName: allTokens.join(' '),
+                tokens: allTokens,
+                tokenSet: new Set(allTokens.concat(coreTokens)),
+                fabricTokens: cleanTaxonomyMatchTokens(fabPart, true),
+                woodTokens: cleanTaxonomyMatchTokens(woodPart, true),
+                url: url
+            });
         };
         if (invProductOverridesMap && typeof invProductOverridesMap === 'object') {
             Object.keys(invProductOverridesMap).forEach((rk) => {
@@ -1186,7 +1251,7 @@
                 if (k.indexOf('VTMD:') !== 0) return;
                 const ov = invProductOverridesMap[rk];
                 if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
-                addCombo(k, cleanStr(ov.name) || k.slice(5), sanitizeVisualOverrideUrl(cleanStr(ov.note)));
+                addCombo(k, cleanStr(ov.name) || k.slice(5), sanitizeVisualOverrideUrl(cleanStr(ov.note)), null);
             });
         }
         const mcpCombos = (typeof mcpTaxonomyAssetsByCategory !== 'undefined' && mcpTaxonomyAssetsByCategory && Array.isArray(mcpTaxonomyAssetsByCategory.tela_madera))
@@ -1195,29 +1260,54 @@
         for (let i = 0; i < mcpCombos.length; i++) {
             const it = mcpCombos[i];
             if (!it) continue;
-            const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const rawName = cleanMcpTaxonomyAssetLabel(it.display_name || it.label || it.file_name || it.raw_name || '');
             const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
             if (!rawName || !url) continue;
-            addCombo(compactVisualOverrideKey('VTMD:', rawName), rawName, url);
+            addCombo(compactVisualOverrideKey('VTMD:', rawName), rawName, url, it.parsed || null);
         }
         out.sort((a, b) => b.tokens.length - a.tokens.length);
+        _vtmdIndexMapRef = invProductOverridesMap;
         _vtmdIndexTaxRev = curTaxRev;
         _vtmdIndexEntries = out;
         return out;
     }
 
     function matchFabricWoodComboAgainstUploadedSwatches(fabricText, woodText) {
-        const fToks = plainModelToken(fabricText).split(/\s+/).filter(t => t.length >= 2);
-        const wToks = plainModelToken(woodText).split(/\s+/).filter(t => t.length >= 2);
+        // R1: limpia guiones/puntuación y sufijos de proveedor para que ('OSLO AVENA', 'PAROTA BARSA') empareje 'OSLO AVENA - PAROTA'
+        const fToks = cleanTaxonomyMatchTokens(fabricText, true);
+        const wToks = cleanTaxonomyMatchTokens(woodText, true);
         if (!fToks.length || !wToks.length) return null;
+        const fSet = new Set(fToks);
+        const wSet = new Set(wToks);
         const entries = getUploadedComboSwatchEntries();
+        let best = null;
+        let bestScore = 0;
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
+            let score = 0;
             if (fToks.every(t => e.tokenSet.has(t)) && wToks.every(t => e.tokenSet.has(t))) {
-                return { overrideKey: e.overrideKey, label: e.label, url: e.url };
+                score = 120 + e.tokens.length;
+            } else if (e.fabricTokens.length > 0 && e.woodTokens.length > 0) {
+                const fHits = e.fabricTokens.filter(t => fSet.has(t)).length;
+                const wHits = e.woodTokens.filter(t => wSet.has(t)).length;
+                if (fHits > 0 && wHits > 0 && (fHits / e.fabricTokens.length) >= 0.6 && (wHits / e.woodTokens.length) >= 0.6) {
+                    score = Math.round(((fHits / e.fabricTokens.length) + (wHits / e.woodTokens.length)) * 50);
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = e;
             }
         }
-        return null;
+        return best ? { overrideKey: best.overrideKey, label: best.label, url: best.url } : null;
+    }
+
+    function findMatchingFabricWoodComboForItem(it, matchedFabOpt, matchedWoodOpt) {
+        if (!it) return null;
+        const fabText = cleanStr((matchedFabOpt && matchedFabOpt.label) || it.tl || it.ct || '');
+        const woodText = cleanStr((matchedWoodOpt && matchedWoodOpt.label) || [it.md, it.cm].filter(Boolean).join(' '));
+        if (!fabText || !woodText) return null;
+        return matchFabricWoodComboAgainstUploadedSwatches(fabText, woodText);
     }
 
     function matchWoodTextAgainstUploadedSwatches(rawCandidateText, provHint) {

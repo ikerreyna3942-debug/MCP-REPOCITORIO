@@ -615,3 +615,148 @@ test('MCP-06: Cotizador VM triggers syncMcpTaxonomyAssetsLive on refreshLiveShee
   const combo = audit.matchFabricWoodComboAgainstUploadedSwatches('LULLABY OLIVE', 'TECA ENTINTADO');
   assert.ok(combo && combo.url.includes('1ComboLullabyTeca1'), `Expected LULLABY OLIVE - TECA ENTINTADO from 3. TELA - MADERA, got ${JSON.stringify(combo)}`);
 });
+
+test('MCP-07: Claude audit fixes (C1 UI wiring, C2 multi-page pagination, C3 Fotos auth renewal, C4 prefix strip, R1 combo supplier strip, R3 MCP>default wood, R4 blank VISIBLE fallback, R10 plurals)', async () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const fotosSrc = fs.readFileSync(FOTOS_JS, 'utf8');
+
+  // C1 & C3 static wiring contracts
+  assert.match(invSrc, /findMatchingFabricWoodComboForItem\(/, 'inventario-app.js must wire 3. TELA - MADERA combo swatch into UI');
+  assert.match(invSrc, /findMatchingMaterialSwatchForItem\(/, 'inventario-app.js must wire 6. MATERIALES swatch into UI');
+  assert.match(fotosSrc, /action === 'mcp_catalog_assets'/, 'fotos-productos-app.js must protect mcp_catalog_assets in isOwnerFotosProtectedAction');
+  assert.match(fotosSrc, /hydrateAllMcpTaxonomyCategoriesInFotos\(true\)/, 'fotos-productos-app.js must re-hydrate taxonomy on unlockFotosPortal');
+
+  const fetchedPages = [];
+  const storage = new Map();
+  const sb = {
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} }
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    fetch: async (url) => {
+      const u = String(url || '');
+      const mCat = u.match(/category=([a-z_]+)/i);
+      const mPage = u.match(/page=(\d+)/i);
+      const cat = mCat ? mCat[1].toLowerCase() : '';
+      const page = mPage ? Number(mPage[1]) : 1;
+      if (u.includes('/api/v1/catalog/assets')) {
+        fetchedPages.push(`${cat}:p${page}`);
+        if (cat === 'telas' && page === 1) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, category: 'telas', has_more: true,
+              items: [{ file_id: '1TelaAlanisLive001', display_name: 'ALANIS BEIGE', drive_view_url: 'https://drive.google.com/file/d/1TelaAlanisLive001/view?usp=sharing' }]
+            })
+          };
+        }
+        if (cat === 'telas' && page === 2) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, category: 'telas', has_more: false,
+              items: [{ file_id: '1TelaZurichPage201', display_name: 'ZURICH PERLA', drive_view_url: 'https://drive.google.com/file/d/1TelaZurichPage201/view?usp=sharing' }]
+            })
+          };
+        }
+        if (cat === 'maderas' && page === 1) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, category: 'maderas', has_more: false,
+              items: [{ file_id: '1LiveParotaSkanor2026', display_name: 'PAROTA SKANOR', drive_view_url: 'https://drive.google.com/file/d/1LiveParotaSkanor2026/view?usp=sharing' }]
+            })
+          };
+        }
+        if (cat === 'tela_madera' && page === 1) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, category: 'tela_madera', has_more: false,
+              items: [{ file_id: '1ComboOsloParota01', display_name: 'OSLO AVENA - PAROTA', drive_view_url: 'https://drive.google.com/file/d/1ComboOsloParota01/view?usp=sharing' }]
+            })
+          };
+        }
+        if (cat === 'portadas' && page === 1) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, category: 'portadas', has_more: false,
+              items: [
+                { file_id: '1CovRecTulum000001', display_name: 'RECAMARA TULUM', drive_view_url: 'https://drive.google.com/file/d/1CovRecTulum000001/view?usp=sharing' },
+                { file_id: '1CovLoveDylan00001', display_name: 'LOVESEAT DYLAN', drive_view_url: 'https://drive.google.com/file/d/1CovLoveDylan00001/view?usp=sharing' }
+              ]
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, category: cat, has_more: false, items: [] }) };
+      }
+      return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+    },
+    URL,
+    URLSearchParams,
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.CREATA_MCP_DIRECT_CONFIG = {
+    baseUrl: 'https://fotos-anipa.kevin-reyna.workers.dev',
+    apiKey: 'mcp_test_key_claude'
+  };
+  sb.window.CREATA_INV_DATA = [];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  vm.runInNewContext(invSrc, sb, { filename: 'inventario-app.js' });
+  const audit = sb.window.__CREATA_INV_AUDIT__;
+
+  await audit.syncMcpTaxonomyAssetsLive(true);
+
+  // C2: Must paginate page 1 -> page 2 when has_more: true
+  assert.ok(fetchedPages.includes('telas:p1') && fetchedPages.includes('telas:p2'), `Expected telas p1+p2, got ${JSON.stringify(fetchedPages)}`);
+  const zurich = audit.matchFabricTextAgainstUploadedSwatches('ZURICH PERLA');
+  assert.ok(zurich && zurich.url.includes('1TelaZurichPage201'), 'Page-2 fabric ZURICH PERLA must resolve');
+
+  // R1: Supplier tokens & hyphenated names strip cleanly for 3. TELA - MADERA
+  const combo = audit.matchFabricWoodComboAgainstUploadedSwatches('OSLO AVENA', 'PAROTA BARSA');
+  assert.ok(combo && combo.url.includes('1ComboOsloParota01'), `Expected OSLO AVENA + PAROTA BARSA to match OSLO AVENA - PAROTA, got ${JSON.stringify(combo)}`);
+
+  // R3: Live MCP 5. MADERAS takes precedence over hardcoded DEFAULT_WOOD_SWATCHES_CATALOG
+  const parotaUrl = audit.getVisualOverridePhotoUrl('VWOD:PAROTA SKANOR');
+  assert.ok(parotaUrl.includes('1LiveParotaSkanor2026'), `Expected live MCP wood URL to beat hardcoded default, got ${parotaUrl}`);
+
+  // R4: Blank VISIBLE override note falls through to live MCP (while ELIMINADO stays blocked)
+  audit.saveLocalProductOverridesMap({
+    'VFAB:ALANIS BEIGE': { sku: 'VFAB:ALANIS BEIGE', status: 'VISIBLE', name: 'ALANIS BEIGE', category: 'FABRIC_SWATCH', note: '' },
+    'VFAB:ZURICH PERLA': { sku: 'VFAB:ZURICH PERLA', status: 'ELIMINADO', name: 'ZURICH PERLA', category: 'FABRIC_SWATCH', note: '' }
+  });
+  assert.ok(audit.getVisualOverridePhotoUrl('VFAB:ALANIS BEIGE').includes('1TelaAlanisLive001'), 'Blank VISIBLE override must fall through to live MCP');
+  assert.equal(audit.getVisualOverridePhotoUrl('VFAB:ZURICH PERLA'), '', 'ELIMINADO override must stay hidden');
+
+  // R10: Plurals RECAMARAS & LOVESEATS match singular cover filenames
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('RECAMARAS::TULUM').includes('1CovRecTulum000001'));
+  assert.ok(audit.getGroupVisualCoverPhotoUrl('LOVESEATS::DYLAN').includes('1CovLoveDylan00001'));
+
+  // C4: Client-side prefix + timestamp sanitizer
+  assert.equal(audit.cleanMcpTaxonomyAssetLabel('VCOVTYPE_SALA__MO_DYLAN_1766512345678.jpg'), 'SALA DYLAN');
+
+  // R7: localStorage cache persisted
+  assert.ok(storage.has('creata_mcp_taxonomy_cache_v1'), 'Expected taxonomy cache in localStorage');
+});

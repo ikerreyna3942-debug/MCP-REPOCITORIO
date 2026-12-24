@@ -608,6 +608,9 @@
         startFotosLiveAutoSync();
 
         window.refreshAllPhotoWorkspace(false);
+        if (typeof hydrateAllMcpTaxonomyCategoriesInFotos === 'function') {
+            hydrateAllMcpTaxonomyCategoriesInFotos(true);
+        }
     }
 
     window.lockFotosPortal = function (opts) {

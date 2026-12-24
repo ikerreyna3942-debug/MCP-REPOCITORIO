@@ -18362,8 +18362,8 @@ function handleMcpCatalogAssets_(body) {
     const w = Math.max(100, Math.min(2200, parseInt(b.w || b.thumbWidth || 900, 10) || 900));
 
     const feedGen = getMcpFeedCacheGen_();
-    const canCache = !b.forceRefresh && !q && !supplier && !sku && page === 1;
-    const cacheKey = 'MCP_ASSETS_g' + feedGen + '_' + category + '_' + w;
+    const canCache = !b.forceRefresh && !q && !supplier && !sku && page >= 1 && page <= 5;
+    const cacheKey = 'MCP_ASSETS_g' + feedGen + '_' + category + '_p' + page + '_' + w;
     const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
       ? CacheService.getScriptCache()
       : null;

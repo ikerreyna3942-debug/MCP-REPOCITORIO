@@ -62,13 +62,19 @@
             if (typeof renderCategoryBar === 'function') renderCategoryBar();
             const inp = document.getElementById('invSearchInput');
             if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', !!preserveCount);
-            if (currentGroup && !currentDetailItem && isModalOpenById('productDetailModal')) {
-                const updatedGroup = Array.isArray(allGroups) ? allGroups.find(g => g.key === currentGroup.key) : null;
-                if (updatedGroup) {
-                    currentGroup = updatedGroup;
-                    renderGroupVariantsStep(currentGroup);
-                } else if (typeof window.closeProductDetail === 'function') {
-                    window.closeProductDetail();
+            if (isModalOpenById('productDetailModal')) {
+                if (currentDetailItem && typeof renderDetailModal === 'function') {
+                    const refreshedItem = (currentDetailItem.s && bySkuMap && bySkuMap.get(String(currentDetailItem.s).toUpperCase())) || currentDetailItem;
+                    currentDetailItem = refreshedItem;
+                    renderDetailModal(refreshedItem, Boolean(currentGroup && Array.isArray(currentGroup.items) && currentGroup.items.length > 1));
+                } else if (currentGroup) {
+                    const updatedGroup = Array.isArray(allGroups) ? allGroups.find(g => g.key === currentGroup.key) : null;
+                    if (updatedGroup) {
+                        currentGroup = updatedGroup;
+                        renderGroupVariantsStep(currentGroup);
+                    } else if (typeof window.closeProductDetail === 'function') {
+                        window.closeProductDetail();
+                    }
                 }
             }
         } catch (e) {}

@@ -103,6 +103,9 @@
         return cleanStr(rawName)
             .replace(/\.[a-z0-9]{2,5}$/i, '')
             .replace(/\.[a-z0-9]{2,5}$/i, '')
+            .replace(/^V(?:COV|FAB|WOD|MAT|TMD)(?:TYPE)?[_:\-\s]+/i, '')
+            .replace(/__MO_/gi, ' ')
+            .replace(/(?:\s*[_-]\s*\d{10,14})+$/g, '')
             .replace(/[_]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
@@ -160,15 +163,35 @@
         if (typeof callWebAppPost !== 'function') return false;
         try {
             const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
-            const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
-                category: cat,
-                page: 1,
-                pageSize: 200,
-                forceRefresh: !!forceRefresh
-            }, auth), 15000);
-            if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
+            const merged = [];
+            const seenIds = new Set();
+            const MAX_PAGES = 5;
+            let lastHasMore = false;
+            let failedMidPagination = false;
+            for (let page = 1; page <= MAX_PAGES; page++) {
+                const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
+                    category: cat,
+                    page: page,
+                    pageSize: 200,
+                    forceRefresh: !!forceRefresh
+                }, auth), 15000);
+                if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
+                    if (page > 1 && lastHasMore) failedMidPagination = true;
+                    break;
+                }
+                for (let i = 0; i < res.items.length; i++) {
+                    const it = res.items[i];
+                    const dk = cleanStr((it && (it.file_id || it.drive_view_url || it.display_name)) || '');
+                    if (dk && seenIds.has(dk)) continue;
+                    if (dk) seenIds.add(dk);
+                    merged.push(it);
+                }
+                lastHasMore = Boolean(res.has_more);
+                if (!lastHasMore) break;
+            }
+            if (merged.length > 0 && !(failedMidPagination && Array.isArray(existingItems) && existingItems.length > merged.length)) {
                 visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
-                visualState.mcpTaxonomyAssetsByCategory[cat] = res.items.slice();
+                visualState.mcpTaxonomyAssetsByCategory[cat] = merged;
                 rebuildVisualTargetsCatalog();
                 return true;
             }
@@ -355,12 +378,12 @@
             const ovr = visualState.overridesMap[k];
             if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
             const rawUrl = cleanStr(ovr.note);
-            if (!rawUrl) return '';
-            return (/^https?:\/\//i.test(rawUrl) || /^data:image\//i.test(rawUrl)) ? rawUrl : '';
+            if (rawUrl && (/^https?:\/\//i.test(rawUrl) || /^data:image\//i.test(rawUrl))) {
+                return rawUrl;
+            }
+            // R4: si override VISIBLE tiene note vacío, continuar hacia MCP / defaults
         }
-        if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_FOTOS[k]) {
-            return cleanStr(DEFAULT_WOOD_SWATCHES_FOTOS[k].note);
-        }
+        // R3: MCP vivo en drivePhotoUrl tiene prioridad sobre DEFAULT_WOOD_SWATCHES_FOTOS
         const lists = [visualState.covers, visualState.fabricWoods, visualState.fabrics, visualState.woods, visualState.materials];
         for (let li = 0; li < lists.length; li++) {
             const arr = lists[li];
@@ -371,6 +394,9 @@
                     return cleanStr(it.drivePhotoUrl);
                 }
             }
+        }
+        if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_FOTOS[k]) {
+            return cleanStr(DEFAULT_WOOD_SWATCHES_FOTOS[k].note);
         }
         return '';
     }

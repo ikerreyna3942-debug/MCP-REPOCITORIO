@@ -1087,7 +1087,10 @@
 
     let mcpPhotoSyncInFlight = false;
     let mcpTaxonomySyncInFlight = false;
+    let mcpTaxonomyPendingForceRefresh = false;
     let mcpTaxonomyRevision = 0;
+    const MCP_TAXONOMY_CACHE_STORAGE_KEY = 'creata_mcp_taxonomy_cache_v1';
+    const MCP_TAXONOMY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
     const mcpCatalogRevBySku = new Map();
     const mcpTaxonomyPhotoByOverrideKey = new Map();
     const mcpTaxonomyAssetsByCategory = {
@@ -1116,12 +1119,14 @@
                 const it = items[i];
                 if (!it) continue;
                 const fid = cleanStr(it.file_id || '');
-                const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
-                    .replace(/\.[a-z0-9]{2,5}$/i, '')
-                    .replace(/\.[a-z0-9]{2,5}$/i, '')
-                    .replace(/[_]+/g, ' ')
-                    .replace(/\s+/g, ' ')
-                    .trim();
+                const rawName = (typeof cleanMcpTaxonomyAssetLabel === 'function')
+                    ? cleanMcpTaxonomyAssetLabel(it.display_name || it.label || it.file_name || it.raw_name || '')
+                    : cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '')
+                        .replace(/\.[a-z0-9]{2,5}$/i, '')
+                        .replace(/\.[a-z0-9]{2,5}$/i, '')
+                        .replace(/[_]+/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
                 if (!rawName) continue;
                 const ovKey = compactVisualOverrideKey(prefix, rawName);
                 const url = cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (fid ? ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing') : ''));
@@ -1140,8 +1145,114 @@
         return true;
     }
 
+    function saveMcpTaxonomyCacheToStorage() {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage) return;
+            const slim = {};
+            const cats = Object.keys(mcpTaxonomyAssetsByCategory);
+            for (let c = 0; c < cats.length; c++) {
+                const cat = cats[c];
+                const arr = Array.isArray(mcpTaxonomyAssetsByCategory[cat]) ? mcpTaxonomyAssetsByCategory[cat] : [];
+                slim[cat] = arr.map((it) => ({
+                    file_id: cleanStr(it && it.file_id),
+                    display_name: cleanStr(it && (it.display_name || it.label || it.file_name || it.raw_name)),
+                    drive_view_url: cleanStr(it && (it.drive_view_url || it.url_drive)),
+                    parsed: (it && it.parsed) ? it.parsed : undefined
+                })).filter((x) => x.file_id || x.drive_view_url);
+            }
+            localStorage.setItem(MCP_TAXONOMY_CACHE_STORAGE_KEY, JSON.stringify({ ts: Date.now(), data: slim }));
+        } catch (eTaxCacheSave) {}
+    }
+
+    (function hydrateMcpTaxonomyFromLocalStorage() {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage) return;
+            const raw = localStorage.getItem(MCP_TAXONOMY_CACHE_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.data || (parsed.ts && (Date.now() - Number(parsed.ts)) > MCP_TAXONOMY_CACHE_TTL_MS)) return;
+            const cats = Object.keys(parsed.data);
+            for (let c = 0; c < cats.length; c++) {
+                const cat = cats[c];
+                if (Array.isArray(parsed.data[cat]) && parsed.data[cat].length > 0) {
+                    registerMcpTaxonomyAssetsList(cat, parsed.data[cat]);
+                }
+            }
+        } catch (eTaxCacheLoad) {}
+    })();
+
+    async function fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tok, forceRefresh) {
+        const merged = [];
+        const seenIds = new Set();
+        const MAX_PAGES = 5;
+        let lastHasMore = false;
+        let failedMidPagination = false;
+        for (let page = 1; page <= MAX_PAGES; page++) {
+            let res = null;
+            if (directCfg && cleanStr(directCfg.apiKey)) {
+                try {
+                    const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                    const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=' + page + '&page_size=200&w=900', {
+                        method: 'GET',
+                        headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
+                        cache: 'no-store'
+                    });
+                    if (resp && resp.ok) {
+                        const parsed = await resp.json();
+                        res = {
+                            ok: true,
+                            items: Array.isArray(parsed && parsed.items) ? parsed.items : [],
+                            has_more: Boolean(parsed && parsed.has_more)
+                        };
+                    }
+                } catch (eDirect) {}
+            }
+            // R6: si directCfg falló o no existe, caer a GAS mcp_catalog_assets autenticado
+            if ((!res || !res.ok) && tok && typeof callInvWebAppPost === 'function') {
+                try {
+                    const gasRes = await callInvWebAppPost('mcp_catalog_assets', {
+                        authToken: tok,
+                        category: cat,
+                        page: page,
+                        pageSize: 200,
+                        forceRefresh: forceRefresh === true
+                    }, 18000, true);
+                    if (gasRes && gasRes.ok && Array.isArray(gasRes.items)) {
+                        res = {
+                            ok: true,
+                            items: gasRes.items,
+                            has_more: Boolean(gasRes.has_more)
+                        };
+                    }
+                } catch (eGas) {}
+            }
+            if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
+                if (page > 1 && lastHasMore) failedMidPagination = true;
+                break;
+            }
+            for (let i = 0; i < res.items.length; i++) {
+                const it = res.items[i];
+                const dedupKey = cleanStr((it && (it.file_id || it.drive_view_url || it.display_name)) || '');
+                if (dedupKey && seenIds.has(dedupKey)) continue;
+                if (dedupKey) seenIds.add(dedupKey);
+                merged.push(it);
+            }
+            lastHasMore = Boolean(res.has_more);
+            if (!lastHasMore) break;
+        }
+        // N1: si falló una página intermedia y ya teníamos más elementos en memoria, no truncar
+        const existingArr = Array.isArray(mcpTaxonomyAssetsByCategory[cat]) ? mcpTaxonomyAssetsByCategory[cat] : [];
+        if (failedMidPagination && existingArr.length > merged.length) {
+            return existingArr;
+        }
+        return merged;
+    }
+
     async function syncMcpTaxonomyAssetsLive(forceRefresh) {
-        if (mcpTaxonomySyncInFlight) return false;
+        if (mcpTaxonomySyncInFlight) {
+            if (forceRefresh === true) mcpTaxonomyPendingForceRefresh = true;
+            return false;
+        }
         const nowMs = Date.now();
         const hasLoadedAny = Object.keys(mcpTaxonomyAssetsByCategory).some((k) => Array.isArray(mcpTaxonomyAssetsByCategory[k]) && mcpTaxonomyAssetsByCategory[k].length > 0);
         if (forceRefresh !== true && hasLoadedAny && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
@@ -1158,28 +1269,8 @@
         try {
             const results = await Promise.all(categories.map(async (cat) => {
                 try {
-                    let res = null;
-                    if (directCfg && cleanStr(directCfg.apiKey)) {
-                        const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
-                        const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
-                            method: 'GET',
-                            headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
-                            cache: 'no-store'
-                        });
-                        if (resp && resp.ok) {
-                            const parsed = await resp.json();
-                            res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
-                        }
-                    } else if (tok && typeof callInvWebAppPost === 'function') {
-                        res = await callInvWebAppPost('mcp_catalog_assets', {
-                            authToken: tok,
-                            category: cat,
-                            page: 1,
-                            pageSize: 200,
-                            forceRefresh: forceRefresh === true
-                        }, 18000, true);
-                    }
-                    return { cat, items: (res && res.ok && Array.isArray(res.items)) ? res.items : null };
+                    const items = await fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tok, forceRefresh);
+                    return { cat, items: items.length ? items : null };
                 } catch (eCat) {
                     return { cat, items: null };
                 }
@@ -1193,6 +1284,7 @@
             }
             if (updatedAny) {
                 lastMcpTaxonomySyncMs = Date.now();
+                saveMcpTaxonomyCacheToStorage();
                 if (typeof rerenderCatalogAfterOverrideChange === 'function') {
                     try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
                 } else if (typeof indexItemsAndGroups === 'function') {
@@ -1202,6 +1294,10 @@
             return updatedAny;
         } finally {
             mcpTaxonomySyncInFlight = false;
+            if (mcpTaxonomyPendingForceRefresh) {
+                mcpTaxonomyPendingForceRefresh = false;
+                syncMcpTaxonomyAssetsLive(true).catch(() => false);
+            }
         }
     }
     window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
