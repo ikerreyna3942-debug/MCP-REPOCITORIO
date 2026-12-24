@@ -993,6 +993,114 @@ function doGet(e) {
     }
   }
 
+  if (action === 'mcp_public_photos') {
+    if (!checkRateLimitSilent_('get_mcp_pub_photos', 90, 60)) {
+      return jsonResponse_({ ok: false, rateLimited: true });
+    }
+    try {
+      const rawW = parseInt((e && e.parameter && (e.parameter.w || e.parameter.thumbWidth)) || '900', 10) || 900;
+      const reqW = (rawW === 400 || rawW === 900 || rawW === 1600) ? rawW : 900;
+      const r = handleMcpCatalogBatch_({ allWithPhotos: true, thumbWidth: reqW, forceRefresh: false });
+      const rawMap = (r && r.bySku && typeof r.bySku === 'object') ? r.bySku : {};
+      const safeBySku = {};
+      const rawKeys = Object.keys(rawMap);
+      for (let i = 0; i < rawKeys.length; i++) {
+        const sk = String(rawKeys[i] || '').trim().toUpperCase();
+        if (!sk) continue;
+        const val = rawMap[rawKeys[i]];
+        let safeUrl = '';
+        if (typeof val === 'string') {
+          safeUrl = String(val || '').trim();
+        } else if (val && typeof val === 'object') {
+          const est = String(val.estado || '').trim().toLowerCase();
+          if (est && est !== 'disponible' && est !== 'visible' && est !== 'activo') continue;
+          safeUrl = String(val.drive_view_url || val.driveUrl || val.thumbnail_url || val.thumbUrl || '').trim();
+        }
+        if (safeUrl && /^https?:\/\//i.test(safeUrl) && !/[?&](key|api_key|apikey|token)=/i.test(safeUrl)) {
+          safeBySku[sk] = safeUrl;
+        }
+      }
+      const okFlag = Boolean(r && r.ok);
+      const connFlag = Boolean(r && r.mcpConnected);
+      const safeCount = Object.keys(safeBySku).length;
+      return jsonResponse_({
+        ok: okFlag,
+        mcpConnected: connFlag,
+        apiKeyRequired: Boolean(r && r.apiKeyRequired),
+        cached: Boolean(r && r.cached),
+        complete: okFlag && connFlag && safeCount > 0,
+        count: safeCount,
+        bySku: safeBySku,
+        error: okFlag ? '' : 'unavailable'
+      });
+    } catch (errPubPh) {
+      return jsonResponse_({ ok: false, error: 'unavailable' });
+    }
+  }
+
+  if (action === 'mcp_public_assets') {
+    if (!checkRateLimitSilent_('get_mcp_pub_assets', 150, 60)) {
+      return jsonResponse_({ ok: false, rateLimited: true });
+    }
+    try {
+      const p = (e && e.parameter) || {};
+      const cat = String(p.category || '').trim().toLowerCase();
+      const allowedPublicCats = { portadas: true, tela_madera: true, telas: true, maderas: true, materiales: true };
+      if (!allowedPublicCats[cat]) {
+        return jsonResponse_({ ok: false, error: 'Categoría pública no permitida.' });
+      }
+      const page = Math.max(1, Math.min(20, parseInt(p.page || '1', 10) || 1));
+      const pageSize = Math.max(1, Math.min(200, parseInt(p.pageSize || p.page_size || '200', 10) || 200));
+      const rawW = parseInt(p.w || p.thumbWidth || '900', 10) || 900;
+      const reqW = (rawW === 400 || rawW === 900 || rawW === 1600) ? rawW : 900;
+      const r = handleMcpCatalogAssets_({ category: cat, page: page, pageSize: pageSize, thumbWidth: reqW, forceRefresh: false });
+      const rawItems = Array.isArray(r && r.items) ? r.items : [];
+      const safeItems = [];
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = rawItems[i];
+        if (!it || typeof it !== 'object') continue;
+        const est = String(it.estado || '').trim().toLowerCase();
+        if (est && est !== 'disponible' && est !== 'visible' && est !== 'activo') continue;
+        const driveUrl = String(it.drive_view_url || it.url_drive || '').trim();
+        const thumbUrl = String(it.thumbnail_url || '').trim();
+        if ((driveUrl && /[?&](key|api_key|apikey|token)=/i.test(driveUrl)) || (thumbUrl && /[?&](key|api_key|apikey|token)=/i.test(thumbUrl))) continue;
+        const cleanItem = {
+          file_id: String(it.file_id || '').trim(),
+          display_name: String(it.display_name || it.label || it.file_name || it.raw_name || '').trim(),
+          drive_view_url: driveUrl,
+          thumbnail_url: thumbUrl
+        };
+        if (it.parsed && typeof it.parsed === 'object') {
+          const safeParsed = {};
+          const pFields = ['fabric', 'wood', 'material', 'supplier', 'tela', 'madera', 'color'];
+          for (let pf = 0; pf < pFields.length; pf++) {
+            const pk = pFields[pf];
+            if (typeof it.parsed[pk] === 'string' && it.parsed[pk].trim()) {
+              safeParsed[pk] = it.parsed[pk].trim();
+            }
+          }
+          if (Object.keys(safeParsed).length > 0) cleanItem.parsed = safeParsed;
+        }
+        if (cleanItem.file_id || cleanItem.drive_view_url || cleanItem.thumbnail_url) {
+          safeItems.push(cleanItem);
+        }
+      }
+      const okFlag = Boolean(r && r.ok);
+      return jsonResponse_({
+        ok: okFlag,
+        mcpConnected: Boolean(r && r.mcpConnected),
+        apiKeyRequired: Boolean(r && r.apiKeyRequired),
+        category: cat,
+        page: page,
+        has_more: Boolean(r && r.has_more),
+        items: safeItems,
+        error: okFlag ? '' : 'unavailable'
+      });
+    } catch (errPubAss) {
+      return jsonResponse_({ ok: false, error: 'unavailable' });
+    }
+  }
+
   if (action === 'init_now') {
     const gate = authorizePrivateTokenOrPin_(e, null, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'get_maint', maxHits: 20, windowSec: 60 });
     if (!gate.ok) return jsonResponse_({ ok: false });

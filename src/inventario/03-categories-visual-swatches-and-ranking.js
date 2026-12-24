@@ -596,11 +596,53 @@
     }
 
     const COVER_GENERIC_TYPE_TOKENS = new Set([
-        'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
-        'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
-        'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'COMEDORES', 'MESA', 'MESAS',
-        'RECIBIDOR', 'RECAMARA', 'RECAMARAS', 'PORTADA', 'SET', 'CONJUNTO', 'JUEGO'
+        'SALA', 'SALAS', 'SAA', 'SOLA', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+        'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'FUTON', 'FUTONES',
+        'CHAISE', 'OTOMAN', 'OTTOMAN', 'RECLINABLE', 'LOUNGE', 'CAMASTRO',
+        'EN', 'DE', 'DEL', 'LA', 'EL', 'LOS', 'LAS', 'AL', 'POR', 'PARA', 'Y', 'E', 'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR',
+        'COMEDOR', 'COMEDORES', 'ANTECOMEDOR', 'MESA', 'MESAS', 'SILLA', 'SILLAS', 'BANCA', 'BANCAS', 'BANCO', 'BANCOS',
+        'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA', 'BAR',
+        'RECIBIDOR', 'RECAMARA', 'RECAMARAS', 'BURO', 'BUROS', 'COMODA', 'COMODAS', 'TOCADOR', 'TOCADORES',
+        'CABECERA', 'CABECERAS', 'BASE', 'BASES', 'COLCHON', 'COLCHONES', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER',
+        'CONSOLA', 'CONSOLAS', 'LIBRERO', 'LIBREROS', 'ESTANTE', 'ESCRITORIO', 'ESCRITORIOS', 'MUEBLE', 'TV', 'REPISA', 'PEDESTAL',
+        'ESPEJO', 'ESPEJOS', 'LAMPARA', 'LAMPARAS', 'CUADRO', 'TAPETE', 'TAPETES', 'COJIN', 'COJINES',
+        'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'ACCESORIO', 'DECORACION', 'FUNDA',
+        'PORTADA', 'SET', 'CONJUNTO', 'JUEGO', 'CENTRO', 'LATERAL', 'PIE',
+        'KING', 'QUEEN', 'MATRIMONIAL', 'INDIVIDUAL', 'KS', 'QS', 'PLAZAS', 'PZAS'
     ]);
+
+    const COVER_NON_SALA_CONFLICT_TOKENS = new Set([
+        'BURO', 'COMODA', 'TOCADOR', 'CABECERA', 'COLCHON', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER',
+        'COMEDOR', 'ANTECOMEDOR', 'SILLA', 'BANCA', 'BANCO', 'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA',
+        'MESA', 'CONSOLA', 'LIBRERO', 'ESTANTE', 'ESCRITORIO', 'MUEBLE', 'TV', 'REPISA', 'PEDESTAL', 'RECIBIDOR',
+        'ESPEJO', 'LAMPARA', 'CUADRO', 'TAPETE', 'COJIN', 'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'FUNDA'
+    ]);
+
+    function detectCoverFurnitureFamily(tokensSet) {
+        if (!tokensSet || typeof tokensSet.has !== 'function') return '';
+        const hasAny = (arr) => arr.some((t) => tokensSet.has(t));
+        const hasSofaOrSala = hasAny(['SALA', 'SAA', 'SOLA', 'MODULAR', 'SOFA', 'LOVESEAT', 'SILLON', 'FUTON', 'CHAISE', 'ESQUINERO', 'ESCUADRA', 'OTOMAN', 'OTTOMAN', 'RECLINABLE', 'LOUNGE', 'CAMASTRO']) ||
+            (tokensSet.has('LOVE') && tokensSet.has('SEAT'));
+        // Piezas concretas no-sala ganan prioridad para que MESA DE CENTRO / BURÓ / CÓMODA / LÁMPARA nunca caigan en SALA
+        if (hasAny(['BURO', 'COMODA', 'TOCADOR', 'CABECERA', 'COLCHON', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER', 'RECAMARA']) ||
+            (tokensSet.has('CAMA') && !hasSofaOrSala) ||
+            (tokensSet.has('BASE') && !hasAny(['MESA', 'LAMPARA', 'SILLA', 'ESPEJO', 'CONSOLA', 'COMEDOR', 'SALA', 'SOFA']))) {
+            return 'RECAMARA';
+        }
+        if (hasAny(['COMEDOR', 'ANTECOMEDOR', 'SILLA', 'BANCA', 'BANCO', 'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA'])) {
+            return 'COMEDOR';
+        }
+        if (hasAny(['ESPEJO', 'LAMPARA', 'CUADRO', 'TAPETE', 'COJIN', 'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'ACCESORIO', 'DECORACION', 'FUNDA'])) {
+            return 'ACCESORIO';
+        }
+        if (hasAny(['MESA', 'CONSOLA', 'LIBRERO', 'ESTANTE', 'ESCRITORIO', 'MUEBLE', 'TV', 'RECIBIDOR', 'REPISA', 'PEDESTAL'])) {
+            return 'COMPLEMENTO';
+        }
+        if (hasSofaOrSala) {
+            return 'SALA';
+        }
+        return '';
+    }
 
     function normalizeCoverMatchTokens(rawText) {
         const clean = plainModelToken(cleanMcpTaxonomyAssetLabel(rawText).replace(/[_-]+/g, ' '))
@@ -609,10 +651,27 @@
             .replace(/\bCAMAS\b/g, 'CAMA')
             .replace(/\bMODULARES\b/g, 'MODULAR')
             .replace(/\bSILLONES\b/g, 'SILLON')
+            .replace(/\bFUTONES\b/g, 'FUTON')
             .replace(/\bRECAMARAS\b/g, 'RECAMARA')
+            .replace(/\bBUROS\b/g, 'BURO')
+            .replace(/\bCOMODAS\b/g, 'COMODA')
+            .replace(/\bTOCADORES\b/g, 'TOCADOR')
+            .replace(/\bCABECERAS\b/g, 'CABECERA')
+            .replace(/\bBASES\b/g, 'BASE')
+            .replace(/\bCOLCHONES\b/g, 'COLCHON')
             .replace(/\bCOMEDORES\b/g, 'COMEDOR')
             .replace(/\bLOVESEATS\b/g, 'LOVESEAT')
             .replace(/\bMESAS\b/g, 'MESA')
+            .replace(/\bSILLAS\b/g, 'SILLA')
+            .replace(/\bBANCAS\b/g, 'BANCA')
+            .replace(/\bBANCOS\b/g, 'BANCO')
+            .replace(/\bCONSOLAS\b/g, 'CONSOLA')
+            .replace(/\bLIBREROS\b/g, 'LIBRERO')
+            .replace(/\bESCRITORIOS\b/g, 'ESCRITORIO')
+            .replace(/\bESPEJOS\b/g, 'ESPEJO')
+            .replace(/\bLAMPARAS\b/g, 'LAMPARA')
+            .replace(/\bTAPETES\b/g, 'TAPETE')
+            .replace(/\bCOJINES\b/g, 'COJIN')
             .replace(/\s+/g, ' ')
             .trim();
         if (!clean) return { full: '', allTokens: [], modelTokens: [] };
@@ -623,28 +682,51 @@
 
     function parseGroupKeyForCoverMatch(groupKey) {
         const raw = cleanStr(groupKey);
-        if (!raw) return { typePart: '', modelPart: '', fullHint: '' };
+        if (!raw) return { typePart: '', modelPart: '', fullHint: '', grpMeta: null };
+        let grpMeta = null;
+        if (typeof groupsByKey !== 'undefined' && groupsByKey && groupsByKey.has(raw)) {
+            grpMeta = groupsByKey.get(raw);
+        }
+        // Usar solo tipo/título/subcategoría concretos de las piezas (NUNCA _main='SALAS', porque MESA DE CENTRO vive bajo SALAS)
+        const extraTypeHints = [];
+        if (grpMeta) {
+            if (grpMeta.typeLabel) extraTypeHints.push(cleanStr(grpMeta.typeLabel));
+            if (grpMeta.title) extraTypeHints.push(cleanStr(grpMeta.title));
+            const grpItems = Array.isArray(grpMeta.items) ? grpMeta.items : [];
+            const scanMax = Math.min(grpItems.length, 20);
+            for (let gi = 0; gi < scanMax; gi++) {
+                const itRow = grpItems[gi];
+                if (!itRow) continue;
+                if (itRow.tp) extraTypeHints.push(cleanStr(itRow.tp));
+                if (itRow._cat) extraTypeHints.push(cleanStr(itRow._cat));
+            }
+        }
         const mTypeMo = raw.match(/^type_(.+?)__mo_(.+)$/i);
         if (mTypeMo) {
+            const tpStr = [mTypeMo[1].replace(/[_-]+/g, ' ')].concat(extraTypeHints).filter(Boolean).join(' ');
+            const moStr = mTypeMo[2].replace(/[_-]+/g, ' ');
             return {
-                typePart: mTypeMo[1].replace(/[_-]+/g, ' '),
-                modelPart: mTypeMo[2].replace(/[_-]+/g, ' '),
-                fullHint: (mTypeMo[1] + ' ' + mTypeMo[2]).replace(/[_-]+/g, ' ')
+                typePart: tpStr,
+                modelPart: moStr,
+                fullHint: (mTypeMo[1] + ' ' + mTypeMo[2]).replace(/[_-]+/g, ' '),
+                grpMeta: grpMeta
             };
         }
         if (raw.indexOf('::') !== -1) {
             const parts = raw.split('::').map(cleanStr).filter(Boolean);
             const modelPart = parts.length ? parts[parts.length - 1] : raw;
-            const typePart = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
-            return { typePart: typePart, modelPart: modelPart, fullHint: parts.join(' ') };
+            const typePart = (parts.length > 1 ? parts.slice(0, -1) : []).concat(extraTypeHints).filter(Boolean).join(' ');
+            return { typePart: typePart, modelPart: modelPart, fullHint: parts.join(' '), grpMeta: grpMeta };
         }
-        if (typeof groupsByKey !== 'undefined' && groupsByKey && groupsByKey.has(raw)) {
-            const grp = groupsByKey.get(raw);
-            if (grp && grp.title) {
-                return { typePart: cleanStr(grp.typeLabel || ''), modelPart: cleanStr(grp.mo || grp.title), fullHint: cleanStr(grp.title) };
-            }
+        if (grpMeta && grpMeta.title) {
+            return {
+                typePart: extraTypeHints.join(' '),
+                modelPart: cleanStr(grpMeta.mo || grpMeta.title),
+                fullHint: cleanStr(grpMeta.title),
+                grpMeta: grpMeta
+            };
         }
-        return { typePart: '', modelPart: raw, fullHint: raw };
+        return { typePart: extraTypeHints.join(' '), modelPart: raw, fullHint: raw, grpMeta: grpMeta };
     }
 
     function matchPortadaAssetForGroupKey(groupKey) {
@@ -653,6 +735,16 @@
         if (!list.length) return '';
 
         const parsedKey = parseGroupKeyForCoverMatch(groupKey);
+        const grpMeta = parsedKey.grpMeta;
+        // Para tarjetas de SKU único NO agrupado que ya tienen su propia foto MCP, respetar la foto exacta del SKU sobre una portada genérica
+        if (grpMeta && Array.isArray(grpMeta.items) && grpMeta.items.length === 1) {
+            const singleIt = grpMeta.items[0];
+            const isGroupedSub = Boolean(singleIt && singleIt._cat && typeof GROUPED_SUBCATEGORIES !== 'undefined' && GROUPED_SUBCATEGORIES.has(singleIt._cat));
+            if (singleIt && !isGroupedSub && typeof photoUrlForItem === 'function' && photoUrlForItem(singleIt)) {
+                return '';
+            }
+        }
+
         const fullInfo = normalizeCoverMatchTokens(parsedKey.fullHint);
         const modelInfo = normalizeCoverMatchTokens(parsedKey.modelPart);
         const typeInfo = normalizeCoverMatchTokens(parsedKey.typePart);
@@ -660,6 +752,8 @@
         if (!targetModelTokens.length) return '';
 
         const targetAllSet = new Set(fullInfo.allTokens.concat(modelInfo.allTokens, typeInfo.allTokens));
+        const targetFamily = detectCoverFurnitureFamily(targetAllSet);
+        const targetHasNonSalaToken = Array.from(targetAllSet).some((t) => COVER_NON_SALA_CONFLICT_TOKENS.has(t));
         const targetFullSorted = fullInfo.allTokens.slice().sort().join(' ');
         let bestUrl = '';
         let bestScore = 0;
@@ -674,6 +768,14 @@
             const assetInfo = normalizeCoverMatchTokens(rawName);
             if (!assetInfo.allTokens.length) continue;
             const assetAllSet = new Set(assetInfo.allTokens);
+            const assetFamily = detectCoverFurnitureFamily(assetAllSet);
+
+            // Fail-closed por familia de mueble: una portada tipada nunca cae sobre otra familia ni sobre un grupo real sin familia reconocible
+            if (assetFamily && targetFamily && assetFamily !== targetFamily) continue;
+            if (assetFamily && !targetFamily && grpMeta) continue;
+            if (assetFamily === 'SALA' && targetHasNonSalaToken) continue;
+            if (assetAllSet.has('SOFA') && assetAllSet.has('CAMA') && targetAllSet.has('CAMA') && !targetAllSet.has('SOFA') && !targetAllSet.has('FUTON')) continue;
+
             const assetSorted = assetInfo.allTokens.slice().sort().join(' ');
 
             let score = 0;
@@ -690,7 +792,7 @@
                         if (assetAllSet.has(typeTokens[ti])) score += 8;
                     }
                     // Penalize conflicting explicit type (e.g. EXTERIOR vs non-EXTERIOR, COMEDOR vs SALA)
-                    if (assetAllSet.has('EXTERIOR') !== targetAllSet.has('EXTERIOR') && typeTokens.length > 0) score -= 20;
+                    if (assetAllSet.has('EXTERIOR') !== targetAllSet.has('EXTERIOR') && typeTokens.length > 0) score -= 35;
                     if (assetAllSet.has('COMEDOR') && targetAllSet.has('SALA')) score -= 40;
                     if (assetAllSet.has('SALA') && targetAllSet.has('COMEDOR')) score -= 40;
                 }

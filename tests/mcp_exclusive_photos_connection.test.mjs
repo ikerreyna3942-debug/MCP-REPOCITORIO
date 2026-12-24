@@ -1291,3 +1291,169 @@ test('MCP-10: Task 8 — 6 commercial main categories (TEXTILES Y TAPETES, FLORE
     { category: 'ESPEJOS Y ACCESORIOS', subCategory: 'FLOREROS Y JARRONES' }
   );
 });
+
+test('MCP-11: Strict Portada furniture-family matching (BURÓ/CÓMODA TORINO never get SALA MODULAR TORINO), single-SKU own-photo priority, and tokenless public read-only fallback (mcp_public_photos & mcp_public_assets)', async () => {
+  // 1) GAS doGet public endpoints: mcp_public_photos returns photos cleanly without token; mcp_public_assets blocks archivadas
+  const env = setupMcpBackendEnv([CREATA_GS]);
+  const cfgOk = callPost(env, {
+    action: 'mcp_configure_connection',
+    advisorEmail: 'kevin.reyna@grupoanipa.com',
+    accessKey: 'KEVIN2026',
+    mcpApiKey: 'mcp_secret_pub_key_2026'
+  });
+  assert.equal(cfgOk.ok, true, `Expected owner MCP config ok: ${JSON.stringify(cfgOk)}`);
+
+  const pubPhotosOut = JSON.parse(env.context.doGet({ parameter: { action: 'mcp_public_photos', w: '900' } }).getContent());
+  assert.equal(pubPhotosOut.ok, true);
+  assert.equal(pubPhotosOut.mcpConnected, true);
+  assert.equal(pubPhotosOut.bySku.ARMMAR3PKECO, 'https://drive.google.com/file/d/1McpFile999/view?usp=sharing');
+  assert.equal(JSON.stringify(pubPhotosOut).includes('mcp_secret_pub_key_2026'), false, 'Public endpoint must never leak API key');
+
+  const pubPortadasOut = JSON.parse(env.context.doGet({ parameter: { action: 'mcp_public_assets', category: 'portadas', page: '1', pageSize: '200' } }).getContent());
+  assert.equal(pubPortadasOut.ok, true);
+  assert.equal(pubPortadasOut.category, 'portadas');
+
+  const pubBlockedOut = JSON.parse(env.context.doGet({ parameter: { action: 'mcp_public_assets', category: 'archivadas' } }).getContent());
+  assert.equal(pubBlockedOut.ok, false, 'mcp_public_assets must reject archivadas');
+
+  // 2) Frontend: legacy session WITHOUT authToken falls back to GET ?action=mcp_public_photos & ?action=mcp_public_assets,
+  //    AND Portada family matching prevents SALA MODULAR TORINO from hijacking BURÓ TORINO / CÓMODA TORINO
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const storage = new Map();
+  storage.set('creata_inv_advisor_session_v1', JSON.stringify({
+    correo: 'kevin.reyna@grupoanipa.com',
+    nombre: 'Irvin Kevin Reyna',
+    branchKey: 'CEDIS',
+    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+    isAdmin: true
+    // Intentionally NO authToken (reproduces legacy Electron Vault / pre-token session!)
+  }));
+
+  const docAttrs = {};
+  const fetchUrls = [];
+  const sb = {
+    document: {
+      documentElement: { setAttribute: (k, v) => { docAttrs[k] = String(v); } },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} },
+      cookie: ''
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    atob: (s) => Buffer.from(String(s || ''), 'base64').toString('binary'),
+    btoa: (s) => Buffer.from(String(s || ''), 'binary').toString('base64'),
+    fetch: async (url, opts = {}) => {
+      const u = String(url || '');
+      fetchUrls.push({ url: u, method: (opts && opts.method) || 'GET' });
+      if (u.includes('action=mcp_public_photos')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            mcpConnected: true,
+            count: 2,
+            bySku: {
+              ATXTOCTORLB: 'https://drive.google.com/file/d/1xDYpgh7Ck9pqdIRNxfDgVkulHAxwZ0Wp/view?usp=sharing',
+              SKSOFCORDINA: 'https://drive.google.com/file/d/1ROg2Phrk-jYFeklDMzxGW9AZI7UA3gqa/view?usp=sharing'
+            }
+          })
+        };
+      }
+      if (u.includes('action=mcp_public_assets')) {
+        const isPortadas = u.includes('category=portadas');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            mcpConnected: true,
+            has_more: false,
+            items: isPortadas
+              ? [
+                  { file_id: '1jxE6MjUzqKHVpkwk72CK1eTMIAQ1PLSH', display_name: 'SALA MODULAR TORINO', drive_view_url: 'https://drive.google.com/file/d/1jxE6MjUzqKHVpkwk72CK1eTMIAQ1PLSH/view?usp=sharing' },
+                  { file_id: '1CorvinoPortada00001', display_name: 'SOFA CAMA CORVINO', drive_view_url: 'https://drive.google.com/file/d/1CorvinoPortada00001/view?usp=sharing' }
+                ]
+              : []
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: false, authRequired: true }) };
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.dispatchEvent = () => true;
+  sb.window.CREATA_INV_DATA = [
+    { s: 'ATXTOCTORLB', tp: 'COMODA', mo: 'TORINO', n: 'COMODA TORINO ENCINO BELLOTA', vr: 'ENCINO BELLOTA', f: '', c: 'RECAMARAS', p: 'ALTEX', pr: '$41,259.30', st: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] },
+    { s: 'ATXTORBUR01', tp: 'BURO', mo: 'TORINO', n: 'BURO TORINO ENCINO BELLOTA', vr: 'ENCINO BELLOTA', f: '', c: 'RECAMARAS', p: 'ALTEX', pr: '$17,379.80', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'ATXTORBUR02', tp: 'BURO', mo: 'TORINO', n: 'BURO TORINO NOGAL', vr: 'NOGAL', f: '', c: 'RECAMARAS', p: 'ALTEX', pr: '$17,379.80', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'SKSOFCORDINA', tp: 'SOFA CAMA', mo: 'CORVINO', n: 'SOFA CAMA CORVINO DISTRACTION NATURAL', vr: 'DISTRACTION NATURAL', f: '', c: 'SALAS', p: 'SK', pr: '$46,808.74', st: [0, 10, 0, 0, 0, 0, 1, 0, 0, 0, 0] },
+    { s: 'TORMOD01', tp: 'SALA MODULAR', mo: 'TORINO', n: 'SALA MODULAR TORINO BRAZO DER', vr: 'BLANCO', f: '', c: 'SALAS', p: 'ARMONY', pr: '$50,000.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'TORMOD02', tp: 'SALA MODULAR', mo: 'TORINO', n: 'SALA MODULAR TORINO BRAZO IZQ', vr: 'BLANCO', f: '', c: 'SALAS', p: 'ARMONY', pr: '$50,000.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__MCP11__ = { indexItemsAndGroups, bySkuMap, matchPortadaAssetForGroupKey, resolveGroupThumbItem, allItems: () => allItems, allGroups: () => allGroups, applyMcpPhotosCacheToAllItems }; window.__CREATA_INV_AUDIT__ = {'
+  );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+
+  // Run both syncs WITHOUT authToken -> public GET fallback must hydrate photos AND portadas
+  const phChanged = await sb.window.syncMcpCatalogPhotosLive(true);
+  const taxChanged = await sb.window.syncMcpTaxonomyAssetsLive(true);
+  assert.equal(phChanged, true, 'Public GET fallback must hydrate product photos without authToken');
+  assert.equal(taxChanged, true, 'Public GET fallback must hydrate taxonomy assets without authToken');
+  assert.ok(fetchUrls.some((r) => r.method === 'GET' && r.url.includes('action=mcp_public_photos')));
+  assert.ok(fetchUrls.some((r) => r.method === 'GET' && r.url.includes('action=mcp_public_assets')));
+  assert.equal(docAttrs['data-mcp-photos'], '2');
+  assert.equal(docAttrs['data-mcp-portadas'], '2');
+
+  const h = sb.window.__MCP11__;
+  h.indexItemsAndGroups();
+
+  // Verify BURÓ TORINO, CÓMODA TORINO, MESA DE CENTRO TORINO, and bare untyped 'TORINO' NEVER match SALA MODULAR TORINO portada
+  assert.equal(h.matchPortadaAssetForGroupKey('type_BURO__mo_TORINO'), '', 'BURÓ TORINO must never match SALA MODULAR TORINO');
+  assert.equal(h.matchPortadaAssetForGroupKey('type_COMODA__mo_TORINO'), '', 'CÓMODA TORINO must never match SALA MODULAR TORINO');
+  assert.equal(h.matchPortadaAssetForGroupKey('type_MESA DE CENTRO__mo_TORINO'), '', 'MESA DE CENTRO TORINO must never match SALA MODULAR TORINO');
+  assert.ok(
+    h.matchPortadaAssetForGroupKey('type_SALA MODULAR__mo_TORINO').includes('1jxE6MjUzqKHVpkwk72CK1eTMIAQ1PLSH'),
+    'SALA MODULAR TORINO must still match its own SALA MODULAR TORINO portada'
+  );
+
+  // Verify single-SKU cards prefer their own real photo over generic portadas
+  const comodaItem = h.bySkuMap.get('ATXTOCTORLB');
+  assert.ok(comodaItem && comodaItem.f.includes('1xDYpgh7Ck9pqdIRNxfDgVkulHAxwZ0Wp'));
+  const comodaGrp = h.allGroups().find((g) => g.items.some((x) => x.s === 'ATXTOCTORLB'));
+  assert.ok(comodaGrp, 'Expected CÓMODA TORINO group');
+  const comodaThumb = h.resolveGroupThumbItem(comodaGrp);
+  assert.ok(comodaThumb && comodaThumb.f.includes('1xDYpgh7Ck9pqdIRNxfDgVkulHAxwZ0Wp'), 'CÓMODA TORINO must use its own photo');
+
+  const corvinoItem = h.bySkuMap.get('SKSOFCORDINA');
+  assert.ok(corvinoItem && corvinoItem.f.includes('1ROg2Phrk-jYFeklDMzxGW9AZI7UA3gqa'));
+  const corvinoGrp = h.allGroups().find((g) => g.items.some((x) => x.s === 'SKSOFCORDINA'));
+  assert.ok(corvinoGrp, 'Expected SOFÁ CAMA CORVINO single-SKU group');
+  const corvinoThumb = h.resolveGroupThumbItem(corvinoGrp);
+  assert.ok(corvinoThumb && corvinoThumb.f.includes('1ROg2Phrk-jYFeklDMzxGW9AZI7UA3gqa'), 'Single-SKU SOFÁ CAMA CORVINO card must prefer its own exact SKU photo');
+});

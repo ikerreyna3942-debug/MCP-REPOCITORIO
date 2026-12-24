@@ -518,7 +518,24 @@
             if (!v || v.explicitLogout || !v.items) return;
             INV_SHARED_VAULT_KEYS.forEach((k) => {
                 const val = v.items[k];
-                if (typeof val === 'string' && val && !localStorage.getItem(k)) localStorage.setItem(k, val);
+                if (typeof val !== 'string' || !val) return;
+                const existing = localStorage.getItem(k);
+                if (!existing) {
+                    localStorage.setItem(k, val);
+                } else if (k === AUTH_SESSION_KEY) {
+                    try {
+                        const curObj = JSON.parse(existing);
+                        const vaultObj = JSON.parse(val);
+                        if (curObj && vaultObj && !cleanStr(curObj.authToken) && cleanStr(vaultObj.authToken)) {
+                            const curMail = cleanStr(curObj.correo).toLowerCase().replace(/,/g, '.');
+                            const vaultMail = cleanStr(vaultObj.correo).toLowerCase().replace(/,/g, '.');
+                            if (curMail && vaultMail && curMail === vaultMail) {
+                                curObj.authToken = cleanStr(vaultObj.authToken);
+                                localStorage.setItem(k, JSON.stringify(curObj));
+                            }
+                        }
+                    } catch (eMergeVault) {}
+                }
             });
         } catch (e) {}
     }

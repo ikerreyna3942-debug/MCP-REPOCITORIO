@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-24.8'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.9'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -3355,11 +3355,53 @@
     }
 
     const COVER_GENERIC_TYPE_TOKENS = new Set([
-        'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
-        'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
-        'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'COMEDORES', 'MESA', 'MESAS',
-        'RECIBIDOR', 'RECAMARA', 'RECAMARAS', 'PORTADA', 'SET', 'CONJUNTO', 'JUEGO'
+        'SALA', 'SALAS', 'SAA', 'SOLA', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+        'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'FUTON', 'FUTONES',
+        'CHAISE', 'OTOMAN', 'OTTOMAN', 'RECLINABLE', 'LOUNGE', 'CAMASTRO',
+        'EN', 'DE', 'DEL', 'LA', 'EL', 'LOS', 'LAS', 'AL', 'POR', 'PARA', 'Y', 'E', 'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR',
+        'COMEDOR', 'COMEDORES', 'ANTECOMEDOR', 'MESA', 'MESAS', 'SILLA', 'SILLAS', 'BANCA', 'BANCAS', 'BANCO', 'BANCOS',
+        'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA', 'BAR',
+        'RECIBIDOR', 'RECAMARA', 'RECAMARAS', 'BURO', 'BUROS', 'COMODA', 'COMODAS', 'TOCADOR', 'TOCADORES',
+        'CABECERA', 'CABECERAS', 'BASE', 'BASES', 'COLCHON', 'COLCHONES', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER',
+        'CONSOLA', 'CONSOLAS', 'LIBRERO', 'LIBREROS', 'ESTANTE', 'ESCRITORIO', 'ESCRITORIOS', 'MUEBLE', 'TV', 'REPISA', 'PEDESTAL',
+        'ESPEJO', 'ESPEJOS', 'LAMPARA', 'LAMPARAS', 'CUADRO', 'TAPETE', 'TAPETES', 'COJIN', 'COJINES',
+        'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'ACCESORIO', 'DECORACION', 'FUNDA',
+        'PORTADA', 'SET', 'CONJUNTO', 'JUEGO', 'CENTRO', 'LATERAL', 'PIE',
+        'KING', 'QUEEN', 'MATRIMONIAL', 'INDIVIDUAL', 'KS', 'QS', 'PLAZAS', 'PZAS'
     ]);
+
+    const COVER_NON_SALA_CONFLICT_TOKENS = new Set([
+        'BURO', 'COMODA', 'TOCADOR', 'CABECERA', 'COLCHON', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER',
+        'COMEDOR', 'ANTECOMEDOR', 'SILLA', 'BANCA', 'BANCO', 'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA',
+        'MESA', 'CONSOLA', 'LIBRERO', 'ESTANTE', 'ESCRITORIO', 'MUEBLE', 'TV', 'REPISA', 'PEDESTAL', 'RECIBIDOR',
+        'ESPEJO', 'LAMPARA', 'CUADRO', 'TAPETE', 'COJIN', 'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'FUNDA'
+    ]);
+
+    function detectCoverFurnitureFamily(tokensSet) {
+        if (!tokensSet || typeof tokensSet.has !== 'function') return '';
+        const hasAny = (arr) => arr.some((t) => tokensSet.has(t));
+        const hasSofaOrSala = hasAny(['SALA', 'SAA', 'SOLA', 'MODULAR', 'SOFA', 'LOVESEAT', 'SILLON', 'FUTON', 'CHAISE', 'ESQUINERO', 'ESCUADRA', 'OTOMAN', 'OTTOMAN', 'RECLINABLE', 'LOUNGE', 'CAMASTRO']) ||
+            (tokensSet.has('LOVE') && tokensSet.has('SEAT'));
+        // Piezas concretas no-sala ganan prioridad para que MESA DE CENTRO / BURÓ / CÓMODA / LÁMPARA nunca caigan en SALA
+        if (hasAny(['BURO', 'COMODA', 'TOCADOR', 'CABECERA', 'COLCHON', 'LITERA', 'CAJONERA', 'ROPERO', 'CLOSET', 'CHIFONIER', 'RECAMARA']) ||
+            (tokensSet.has('CAMA') && !hasSofaOrSala) ||
+            (tokensSet.has('BASE') && !hasAny(['MESA', 'LAMPARA', 'SILLA', 'ESPEJO', 'CONSOLA', 'COMEDOR', 'SALA', 'SOFA']))) {
+            return 'RECAMARA';
+        }
+        if (hasAny(['COMEDOR', 'ANTECOMEDOR', 'SILLA', 'BANCA', 'BANCO', 'BUFETERO', 'BUFETERA', 'CREDENZA', 'VITRINA'])) {
+            return 'COMEDOR';
+        }
+        if (hasAny(['ESPEJO', 'LAMPARA', 'CUADRO', 'TAPETE', 'COJIN', 'FLORERO', 'JARRON', 'MACETA', 'PLANTA', 'ACCESORIO', 'DECORACION', 'FUNDA'])) {
+            return 'ACCESORIO';
+        }
+        if (hasAny(['MESA', 'CONSOLA', 'LIBRERO', 'ESTANTE', 'ESCRITORIO', 'MUEBLE', 'TV', 'RECIBIDOR', 'REPISA', 'PEDESTAL'])) {
+            return 'COMPLEMENTO';
+        }
+        if (hasSofaOrSala) {
+            return 'SALA';
+        }
+        return '';
+    }
 
     function normalizeCoverMatchTokens(rawText) {
         const clean = plainModelToken(cleanMcpTaxonomyAssetLabel(rawText).replace(/[_-]+/g, ' '))
@@ -3368,10 +3410,27 @@
             .replace(/\bCAMAS\b/g, 'CAMA')
             .replace(/\bMODULARES\b/g, 'MODULAR')
             .replace(/\bSILLONES\b/g, 'SILLON')
+            .replace(/\bFUTONES\b/g, 'FUTON')
             .replace(/\bRECAMARAS\b/g, 'RECAMARA')
+            .replace(/\bBUROS\b/g, 'BURO')
+            .replace(/\bCOMODAS\b/g, 'COMODA')
+            .replace(/\bTOCADORES\b/g, 'TOCADOR')
+            .replace(/\bCABECERAS\b/g, 'CABECERA')
+            .replace(/\bBASES\b/g, 'BASE')
+            .replace(/\bCOLCHONES\b/g, 'COLCHON')
             .replace(/\bCOMEDORES\b/g, 'COMEDOR')
             .replace(/\bLOVESEATS\b/g, 'LOVESEAT')
             .replace(/\bMESAS\b/g, 'MESA')
+            .replace(/\bSILLAS\b/g, 'SILLA')
+            .replace(/\bBANCAS\b/g, 'BANCA')
+            .replace(/\bBANCOS\b/g, 'BANCO')
+            .replace(/\bCONSOLAS\b/g, 'CONSOLA')
+            .replace(/\bLIBREROS\b/g, 'LIBRERO')
+            .replace(/\bESCRITORIOS\b/g, 'ESCRITORIO')
+            .replace(/\bESPEJOS\b/g, 'ESPEJO')
+            .replace(/\bLAMPARAS\b/g, 'LAMPARA')
+            .replace(/\bTAPETES\b/g, 'TAPETE')
+            .replace(/\bCOJINES\b/g, 'COJIN')
             .replace(/\s+/g, ' ')
             .trim();
         if (!clean) return { full: '', allTokens: [], modelTokens: [] };
@@ -3382,28 +3441,51 @@
 
     function parseGroupKeyForCoverMatch(groupKey) {
         const raw = cleanStr(groupKey);
-        if (!raw) return { typePart: '', modelPart: '', fullHint: '' };
+        if (!raw) return { typePart: '', modelPart: '', fullHint: '', grpMeta: null };
+        let grpMeta = null;
+        if (typeof groupsByKey !== 'undefined' && groupsByKey && groupsByKey.has(raw)) {
+            grpMeta = groupsByKey.get(raw);
+        }
+        // Usar solo tipo/título/subcategoría concretos de las piezas (NUNCA _main='SALAS', porque MESA DE CENTRO vive bajo SALAS)
+        const extraTypeHints = [];
+        if (grpMeta) {
+            if (grpMeta.typeLabel) extraTypeHints.push(cleanStr(grpMeta.typeLabel));
+            if (grpMeta.title) extraTypeHints.push(cleanStr(grpMeta.title));
+            const grpItems = Array.isArray(grpMeta.items) ? grpMeta.items : [];
+            const scanMax = Math.min(grpItems.length, 20);
+            for (let gi = 0; gi < scanMax; gi++) {
+                const itRow = grpItems[gi];
+                if (!itRow) continue;
+                if (itRow.tp) extraTypeHints.push(cleanStr(itRow.tp));
+                if (itRow._cat) extraTypeHints.push(cleanStr(itRow._cat));
+            }
+        }
         const mTypeMo = raw.match(/^type_(.+?)__mo_(.+)$/i);
         if (mTypeMo) {
+            const tpStr = [mTypeMo[1].replace(/[_-]+/g, ' ')].concat(extraTypeHints).filter(Boolean).join(' ');
+            const moStr = mTypeMo[2].replace(/[_-]+/g, ' ');
             return {
-                typePart: mTypeMo[1].replace(/[_-]+/g, ' '),
-                modelPart: mTypeMo[2].replace(/[_-]+/g, ' '),
-                fullHint: (mTypeMo[1] + ' ' + mTypeMo[2]).replace(/[_-]+/g, ' ')
+                typePart: tpStr,
+                modelPart: moStr,
+                fullHint: (mTypeMo[1] + ' ' + mTypeMo[2]).replace(/[_-]+/g, ' '),
+                grpMeta: grpMeta
             };
         }
         if (raw.indexOf('::') !== -1) {
             const parts = raw.split('::').map(cleanStr).filter(Boolean);
             const modelPart = parts.length ? parts[parts.length - 1] : raw;
-            const typePart = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
-            return { typePart: typePart, modelPart: modelPart, fullHint: parts.join(' ') };
+            const typePart = (parts.length > 1 ? parts.slice(0, -1) : []).concat(extraTypeHints).filter(Boolean).join(' ');
+            return { typePart: typePart, modelPart: modelPart, fullHint: parts.join(' '), grpMeta: grpMeta };
         }
-        if (typeof groupsByKey !== 'undefined' && groupsByKey && groupsByKey.has(raw)) {
-            const grp = groupsByKey.get(raw);
-            if (grp && grp.title) {
-                return { typePart: cleanStr(grp.typeLabel || ''), modelPart: cleanStr(grp.mo || grp.title), fullHint: cleanStr(grp.title) };
-            }
+        if (grpMeta && grpMeta.title) {
+            return {
+                typePart: extraTypeHints.join(' '),
+                modelPart: cleanStr(grpMeta.mo || grpMeta.title),
+                fullHint: cleanStr(grpMeta.title),
+                grpMeta: grpMeta
+            };
         }
-        return { typePart: '', modelPart: raw, fullHint: raw };
+        return { typePart: extraTypeHints.join(' '), modelPart: raw, fullHint: raw, grpMeta: grpMeta };
     }
 
     function matchPortadaAssetForGroupKey(groupKey) {
@@ -3412,6 +3494,16 @@
         if (!list.length) return '';
 
         const parsedKey = parseGroupKeyForCoverMatch(groupKey);
+        const grpMeta = parsedKey.grpMeta;
+        // Para tarjetas de SKU único NO agrupado que ya tienen su propia foto MCP, respetar la foto exacta del SKU sobre una portada genérica
+        if (grpMeta && Array.isArray(grpMeta.items) && grpMeta.items.length === 1) {
+            const singleIt = grpMeta.items[0];
+            const isGroupedSub = Boolean(singleIt && singleIt._cat && typeof GROUPED_SUBCATEGORIES !== 'undefined' && GROUPED_SUBCATEGORIES.has(singleIt._cat));
+            if (singleIt && !isGroupedSub && typeof photoUrlForItem === 'function' && photoUrlForItem(singleIt)) {
+                return '';
+            }
+        }
+
         const fullInfo = normalizeCoverMatchTokens(parsedKey.fullHint);
         const modelInfo = normalizeCoverMatchTokens(parsedKey.modelPart);
         const typeInfo = normalizeCoverMatchTokens(parsedKey.typePart);
@@ -3419,6 +3511,8 @@
         if (!targetModelTokens.length) return '';
 
         const targetAllSet = new Set(fullInfo.allTokens.concat(modelInfo.allTokens, typeInfo.allTokens));
+        const targetFamily = detectCoverFurnitureFamily(targetAllSet);
+        const targetHasNonSalaToken = Array.from(targetAllSet).some((t) => COVER_NON_SALA_CONFLICT_TOKENS.has(t));
         const targetFullSorted = fullInfo.allTokens.slice().sort().join(' ');
         let bestUrl = '';
         let bestScore = 0;
@@ -3433,6 +3527,14 @@
             const assetInfo = normalizeCoverMatchTokens(rawName);
             if (!assetInfo.allTokens.length) continue;
             const assetAllSet = new Set(assetInfo.allTokens);
+            const assetFamily = detectCoverFurnitureFamily(assetAllSet);
+
+            // Fail-closed por familia de mueble: una portada tipada nunca cae sobre otra familia ni sobre un grupo real sin familia reconocible
+            if (assetFamily && targetFamily && assetFamily !== targetFamily) continue;
+            if (assetFamily && !targetFamily && grpMeta) continue;
+            if (assetFamily === 'SALA' && targetHasNonSalaToken) continue;
+            if (assetAllSet.has('SOFA') && assetAllSet.has('CAMA') && targetAllSet.has('CAMA') && !targetAllSet.has('SOFA') && !targetAllSet.has('FUTON')) continue;
+
             const assetSorted = assetInfo.allTokens.slice().sort().join(' ');
 
             let score = 0;
@@ -3449,7 +3551,7 @@
                         if (assetAllSet.has(typeTokens[ti])) score += 8;
                     }
                     // Penalize conflicting explicit type (e.g. EXTERIOR vs non-EXTERIOR, COMEDOR vs SALA)
-                    if (assetAllSet.has('EXTERIOR') !== targetAllSet.has('EXTERIOR') && typeTokens.length > 0) score -= 20;
+                    if (assetAllSet.has('EXTERIOR') !== targetAllSet.has('EXTERIOR') && typeTokens.length > 0) score -= 35;
                     if (assetAllSet.has('COMEDOR') && targetAllSet.has('SALA')) score -= 40;
                     if (assetAllSet.has('SALA') && targetAllSet.has('COMEDOR')) score -= 40;
                 }
@@ -13087,7 +13189,24 @@
             if (!v || v.explicitLogout || !v.items) return;
             INV_SHARED_VAULT_KEYS.forEach((k) => {
                 const val = v.items[k];
-                if (typeof val === 'string' && val && !localStorage.getItem(k)) localStorage.setItem(k, val);
+                if (typeof val !== 'string' || !val) return;
+                const existing = localStorage.getItem(k);
+                if (!existing) {
+                    localStorage.setItem(k, val);
+                } else if (k === AUTH_SESSION_KEY) {
+                    try {
+                        const curObj = JSON.parse(existing);
+                        const vaultObj = JSON.parse(val);
+                        if (curObj && vaultObj && !cleanStr(curObj.authToken) && cleanStr(vaultObj.authToken)) {
+                            const curMail = cleanStr(curObj.correo).toLowerCase().replace(/,/g, '.');
+                            const vaultMail = cleanStr(vaultObj.correo).toLowerCase().replace(/,/g, '.');
+                            if (curMail && vaultMail && curMail === vaultMail) {
+                                curObj.authToken = cleanStr(vaultObj.authToken);
+                                localStorage.setItem(k, JSON.stringify(curObj));
+                            }
+                        }
+                    } catch (eMergeVault) {}
+                }
             });
         } catch (e) {}
     }
@@ -23683,6 +23802,7 @@
     }
 
     let mcpPhotoSyncInFlight = false;
+    let mcpPhotoPendingForceRefresh = false;
     let mcpTaxonomySyncInFlight = false;
     let mcpTaxonomyPendingForceRefresh = false;
     let mcpTaxonomyRevision = 0;
@@ -23787,6 +23907,75 @@
         } catch (ePhotoCacheSave) {}
     }
 
+    function syncMcpDomTelemetry() {
+        try {
+            if (typeof document === 'undefined' || !document.documentElement || typeof document.documentElement.setAttribute !== 'function') return;
+            document.documentElement.setAttribute('data-mcp-photos', String(mcpCatalogPhotosBySku.size));
+            const portCnt = Array.isArray(mcpTaxonomyAssetsByCategory.portadas) ? mcpTaxonomyAssetsByCategory.portadas.length : 0;
+            document.documentElement.setAttribute('data-mcp-portadas', String(portCnt));
+        } catch (eDomTel) {}
+    }
+
+    function applyMcpPhotosCacheToAllItems() {
+        let applied = 0;
+        if (mcpCatalogPhotosBySku.size > 0 && Array.isArray(allItems) && allItems.length > 0) {
+            for (let j = 0; j < allItems.length; j++) {
+                const it = allItems[j];
+                if (!it || !it.s || cleanStr(it.f)) continue;
+                const cachedUrl = mcpCatalogPhotosBySku.get(cleanStr(it.s).toUpperCase());
+                if (cachedUrl) {
+                    it.f = cachedUrl;
+                    applied++;
+                }
+            }
+        }
+        syncMcpDomTelemetry();
+        return applied;
+    }
+
+    async function fetchMcpPublicPhotosViaGet(thumbWidth) {
+        if (!CANONICAL_WEBAPP_URL || typeof fetch !== 'function') return null;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
+        try {
+            const w = Math.max(100, Math.min(2200, parseInt(thumbWidth || 900, 10) || 900));
+            const resp = await fetch(CANONICAL_WEBAPP_URL + '?action=mcp_public_photos&w=' + w, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: controller ? controller.signal : undefined
+            });
+            if (!resp || !resp.ok) return null;
+            return await resp.json();
+        } catch (ePubPh) {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async function fetchMcpPublicAssetsViaGet(cat, page, pageSize) {
+        if (!CANONICAL_WEBAPP_URL || typeof fetch !== 'function') return null;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(function () { controller.abort(); }, 18000) : null;
+        try {
+            const url = CANONICAL_WEBAPP_URL +
+                '?action=mcp_public_assets&category=' + encodeURIComponent(cat) +
+                '&page=' + encodeURIComponent(page) +
+                '&pageSize=' + encodeURIComponent(pageSize || 200) + '&w=900';
+            const resp = await fetch(url, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: controller ? controller.signal : undefined
+            });
+            if (!resp || !resp.ok) return null;
+            return await resp.json();
+        } catch (ePubAss) {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
     (function hydrateMcpPhotosFromLocalStorage() {
         try {
             if (typeof localStorage === 'undefined' || !localStorage) return;
@@ -23805,13 +23994,8 @@
                     loadedCount++;
                 }
             }
-            if (loadedCount > 0 && Array.isArray(allItems) && allItems.length > 0) {
-                for (let j = 0; j < allItems.length; j++) {
-                    const it = allItems[j];
-                    if (!it || !it.s || cleanStr(it.f)) continue;
-                    const cachedUrl = mcpCatalogPhotosBySku.get(cleanStr(it.s).toUpperCase());
-                    if (cachedUrl) it.f = cachedUrl;
-                }
+            if (loadedCount > 0) {
+                applyMcpPhotosCacheToAllItems();
             }
         } catch (ePhotoCacheLoad) {}
     })();
@@ -23959,6 +24143,19 @@
                     }
                 } catch (eGas) {}
             }
+            // Fallback público solo-lectura (sesiones heredadas sin token, Electron vault, links compartidos)
+            if (!res || !res.ok) {
+                try {
+                    const pubRes = await fetchMcpPublicAssetsViaGet(cat, page, 200);
+                    if (pubRes && pubRes.ok && Array.isArray(pubRes.items)) {
+                        res = {
+                            ok: true,
+                            items: pubRes.items,
+                            has_more: Boolean(pubRes.has_more)
+                        };
+                    }
+                } catch (ePubTax) {}
+            }
             if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
                 if (page > 1 && lastHasMore) failedMidPagination = true;
                 break;
@@ -23996,11 +24193,6 @@
             ? window.CREATA_MCP_DIRECT_CONFIG
             : null;
         const tok = (directCfg && cleanStr(directCfg.apiKey)) ? '' : await resolveOrRenewMcpAuthToken(false);
-        if ((!directCfg || !cleanStr(directCfg.apiKey)) && !tok) {
-            recordMcpDiagStatus('taxonomy', 'missing_token', 'Sin authToken activo para consultar mcp_catalog_assets');
-            scheduleMcpRetry('taxonomy');
-            return false;
-        }
         mcpTaxonomySyncInFlight = true;
         let updatedAny = false;
         let totalLoaded = 0;
@@ -24026,6 +24218,7 @@
                 resetMcpRetry('taxonomy');
                 lastMcpTaxonomySyncMs = Date.now();
                 saveMcpTaxonomyCacheToStorage();
+                syncMcpDomTelemetry();
                 emitCreataMcpAssetsUpdated('taxonomy', totalLoaded);
                 if (typeof rerenderCatalogAfterOverrideChange === 'function') {
                     try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
@@ -24052,9 +24245,18 @@
     window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
 
     async function syncMcpCatalogPhotosLive(forceRefresh) {
-        if (mcpPhotoSyncInFlight) return false;
+        if (mcpPhotoSyncInFlight) {
+            if (forceRefresh === true) mcpPhotoPendingForceRefresh = true;
+            return false;
+        }
         const nowMs = Date.now();
         if (forceRefresh !== true && mcpCatalogAuthoritativeLoaded && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
+            if (applyMcpPhotosCacheToAllItems() > 0) {
+                indexItemsAndGroups();
+                const inpTh = document.getElementById('invSearchInput');
+                if (typeof applyFilter === 'function') applyFilter(inpTh ? inpTh.value : '', true);
+                return true;
+            }
             return false;
         }
         mcpPhotoSyncInFlight = true;
@@ -24094,27 +24296,31 @@
                 }
             } else {
                 let tok = await resolveOrRenewMcpAuthToken(false);
-                if (!tok) {
-                    recordMcpDiagStatus('photos', 'missing_token', 'Sin authToken activo para consultar mcp_catalog_batch');
-                    scheduleMcpRetry('photos');
-                    return false;
+                if (tok) {
+                    resPayload = await callInvWebAppPost('mcp_catalog_batch', {
+                        authToken: tok,
+                        allWithPhotos: true,
+                        forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
+                        thumbWidth: 900
+                    }, 45000, true);
+                    if (resPayload && resPayload.authRequired) {
+                        const freshTok = await resolveOrRenewMcpAuthToken(true);
+                        if (freshTok && freshTok !== tok) {
+                            tok = freshTok;
+                            resPayload = await callInvWebAppPost('mcp_catalog_batch', {
+                                authToken: tok,
+                                allWithPhotos: true,
+                                forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
+                                thumbWidth: 900
+                            }, 45000, true);
+                        }
+                    }
                 }
-                resPayload = await callInvWebAppPost('mcp_catalog_batch', {
-                    authToken: tok,
-                    allWithPhotos: true,
-                    forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
-                    thumbWidth: 900
-                }, 45000, true);
-                if (resPayload && resPayload.authRequired) {
-                    const freshTok = await resolveOrRenewMcpAuthToken(true);
-                    if (freshTok && freshTok !== tok) {
-                        tok = freshTok;
-                        resPayload = await callInvWebAppPost('mcp_catalog_batch', {
-                            authToken: tok,
-                            allWithPhotos: true,
-                            forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
-                            thumbWidth: 900
-                        }, 45000, true);
+                // Fallback público solo-lectura cuando no hay authToken vigente (sesiones heredadas, Electron vault, links compartidos)
+                if (!resPayload || !resPayload.ok) {
+                    const pubPayload = await fetchMcpPublicPhotosViaGet(900);
+                    if (pubPayload && pubPayload.ok) {
+                        resPayload = pubPayload;
                     }
                 }
             }
@@ -24147,7 +24353,7 @@
                     link = cleanStr(val);
                 } else if (val && typeof val === 'object') {
                     const est = cleanStr(val.estado).toLowerCase();
-                    if (!est || est === 'disponible') {
+                    if (!est || est === 'disponible' || est === 'visible' || est === 'activo') {
                         link = cleanStr(val.drive_view_url || val.driveUrl || val.thumbnail_url || val.thumbUrl);
                     }
                 }
@@ -24158,10 +24364,18 @@
 
             if (nextMap.size > 0) {
                 resetMcpRetry('photos');
-                mcpCatalogPhotosBySku.clear();
+                const prevPhotoCount = mcpCatalogPhotosBySku.size;
+                const isFullAuthoritativeFeed = Boolean(resPayload.complete) ||
+                    (prevPhotoCount > 0
+                        ? (nextMap.size >= Math.floor(prevPhotoCount * 0.8))
+                        : (nextMap.size >= 100 || !Array.isArray(allItems) || allItems.length <= 50));
+                if (isFullAuthoritativeFeed) {
+                    mcpCatalogPhotosBySku.clear();
+                    mcpCatalogAuthoritativeLoaded = true;
+                }
                 nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
-                mcpCatalogAuthoritativeLoaded = true;
                 saveMcpPhotosCacheToStorage();
+                syncMcpDomTelemetry();
 
                 let changed = false;
                 if (Array.isArray(allItems) && allItems.length > 0) {
@@ -24186,7 +24400,7 @@
                                 if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
                                 changed = true;
                             }
-                        } else if (curClean) {
+                        } else if (isFullAuthoritativeFeed && curClean) {
                             it.f = '';
                             changed = true;
                         }
@@ -24227,6 +24441,10 @@
             return false;
         } finally {
             mcpPhotoSyncInFlight = false;
+            if (mcpPhotoPendingForceRefresh) {
+                mcpPhotoPendingForceRefresh = false;
+                syncMcpCatalogPhotosLive(true).catch(() => false);
+            }
         }
     }
     window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
@@ -24285,7 +24503,7 @@
                         link = cleanStr(entry);
                     } else if (entry && typeof entry === 'object') {
                         const est = cleanStr(entry.estado).toLowerCase();
-                        if (!est || est === 'disponible') {
+                        if (!est || est === 'disponible' || est === 'visible' || est === 'activo') {
                             link = cleanStr(entry.drive_view_url || entry.driveUrl || entry.thumbnail_url || entry.thumbUrl);
                         }
                     }
@@ -24308,6 +24526,8 @@
                     if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
                     emitCreataMcpAssetsUpdated('photos', mcpCatalogPhotosBySku.size);
                 }
+            } else if (!res || res.unavailable) {
+                batch.forEach(function (sk) { mcpVisibleHydrateAttempted.delete(sk); });
             }
         } catch (eHydrate) {
             // Re-permitir reintento en caso de error de red temporal
@@ -25264,6 +25484,7 @@
         }
         restoreLpptOrdersFromLocalCache();
         restoreErpCatalogFromLocalCache();
+        applyMcpPhotosCacheToAllItems();
         indexItemsAndGroups();
         lastLiveSignature = computeItemsSignature(allItems);
 
