@@ -57,6 +57,32 @@
     return 'SISTEMA';
   }
 
+  // Movimientos de claves (SKU): bandera transversal; la categoría principal (FOTOS, PRODUCTOS, etc.) no cambia.
+  const HIST_KEY_MOVE_LABELS = {
+    ALTA: 'Alta de clave',
+    BAJA: 'Baja de clave',
+    PRECIO: 'Cambio de precio',
+    STOCK: 'Movimiento de stock',
+    FOTO: 'Foto de clave',
+    MODIFICACION: 'Modificación de clave',
+    MOVIMIENTO: 'Movimiento de clave'
+  };
+
+  function classifyKeyMovementEntry(entry) {
+    if (!entry) return '';
+    const evNorm = normalizeUpper(entry.evento);
+    const modNorm = normalizeUpper(entry.modulo);
+    if (!evNorm && !modNorm) return '';
+    if (/\bALTA DE (CLAVE|SKU|PRODUCTO)\b|^ALTA\b.*\b(CLAVE|SKU)\b|\bCLAVE (NUEVA|DADA DE ALTA)\b/.test(evNorm)) return 'ALTA';
+    if (/^BAJA\b|\bBAJA DE (CLAVE|SKU|PRODUCTO)\b|\bCLAVE (ELIMINADA|ARCHIVADA|AGOTADA)\b/.test(evNorm)) return 'BAJA';
+    if (/\bCAMBIO DE PRECIO\b|\bPRECIO (ACTUALIZADO|MODIFICADO)\b/.test(evNorm)) return 'PRECIO';
+    if (/\bMOVIMIENTO DE STOCK\b|\bAJUSTE DE STOCK\b/.test(evNorm)) return 'STOCK';
+    if (/^FOTOS?\b|\bARCHIVO DE FOTO\b|\bFOTOGRAFIA CARGADA\b/.test(evNorm)) return 'FOTO';
+    if (/\bOVERRIDE\b|^PRODUCTO\b|\bMODIFICACION DE (CLAVE|PRODUCTO)\b|\bCLAVE MODIFICADA\b/.test(evNorm) || modNorm.includes('PRODUCTOS COTIZADOR')) return 'MODIFICACION';
+    if (/\bMOVIMIENTOS? DE CLAVES?\b/.test(evNorm)) return 'MOVIMIENTO';
+    return '';
+  }
+
   function parseHistorialSheetRows(rawRows) {
     if (!Array.isArray(rawRows) || !rawRows.length) return [];
     let headerIdx = -1;
@@ -106,7 +132,10 @@
       entry.category = classifyHistorialCategory(entry);
       entry.categoryLabel = (HIST_CATEGORY_META[entry.category] && HIST_CATEGORY_META[entry.category].label) || 'Sistema';
       entry.isCommercial = isCommercialHistorialEntry(entry);
-      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
+      entry.keyKind = classifyKeyMovementEntry(entry);
+      entry.isKeyMovement = Boolean(entry.keyKind);
+      entry.keyLabel = entry.isKeyMovement ? (HIST_KEY_MOVE_LABELS[entry.keyKind] || 'Movimiento de clave') : '';
+      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, entry.keyLabel, entry.isKeyMovement ? 'movimiento de clave sku' : '', modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
       list.push(entry);
     }
     list.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));

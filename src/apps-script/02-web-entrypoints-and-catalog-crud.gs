@@ -703,6 +703,20 @@ function doPost(e) {
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });
       return jsonResponse_(handleInvTopSearched_());
     }
+    if (action === 'inv_datos_general_readonly') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_dg_ro', maxHits: 40, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleInvDatosGeneralReadonly_(body || {}));
+    }
+    if (action === 'inv_key_movements_list') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: true, rateBucket: 'post_key_mov', maxHits: 90, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      try {
+        return jsonResponse_(handleInvKeyMovementsList_(body || {}));
+      } catch (errKeyMov) {
+        return jsonResponse_({ ok: false, error: 'No se pudo leer el feed de movimientos de claves.' });
+      }
+    }
     if (action === 'inv_ensure_precio_lista') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'post_maint', maxHits: 20, windowSec: 60 });
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });

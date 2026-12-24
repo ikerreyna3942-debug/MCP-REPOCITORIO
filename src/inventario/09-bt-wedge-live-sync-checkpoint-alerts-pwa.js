@@ -790,13 +790,14 @@
         for (let i = startRowIdx; i < table.rows.length; i++) {
             const rowCells = (table.rows[i] && table.rows[i].c) || [];
             const sku = cleanStr(gvizCellRaw(rowCells, colSku));
-            if (!sku || sku.toUpperCase() === 'SKU') {
-                if (!erpBannerText && colLiveStatus !== -1) {
-                    const candBanner = cleanStr(gvizCellFormatted(rowCells, colLiveStatus) || gvizCellRaw(rowCells, colLiveStatus));
-                    if (candBanner && /EN\s+VIVO|ERP|LPPT/i.test(candBanner)) {
-                        erpBannerText = candBanner;
-                    }
+            // Estado ERP (INVENTARIO_EN_VIVO!AV2): puede estar en la primera fila de datos (con SKU) o en filas sin SKU
+            if (!erpBannerText && colLiveStatus !== -1) {
+                const candBanner = cleanStr(gvizCellFormatted(rowCells, colLiveStatus) || gvizCellRaw(rowCells, colLiveStatus));
+                if (candBanner && /EN\s+VIVO|ERP|LPPT/i.test(candBanner)) {
+                    erpBannerText = candBanner;
                 }
+            }
+            if (!sku || sku.toUpperCase() === 'SKU') {
                 continue;
             }
             const skuUpper = sku.toUpperCase();
@@ -939,6 +940,9 @@
 
         if (liveItems.length === 0) return false;
         setErpLiveStatusBanner(erpBannerText);
+
+        // Enriquecimiento descriptivo SOLO LECTURA desde Base de Datos Generales (fallback automático a S Mueblería)
+        try { applyDatosGeneralEnrichmentToItems(liveItems); } catch (eDgEnrich) {}
 
         liveItems.sort((a, b) =>
             compareAlphaEs(a.n || a.s, b.n || b.s) ||
@@ -1203,6 +1207,177 @@
     }
     window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
 
+    // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
+    // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo
+    // 100% la fuente de las 11 existencias (st), del precio ERP (pr) y de LPPT; las fotos (f) solo vienen del MCP nube.
+    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v1';
+    const DATOS_GENERAL_RO_MIN_GAP_MS = 5 * 60 * 1000;
+    const DATOS_GENERAL_SHEET_ERR_RE = /^#(?:ERROR!?|REF!?|N\/A|VALUE!?|NAME\??|DIV\/0!?|NUM!?|NULL!?)$/i;
+    let datosGeneralBySku = new Map();
+    let datosGeneralCacheLoaded = false;
+    let lastDatosGeneralSyncMs = 0;
+    let datosGeneralSyncInFlight = false;
+
+    function cleanDatosGeneralVal(raw) {
+        const s = cleanStr(raw);
+        if (!s || DATOS_GENERAL_SHEET_ERR_RE.test(s)) return '';
+        return s;
+    }
+
+    function loadDatosGeneralCacheIfAny() {
+        if (datosGeneralCacheLoaded) return;
+        datosGeneralCacheLoaded = true;
+        try {
+            const raw = localStorage.getItem(DATOS_GENERAL_RO_CACHE_KEY);
+            if (!raw) return;
+            const obj = JSON.parse(raw);
+            if (!obj || !obj.bySku || typeof obj.bySku !== 'object') return;
+            const m = new Map();
+            Object.keys(obj.bySku).forEach(function (k) {
+                const sk = cleanDatosGeneralVal(k).toUpperCase();
+                if (sk && obj.bySku[k] && typeof obj.bySku[k] === 'object') m.set(sk, obj.bySku[k]);
+            });
+            if (m.size > 0 && datosGeneralBySku.size === 0) {
+                datosGeneralBySku = m;
+                lastDatosGeneralSyncMs = Number(obj.ts) || 0;
+            }
+        } catch (eDgCache) {}
+    }
+
+    function saveDatosGeneralCache(compactObj) {
+        try {
+            localStorage.setItem(DATOS_GENERAL_RO_CACHE_KEY, JSON.stringify({ ts: Date.now(), bySku: compactObj }));
+        } catch (eDgSave) {
+            // Almacenamiento lleno: se omite el respaldo, el enriquecimiento sigue en memoria
+        }
+    }
+
+    // Devuelve cuántos items cambiaron. Campos vacíos / N/A / #ERROR! en DATOS GENERAL NO pisan nada de S Mueblería.
+    function applyDatosGeneralEnrichmentToItems(itemsList) {
+        if (!Array.isArray(itemsList) || itemsList.length === 0) return 0;
+        loadDatosGeneralCacheIfAny();
+        if (!datosGeneralBySku || datosGeneralBySku.size === 0) return 0;
+        const DESC_FIELDS = ['m', 'mo', 'tp', 'n', 'c', 'tl', 'ct', 'md', 'cm', 'mt'];
+        const DESC_ORIG_MAP = {
+            m: '_origM',
+            mo: '_origMo',
+            tp: '_origTp',
+            n: '_origN',
+            c: '_origC',
+            tl: '_origTl',
+            ct: '_origCt',
+            md: '_origMd',
+            cm: '_origCm',
+            mt: '_origMt'
+        };
+        let changedCount = 0;
+        for (let i = 0; i < itemsList.length; i++) {
+            const it = itemsList[i];
+            if (!it || !it.s) continue;
+            const skuUpper = cleanStr(it.s).toUpperCase();
+            const dg = datosGeneralBySku.get(skuUpper);
+            if (!dg) continue; // SKU fuera de DATOS GENERAL → se conserva S Mueblería intacto
+            let changed = false;
+            for (let k = 0; k < DESC_FIELDS.length; k++) {
+                const key = DESC_FIELDS[k];
+                const origKey = DESC_ORIG_MAP[key];
+                const val = cleanDatosGeneralVal(dg[key]);
+                if (!val) continue;
+                const baseVal = cleanStr(it[origKey] !== undefined ? it[origKey] : it[key]);
+                if (baseVal !== val) {
+                    it[key] = val;
+                    if (it[origKey] !== undefined) it[origKey] = val;
+                    changed = true;
+                }
+            }
+            // Proveedor: solo completa si S Mueblería no lo trae (usa PREFIJO PROVEEDOR como respaldo)
+            if (!cleanStr(it.p)) {
+                const provVal = cleanDatosGeneralVal(dg.p) || cleanDatosGeneralVal(dg.pref);
+                if (provVal) {
+                    it.p = provVal;
+                    changed = true;
+                }
+            }
+            // Tiempo de entrega: solo si no hay llegada LPPT activa ni fecha de compras
+            const lpptEntries = liveLpptBySku.get(skuUpper);
+            const hasActiveLppt = (lpptEntries && lpptEntries.length > 0) || cleanStr(it.fe) || cleanStr(it.fcomp);
+            if (!hasActiveLppt && !cleanStr(it.lt) && !isComprasManagedDateProvider(it.p)) {
+                const ltClean = cleanDatosGeneralVal(dg.lt);
+                const ltVal = ltClean ? normalizeLeadTimeVal(ltClean) : '';
+                if (ltVal !== '' && ltVal !== 0) {
+                    it.lt = ltVal;
+                    changed = true;
+                }
+            }
+            // Precio: S Mueblería manda; prRef solo si el precio base ERP está vacío
+            const basePr = cleanStr(it._origPr !== undefined ? it._origPr : it.pr);
+            if (!basePr) {
+                const prRefClean = cleanDatosGeneralVal(dg.prRef);
+                const prRefFmt = prRefClean ? formatPrice(prRefClean) : '';
+                if (prRefFmt) {
+                    it.pr = prRefFmt;
+                    if (it._origPr !== undefined) it._origPr = prRefFmt;
+                    changed = true;
+                }
+            }
+            // it.st (11 ubicaciones) e it.f (fotos MCP) jamás se tocan aquí
+            if (changed) changedCount++;
+        }
+        return changedCount;
+    }
+    window.applyDatosGeneralEnrichmentToItems = applyDatosGeneralEnrichmentToItems;
+
+    async function syncDatosGeneralReadonlyLive(forceRefresh) {
+        loadDatosGeneralCacheIfAny();
+        if (datosGeneralSyncInFlight) return false;
+        const nowMs = Date.now();
+        if (forceRefresh !== true && lastDatosGeneralSyncMs > 0 && (nowMs - lastDatosGeneralSyncMs) < DATOS_GENERAL_RO_MIN_GAP_MS) {
+            return false;
+        }
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!tok) return false;
+        datosGeneralSyncInFlight = true;
+        try {
+            const resPayload = await callInvWebAppPost('inv_datos_general_readonly', { authToken: tok }, 25000, true);
+            if (!resPayload || !resPayload.ok || !resPayload.bySku || typeof resPayload.bySku !== 'object') return false;
+            lastDatosGeneralSyncMs = Date.now();
+            const KEEP = ['n', 'mo', 'tp', 'c', 'p', 'pref', 'm', 'tl', 'ct', 'md', 'cm', 'mt', 'lt', 'prRef'];
+            const nextMap = new Map();
+            const compact = {};
+            const keys = Object.keys(resPayload.bySku);
+            for (let i = 0; i < keys.length; i++) {
+                const sk = cleanDatosGeneralVal(keys[i]).toUpperCase();
+                const src = resPayload.bySku[keys[i]];
+                if (!sk || !src || typeof src !== 'object') continue;
+                const row = {};
+                let has = false;
+                for (let k = 0; k < KEEP.length; k++) {
+                    const v = cleanDatosGeneralVal(src[KEEP[k]]);
+                    if (v) { row[KEEP[k]] = v; has = true; }
+                }
+                if (has) { nextMap.set(sk, row); compact[sk] = row; }
+            }
+            if (nextMap.size === 0) return false;
+            datosGeneralBySku = nextMap;
+            saveDatosGeneralCache(compact);
+            if (!Array.isArray(allItems) || allItems.length === 0) return false;
+            const changedCount = applyDatosGeneralEnrichmentToItems(allItems);
+            if (changedCount > 0) {
+                applyAllProductOverridesToCatalog();
+                indexItemsAndGroups();
+                if (typeof scheduleSaveLiveInventoryCache === 'function') scheduleSaveLiveInventoryCache(allItems);
+                const inp = document.getElementById('invSearchInput');
+                if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+            }
+            return changedCount > 0;
+        } catch (eDgSync) {
+            return false; // Backend sin redeploy / sin red: S Mueblería sigue funcionando igual
+        } finally {
+            datosGeneralSyncInFlight = false;
+        }
+    }
+    window.syncDatosGeneralReadonlyLive = syncDatosGeneralReadonlyLive;
+
     let lastLiveSyncCompletedMs = 0;
     let lastOverridesSyncMs = 0;
     const MIN_LIVE_SYNC_GAP_MS = 30000;
@@ -1236,6 +1411,7 @@
             }
             if (Array.isArray(allItems) && allItems.length > 0) {
                 syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+                syncDatosGeneralReadonlyLive(Boolean(forceNow)).catch(() => {});
             }
             setLiveConnectionStatus(!!ok);
         } catch (e) {

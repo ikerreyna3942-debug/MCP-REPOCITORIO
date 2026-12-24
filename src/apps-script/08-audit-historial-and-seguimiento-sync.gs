@@ -6,8 +6,8 @@ function analizarCausaFalloCodigo_(errOrMsg, modulo, evento) {
   const raw = String((errOrMsg && (errOrMsg.stack || errOrMsg.message)) || errOrMsg || '').trim();
   const up = raw.toUpperCase();
 
-  if (/HTTP\s*(?:524|522|520|502|503|504)|ERROR CODE:\s*52[024]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
-    return 'Caída o tiempo de espera agotado (HTTP 524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
+  if (/HTTP\s*(?:52[0-4]|502|503|504)|ERROR CODE:\s*52[0-4]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
+    return 'Caída, mantenimiento o tiempo de espera agotado (HTTP 521/524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
   }
   if (/TOKEN|JWT|401|UNAUTHORIZED|CLAVESERVICIO|SESION|LOGIN\.ASPX/.test(up)) {
     return 'Token JWT o cookie de sesión ERP S Mueblería expirada en .erp_session_cache.json; se activa respaldo de renovación o cola en plantilla!K5.';
@@ -125,6 +125,187 @@ function registrarEventoHistorial_(ss, opts) {
     Logger.log('Aviso HISTORIAL: ' + eHist);
     return false;
   }
+}
+
+// ============================================================================
+// MOVIMIENTOS DE CLAVES / SKUs (HISTORIAL + ANILLO LIGERO CREATA_KEY_MOVEMENTS_FEED_V1)
+// Anillo de las últimas 120 entradas { id, ts, fecha, tipo, sku, nombre, detalle, usuario, sucursal }
+// repartido en 11 páginas de 12 (cada ScriptProperty < 9 KB) para alimentar notificaciones en vivo.
+// ============================================================================
+function normalizeKeyMovementEntry_(entry) {
+  const e = entry || {};
+  const tsNum = Number(e.ts) > 0 ? Number(e.ts) : Date.now();
+  const cut = function (v, n) {
+    return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  };
+  let fecha = cut(e.fecha, 30);
+  if (!fecha) {
+    try { fecha = formatCancunNow_(); } catch (eFecha) { fecha = new Date(tsNum).toISOString(); }
+  }
+  return {
+    id: cut(e.id, 40) || ('KM' + tsNum + String(Math.floor(Math.random() * 1000))),
+    ts: tsNum,
+    fecha: fecha,
+    tipo: cut(e.tipo, 60),
+    sku: cut(e.sku, 80).toUpperCase(),
+    nombre: cut(e.nombre, 70),
+    detalle: cut(e.detalle, 160),
+    usuario: cut(e.usuario, 60),
+    sucursal: cut(e.sucursal, 40)
+  };
+}
+
+function recordKeyMovementEvent_(entry) {
+  try {
+    const feedKey = 'CREATA_KEY_MOVEMENTS_FEED_V1';
+    const pageSize = 12;
+    const pageCount = 11;
+    const norm = normalizeKeyMovementEntry_(entry);
+    if (!norm.tipo && !norm.sku) return null;
+    const props = PropertiesService.getScriptProperties();
+    let meta = {};
+    try { meta = JSON.parse(props.getProperty(feedKey) || '{}') || {}; } catch (eMeta) { meta = {}; }
+    const seq = Math.max(0, Number(meta.seq) || 0);
+    const pageNo = Math.floor(seq / pageSize);
+    const pageKey = feedKey + '_P' + (pageNo % pageCount);
+    let page = null;
+    try { page = JSON.parse(props.getProperty(pageKey) || 'null'); } catch (ePage) { page = null; }
+    if (!page || page.b !== pageNo || !Array.isArray(page.items)) page = { b: pageNo, items: [] };
+    page.items.push(norm);
+    let json = JSON.stringify(page);
+    if (json.length > 8800) {
+      page.items.forEach(function (it) { it.detalle = String(it.detalle || '').slice(0, 50); it.nombre = String(it.nombre || '').slice(0, 40); });
+      json = JSON.stringify(page);
+    }
+    props.setProperty(pageKey, json);
+    props.setProperty(feedKey, JSON.stringify({ v: 1, seq: seq + 1, updated: norm.ts }));
+    return norm;
+  } catch (eRec) {
+    return null;
+  }
+}
+
+function readKeyMovementsFeed_() {
+  const out = [];
+  try {
+    const feedKey = 'CREATA_KEY_MOVEMENTS_FEED_V1';
+    const pageSize = 12;
+    const pageCount = 11;
+    const props = PropertiesService.getScriptProperties();
+    let meta = {};
+    try { meta = JSON.parse(props.getProperty(feedKey) || '{}') || {}; } catch (eMeta) { meta = {}; }
+    const seq = Math.max(0, Number(meta.seq) || 0);
+    if (!seq) return out;
+    const latest = Math.floor((seq - 1) / pageSize);
+    for (let p = latest; p > latest - pageCount && p >= 0; p--) {
+      let page = null;
+      try { page = JSON.parse(props.getProperty(feedKey + '_P' + (p % pageCount)) || 'null'); } catch (ePg) { page = null; }
+      if (!page || page.b !== p || !Array.isArray(page.items)) continue;
+      for (let i = 0; i < page.items.length; i++) out.push(page.items[i]);
+    }
+  } catch (eRead) {}
+  out.sort(function (a, b) { return (Number(b.ts) || 0) - (Number(a.ts) || 0); });
+  return out.slice(0, 120);
+}
+
+function registrarMovimientoDeClave_(ss, opts) {
+  const o = opts || {};
+  const sku = String(o.sku || '').trim().toUpperCase();
+  const tipo = String(o.tipo || 'MOVIMIENTO DE CLAVE').trim();
+  const nombre = String(o.nombre || '').trim();
+  let histOk = false;
+  try {
+    histOk = registrarEventoHistorial_(ss || getSpreadsheet_(), {
+      clasificacion: 'MOVIMIENTO',
+      modulo: o.modulo || 'AppsScript · Movimiento de Clave',
+      evento: o.evento || ('MOVIMIENTO DE CLAVE · ' + tipo),
+      estado: '✅ OK',
+      usuario: o.usuario || 'Sistema Automático',
+      sucursal: o.sucursal || 'INVENTARIO',
+      referencia: sku ? (sku + (nombre ? (' · ' + nombre) : '')) : (o.referencia || '—'),
+      detalle: o.detalle || '',
+      analisis: o.analisis || 'Movimiento de clave/SKU registrado en HISTORIAL y en el anillo CREATA_KEY_MOVEMENTS_FEED_V1.'
+    });
+  } catch (eHist) {}
+  const rec = recordKeyMovementEvent_({
+    tipo: tipo,
+    sku: sku,
+    nombre: nombre,
+    detalle: o.detalle || '',
+    usuario: o.usuario || '',
+    sucursal: o.sucursal || ''
+  });
+  return { ok: !!(histOk || rec), historial: !!histOk, feed: !!rec };
+}
+
+function parseHistorialCancunDateMs_(raw) {
+  const m = String(raw || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return 0;
+  // Cancún = UTC-5 fijo (sin horario de verano)
+  return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), (Number(m[4]) || 0) + 5, Number(m[5]) || 0, Number(m[6]) || 0);
+}
+
+function handleInvKeyMovementsList_(body) {
+  const b = body || {};
+  const limit = Math.max(1, Math.min(120, Number(b.limit) || 60));
+  const sinceTs = Number(b.sinceTs) || 0;
+  const skuFilter = String(b.sku || '').trim().toUpperCase();
+  const items = readKeyMovementsFeed_();
+  try {
+    const ss = getSpreadsheet_();
+    const sh = ss.getSheetByName(TAB_HISTORIAL_);
+    const lastRow = sh ? sh.getLastRow() : 0;
+    if (sh && lastRow >= 7) {
+      const startRow = Math.max(7, lastRow - 399);
+      const rows = sh.getRange(startRow, 1, lastRow - startRow + 1, 10).getDisplayValues();
+      const skuLike = /^[A-Z0-9][A-Z0-9_\-.]{1,60}$/;
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i];
+        const clasif = String(r[1] || '').toUpperCase();
+        if (clasif && clasif !== 'MOVIMIENTO') continue;
+        const modulo = String(r[2] || '');
+        const evento = String(r[3] || '').trim();
+        const refRaw = String(r[7] || '').trim();
+        const refParts = refRaw.split(' · ');
+        const skuCand = String(refParts[0] || '').trim().toUpperCase();
+        const isOverrideProduct = /Productos Cotizador/i.test(modulo) && !/^V[A-Z]{2,4}:/i.test(skuCand);
+        const isKeyEvent = /CLAVE/i.test(evento) ||
+          isOverrideProduct ||
+          (/^(?:FOTO (?:TOMADA|ACTUALIZADA|QUITADA|BORRADA|REGRESADA|ARCHIVADA)|NUEVO SKU|SUBIDA DIRECTA|ARCHIVO DE FOTO GUARDADO)/i.test(evento) && !/^FOTO BORRADA DE SUBIR PREN$/i.test(evento));
+        if (!isKeyEvent) continue;
+        const ts = parseHistorialCancunDateMs_(r[0]);
+        const sku = skuLike.test(skuCand) ? skuCand : '';
+        let dup = false;
+        for (let k = 0; k < items.length; k++) {
+          if (String(items[k].sku || '') === sku && Math.abs((Number(items[k].ts) || 0) - ts) <= 3000 && (sku || String(items[k].tipo || '') === evento)) {
+            dup = true;
+            break;
+          }
+        }
+        if (dup) continue;
+        items.push({
+          id: 'H' + (startRow + i),
+          ts: ts,
+          fecha: String(r[0] || ''),
+          tipo: evento,
+          sku: sku,
+          nombre: String(refParts.slice(1).join(' · ') || '').slice(0, 70),
+          detalle: String(r[8] || '').slice(0, 160),
+          usuario: String(r[5] || '').slice(0, 60),
+          sucursal: String(r[6] || '').slice(0, 40),
+          source: 'HISTORIAL'
+        });
+        if (items.length >= 400) break;
+      }
+    }
+  } catch (eHistRead) {}
+  items.sort(function (a, c) { return (Number(c.ts) || 0) - (Number(a.ts) || 0); });
+  const filtered = items.filter(function (it) {
+    if (sinceTs && (Number(it.ts) || 0) <= sinceTs) return false;
+    if (skuFilter && String(it.sku || '') !== skuFilter) return false;
+    return true;
+  }).slice(0, limit);
+  return { ok: true, items: filtered, count: filtered.length, serverTs: Date.now() };
 }
 
 function handleInvLogEvent_(body, tokenInfo, viaPin) {

@@ -1631,6 +1631,20 @@ function doPost(e) {
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });
       return jsonResponse_(handleInvTopSearched_());
     }
+    if (action === 'inv_datos_general_readonly') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_dg_ro', maxHits: 40, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleInvDatosGeneralReadonly_(body || {}));
+    }
+    if (action === 'inv_key_movements_list') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, allowAdminPin: true, rateBucket: 'post_key_mov', maxHits: 90, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      try {
+        return jsonResponse_(handleInvKeyMovementsList_(body || {}));
+      } catch (errKeyMov) {
+        return jsonResponse_({ ok: false, error: 'No se pudo leer el feed de movimientos de claves.' });
+      }
+    }
     if (action === 'inv_ensure_precio_lista') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'post_maint', maxHits: 20, windowSec: 60 });
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });
@@ -8769,6 +8783,434 @@ function instalarTriggerErpEnVivo() {
   return { ok: true };
 }
 
+// ============================================================================
+// BASE DE DATOS GENERALES (DATOS GENERAL) — CONEXIÓN ESTRICTAMENTE SOLO LECTURA
+// Spreadsheet 1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg · gid=876651849 · pestaña "DATOS GENERAL".
+// Jamás se escribe (setValues/setValue/flush) en ese documento. NUNCA se leen/devuelven T (COSTO) ni U (PRECIO DEL PROVEEDOR).
+// S Mueblería ERP sigue siendo la fuente autoritativa de stock Bodega/Piso y precios oficiales de cotización.
+// ============================================================================
+function sanitizeDatosGeneralCell_(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v).replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  if (/^(?:n\/a|none|null|undefined|-|#error!?|#ref!?|#n\/a|#value!?|#name\??|#div\/0!?|#num!?)$/i.test(s)) return '';
+  return s;
+}
+
+function readDatosGeneralReadonlyMap_() {
+  const DATOS_GENERAL_RO_SHEET_ID = '1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg';
+  const DATOS_GENERAL_RO_TAB = 'DATOS GENERAL';
+  const DATOS_GENERAL_RO_GID = 876651849;
+  const cacheKey = 'CREATA_DG_RO_V1';
+  const chunkSize = 80000;
+  let cache = null;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function') {
+      cache = CacheService.getScriptCache();
+    }
+  } catch (eCacheInit) { cache = null; }
+
+  if (cache) {
+    try {
+      const metaRaw = cache.get(cacheKey + '_META');
+      if (metaRaw) {
+        const meta = JSON.parse(metaRaw);
+        const n = Number(meta && meta.n) || 0;
+        if (n > 0) {
+          const keys = [];
+          for (let ci = 0; ci < n; ci++) keys.push(cacheKey + '_' + ci);
+          const got = cache.getAll(keys) || {};
+          let joined = '';
+          let complete = true;
+          for (let cj = 0; cj < n; cj++) {
+            const piece = got[cacheKey + '_' + cj];
+            if (typeof piece !== 'string') { complete = false; break; }
+            joined += piece;
+          }
+          if (complete && joined) return JSON.parse(joined);
+        }
+      }
+    } catch (eCacheRead) {}
+  }
+
+  const dgSs = SpreadsheetApp.openById(DATOS_GENERAL_RO_SHEET_ID);
+  let sh = dgSs.getSheetByName(DATOS_GENERAL_RO_TAB);
+  if (!sh) {
+    const all = dgSs.getSheets() || [];
+    for (let si = 0; si < all.length; si++) {
+      if (all[si] && typeof all[si].getSheetId === 'function' && all[si].getSheetId() === DATOS_GENERAL_RO_GID) { sh = all[si]; break; }
+    }
+  }
+  const bySku = {};
+  if (!sh) return bySku;
+  const lastRow = sh.getLastRow();
+  if (lastRow < 4) return bySku;
+  const width = Math.min(63, sh.getLastColumn());
+  if (width < 1) return bySku;
+  // SOLO LECTURA: getDisplayValues(); las columnas T (r[19]) y U (r[20]) jamás se utilizan ni se devuelven.
+  const rows = sh.getRange(4, 1, lastRow - 3, width).getDisplayValues();
+  const g = function (r, idx) { return sanitizeDatosGeneralCell_(r[idx]); };
+  const numTxt = function (s) { return String(s || '').replace(/\s*(?:cm|kg|m3|m³)\.?$/i, '').trim(); };
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const sku = String(r[0] === null || r[0] === undefined ? '' : r[0]).replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!sku || /^(?:SKU|CLAVE|N\/A|#.*)$/i.test(sku)) continue;
+    const frente = numTxt(g(r, 2));
+    const fondo = numTxt(g(r, 3));
+    const alto = numTxt(g(r, 4));
+    const diametro = numTxt(g(r, 5));
+    const pesoKg = numTxt(g(r, 7));
+    const m3 = numTxt(g(r, 8));
+    let medidasCI = '';
+    if (diametro) {
+      medidasCI = 'D. ' + diametro + ' CM';
+    } else {
+      const dims = [frente, fondo, alto].filter(function (x) { return x && /\d/.test(x); });
+      if (dims.length >= 2) medidasCI = dims.join('X') + ' CM';
+    }
+    const categorizacion = g(r, 14);
+    const proveedor = g(r, 15);
+    const categoria = g(r, 16);
+    const rama = g(r, 17);
+    const precioRef = g(r, 18); // S: precio de lista público de referencia (T=COSTO y U=PRECIO PROVEEDOR jamás se leen)
+    const tiempoEntrega = g(r, 21);
+    const colorTela = g(r, 22);
+    const tamano = g(r, 23);
+    const modelo = g(r, 24);
+    const tipoMueble = g(r, 25);
+    const nombreNuevo = g(r, 26);
+    const nombreCompleto = g(r, 45);
+    const modeloAt = g(r, 46);
+    const tipoAt = g(r, 47);
+    const configuracion = g(r, 48);
+    const tamanoAx = g(r, 49);
+    const forma = g(r, 50);
+    const madera = g(r, 51);
+    const colorMadera = g(r, 52);
+    const otrosMateriales = g(r, 53);
+    const patasBase = g(r, 54);
+    const telaTapizado = g(r, 55);
+    const medidasBe = g(r, 56);
+    const prefijoProveedor = g(r, 60);
+    const materialesAcabados = g(r, 61);
+    const modeloGeneral = g(r, 62);
+
+    const dto = {
+      n: nombreCompleto || nombreNuevo,
+      mo: modeloGeneral || modeloAt || modelo,
+      tp: tipoAt || tipoMueble,
+      c: categoria || rama,
+      rama: rama,
+      catz: categorizacion,
+      p: proveedor || prefijoProveedor,
+      pref: prefijoProveedor,
+      m: medidasBe || medidasCI,
+      tl: telaTapizado,
+      ct: colorTela,
+      md: madera,
+      cm: colorMadera,
+      mt: materialesAcabados || otrosMateriales,
+      cfg: configuracion,
+      tam: tamanoAx || tamano,
+      forma: forma,
+      patas: patasBase,
+      peso: pesoKg,
+      m3: m3,
+      lt: tiempoEntrega,
+      prRef: precioRef
+    };
+    const compact = {};
+    let hasAny = false;
+    Object.keys(dto).forEach(function (k) {
+      if (dto[k]) { compact[k] = dto[k]; hasAny = true; }
+    });
+    if (hasAny) bySku[sku] = compact;
+  }
+
+  if (cache) {
+    try {
+      const json = JSON.stringify(bySku);
+      const pieces = {};
+      let n = 0;
+      for (let pos = 0; pos < json.length; pos += chunkSize) {
+        pieces[cacheKey + '_' + n] = json.slice(pos, pos + chunkSize);
+        n++;
+      }
+      if (n > 0 && n <= 20) {
+        pieces[cacheKey + '_META'] = JSON.stringify({ n: n, ts: Date.now() });
+        cache.putAll(pieces, 600);
+      }
+    } catch (eCacheWrite) {}
+  }
+  return bySku;
+}
+
+function handleInvDatosGeneralReadonly_(body) {
+  try {
+    const bySkuAll = readDatosGeneralReadonlyMap_() || {};
+    const b = body || {};
+    let bySku = bySkuAll;
+    if (Array.isArray(b.skus) && b.skus.length > 0) {
+      bySku = {};
+      const limit = Math.min(b.skus.length, 600);
+      for (let i = 0; i < limit; i++) {
+        const sk = String(b.skus[i] === null || b.skus[i] === undefined ? '' : b.skus[i]).replace(/\s+/g, ' ').trim().toUpperCase();
+        if (sk && bySkuAll[sk]) bySku[sk] = bySkuAll[sk];
+      }
+    }
+    return {
+      ok: true,
+      readOnly: true,
+      source: 'DATOS GENERAL',
+      count: Object.keys(bySku).length,
+      bySku: bySku,
+      timestamp: (typeof formatCancunNow_ === 'function') ? formatCancunNow_() : ''
+    };
+  } catch (eDg) {
+    return { ok: false, readOnly: true, error: 'Base de Datos Generales no disponible por el momento.' };
+  }
+}
+
+function classifyErpOriginDown_(errMsg) {
+  const s = String(errMsg || '');
+  const m = s.match(/HTTP\s*(52[0-4]|50[234])\b/i) || s.match(/ERROR CODE:\s*(52[0-4])/i);
+  const transient = !!m || /indisponibilidad temporal|tiempo de espera agotado|timed?\s*out|address unavailable|dns error|origin (?:is )?(?:down|unreachable)/i.test(s);
+  return { originDown: transient, code: m ? String(m[1]) : '' };
+}
+
+function readKeyPriceSnapshot_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const meta = JSON.parse(props.getProperty('CREATA_PRICE_SNAP_V1_META') || 'null');
+    const n = Number(meta && meta.n) || 0;
+    if (!n) return null;
+    let joined = '';
+    for (let i = 0; i < n; i++) {
+      const piece = props.getProperty('CREATA_PRICE_SNAP_V1_' + i);
+      if (typeof piece !== 'string') return null;
+      joined += piece;
+    }
+    const map = {};
+    joined.split('|').forEach(function (tok) {
+      const k = tok.lastIndexOf(':');
+      if (k > 0) map[tok.slice(0, k)] = Number(tok.slice(k + 1));
+    });
+    return { map: map, raw: joined, n: n };
+  } catch (eSnap) {
+    return null;
+  }
+}
+
+function writeKeyPriceSnapshot_(raw, prevN) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const chunkSize = 8000;
+    const obj = {};
+    let n = 0;
+    for (let pos = 0; pos < raw.length; pos += chunkSize) {
+      obj['CREATA_PRICE_SNAP_V1_' + n] = raw.slice(pos, pos + chunkSize);
+      n++;
+    }
+    if (n > 40) return false;
+    obj['CREATA_PRICE_SNAP_V1_META'] = JSON.stringify({ n: n, ts: Date.now() });
+    props.setProperties(obj, false);
+    for (let d = n; d < (Number(prevN) || 0); d++) {
+      try { props.deleteProperty('CREATA_PRICE_SNAP_V1_' + d); } catch (eDel) {}
+    }
+    return true;
+  } catch (eWrite) {
+    return false;
+  }
+}
+
+function detectarCambiosPrecioClaves_(shInv, catRows) {
+  const changes = [];
+  try {
+    const nRows = catRows ? catRows.length : 0;
+    if (!shInv || nRows < 1) return changes;
+    let priceCol = 50;
+    const maxCols = shInv.getMaxColumns();
+    if (maxCols >= 50) {
+      const hdrTail = shInv.getRange(1, 50, 1, maxCols - 49).getDisplayValues()[0] || [];
+      for (let k = 0; k < hdrTail.length; k++) {
+        const h = normPlainUpper_(hdrTail[k]);
+        if (h === 'PRECIO DE LISTA' || h === 'PRECIO LISTA') { priceCol = 50 + k; break; }
+      }
+    } else {
+      return changes;
+    }
+    const vals = shInv.getRange(3, priceCol, nRows, 1).getValues();
+    const cur = {};
+    const nameBySku = {};
+    const tokens = [];
+    for (let i = 0; i < nRows; i++) {
+      const sku = String((catRows[i] && catRows[i][0]) || '').trim().toUpperCase();
+      if (!sku || sku.indexOf('|') >= 0) continue;
+      const raw = vals[i] ? vals[i][0] : '';
+      const price = (typeof raw === 'number') ? raw : Number(String(raw || '').replace(/[^0-9.\-]/g, ''));
+      if (!isFinite(price) || price <= 0) continue;
+      const rounded = Math.round(price * 100) / 100;
+      cur[sku] = rounded;
+      nameBySku[sku] = String((catRows[i] && catRows[i][3]) || '').trim();
+      tokens.push(sku + ':' + rounded);
+    }
+    if (tokens.length < 1) return changes;
+    const rawNew = tokens.join('|');
+    const prevSnap = readKeyPriceSnapshot_();
+    if (prevSnap && prevSnap.raw === rawNew) return changes;
+    if (prevSnap && prevSnap.map) {
+      Object.keys(cur).forEach(function (sku) {
+        const before = prevSnap.map[sku];
+        if (before !== undefined && isFinite(before) && before > 0 && Math.abs(before - cur[sku]) >= 0.005) {
+          changes.push({ sku: sku, nombre: nameBySku[sku], from: before, to: cur[sku] });
+        }
+      });
+    }
+    writeKeyPriceSnapshot_(rawNew, prevSnap ? prevSnap.n : 0);
+  } catch (ePrice) {}
+  return changes;
+}
+
+/**
+ * Detecta y registra movimientos de claves tras una sincronización exitosa con el ERP:
+ * ALTA DE CLAVE EN SISTEMA · BAJA / SIN EXISTENCIA DE CLAVE · CAMBIO DE PRECIO EN CLAVE · MOVIMIENTO DE STOCK EN CLAVES.
+ * Una sola fila resumida por tipo en HISTORIAL (jamás miles de filas) + entradas ligeras en el anillo CREATA_KEY_MOVEMENTS_FEED_V1.
+ */
+function registrarMovimientosClavesDeSync_(ss, ctx) {
+  const res = { alta: 0, baja: 0, stock: 0, precio: 0 };
+  try {
+    const c = ctx || {};
+    const catRows = c.catRange || [];
+    const out = c.outMatrix || [];
+    const prev = c.prevOAw || null;
+    const known = c.preSyncSkus || {};
+    const haveKnown = Object.keys(known).length > 0;
+    const actor = 'Sincronizador Automático';
+    const suc = 'INVENTARIO_EN_VIVO';
+    const modulo = 'AppsScript · sincronizarInventarioEnVivoDesdeERP';
+    const fmt = function (list, fn, max) {
+      return list.slice(0, max).map(fn).join(', ') + (list.length > max ? (' … (+' + (list.length - max) + ' más)') : '');
+    };
+    const pushRing = function (tipo, list, detFn, maxIndividual) {
+      for (let i = 0; i < Math.min(list.length, maxIndividual); i++) {
+        recordKeyMovementEvent_({ tipo: tipo, sku: list[i].sku, nombre: list[i].nombre, detalle: detFn(list[i]), usuario: actor, sucursal: suc });
+      }
+      if (list.length > maxIndividual) {
+        recordKeyMovementEvent_({ tipo: tipo, sku: '', nombre: '', detalle: list.length + ' claves en total (resumen de sincronización).', usuario: actor, sucursal: suc });
+      }
+    };
+
+    if (c.erpOk && out.length) {
+      const altaL = [];
+      const bajaL = [];
+      const stockL = [];
+      let baselineTotal = 0;
+      for (let i = 0; i < out.length; i++) {
+        const pr = prev && prev[i];
+        if (pr) baselineTotal += (Number(pr[3]) || 0) + (Number(pr[5]) || 0);
+      }
+      const hasBaseline = baselineTotal > 0;
+      for (let i = 0; i < out.length; i++) {
+        const r = catRows[i];
+        const sku = String((r && r[0]) || '').trim().toUpperCase();
+        if (!sku) continue;
+        const nombre = String(r[3] || '').trim();
+        const pr = prev && prev[i];
+        const nw = out[i] || [];
+        const prevTot = pr ? ((Number(pr[3]) || 0) + (Number(pr[5]) || 0)) : 0;
+        const newTot = (Number(nw[3]) || 0) + (Number(nw[5]) || 0);
+        if (haveKnown && !known[sku]) {
+          altaL.push({ sku: sku, nombre: nombre, tot: newTot });
+          continue;
+        }
+        if (!hasBaseline || !pr) continue;
+        if (prevTot > 0 && newTot <= 0) {
+          bajaL.push({ sku: sku, nombre: nombre, prevTot: prevTot });
+          continue;
+        }
+        let mag = 0;
+        for (let w = 6; w < 34; w++) mag += Math.abs((Number(nw[w]) || 0) - (Number(pr[w]) || 0));
+        if (mag > 0 || newTot !== prevTot) stockL.push({ sku: sku, nombre: nombre, delta: newTot - prevTot, mag: mag });
+      }
+
+      if (altaL.length) {
+        res.alta = altaL.length;
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: modulo,
+          evento: 'ALTA DE CLAVE EN SISTEMA',
+          estado: '✅ OK',
+          usuario: actor,
+          sucursal: suc,
+          referencia: '+' + altaL.length + ' clave(s) nueva(s)',
+          detalle: fmt(altaL, function (x) { return x.sku + (x.nombre ? (' · ' + x.nombre) : ''); }, 15),
+          analisis: 'Claves detectadas por primera vez en INVENTARIO_EN_VIVO durante la sincronización con S Mueblería ERP / LPPT.'
+        });
+        pushRing('ALTA DE CLAVE EN SISTEMA', altaL, function (x) { return 'Nueva clave en inventario' + (x.tot ? (' · existencia ' + x.tot) : ''); }, 10);
+      }
+      if (bajaL.length) {
+        res.baja = bajaL.length;
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'MOVIMIENTO',
+          modulo: modulo,
+          evento: 'BAJA / SIN EXISTENCIA DE CLAVE',
+          estado: '✅ OK',
+          usuario: actor,
+          sucursal: suc,
+          referencia: bajaL.length + ' clave(s) sin existencia',
+          detalle: fmt(bajaL, function (x) { return x.sku + ' (antes ' + x.prevTot + ')'; }, 15),
+          analisis: 'Claves con existencia Bodega+Piso previa que ahora están en 0 según S Mueblería ERP.'
+        });
+        pushRing('BAJA / SIN EXISTENCIA DE CLAVE', bajaL, function (x) { return 'Sin existencia (antes ' + x.prevTot + ' pzas)'; }, 10);
+      }
+      if (stockL.length) {
+        res.stock = stockL.length;
+        let allowStock = true;
+        try {
+          const cc = CacheService.getScriptCache();
+          if (cc.get('CREATA_KEY_STOCK_LOGGED_V1')) allowStock = false;
+          else cc.put('CREATA_KEY_STOCK_LOGGED_V1', '1', 600);
+        } catch (eStockThr) {}
+        if (allowStock) {
+          stockL.sort(function (a, b) { return b.mag - a.mag; });
+          registrarEventoHistorial_(ss, {
+            clasificacion: 'MOVIMIENTO',
+            modulo: modulo,
+            evento: 'MOVIMIENTO DE STOCK EN CLAVES',
+            estado: '✅ OK',
+            usuario: actor,
+            sucursal: suc,
+            referencia: stockL.length + ' clave(s) con cambio de existencias',
+            detalle: fmt(stockL, function (x) { return x.sku + ' (' + (x.delta > 0 ? '+' : '') + x.delta + ')'; }, 10),
+            analisis: 'Resumen por lote (máx. una fila cada 10 min) de cambios de existencias Bodega/Piso entre sucursales según S Mueblería ERP.'
+          });
+          pushRing('MOVIMIENTO DE STOCK EN CLAVES', stockL, function (x) { return 'Existencia ' + (x.delta > 0 ? '+' : '') + x.delta + ' pzas'; }, 3);
+        }
+      }
+    }
+
+    const priceChanges = detectarCambiosPrecioClaves_(c.shInv, catRows);
+    if (priceChanges.length) {
+      res.precio = priceChanges.length;
+      registrarEventoHistorial_(ss, {
+        clasificacion: 'MOVIMIENTO',
+        modulo: modulo,
+        evento: 'CAMBIO DE PRECIO EN CLAVE',
+        estado: '✅ OK',
+        usuario: actor,
+        sucursal: suc,
+        referencia: priceChanges.length + ' clave(s) con nuevo precio de lista',
+        detalle: fmt(priceChanges, function (x) { return x.sku + ' $' + x.from + ' → $' + x.to; }, 12),
+        analisis: 'Comparación contra la última lista de precios sincronizada (columna PRECIO DE LISTA de INVENTARIO_EN_VIVO).'
+      });
+      pushRing('CAMBIO DE PRECIO EN CLAVE', priceChanges, function (x) { return '$' + x.from + ' → $' + x.to; }, 10);
+    }
+  } catch (eKm) {
+    Logger.log('Aviso movimientos de claves: ' + eKm);
+  }
+  return res;
+}
+
 function parseSheetOrStrDate_(rawVal, fmtStr) {
   if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
     return new Date(rawVal.getFullYear(), rawVal.getMonth(), rawVal.getDate());
@@ -9227,6 +9669,19 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
       });
     }
 
+    // Claves conocidas ANTES del autocompletado (para detectar ALTAS reales de claves)
+    const preSyncSkus = {};
+    try {
+      const preLast = shInv.getLastRow();
+      if (preLast >= 3) {
+        const preVals = shInv.getRange(3, 1, preLast - 2, 1).getValues();
+        for (let pi = 0; pi < preVals.length; pi++) {
+          const pSku = String(preVals[pi][0] || '').trim().toUpperCase();
+          if (pSku) preSyncSkus[pSku] = true;
+        }
+      }
+    } catch (ePreSku) {}
+
     // 4) Autocompletar nuevos productos (ERP / Hoja '1' / plantilla / LPPT), limpiar medidas y ordenar A-Z
     const autoRes = autocompletarYOrdenarInventarioEnVivo_(ss, {
       silentUi: true,
@@ -9264,9 +9719,14 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
 
     // Si el ERP no respondió, conservar exactamente el último inventario Bodega/Piso escrito (R..AV y AW)
     // recalculando Col S (TOTAL INVENTARIO = LPPT + 5 bodegas oficiales) con la LPPT vigente.
-    const prevOAw = !erpOk && numCatalogRows > 0
-      ? shInv.getRange(3, 15, numCatalogRows, 35).getValues()
-      : null;
+    let prevOAw = null;
+    if (numCatalogRows > 0) {
+      if (!erpOk) {
+        prevOAw = shInv.getRange(3, 15, numCatalogRows, 35).getValues();
+      } else {
+        try { prevOAw = shInv.getRange(3, 15, numCatalogRows, 35).getValues(); } catch (ePrevRead) { prevOAw = null; }
+      }
+    }
     let ultimoInventarioErp = '';
 
     const outMatrix = [];
@@ -9368,18 +9828,47 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
       hoja1SyncRes = sincronizarSkusHoja1DesdeInventario_(ss) || { added: 0 };
     } catch (eSync1) {}
 
-    if (!erpOk) {
-      registrarEventoHistorial_(ss, {
-        clasificacion: 'FALLO DE CÓDIGO',
-        modulo: 'AppsScript · sincronizarInventarioEnVivoDesdeERP',
-        evento: 'ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN',
-        estado: '⚠️ RESPALDO ACTIVO',
-        usuario: 'Sincronizador Automático',
-        sucursal: 'INVENTARIO_EN_VIVO',
-        referencia: outMatrix.length + ' filas preservadas',
-        detalle: erpError || 'Sin respuesta WCF S Mueblería; se preservó inventario Bodega/Piso del último corte.',
-        analisis: analizarCausaFalloCodigo_(erpError, 'AppsScript · sincronizarInventarioEnVivoDesdeERP', 'sync_erp')
+    const erpOriginInfo = erpOk ? { originDown: false, code: '' } : classifyErpOriginDown_(erpError);
+    let keyMovRes = null;
+    try {
+      keyMovRes = registrarMovimientosClavesDeSync_(ss, {
+        erpOk: erpOk,
+        shInv: shInv,
+        catRange: catRange,
+        outMatrix: outMatrix,
+        prevOAw: prevOAw,
+        preSyncSkus: preSyncSkus
       });
+    } catch (eKeyMov) {}
+
+    if (!erpOk) {
+      // Origen del ERP caído / en mantenimiento (HTTP 520-524, 502-504): NO es fallo de código ni de sesión;
+      // se conservan el último inventario y la sesión JWT cacheada y se reintenta solo en el próximo ciclo de 5 min.
+      let logErpDown = true;
+      if (erpOriginInfo.originDown) {
+        try {
+          const ccDown = CacheService.getScriptCache();
+          if (ccDown.get('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1')) logErpDown = false;
+          else ccDown.put('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1', '1', 1800);
+        } catch (eDownThr) {}
+      }
+      if (logErpDown) {
+        registrarEventoHistorial_(ss, {
+          clasificacion: 'FALLO DE CÓDIGO',
+          modulo: 'AppsScript · sincronizarInventarioEnVivoDesdeERP',
+          evento: erpOriginInfo.originDown
+            ? ('ERP S MUEBLERÍA EN MANTENIMIENTO / ORIGEN CAÍDO' + (erpOriginInfo.code ? (' (HTTP ' + erpOriginInfo.code + ')') : ''))
+            : 'ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN',
+          estado: erpOriginInfo.originDown ? '⏳ REINTENTO AUTOMÁTICO' : '⚠️ RESPALDO ACTIVO',
+          usuario: 'Sincronizador Automático',
+          sucursal: 'INVENTARIO_EN_VIVO',
+          referencia: outMatrix.length + ' filas preservadas',
+          detalle: erpError || 'Sin respuesta WCF S Mueblería; se preservó inventario Bodega/Piso del último corte.',
+          analisis: erpOriginInfo.originDown
+            ? 'El servidor de S Mueblería devolvió HTTP ' + (erpOriginInfo.code || '5xx') + ' (origen en mantenimiento o inalcanzable detrás de Cloudflare). Se conservó el último inventario y la sesión cacheada; el sincronizador reintenta solo cada 5 minutos y se normaliza al volver el servicio (se registra una fila cada 30 min).'
+            : analizarCausaFalloCodigo_(erpError, 'AppsScript · sincronizarInventarioEnVivoDesdeERP', 'sync_erp')
+        });
+      }
     } else if ((autoRes && autoRes.added > 0) || (hoja1SyncRes && hoja1SyncRes.added > 0)) {
       registrarEventoHistorial_(ss, {
         clasificacion: 'MOVIMIENTO',
@@ -9421,6 +9910,9 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
       ok: erpOk,
       erpOk: erpOk,
       error: erpOk ? undefined : erpError,
+      originDown: erpOk ? undefined : !!erpOriginInfo.originDown,
+      originHttpCode: erpOk ? undefined : (erpOriginInfo.code || undefined),
+      keyMovements: keyMovRes || undefined,
       keptLastInventoryFrom: erpOk ? undefined : (ultimoInventarioErp || ''),
       rowsUpdated: outMatrix.length,
       newSkusAdded: (autoRes && autoRes.added) || 0,
@@ -10068,6 +10560,12 @@ function autocompletarYOrdenarInventarioEnVivo_(ss, opts) {
   const lpptProvBySku = options.lpptProvBySku || {};
   const lpptNomBySku = options.lpptNomBySku || {};
 
+  // Base de Datos Generales (DATOS GENERAL, SOLO LECTURA): primera fuente para campos vacíos; S Mueblería ERP queda como respaldo automático.
+  let dgMap = {};
+  if (options.skipDatosGeneral !== true) {
+    try { dgMap = readDatosGeneralReadonlyMap_() || {}; } catch (eDgRead) { dgMap = {}; }
+  }
+
   // 2) Leer filas actuales de INVENTARIO_EN_VIVO (A3:N y O3:AW)
   const lastRow = shInv.getLastRow();
   const oldNumRows = Math.max(0, lastRow - 2);
@@ -10313,10 +10811,26 @@ function autocompletarYOrdenarInventarioEnVivo_(ss, opts) {
     let med = cleanInvCell_(r[12]);
     let prov = cleanInvCell_(r[13]) || cleanInvCell_(eRef.PROVEEDOR) || cleanInvCell_(lpptProvBySku[sku]) || '';
 
+    // DATOS GENERAL (solo lectura) rellena únicamente campos vacíos y tiene prioridad sobre el respaldo del ERP
+    const dgRef = dgMap[sku] || null;
+    let tpFromDg = false;
+    if (dgRef) {
+      if (!tp && dgRef.tp) { tp = dgRef.tp; tpFromDg = true; }
+      if (!cleanInvCell_(r[2]) && dgRef.mo) mo = dgRef.mo;
+      if (!cleanInvCell_(r[6]) && dgRef.c) cat = dgRef.c;
+      if (!tl && dgRef.tl) tl = dgRef.tl;
+      if (!ct && dgRef.ct) ct = dgRef.ct;
+      if (!md && dgRef.md) md = dgRef.md;
+      if (!cm && dgRef.cm) cm = dgRef.cm;
+      if (!mt && dgRef.mt) mt = dgRef.mt;
+      if (!med && dgRef.m) med = dgRef.m;
+      if (!cleanInvCell_(r[13]) && dgRef.p) prov = dgRef.p;
+    }
+
     if (!nom || nom.toUpperCase() === sku || /^(?:MEDIDAS?\s*:|[\d\s.,xX*×]+(?:CM|MTS?|M)?\.?$)/i.test(nom)) {
       const badParsed = stripDimensionsAndExtractInv_(nom);
       if (!med && badParsed.med) med = badParsed.med;
-      const candNames = [hRef.nom, pRef.nom, eRef.NOMBRE, lpptNomBySku[sku], mRef.nom, mo];
+      const candNames = [dgRef && dgRef.n, hRef.nom, pRef.nom, eRef.NOMBRE, lpptNomBySku[sku], mRef.nom, mo];
       for (let c = 0; c < candNames.length; c++) {
         const cn = cleanInvCell_(candNames[c]);
         if (cn && cn.toUpperCase() !== sku && !/^(?:MEDIDAS?\s*:|[\d\s.,xX*×]+(?:CM|MTS?|M)?\.?$)/i.test(cn)) {
@@ -10352,7 +10866,7 @@ function autocompletarYOrdenarInventarioEnVivo_(ss, opts) {
 
     if (!tp) tp = deduceProductTypeInv_(nom, cat, mo) || 'ACCESORIO DECORATIVO';
     const nomHeadInv = normPlainUpper_(nom).split(/\b(?:INCLUYE|INCL|CON\s+\d|CON\s+MESAS?\b|CON\s+SILLAS?\b|C\/\s*FUNDAS)\b/)[0].trim();
-    if (!cleanInvCell_(r[1])) {
+    if (!cleanInvCell_(r[1]) && !tpFromDg) {
       if (/^SALA\b/.test(nomHeadInv) && !/^SALA\s+(?:DE\s+)?COMEDOR\b/.test(nomHeadInv)) {
         tp = 'SALA';
       } else if (/^RECAMARA\b/.test(nomHeadInv)) {
@@ -11255,6 +11769,116 @@ function handleInvCreateErpClient_(body) {
   }
 }
 
+function resolveAdvisorSubidaUploadTarget_(ss, rootFolder, ctx) {
+  // Estructura nube dentro de SUBIDA DE FOTOS: <PROVEEDOR>/ y, con >1 foto o video, <SKU - NOMBRE>/ conservando la foto original.
+  const out = { folder: rootFolder, fileName: ctx.defaultFileName, providerFolderName: '', productFolderName: '', copiedOriginal: false };
+  try {
+    const body = ctx.body || {};
+    const cleanName = function (v) { return String(v || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+    const meta = (typeof lookupInvMetaFast_ === 'function') ? (lookupInvMetaFast_(ss, ctx.skuUpper) || {}) : {};
+    const prov = cleanName(meta.proveedor || body.proveedor).toUpperCase();
+    let parent = rootFolder;
+    if (prov && typeof rootFolder.getFolders === 'function' && typeof rootFolder.createFolder === 'function') {
+      let provFld = null;
+      try {
+        const pit = rootFolder.getFolders();
+        while (pit && pit.hasNext()) {
+          const pf = pit.next();
+          if (!pf || (pf.isTrashed && pf.isTrashed())) continue;
+          if (String(pf.getName() || '').trim().toUpperCase() === prov) { provFld = pf; break; }
+        }
+      } catch (eProvScan) {}
+      if (!provFld) provFld = rootFolder.createFolder(prov);
+      if (provFld) {
+        ensurePublicSharingItem_(provFld);
+        parent = provFld;
+        out.providerFolderName = prov;
+        out.folder = provFld;
+      }
+    }
+
+    const safeSkuUp = String(ctx.safeSku || '').toUpperCase();
+    const siblingPhotos = [];
+    try {
+      if (safeSkuUp && typeof parent.getFiles === 'function') {
+        const fit = parent.getFiles();
+        let scanned = 0;
+        while (fit && fit.hasNext() && scanned < 600) {
+          scanned++;
+          const sf = fit.next();
+          if (!sf || (sf.isTrashed && sf.isTrashed())) continue;
+          const nmUp = String(sf.getName() || '').trim().toUpperCase();
+          if (nmUp.indexOf(safeSkuUp) === 0 && !/[A-Z0-9]/.test(nmUp.charAt(safeSkuUp.length) || ' ')) siblingPhotos.push(sf);
+        }
+      }
+    } catch (eSibScan) {}
+
+    let origId = '';
+    const rawExisting = String(body.existingPhotoUrl || '').trim();
+    if (rawExisting && typeof extractDriveFileIdFromCell_ === 'function') origId = extractDriveFileIdFromCell_(rawExisting) || '';
+    if (!origId && typeof readHoja1OriginalPhotoIdForSku_ === 'function') origId = readHoja1OriginalPhotoIdForSku_(ss, ctx.skuUpper) || '';
+    if (origId && isForbiddenProjectBFolderId_(origId)) origId = '';
+
+    const isMulti = !!(body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo);
+    const prodName = meta.nombre || ctx.productName || '';
+    let prodFld = null;
+    if (typeof resolveOrCreateProductSubfolder_ === 'function') {
+      const needProduct = isMulti || !!origId || siblingPhotos.length > 0;
+      prodFld = resolveOrCreateProductSubfolder_(parent, ctx.skuUpper, prodName, needProduct);
+    }
+    if (!prodFld) return out;
+
+    ensurePublicSharingItem_(prodFld);
+    out.folder = prodFld;
+    out.productFolderName = String(prodFld.getName() || '');
+    const taken = {};
+    try {
+      const tit = prodFld.getFiles();
+      while (tit && tit.hasNext()) {
+        const tf = tit.next();
+        if (tf && !(tf.isTrashed && tf.isTrashed())) taken[String(tf.getName() || '').trim().toUpperCase()] = true;
+      }
+    } catch (eTaken) {}
+
+    if (origId && typeof copyOriginalPhotoIntoProductFolder_ === 'function') {
+      const cp = copyOriginalPhotoIntoProductFolder_(prodFld, origId, '', { skipFileForbiddenCheck: true });
+      if (cp && cp.copied) out.copiedOriginal = true;
+    }
+    for (let si = 0; si < siblingPhotos.length; si++) {
+      try {
+        const sn = String(siblingPhotos[si].getName() || '').trim();
+        if (!sn || taken[sn.toUpperCase()]) continue;
+        const sc = siblingPhotos[si].makeCopy(sn, prodFld);
+        ensurePublicSharingItem_(sc);
+        taken[sn.toUpperCase()] = true;
+        out.copiedOriginal = true;
+      } catch (eSibCopy) {}
+    }
+    // Re-leer nombres tomados (incluye la foto original copiada) para no sobrescribir ni duplicar nombres
+    try {
+      const tit2 = prodFld.getFiles();
+      while (tit2 && tit2.hasNext()) {
+        const tf2 = tit2.next();
+        if (tf2 && !(tf2.isTrashed && tf2.isTrashed())) taken[String(tf2.getName() || '').trim().toUpperCase()] = true;
+      }
+    } catch (eTaken2) {}
+
+    let cand = String(ctx.defaultFileName || '');
+    if (isMulti && ctx.providedOrigName && !taken[String(ctx.providedOrigName).toUpperCase()]) {
+      cand = ctx.providedOrigName;
+    } else if (!cand || taken[cand.toUpperCase()]) {
+      let seq = 2;
+      cand = ctx.safeSku + '_' + seq + '.' + ctx.ext;
+      while (taken[cand.toUpperCase()] && seq < 500) {
+        seq++;
+        cand = ctx.safeSku + '_' + seq + '.' + ctx.ext;
+      }
+    }
+    out.fileName = cand;
+  } catch (eStruct) {}
+  return out;
+}
+
 function handleInvUploadProductPhoto_(body) {
   try {
     const ss = getSpreadsheet_();
@@ -11310,24 +11934,50 @@ function handleInvUploadProductPhoto_(body) {
     const safeProd = safeProdClean.slice(0, 80);
     const providedOrigName = String((body && body.fileName) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
     const canonicalProductFileName = safeSku + '.' + ext; // asesores: nombre = SKU
-    const fileName = isVisualAsset && providedOrigName
+    let fileName = isVisualAsset && providedOrigName
       ? (/\.[a-z0-9]{2,5}$/i.test(providedOrigName) ? providedOrigName : (providedOrigName + '.' + ext))
       : canonicalProductFileName;
 
     const bytes = Utilities.base64Decode(base64Body);
-    const blob = Utilities.newBlob(bytes, mime, fileName);
+    let blob = Utilities.newBlob(bytes, mime, fileName);
 
     let uploaded = null;
-    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : RENDER_FOTOS_ASESORES_FOLDER_ID_;
+    let usedFolderId = isVisualAsset ? FOTOS_NUEVAS_CARGADO_FOLDER_ID_ : SUBIDA_DE_FOTOS_FOLDER_ID_;
+    let savedFolderId = '';
+    let advisorTarget = null;
+    // Fotos de asesores (no visuales) -> SUBIDA DE FOTOS (con respaldo RENDER / FOTOS NUEVAS CARGADO si no es accesible)
     const primaryFolderCandidates = isVisualAsset
       ? [FOTOS_NUEVAS_CARGADO_FOLDER_ID_]
-      : [RENDER_FOTOS_ASESORES_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
+      : [SUBIDA_DE_FOTOS_FOLDER_ID_, RENDER_FOTOS_ASESORES_FOLDER_ID_, FOTOS_NUEVAS_CARGADO_FOLDER_ID_];
     for (let fi = 0; fi < primaryFolderCandidates.length && !uploaded; fi++) {
       try {
         const targetFolder = DriveApp.getFolderById(primaryFolderCandidates[fi]);
         ensurePublicSharingItem_(targetFolder);
-        uploaded = targetFolder.createFile(blob);
+        let saveFolder = targetFolder;
+        let saveBlob = blob;
+        let structured = null;
+        if (!isVisualAsset && primaryFolderCandidates[fi] === SUBIDA_DE_FOTOS_FOLDER_ID_) {
+          structured = resolveAdvisorSubidaUploadTarget_(ss, targetFolder, {
+            body: body,
+            skuUpper: skuUpper,
+            safeSku: safeSku,
+            ext: ext,
+            productName: productName,
+            providedOrigName: providedOrigName,
+            defaultFileName: fileName
+          });
+          if (structured && structured.folder) saveFolder = structured.folder;
+          if (structured && structured.fileName && structured.fileName !== fileName) {
+            saveBlob = Utilities.newBlob(bytes, mime, structured.fileName);
+          }
+        }
+        uploaded = saveFolder.createFile(saveBlob);
         usedFolderId = targetFolder.getId();
+        savedFolderId = saveFolder.getId();
+        if (structured) {
+          advisorTarget = structured;
+          if (structured.fileName) fileName = structured.fileName;
+        }
       } catch (ePrimaryFolder) {}
     }
     if (!uploaded) {
@@ -11338,11 +11988,14 @@ function handleInvUploadProductPhoto_(body) {
         ensurePublicSharingItem_(fallbackFolder);
         uploaded = fallbackFolder.createFile(blob);
         usedFolderId = fallbackFolder.getId();
+        savedFolderId = usedFolderId;
       } catch (eSecondaryFolder) {
         uploaded = DriveApp.createFile(blob);
       }
     }
-    const usedFolderLabel = (usedFolderId === RENDER_FOTOS_ASESORES_FOLDER_ID_) ? 'RENDER' : 'FOTOS NUEVAS CARGADO';
+    const usedFolderLabel = (usedFolderId === SUBIDA_DE_FOTOS_FOLDER_ID_)
+      ? 'SUBIDA DE FOTOS'
+      : ((usedFolderId === RENDER_FOTOS_ASESORES_FOLDER_ID_) ? 'RENDER' : 'FOTOS NUEVAS CARGADO');
     try {
       uploaded.setDescription(
         'SKU: ' + skuUpper +
@@ -11355,7 +12008,7 @@ function handleInvUploadProductPhoto_(body) {
     const fileId = uploaded.getId();
     const downloadUrl = 'https://drive.google.com/uc?export=download&id=' + fileId;
     const driveViewUrl = 'https://drive.google.com/file/d/' + fileId + '/view?usp=sharing';
-    const folderUrl = 'https://drive.google.com/drive/folders/' + usedFolderId;
+    const folderUrl = 'https://drive.google.com/drive/folders/' + (savedFolderId || usedFolderId);
 
     // Organizar copia automáticamente en la carpeta de categoría correspondiente (excepto Portadas/Telas/Maderas que van en 1 sola carpeta sin duplicarse)
     let categoryFolderId = '';
@@ -11432,6 +12085,8 @@ function handleInvUploadProductPhoto_(body) {
       sucursal: roleStore,
       referencia: skuUpper + ' · ' + productName,
       detalle: 'Archivo descargable guardado en carpeta Drive "' + usedFolderLabel + '"' +
+        (advisorTarget && advisorTarget.providerFolderName ? (' · Proveedor: "' + advisorTarget.providerFolderName + '"') : '') +
+        (advisorTarget && advisorTarget.productFolderName ? (' · Carpeta de producto: "' + advisorTarget.productFolderName + '"' + (advisorTarget.copiedOriginal ? ' (foto original conservada)' : '')) : '') +
         (categoryFolderName ? (' y clasificado en "' + categoryFolderName + '"') : '') +
         (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
         ' (' + fileName + ') · Descarga: ' + downloadUrl,
@@ -11449,6 +12104,9 @@ function handleInvUploadProductPhoto_(body) {
       url: downloadUrl,
       driveUrl: driveViewUrl,
       folderUrl: folderUrl,
+      driveFolderLabel: usedFolderLabel,
+      providerFolderName: (advisorTarget && advisorTarget.providerFolderName) || '',
+      productFolderName: (advisorTarget && advisorTarget.productFolderName) || '',
       categoryFolderId: categoryFolderId,
       categoryFolderName: categoryFolderName,
       projectBMirror: projectBMirror,
@@ -13973,7 +14631,12 @@ function handleFotosSubirAssign_(body) {
       proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
     };
 
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId));
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId), {
+      checkExistingPhoto: true,
+      forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
+      newFileId: driveFileId,
+      productName: providedName
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -14165,6 +14828,11 @@ function handleFotosSubirAssign_(body) {
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto en Columna D.'
       });
     } catch (eHist) {}
+    try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO ASIGNADA A CLAVE', sku: skuUpper, nombre: formulaResolvedName, detalle: 'Foto asignada · ' + (finalFileName || '') + (effectiveDestName ? (' · ' + effectiveDestName) : ''), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     return {
       ok: true,
@@ -14242,7 +14910,11 @@ function handleFotosDirectUploadAssign_(body) {
       modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim(),
       proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
     };
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false);
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false, {
+      checkExistingPhoto: true,
+      forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
+      productName: String((body && body.productName) || '').trim()
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -14386,6 +15058,11 @@ function handleFotosDirectUploadAssign_(body) {
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto.'
       });
     } catch (eHist) {}
+    try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO ASIGNADA A CLAVE', sku: skuUpper, nombre: String((invMeta && invMeta.nombre) || skuUpper), detalle: 'Subida directa · ' + (finalFileName || '') + (effectiveDestName ? (' · ' + effectiveDestName) : ''), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     return {
       ok: true,
@@ -14930,8 +15607,42 @@ function handleFotosSaveProductVideo_(body) {
       if (ghVidRes && ghVidRes.ok && ghVidRes.videoUrl) {
         finalFileName = ghVidRes.fileName || parsedVid.fileName;
         finalVideoUrl = ghVidRes.videoUrl;
+        // Copia aditiva del video en la carpeta de producto de la nube (fail-safe) cuando MCP_FOTOS_DEST_FOLDER_ID está configurado
+        try {
+          if (getMcpFotosCloudConfig_().destFolderId) {
+            const gInv = lookupInvMetaFast_(ss, rawSku);
+            const gMeta = {
+              nombre: gInv.nombre || productName,
+              tipo: gInv.tipo,
+              categoria: gInv.categoria,
+              modelo: gInv.modelo,
+              proveedor: gInv.proveedor || String(b.proveedor || '').trim()
+            };
+            const gDest = resolveProjectAUploadDestFolder_(ss, gMeta, rawSku, null, false, { forceProductFolder: true, productName: productName });
+            if (gDest && gDest.isMcpCustom && gDest.folder) {
+              const gCopy = gDest.folder.createFile(parsedVid.blob);
+              ensurePublicSharingItem_(gCopy);
+            }
+          }
+        } catch (eVidCloudMirror) {}
       } else {
-        const vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
+        let vidFolderInfo = null;
+        // Estructura nube: con MCP_FOTOS_DEST_FOLDER_ID configurado, el video va a <PROVEEDOR>/<SKU - NOMBRE>/ junto con la foto original.
+        try {
+          if (getMcpFotosCloudConfig_().destFolderId) {
+            const vInv = lookupInvMetaFast_(ss, rawSku);
+            const vMeta = {
+              nombre: vInv.nombre || productName,
+              tipo: vInv.tipo,
+              categoria: vInv.categoria,
+              modelo: vInv.modelo,
+              proveedor: vInv.proveedor || String(b.proveedor || '').trim()
+            };
+            const vDest = resolveProjectAUploadDestFolder_(ss, vMeta, rawSku, null, false, { forceProductFolder: true, productName: productName });
+            if (vDest && vDest.isMcpCustom && vDest.folder) vidFolderInfo = { folder: vDest.folder };
+          }
+        } catch (eVidCloud) { vidFolderInfo = null; }
+        if (!vidFolderInfo) vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
         if (!vidFolderInfo || !vidFolderInfo.folder) {
           return { ok: false, error: 'No se pudo acceder a la carpeta VIDEOS PRODUCTOS dentro de Proyecto A.' };
         }
@@ -15293,7 +16004,11 @@ function handleFotosProductViews_(body) {
       modelo: sheetInvMeta.modelo || String(b.modelo || b.modelName || (isCoverScope ? productNameInput : '')).trim(),
       proveedor: sheetInvMeta.proveedor || String(b.proveedor || '').trim()
     };
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, rawPrimary, null, false);
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, rawPrimary, null, false, {
+      forceProductFolder: !isCoverScope,
+      newFileId: String(b.driveFileId || b.fileId || '').trim(),
+      productName: productNameInput
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -15906,6 +16621,11 @@ function handleFotosDelete_(body) {
         analisis: 'Fórmulas maestras B2:F2 intactas.'
       });
     } catch (eHistDel) {}
+    if (skuUpper) try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO QUITADA DE CLAVE', sku: skuUpper, nombre: '', detalle: (isExplicitUnlinkOnly ? 'Foto desvinculada del producto' : 'Foto borrada del producto'), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     deleteResult = {
       ok: true,
@@ -16368,6 +17088,11 @@ function handleFotosPhotoAction_(body) {
           analisis: retAnalisis
         });
       } catch (eHistRet) {}
+      if (skuUpper) try {
+        if (typeof recordKeyMovementEvent_ === 'function') {
+          recordKeyMovementEvent_({ tipo: 'FOTO REGRESADA A SUBIR PREN', sku: skuUpper, nombre: String(assignedProductName || ''), detalle: 'Foto desvinculada y regresada a SUBIR PREN', usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+        }
+      } catch (eKmFoto) {}
 
       return {
         ok: true,
@@ -16403,7 +17128,8 @@ function getMcpFotosCloudConfig_() {
   const apiKey = String(getProp_('FOTOS_MCP_API_KEY') || getProp_('MCP_API_KEY') || '').trim();
   const destFolderId = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || '').trim();
   const visualDestFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || '').trim();
-  const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() === '1';
+  // Estructura nube: <PROVEEDOR>/ activa por defecto cuando MCP_FOTOS_DEST_FOLDER_ID está configurado (kill-switch: MCP_FOTOS_BY_PROVIDER = '0').
+  const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() !== '0';
   return {
     baseUrl: safeBase,
     apiKey: apiKey,
@@ -16424,7 +17150,96 @@ function extractDriveFolderIdInputForMcp_(rawInput) {
   return '';
 }
 
-function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, forceTarget) {
+function readHoja1OriginalPhotoIdForSku_(ss, skuUpper) {
+  try {
+    const sku = String(skuUpper || '').trim().toUpperCase();
+    const sh1 = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName('1') : null;
+    if (!sh1 || !sku) return '';
+    const lastRow = sh1.getLastRow();
+    if (lastRow < 3) return '';
+    const vals = sh1.getRange(3, 1, lastRow - 2, 4).getDisplayValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim().toUpperCase() !== sku) continue;
+      const cellUrl = String(vals[i][3] || '').trim();
+      if (!cellUrl) continue;
+      const id = extractDriveFileIdFromCell_(cellUrl);
+      if (id) return id;
+    }
+  } catch (eOrig) {}
+  return '';
+}
+
+function buildProductSubfolderName_(skuUpper, nombre) {
+  const clean = function (v) { return String(v || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+  const sku = clean(skuUpper).toUpperCase();
+  let nm = clean(nombre);
+  if (nm && sku && nm.toUpperCase().indexOf(sku) === 0) {
+    nm = nm.slice(sku.length).replace(/^[\s\-–—_]+/, '').trim();
+  }
+  const full = nm ? (sku + ' - ' + nm) : sku;
+  return full.slice(0, 90).trim();
+}
+
+function resolveOrCreateProductSubfolder_(parentFolder, skuUpper, nombre, createIfMissing) {
+  if (!parentFolder) return null;
+  const folderName = buildProductSubfolderName_(skuUpper, nombre);
+  if (!folderName) return null;
+  const skuNorm = String(skuUpper || '').trim().toUpperCase();
+  const nameNorm = folderName.toUpperCase();
+  try {
+    if (typeof parentFolder.getFolders === 'function') {
+      const it = parentFolder.getFolders();
+      while (it && it.hasNext()) {
+        const f = it.next();
+        if (!f || (f.isTrashed && f.isTrashed())) continue;
+        const nm = String(f.getName() || '').trim().toUpperCase();
+        if (nm === nameNorm || nm === skuNorm || (skuNorm && nm.indexOf(skuNorm + ' - ') === 0)) {
+          ensurePublicSharingItem_(f);
+          return f;
+        }
+      }
+    }
+  } catch (eScan) {}
+  try {
+    if (createIfMissing !== false && typeof parentFolder.createFolder === 'function') {
+      const created = parentFolder.createFolder(folderName);
+      ensurePublicSharingItem_(created);
+      return created;
+    }
+  } catch (eCreate) {}
+  return null;
+}
+
+function copyOriginalPhotoIntoProductFolder_(productFolder, origFileId, newFileId, copyOpts) {
+  try {
+    const oid = String(origFileId || '').trim();
+    if (!productFolder || !oid || oid === String(newFileId || '').trim()) return { ok: false, skipped: true };
+    if (isForbiddenProjectBFolderId_(oid)) return { ok: false, skipped: true };
+    const origFile = DriveApp.getFileById(oid);
+    if (!origFile) return { ok: false, skipped: true };
+    if (!(copyOpts && copyOpts.skipFileForbiddenCheck) && typeof isFileInForbiddenProjectBFolder_ === 'function' && isFileInForbiddenProjectBFolder_(origFile)) {
+      return { ok: false, skipped: true };
+    }
+    const origName = String(origFile.getName() || '').trim();
+    try {
+      const fit = productFolder.getFiles();
+      while (fit && fit.hasNext()) {
+        const ex = fit.next();
+        if (!ex || (ex.isTrashed && ex.isTrashed())) continue;
+        if (String(ex.getId() || '') === oid || (origName && String(ex.getName() || '').trim() === origName)) {
+          return { ok: true, alreadyPresent: true };
+        }
+      }
+    } catch (eDedup) {}
+    const copy = origFile.makeCopy(origName || ('original_' + oid), productFolder);
+    ensurePublicSharingItem_(copy);
+    return { ok: true, copied: true, fileId: String(copy.getId() || '') };
+  } catch (eCopyOrig) {
+    return { ok: false, error: String((eCopyOrig && eCopyOrig.message) || eCopyOrig) };
+  }
+}
+
+function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, forceTarget, productOpts) {
   if (forceTarget && reqDestMeta && reqDestMeta.id && !isForbiddenProjectBFolderId_(reqDestMeta.id)) {
     try {
       const forcedFld = DriveApp.getFolderById(reqDestMeta.id);
@@ -16466,6 +17281,25 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
             targetKey = 'MCP_PROVIDER_DEST';
           }
         }
+        // Estructura nube: <PROVEEDOR>/<SKU - NOMBRE>/ cuando hay >1 foto, video o vistas del producto;
+        // se conserva la foto original (Hoja "1" col D) copiándola dentro de la carpeta del producto.
+        let productFolderName = '';
+        const pOpts = productOpts || null;
+        if (pOpts && skuUpper && (pOpts.forceProductFolder || pOpts.checkExistingPhoto)) {
+          try {
+            const origId = readHoja1OriginalPhotoIdForSku_(ss, skuUpper);
+            const hasOtherOriginal = !!origId && origId !== String(pOpts.newFileId || '').trim();
+            if (pOpts.forceProductFolder || hasOtherOriginal) {
+              const prodFld = resolveOrCreateProductSubfolder_(targetFld, skuUpper, (invMeta && invMeta.nombre) || pOpts.productName || '');
+              if (prodFld) {
+                if (hasOtherOriginal) copyOriginalPhotoIntoProductFolder_(prodFld, origId, pOpts.newFileId);
+                targetFld = prodFld;
+                targetKey = 'MCP_PRODUCT_DEST';
+                productFolderName = String(prodFld.getName() || '');
+              }
+            }
+          } catch (eProdFld) {}
+        }
         return {
           meta: {
             key: targetKey,
@@ -16473,7 +17307,8 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
             name: String(targetFld.getName() || 'MCP FOTOS')
           },
           folder: targetFld,
-          isMcpCustom: true
+          isMcpCustom: true,
+          productFolderName: productFolderName
         };
       }
     } catch (eMcpDest) {}
@@ -16888,8 +17723,8 @@ function analizarCausaFalloCodigo_(errOrMsg, modulo, evento) {
   const raw = String((errOrMsg && (errOrMsg.stack || errOrMsg.message)) || errOrMsg || '').trim();
   const up = raw.toUpperCase();
 
-  if (/HTTP\s*(?:524|522|520|502|503|504)|ERROR CODE:\s*52[024]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
-    return 'Caída o tiempo de espera agotado (HTTP 524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
+  if (/HTTP\s*(?:52[0-4]|502|503|504)|ERROR CODE:\s*52[0-4]|TIEMPO DE ESPERA AGOTADO.*MUEBLER|INDISPONIBILIDAD TEMPORAL.*MUEBLER/.test(up)) {
+    return 'Caída, mantenimiento o tiempo de espera agotado (HTTP 521/524/5xx) en el servidor externo sistema.smuebleria.com (Cloudflare origin timeout); no es fallo de código local ni de SKU inexistente. Reintentar cuando el ERP responda.';
   }
   if (/TOKEN|JWT|401|UNAUTHORIZED|CLAVESERVICIO|SESION|LOGIN\.ASPX/.test(up)) {
     return 'Token JWT o cookie de sesión ERP S Mueblería expirada en .erp_session_cache.json; se activa respaldo de renovación o cola en plantilla!K5.';
@@ -17007,6 +17842,187 @@ function registrarEventoHistorial_(ss, opts) {
     Logger.log('Aviso HISTORIAL: ' + eHist);
     return false;
   }
+}
+
+// ============================================================================
+// MOVIMIENTOS DE CLAVES / SKUs (HISTORIAL + ANILLO LIGERO CREATA_KEY_MOVEMENTS_FEED_V1)
+// Anillo de las últimas 120 entradas { id, ts, fecha, tipo, sku, nombre, detalle, usuario, sucursal }
+// repartido en 11 páginas de 12 (cada ScriptProperty < 9 KB) para alimentar notificaciones en vivo.
+// ============================================================================
+function normalizeKeyMovementEntry_(entry) {
+  const e = entry || {};
+  const tsNum = Number(e.ts) > 0 ? Number(e.ts) : Date.now();
+  const cut = function (v, n) {
+    return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  };
+  let fecha = cut(e.fecha, 30);
+  if (!fecha) {
+    try { fecha = formatCancunNow_(); } catch (eFecha) { fecha = new Date(tsNum).toISOString(); }
+  }
+  return {
+    id: cut(e.id, 40) || ('KM' + tsNum + String(Math.floor(Math.random() * 1000))),
+    ts: tsNum,
+    fecha: fecha,
+    tipo: cut(e.tipo, 60),
+    sku: cut(e.sku, 80).toUpperCase(),
+    nombre: cut(e.nombre, 70),
+    detalle: cut(e.detalle, 160),
+    usuario: cut(e.usuario, 60),
+    sucursal: cut(e.sucursal, 40)
+  };
+}
+
+function recordKeyMovementEvent_(entry) {
+  try {
+    const feedKey = 'CREATA_KEY_MOVEMENTS_FEED_V1';
+    const pageSize = 12;
+    const pageCount = 11;
+    const norm = normalizeKeyMovementEntry_(entry);
+    if (!norm.tipo && !norm.sku) return null;
+    const props = PropertiesService.getScriptProperties();
+    let meta = {};
+    try { meta = JSON.parse(props.getProperty(feedKey) || '{}') || {}; } catch (eMeta) { meta = {}; }
+    const seq = Math.max(0, Number(meta.seq) || 0);
+    const pageNo = Math.floor(seq / pageSize);
+    const pageKey = feedKey + '_P' + (pageNo % pageCount);
+    let page = null;
+    try { page = JSON.parse(props.getProperty(pageKey) || 'null'); } catch (ePage) { page = null; }
+    if (!page || page.b !== pageNo || !Array.isArray(page.items)) page = { b: pageNo, items: [] };
+    page.items.push(norm);
+    let json = JSON.stringify(page);
+    if (json.length > 8800) {
+      page.items.forEach(function (it) { it.detalle = String(it.detalle || '').slice(0, 50); it.nombre = String(it.nombre || '').slice(0, 40); });
+      json = JSON.stringify(page);
+    }
+    props.setProperty(pageKey, json);
+    props.setProperty(feedKey, JSON.stringify({ v: 1, seq: seq + 1, updated: norm.ts }));
+    return norm;
+  } catch (eRec) {
+    return null;
+  }
+}
+
+function readKeyMovementsFeed_() {
+  const out = [];
+  try {
+    const feedKey = 'CREATA_KEY_MOVEMENTS_FEED_V1';
+    const pageSize = 12;
+    const pageCount = 11;
+    const props = PropertiesService.getScriptProperties();
+    let meta = {};
+    try { meta = JSON.parse(props.getProperty(feedKey) || '{}') || {}; } catch (eMeta) { meta = {}; }
+    const seq = Math.max(0, Number(meta.seq) || 0);
+    if (!seq) return out;
+    const latest = Math.floor((seq - 1) / pageSize);
+    for (let p = latest; p > latest - pageCount && p >= 0; p--) {
+      let page = null;
+      try { page = JSON.parse(props.getProperty(feedKey + '_P' + (p % pageCount)) || 'null'); } catch (ePg) { page = null; }
+      if (!page || page.b !== p || !Array.isArray(page.items)) continue;
+      for (let i = 0; i < page.items.length; i++) out.push(page.items[i]);
+    }
+  } catch (eRead) {}
+  out.sort(function (a, b) { return (Number(b.ts) || 0) - (Number(a.ts) || 0); });
+  return out.slice(0, 120);
+}
+
+function registrarMovimientoDeClave_(ss, opts) {
+  const o = opts || {};
+  const sku = String(o.sku || '').trim().toUpperCase();
+  const tipo = String(o.tipo || 'MOVIMIENTO DE CLAVE').trim();
+  const nombre = String(o.nombre || '').trim();
+  let histOk = false;
+  try {
+    histOk = registrarEventoHistorial_(ss || getSpreadsheet_(), {
+      clasificacion: 'MOVIMIENTO',
+      modulo: o.modulo || 'AppsScript · Movimiento de Clave',
+      evento: o.evento || ('MOVIMIENTO DE CLAVE · ' + tipo),
+      estado: '✅ OK',
+      usuario: o.usuario || 'Sistema Automático',
+      sucursal: o.sucursal || 'INVENTARIO',
+      referencia: sku ? (sku + (nombre ? (' · ' + nombre) : '')) : (o.referencia || '—'),
+      detalle: o.detalle || '',
+      analisis: o.analisis || 'Movimiento de clave/SKU registrado en HISTORIAL y en el anillo CREATA_KEY_MOVEMENTS_FEED_V1.'
+    });
+  } catch (eHist) {}
+  const rec = recordKeyMovementEvent_({
+    tipo: tipo,
+    sku: sku,
+    nombre: nombre,
+    detalle: o.detalle || '',
+    usuario: o.usuario || '',
+    sucursal: o.sucursal || ''
+  });
+  return { ok: !!(histOk || rec), historial: !!histOk, feed: !!rec };
+}
+
+function parseHistorialCancunDateMs_(raw) {
+  const m = String(raw || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return 0;
+  // Cancún = UTC-5 fijo (sin horario de verano)
+  return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), (Number(m[4]) || 0) + 5, Number(m[5]) || 0, Number(m[6]) || 0);
+}
+
+function handleInvKeyMovementsList_(body) {
+  const b = body || {};
+  const limit = Math.max(1, Math.min(120, Number(b.limit) || 60));
+  const sinceTs = Number(b.sinceTs) || 0;
+  const skuFilter = String(b.sku || '').trim().toUpperCase();
+  const items = readKeyMovementsFeed_();
+  try {
+    const ss = getSpreadsheet_();
+    const sh = ss.getSheetByName(TAB_HISTORIAL_);
+    const lastRow = sh ? sh.getLastRow() : 0;
+    if (sh && lastRow >= 7) {
+      const startRow = Math.max(7, lastRow - 399);
+      const rows = sh.getRange(startRow, 1, lastRow - startRow + 1, 10).getDisplayValues();
+      const skuLike = /^[A-Z0-9][A-Z0-9_\-.]{1,60}$/;
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i];
+        const clasif = String(r[1] || '').toUpperCase();
+        if (clasif && clasif !== 'MOVIMIENTO') continue;
+        const modulo = String(r[2] || '');
+        const evento = String(r[3] || '').trim();
+        const refRaw = String(r[7] || '').trim();
+        const refParts = refRaw.split(' · ');
+        const skuCand = String(refParts[0] || '').trim().toUpperCase();
+        const isOverrideProduct = /Productos Cotizador/i.test(modulo) && !/^V[A-Z]{2,4}:/i.test(skuCand);
+        const isKeyEvent = /CLAVE/i.test(evento) ||
+          isOverrideProduct ||
+          (/^(?:FOTO (?:TOMADA|ACTUALIZADA|QUITADA|BORRADA|REGRESADA|ARCHIVADA)|NUEVO SKU|SUBIDA DIRECTA|ARCHIVO DE FOTO GUARDADO)/i.test(evento) && !/^FOTO BORRADA DE SUBIR PREN$/i.test(evento));
+        if (!isKeyEvent) continue;
+        const ts = parseHistorialCancunDateMs_(r[0]);
+        const sku = skuLike.test(skuCand) ? skuCand : '';
+        let dup = false;
+        for (let k = 0; k < items.length; k++) {
+          if (String(items[k].sku || '') === sku && Math.abs((Number(items[k].ts) || 0) - ts) <= 3000 && (sku || String(items[k].tipo || '') === evento)) {
+            dup = true;
+            break;
+          }
+        }
+        if (dup) continue;
+        items.push({
+          id: 'H' + (startRow + i),
+          ts: ts,
+          fecha: String(r[0] || ''),
+          tipo: evento,
+          sku: sku,
+          nombre: String(refParts.slice(1).join(' · ') || '').slice(0, 70),
+          detalle: String(r[8] || '').slice(0, 160),
+          usuario: String(r[5] || '').slice(0, 60),
+          sucursal: String(r[6] || '').slice(0, 40),
+          source: 'HISTORIAL'
+        });
+        if (items.length >= 400) break;
+      }
+    }
+  } catch (eHistRead) {}
+  items.sort(function (a, c) { return (Number(c.ts) || 0) - (Number(a.ts) || 0); });
+  const filtered = items.filter(function (it) {
+    if (sinceTs && (Number(it.ts) || 0) <= sinceTs) return false;
+    if (skuFilter && String(it.sku || '') !== skuFilter) return false;
+    return true;
+  }).slice(0, limit);
+  return { ok: true, items: filtered, count: filtered.length, serverTs: Date.now() };
 }
 
 function handleInvLogEvent_(body, tokenInfo, viaPin) {
@@ -20809,6 +21825,24 @@ function handleInvProductOverrideSave_(body, optsInternal) {
         analisis: 'Guardado en ' + INV_PRODUCT_OVERRIDES_TAB_ + ' sin alterar fórmulas de INVENTARIO_EN_VIVO ni CATALOGO_PRODUCTOS.'
       });
     } catch (eHist) {}
+
+    // Movimiento de clave legible (alta/edición/archivo/restauración/baja de producto) → HISTORIAL + anillo de notificaciones
+    try {
+      if (!isVisualOverrideKey && !isProductVideoKey && !isProductGalleryKey && !isCoverPiecesKey && typeof registrarMovimientoDeClave_ === 'function') {
+        const kmTipo = op === 'DELETE' ? 'PRODUCTO ELIMINADO' : (op === 'ARCHIVE' ? 'PRODUCTO ARCHIVADO' : (op === 'RESTORE' ? 'PRODUCTO RESTAURADO' : (existingRow ? 'PRODUCTO EDITADO' : 'PRODUCTO DADO DE ALTA')));
+        registrarMovimientoDeClave_(ss, {
+          modulo: 'Configuración · Productos Cotizador',
+          tipo: kmTipo,
+          evento: 'MOVIMIENTO DE CLAVE · ' + kmTipo,
+          sku: sku,
+          nombre: nextName,
+          usuario: actorName + ' (' + actorEmail + ')',
+          sucursal: 'ADMINISTRADOR',
+          detalle: 'Estado: ' + nextStatus + (nextPrice !== '' ? (' · Precio: $' + nextPrice) : '') + (nextCat ? (' · Categoría: ' + nextCat) : ''),
+          analisis: 'Override de producto guardado en ' + INV_PRODUCT_OVERRIDES_TAB_ + '.'
+        });
+      }
+    } catch (eKmOv) {}
 
     return {
       ok: true,

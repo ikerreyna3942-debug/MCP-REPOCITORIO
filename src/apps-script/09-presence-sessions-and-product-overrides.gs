@@ -1160,6 +1160,24 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       });
     } catch (eHist) {}
 
+    // Movimiento de clave legible (alta/edición/archivo/restauración/baja de producto) → HISTORIAL + anillo de notificaciones
+    try {
+      if (!isVisualOverrideKey && !isProductVideoKey && !isProductGalleryKey && !isCoverPiecesKey && typeof registrarMovimientoDeClave_ === 'function') {
+        const kmTipo = op === 'DELETE' ? 'PRODUCTO ELIMINADO' : (op === 'ARCHIVE' ? 'PRODUCTO ARCHIVADO' : (op === 'RESTORE' ? 'PRODUCTO RESTAURADO' : (existingRow ? 'PRODUCTO EDITADO' : 'PRODUCTO DADO DE ALTA')));
+        registrarMovimientoDeClave_(ss, {
+          modulo: 'Configuración · Productos Cotizador',
+          tipo: kmTipo,
+          evento: 'MOVIMIENTO DE CLAVE · ' + kmTipo,
+          sku: sku,
+          nombre: nextName,
+          usuario: actorName + ' (' + actorEmail + ')',
+          sucursal: 'ADMINISTRADOR',
+          detalle: 'Estado: ' + nextStatus + (nextPrice !== '' ? (' · Precio: $' + nextPrice) : '') + (nextCat ? (' · Categoría: ' + nextCat) : ''),
+          analisis: 'Override de producto guardado en ' + INV_PRODUCT_OVERRIDES_TAB_ + '.'
+        });
+      }
+    } catch (eKmOv) {}
+
     return {
       ok: true,
       sku: sku,

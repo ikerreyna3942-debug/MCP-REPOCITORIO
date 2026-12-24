@@ -673,6 +673,32 @@
     return 'SISTEMA';
   }
 
+  // Movimientos de claves (SKU): bandera transversal; la categoría principal (FOTOS, PRODUCTOS, etc.) no cambia.
+  const HIST_KEY_MOVE_LABELS = {
+    ALTA: 'Alta de clave',
+    BAJA: 'Baja de clave',
+    PRECIO: 'Cambio de precio',
+    STOCK: 'Movimiento de stock',
+    FOTO: 'Foto de clave',
+    MODIFICACION: 'Modificación de clave',
+    MOVIMIENTO: 'Movimiento de clave'
+  };
+
+  function classifyKeyMovementEntry(entry) {
+    if (!entry) return '';
+    const evNorm = normalizeUpper(entry.evento);
+    const modNorm = normalizeUpper(entry.modulo);
+    if (!evNorm && !modNorm) return '';
+    if (/\bALTA DE (CLAVE|SKU|PRODUCTO)\b|^ALTA\b.*\b(CLAVE|SKU)\b|\bCLAVE (NUEVA|DADA DE ALTA)\b/.test(evNorm)) return 'ALTA';
+    if (/^BAJA\b|\bBAJA DE (CLAVE|SKU|PRODUCTO)\b|\bCLAVE (ELIMINADA|ARCHIVADA|AGOTADA)\b/.test(evNorm)) return 'BAJA';
+    if (/\bCAMBIO DE PRECIO\b|\bPRECIO (ACTUALIZADO|MODIFICADO)\b/.test(evNorm)) return 'PRECIO';
+    if (/\bMOVIMIENTO DE STOCK\b|\bAJUSTE DE STOCK\b/.test(evNorm)) return 'STOCK';
+    if (/^FOTOS?\b|\bARCHIVO DE FOTO\b|\bFOTOGRAFIA CARGADA\b/.test(evNorm)) return 'FOTO';
+    if (/\bOVERRIDE\b|^PRODUCTO\b|\bMODIFICACION DE (CLAVE|PRODUCTO)\b|\bCLAVE MODIFICADA\b/.test(evNorm) || modNorm.includes('PRODUCTOS COTIZADOR')) return 'MODIFICACION';
+    if (/\bMOVIMIENTOS? DE CLAVES?\b/.test(evNorm)) return 'MOVIMIENTO';
+    return '';
+  }
+
   function parseHistorialSheetRows(rawRows) {
     if (!Array.isArray(rawRows) || !rawRows.length) return [];
     let headerIdx = -1;
@@ -722,7 +748,10 @@
       entry.category = classifyHistorialCategory(entry);
       entry.categoryLabel = (HIST_CATEGORY_META[entry.category] && HIST_CATEGORY_META[entry.category].label) || 'Sistema';
       entry.isCommercial = isCommercialHistorialEntry(entry);
-      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
+      entry.keyKind = classifyKeyMovementEntry(entry);
+      entry.isKeyMovement = Boolean(entry.keyKind);
+      entry.keyLabel = entry.isKeyMovement ? (HIST_KEY_MOVE_LABELS[entry.keyKind] || 'Movimiento de clave') : '';
+      entry._search = normalizeSearchText([fecha, clasificacion, entry.category, entry.categoryLabel, entry.keyLabel, entry.isKeyMovement ? 'movimiento de clave sku' : '', modulo, evento, estado, usuario, sucursal, referencia, detalle, analisis].join(' '));
       list.push(entry);
     }
     list.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
@@ -2363,6 +2392,7 @@
               <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
                 <option value="ALL">Todos los módulos</option>
                 <option value="COMERCIAL">Solo Comercial</option>
+                <option value="CLAVES">🔑 Movimientos de claves</option>
                 <option value="COTIZACION">Cotización</option>
                 <option value="SEGUIMIENTO">Seguimiento</option>
                 <option value="CATALOGO">Catálogos</option>
@@ -2567,6 +2597,8 @@
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
       if (catF === 'COMERCIAL') {
         if (!isCommercialHistorialEntry(r)) return false;
+      } else if (catF === 'CLAVES') {
+        if (!(r.isKeyMovement || classifyKeyMovementEntry(r))) return false;
       } else if (catF !== 'ALL') {
         if ((r.category || classifyHistorialCategory(r)) !== catF) return false;
       }
@@ -3369,12 +3401,14 @@
         : (r.normKind === 'ALERTA' ? 'cm-pill-amber' : 'cm-pill-slate');
       const catKey = r.category || classifyHistorialCategory(r);
       const catMeta = (HIST_CATEGORY_META && HIST_CATEGORY_META[catKey]) || { label: 'Sistema', pill: 'cm-pill-slate' };
+      const keyLabel = r.keyLabel || (classifyKeyMovementEntry(r) ? (HIST_KEY_MOVE_LABELS[classifyKeyMovementEntry(r)] || 'Movimiento de clave') : '');
       return `
         <article class="cm-hist-audit-card">
           <div class="cm-hist-mcard-row">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <span class="cm-pill ${pillCls}">${escapeHtml(r.clasificacion)}</span>
               <span class="cm-pill ${catMeta.pill}">${escapeHtml(catMeta.label)}</span>
+              ${keyLabel ? `<span class="cm-pill cm-pill-bronze">🔑 ${escapeHtml(keyLabel)}</span>` : ''}
               ${r.referencia ? `<span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.referencia)}</span>` : ''}
             </div>
             <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fecha)}</time>

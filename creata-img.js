@@ -776,6 +776,72 @@
         return { mode: 'video', fileId: '', src: clean, altSrc: '' };
     }
 
+    // Construye URL HD de Drive (lh3 =w<N>) preservando ?v=<rev> solo cuando la fuente está versionada
+    function buildDriveHdUrl(raw, width) {
+        const s = String(raw == null ? '' : raw).trim();
+        if (!s) return '';
+        let fid = extractDriveFileIdShared(s);
+        if (!fid) {
+            const m = s.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
+            fid = m ? m[1] : '';
+        }
+        if (!fid) return '';
+        const w = Math.max(200, Math.min(4000, Math.round(Number(width) || 2000)));
+        const rev = extractDrivePhotoRev(s);
+        return 'https://lh3.googleusercontent.com/d/' + fid + '=w' + w + (rev ? ('?v=' + encodeURIComponent(rev)) : '');
+    }
+
+    // Pre-carga + pre-decodifica (new Image().decode()) y cambia src sin parpadeo solo si la foto mostrada sigue siendo la misma
+    function upgradeImgSrcSeamless(imgEl, hdUrl, opts) {
+        const cfg = opts || {};
+        if (!imgEl || !hdUrl || typeof global.Image !== 'function') return false;
+        const startSrc = String(imgEl.currentSrc || imgEl.src || '');
+        if (!startSrc || startSrc === hdUrl) return false;
+        const loader = new global.Image();
+        try {
+            const co = imgEl.crossOrigin || (typeof imgEl.getAttribute === 'function' ? imgEl.getAttribute('crossorigin') : null);
+            if (co) loader.crossOrigin = co;
+        } catch (eCo) {}
+        loader.referrerPolicy = 'no-referrer';
+        try { loader.decoding = 'async'; } catch (eDec) {}
+        const swap = function () {
+            loader.onload = null;
+            loader.onerror = null;
+            const curSrc = String(imgEl.currentSrc || imgEl.src || '');
+            if (curSrc !== startSrc) return;
+            if (typeof cfg.isValid === 'function' && !cfg.isValid()) return;
+            try { imgEl.removeAttribute('srcset'); } catch (eSet) {}
+            imgEl.src = hdUrl;
+            if (typeof cfg.onUpgraded === 'function') {
+                try { cfg.onUpgraded(hdUrl); } catch (eCb) {}
+            }
+        };
+        loader.onload = function () {
+            if (typeof loader.decode === 'function') {
+                loader.decode().then(swap, swap);
+            } else {
+                swap();
+            }
+        };
+        loader.onerror = function () {
+            loader.onload = null;
+            loader.onerror = null;
+        };
+        loader.src = hdUrl;
+        return true;
+    }
+
+    // Detecta si una foto lh3/Drive se muestra por debajo de HD y devuelve su URL HD (=w2400) o '' si ya es HD / no aplica
+    function resolveZoomHdUpgradeUrl(src, hdWidth) {
+        const s = String(src || '');
+        if (!/^https:\/\/lh3\.googleusercontent\.com\/d\/[a-zA-Z0-9_-]{15,}/.test(s)) return '';
+        const sizeMatch = s.match(/=([ws])(\d+)(?=[?&#]|$)/);
+        if (!sizeMatch) return '';
+        const cur = parseInt(sizeMatch[2], 10);
+        if (!cur || cur >= 2000) return '';
+        return buildDriveHdUrl(s, hdWidth || 2400);
+    }
+
     function createFreeZoomController(opts) {
         const cfg = opts || {};
         const minScale = Number(cfg.minScale) > 0 ? Number(cfg.minScale) : 1;
@@ -791,6 +857,11 @@
             windowBound: false
         };
 
+        const autoHd = cfg.autoHd !== false;
+        const hdWidth = Number(cfg.hdWidth) >= 1000 ? Number(cfg.hdWidth) : 2400;
+        let moveRafId = 0;
+        let gestureIdleTimer = null;
+
         function getStageCenterOffset(stage, clientX, clientY) {
             if (!stage || typeof stage.getBoundingClientRect !== 'function') return { fx: 0, fy: 0 };
             const rect = stage.getBoundingClientRect();
@@ -800,7 +871,51 @@
             };
         }
 
+        // will-change: transform SOLO durante el gesto activo (al soltar, el navegador re-rasteriza nítido a la escala final)
+        function setGestureActive(active) {
+            if (gestureIdleTimer) {
+                clearTimeout(gestureIdleTimer);
+                gestureIdleTimer = null;
+            }
+            const img = getImg();
+            const stage = getStage();
+            if (img && img.style) {
+                img.style.willChange = active ? 'transform' : '';
+            }
+            if (stage && stage.classList && typeof stage.classList.toggle === 'function') {
+                stage.classList.toggle('is-gesture-active', !!active);
+            }
+        }
+
+        function pulseGesture() {
+            setGestureActive(true);
+            gestureIdleTimer = setTimeout(function () {
+                gestureIdleTimer = null;
+                if (!z.dragging && !(z.pinchDist > 0)) setGestureActive(false);
+            }, 180);
+        }
+
+        // Al hacer zoom por primera vez, sube la foto a HD (=w2400) pre-decodificada y sin parpadeo
+        function maybeUpgradeZoomImgToHd(img) {
+            if (!autoHd || !img) return;
+            try {
+                if (typeof img.getAttribute === 'function' && Number(img.getAttribute('data-fallback-w')) >= 2000) return;
+            } catch (eFw) {}
+            const curSrc = String(img.currentSrc || img.src || '');
+            if (!curSrc || img.__creataZoomHdFor === curSrc) return;
+            const hdUrl = resolveZoomHdUpgradeUrl(curSrc, hdWidth);
+            if (!hdUrl) return;
+            img.__creataZoomHdFor = curSrc;
+            upgradeImgSrcSeamless(img, hdUrl, {
+                isValid: function () { return getImg() === img && img.isConnected !== false; }
+            });
+        }
+
         function applyTransform() {
+            if (moveRafId) {
+                if (typeof global.cancelAnimationFrame === 'function') global.cancelAnimationFrame(moveRafId);
+                moveRafId = 0;
+            }
             const img = getImg();
             const stage = getStage();
             const sc = Math.max(minScale, Math.min(maxScale, Math.round(z.scale * 100) / 100));
@@ -823,6 +938,20 @@
             if (stage && stage.classList) {
                 stage.classList.toggle('is-zoomed', z.scale > 1.01);
             }
+            if (z.scale > 1.01) maybeUpgradeZoomImgToHd(img);
+        }
+
+        // Coalesce de movimientos (pinch/drag) a 1 escritura de transform por frame (60/120 Hz sin jank)
+        function scheduleApplyTransform() {
+            if (typeof global.requestAnimationFrame !== 'function') {
+                applyTransform();
+                return;
+            }
+            if (moveRafId) return;
+            moveRafId = global.requestAnimationFrame(function () {
+                moveRafId = 0;
+                applyTransform();
+            });
         }
 
         function reset() {
@@ -831,6 +960,7 @@
             z.y = 0;
             z.dragging = false;
             z.pinchDist = 0;
+            setGestureActive(false);
             applyTransform();
         }
 
@@ -860,11 +990,13 @@
 
             stage.addEventListener('wheel', function (e) {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                pulseGesture();
                 zoomAroundPoint((z.scale || 1) + ((e && e.deltaY < 0) ? 0.35 : -0.35), e.clientX, e.clientY);
             }, { passive: false });
 
             stage.addEventListener('dblclick', function (e) {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                pulseGesture();
                 if (z.scale > 1.05) reset();
                 else zoomAroundPoint(2.5, e.clientX, e.clientY);
             });
@@ -876,6 +1008,7 @@
                 z.startY = e.clientY;
                 z.origX = z.x;
                 z.origY = z.y;
+                setGestureActive(true);
                 if (typeof e.preventDefault === 'function') e.preventDefault();
             });
 
@@ -885,9 +1018,14 @@
                     if (!z.dragging) return;
                     z.x = z.origX + (e.clientX - z.startX);
                     z.y = z.origY + (e.clientY - z.startY);
-                    applyTransform();
+                    scheduleApplyTransform();
                 });
-                global.addEventListener('mouseup', function () { z.dragging = false; });
+                global.addEventListener('mouseup', function () {
+                    if (z.dragging) {
+                        z.dragging = false;
+                        setGestureActive(false);
+                    }
+                });
             }
 
             stage.addEventListener('touchstart', function (e) {
@@ -902,6 +1040,7 @@
                     z.pinchOrigY = z.y;
                     z.pinchStartFx = pt.fx;
                     z.pinchStartFy = pt.fy;
+                    setGestureActive(true);
                     if (typeof e.preventDefault === 'function') e.preventDefault();
                 } else if (e.touches.length === 1) {
                     const now = Date.now();
@@ -909,6 +1048,7 @@
                     const ty = e.touches[0].clientY;
                     if (now - z.lastTapMs < 280) {
                         z.lastTapMs = 0;
+                        pulseGesture();
                         if (z.scale > 1.05) reset();
                         else zoomAroundPoint(2.5, tx, ty);
                         if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -921,6 +1061,7 @@
                         z.startY = ty;
                         z.origX = z.x;
                         z.origY = z.y;
+                        setGestureActive(true);
                     }
                 }
             }, { passive: false });
@@ -936,19 +1077,24 @@
                     z.scale = newScale;
                     z.x = curPt.fx - (z.pinchStartFx - z.pinchOrigX) * ratio;
                     z.y = curPt.fy - (z.pinchStartFy - z.pinchOrigY) * ratio;
-                    applyTransform();
+                    scheduleApplyTransform();
                 } else if (e.touches.length === 1 && z.dragging && z.scale > 1.01) {
                     if (typeof e.preventDefault === 'function') e.preventDefault();
                     z.x = z.origX + (e.touches[0].clientX - z.startX);
                     z.y = z.origY + (e.touches[0].clientY - z.startY);
-                    applyTransform();
+                    scheduleApplyTransform();
                 }
             }, { passive: false });
 
-            stage.addEventListener('touchend', function (e) {
+            const onTouchEndOrCancel = function (e) {
                 if (!e || !e.touches || e.touches.length < 2) z.pinchDist = 0;
-                if (!e || !e.touches || e.touches.length === 0) z.dragging = false;
-            });
+                if (!e || !e.touches || e.touches.length === 0) {
+                    z.dragging = false;
+                    setGestureActive(false);
+                }
+            };
+            stage.addEventListener('touchend', onTouchEndOrCancel);
+            stage.addEventListener('touchcancel', onTouchEndOrCancel);
         }
 
         return {
@@ -1062,6 +1208,9 @@
         extractDrivePhotoRev: extractDrivePhotoRev,
         buildPlayableVideoSpec: buildPlayableVideoSpec,
         createFreeZoomController: createFreeZoomController,
+        buildDriveHdUrl: buildDriveHdUrl,
+        upgradeImgSrcSeamless: upgradeImgSrcSeamless,
+        resolveZoomHdUpgradeUrl: resolveZoomHdUpgradeUrl,
         mountSilentVideoInStage: mountSilentVideoInStage
     };
 })(window);

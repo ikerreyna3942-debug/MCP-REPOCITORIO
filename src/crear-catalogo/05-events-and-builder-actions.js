@@ -93,6 +93,43 @@
     }
   }
 
+  // Tamaño de foto en tiempo real (evento input): refresca SOLO las miniaturas de hoja sin re-render completo
+  let _ccatPhotoScaleRaf = 0;
+  function refreshTemplatePhotoScaleLive() {
+    if (!_mountedRoot || typeof _mountedRoot.querySelector !== 'function') return;
+    const pct = clampPhotoScalePct(state.photoScalePct);
+    const valEl = _mountedRoot.querySelector('#ccatPhotoScaleValue');
+    if (valEl) valEl.textContent = pct + '%';
+    const rangeEl = _mountedRoot.querySelector('#ccatPhotoScaleRange');
+    if (rangeEl && String(rangeEl.value) !== String(pct)) rangeEl.value = String(pct);
+    if (typeof _mountedRoot.querySelectorAll !== 'function') return;
+    const stages = _mountedRoot.querySelectorAll('[data-tpl-ref]');
+    for (let i = 0; i < stages.length; i++) {
+      const stage = stages[i];
+      const sheetEl = stage && stage.lastElementChild;
+      if (!sheetEl || sheetEl.classList && sheetEl.classList.contains('ccat-tpl-ref-zoom')) continue;
+      const tplId = stage.getAttribute('data-tpl-ref');
+      try {
+        sheetEl.outerHTML = renderTemplateVisualReferenceHtml(tplId, _ccatLastTplPreviewItems, false);
+      } catch (eOut) {}
+    }
+  }
+
+  function setPhotoScaleLive(val, persistNow) {
+    state.photoScalePct = clampPhotoScalePct(val);
+    const schedule = (typeof requestAnimationFrame === 'function')
+      ? requestAnimationFrame
+      : function (fn) { return setTimeout(fn, 16); };
+    if (!_ccatPhotoScaleRaf) {
+      _ccatPhotoScaleRaf = schedule(function () {
+        _ccatPhotoScaleRaf = 0;
+        refreshTemplatePhotoScaleLive();
+      });
+    }
+    if (persistNow) savePrefs();
+    else scheduleSavePrefsDebounced();
+  }
+
   function bindEvents() {
     if (!_mountedRoot) return;
     bindCatalogFreeZoomIfOpen();
@@ -163,6 +200,12 @@
           scheduleDebouncedCatalogInputRerender('ccatSimEditorSearchInput', !state.similarEditorModal.query.trim());
         }
       });
+
+      const photoRange = _mountedRoot.querySelector('#ccatPhotoScaleRange');
+      if (photoRange && photoRange.addEventListener) {
+        photoRange.addEventListener('input', function (ev) { setPhotoScaleLive(ev.target.value, false); });
+        photoRange.addEventListener('change', function (ev) { setPhotoScaleLive(ev.target.value, true); });
+      }
 
       const keepCliChk = _mountedRoot.querySelector('#ccatKeepClientItemsChk');
       if (keepCliChk && keepCliChk.addEventListener) {
@@ -392,6 +435,7 @@
     if (p.ly && typeof p.ly === 'object') {
       setTemplateLayoutDim(state.templateId, p.ly.c, p.ly.r);
     }
+    if (p.ps !== undefined) state.photoScalePct = clampPhotoScalePct(p.ps);
     if (p.sm) state.sortMode = p.sm;
     if (p.pf) state.priceFormat = p.pf;
     if (p.dp !== undefined) state.discountPct = Math.min(getActiveMaxDiscountPct(), Math.max(0, Number(p.dp) || 0));
@@ -863,6 +907,20 @@
       syncActiveCatalogDraft();
       savePrefs();
       render();
+      return;
+    }
+    if (act === 'reset-photo-scale') {
+      setPhotoScaleLive(PHOTO_SCALE_DEFAULT, true);
+      return;
+    }
+    if (act === 'modular-grouping-soon') {
+      showComingSoonAlert();
+      return;
+    }
+    if (act === 'generate-pdf-all-keys') {
+      // Botón exclusivo de Kevin (sesión real): PDF considerando todas las claves del sistema (Próximamente)
+      if (!isKevinOwnerCatalogSession()) return;
+      showComingSoonAlert();
       return;
     }
     if (act === 'preview-template-ref') {

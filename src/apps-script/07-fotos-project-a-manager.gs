@@ -2495,7 +2495,12 @@ function handleFotosSubirAssign_(body) {
       proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
     };
 
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId));
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId), {
+      checkExistingPhoto: true,
+      forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
+      newFileId: driveFileId,
+      productName: providedName
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -2687,6 +2692,11 @@ function handleFotosSubirAssign_(body) {
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto en Columna D.'
       });
     } catch (eHist) {}
+    try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO ASIGNADA A CLAVE', sku: skuUpper, nombre: formulaResolvedName, detalle: 'Foto asignada · ' + (finalFileName || '') + (effectiveDestName ? (' · ' + effectiveDestName) : ''), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     return {
       ok: true,
@@ -2764,7 +2774,11 @@ function handleFotosDirectUploadAssign_(body) {
       modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim(),
       proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
     };
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false);
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false, {
+      checkExistingPhoto: true,
+      forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
+      productName: String((body && body.productName) || '').trim()
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -2908,6 +2922,11 @@ function handleFotosDirectUploadAssign_(body) {
         analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto.'
       });
     } catch (eHist) {}
+    try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO ASIGNADA A CLAVE', sku: skuUpper, nombre: String((invMeta && invMeta.nombre) || skuUpper), detalle: 'Subida directa · ' + (finalFileName || '') + (effectiveDestName ? (' · ' + effectiveDestName) : ''), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     return {
       ok: true,
@@ -3452,8 +3471,42 @@ function handleFotosSaveProductVideo_(body) {
       if (ghVidRes && ghVidRes.ok && ghVidRes.videoUrl) {
         finalFileName = ghVidRes.fileName || parsedVid.fileName;
         finalVideoUrl = ghVidRes.videoUrl;
+        // Copia aditiva del video en la carpeta de producto de la nube (fail-safe) cuando MCP_FOTOS_DEST_FOLDER_ID está configurado
+        try {
+          if (getMcpFotosCloudConfig_().destFolderId) {
+            const gInv = lookupInvMetaFast_(ss, rawSku);
+            const gMeta = {
+              nombre: gInv.nombre || productName,
+              tipo: gInv.tipo,
+              categoria: gInv.categoria,
+              modelo: gInv.modelo,
+              proveedor: gInv.proveedor || String(b.proveedor || '').trim()
+            };
+            const gDest = resolveProjectAUploadDestFolder_(ss, gMeta, rawSku, null, false, { forceProductFolder: true, productName: productName });
+            if (gDest && gDest.isMcpCustom && gDest.folder) {
+              const gCopy = gDest.folder.createFile(parsedVid.blob);
+              ensurePublicSharingItem_(gCopy);
+            }
+          }
+        } catch (eVidCloudMirror) {}
       } else {
-        const vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
+        let vidFolderInfo = null;
+        // Estructura nube: con MCP_FOTOS_DEST_FOLDER_ID configurado, el video va a <PROVEEDOR>/<SKU - NOMBRE>/ junto con la foto original.
+        try {
+          if (getMcpFotosCloudConfig_().destFolderId) {
+            const vInv = lookupInvMetaFast_(ss, rawSku);
+            const vMeta = {
+              nombre: vInv.nombre || productName,
+              tipo: vInv.tipo,
+              categoria: vInv.categoria,
+              modelo: vInv.modelo,
+              proveedor: vInv.proveedor || String(b.proveedor || '').trim()
+            };
+            const vDest = resolveProjectAUploadDestFolder_(ss, vMeta, rawSku, null, false, { forceProductFolder: true, productName: productName });
+            if (vDest && vDest.isMcpCustom && vDest.folder) vidFolderInfo = { folder: vDest.folder };
+          }
+        } catch (eVidCloud) { vidFolderInfo = null; }
+        if (!vidFolderInfo) vidFolderInfo = resolveOrCreateProjectAVideosFolder_(true);
         if (!vidFolderInfo || !vidFolderInfo.folder) {
           return { ok: false, error: 'No se pudo acceder a la carpeta VIDEOS PRODUCTOS dentro de Proyecto A.' };
         }
@@ -3815,7 +3868,11 @@ function handleFotosProductViews_(body) {
       modelo: sheetInvMeta.modelo || String(b.modelo || b.modelName || (isCoverScope ? productNameInput : '')).trim(),
       proveedor: sheetInvMeta.proveedor || String(b.proveedor || '').trim()
     };
-    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, rawPrimary, null, false);
+    const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, rawPrimary, null, false, {
+      forceProductFolder: !isCoverScope,
+      newFileId: String(b.driveFileId || b.fileId || '').trim(),
+      productName: productNameInput
+    });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
     ensurePublicSharingItem_(destCategoryFolder);
@@ -4428,6 +4485,11 @@ function handleFotosDelete_(body) {
         analisis: 'Fórmulas maestras B2:F2 intactas.'
       });
     } catch (eHistDel) {}
+    if (skuUpper) try {
+      if (typeof recordKeyMovementEvent_ === 'function') {
+        recordKeyMovementEvent_({ tipo: 'FOTO QUITADA DE CLAVE', sku: skuUpper, nombre: '', detalle: (isExplicitUnlinkOnly ? 'Foto desvinculada del producto' : 'Foto borrada del producto'), usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+      }
+    } catch (eKmFoto) {}
 
     deleteResult = {
       ok: true,
@@ -4890,6 +4952,11 @@ function handleFotosPhotoAction_(body) {
           analisis: retAnalisis
         });
       } catch (eHistRet) {}
+      if (skuUpper) try {
+        if (typeof recordKeyMovementEvent_ === 'function') {
+          recordKeyMovementEvent_({ tipo: 'FOTO REGRESADA A SUBIR PREN', sku: skuUpper, nombre: String(assignedProductName || ''), detalle: 'Foto desvinculada y regresada a SUBIR PREN', usuario: actorName, sucursal: 'ADMINISTRACIÓN GENERAL' });
+        }
+      } catch (eKmFoto) {}
 
       return {
         ok: true,
@@ -4925,7 +4992,8 @@ function getMcpFotosCloudConfig_() {
   const apiKey = String(getProp_('FOTOS_MCP_API_KEY') || getProp_('MCP_API_KEY') || '').trim();
   const destFolderId = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || '').trim();
   const visualDestFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || '').trim();
-  const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() === '1';
+  // Estructura nube: <PROVEEDOR>/ activa por defecto cuando MCP_FOTOS_DEST_FOLDER_ID está configurado (kill-switch: MCP_FOTOS_BY_PROVIDER = '0').
+  const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() !== '0';
   return {
     baseUrl: safeBase,
     apiKey: apiKey,
@@ -4946,7 +5014,96 @@ function extractDriveFolderIdInputForMcp_(rawInput) {
   return '';
 }
 
-function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, forceTarget) {
+function readHoja1OriginalPhotoIdForSku_(ss, skuUpper) {
+  try {
+    const sku = String(skuUpper || '').trim().toUpperCase();
+    const sh1 = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName('1') : null;
+    if (!sh1 || !sku) return '';
+    const lastRow = sh1.getLastRow();
+    if (lastRow < 3) return '';
+    const vals = sh1.getRange(3, 1, lastRow - 2, 4).getDisplayValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim().toUpperCase() !== sku) continue;
+      const cellUrl = String(vals[i][3] || '').trim();
+      if (!cellUrl) continue;
+      const id = extractDriveFileIdFromCell_(cellUrl);
+      if (id) return id;
+    }
+  } catch (eOrig) {}
+  return '';
+}
+
+function buildProductSubfolderName_(skuUpper, nombre) {
+  const clean = function (v) { return String(v || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+  const sku = clean(skuUpper).toUpperCase();
+  let nm = clean(nombre);
+  if (nm && sku && nm.toUpperCase().indexOf(sku) === 0) {
+    nm = nm.slice(sku.length).replace(/^[\s\-–—_]+/, '').trim();
+  }
+  const full = nm ? (sku + ' - ' + nm) : sku;
+  return full.slice(0, 90).trim();
+}
+
+function resolveOrCreateProductSubfolder_(parentFolder, skuUpper, nombre, createIfMissing) {
+  if (!parentFolder) return null;
+  const folderName = buildProductSubfolderName_(skuUpper, nombre);
+  if (!folderName) return null;
+  const skuNorm = String(skuUpper || '').trim().toUpperCase();
+  const nameNorm = folderName.toUpperCase();
+  try {
+    if (typeof parentFolder.getFolders === 'function') {
+      const it = parentFolder.getFolders();
+      while (it && it.hasNext()) {
+        const f = it.next();
+        if (!f || (f.isTrashed && f.isTrashed())) continue;
+        const nm = String(f.getName() || '').trim().toUpperCase();
+        if (nm === nameNorm || nm === skuNorm || (skuNorm && nm.indexOf(skuNorm + ' - ') === 0)) {
+          ensurePublicSharingItem_(f);
+          return f;
+        }
+      }
+    }
+  } catch (eScan) {}
+  try {
+    if (createIfMissing !== false && typeof parentFolder.createFolder === 'function') {
+      const created = parentFolder.createFolder(folderName);
+      ensurePublicSharingItem_(created);
+      return created;
+    }
+  } catch (eCreate) {}
+  return null;
+}
+
+function copyOriginalPhotoIntoProductFolder_(productFolder, origFileId, newFileId, copyOpts) {
+  try {
+    const oid = String(origFileId || '').trim();
+    if (!productFolder || !oid || oid === String(newFileId || '').trim()) return { ok: false, skipped: true };
+    if (isForbiddenProjectBFolderId_(oid)) return { ok: false, skipped: true };
+    const origFile = DriveApp.getFileById(oid);
+    if (!origFile) return { ok: false, skipped: true };
+    if (!(copyOpts && copyOpts.skipFileForbiddenCheck) && typeof isFileInForbiddenProjectBFolder_ === 'function' && isFileInForbiddenProjectBFolder_(origFile)) {
+      return { ok: false, skipped: true };
+    }
+    const origName = String(origFile.getName() || '').trim();
+    try {
+      const fit = productFolder.getFiles();
+      while (fit && fit.hasNext()) {
+        const ex = fit.next();
+        if (!ex || (ex.isTrashed && ex.isTrashed())) continue;
+        if (String(ex.getId() || '') === oid || (origName && String(ex.getName() || '').trim() === origName)) {
+          return { ok: true, alreadyPresent: true };
+        }
+      }
+    } catch (eDedup) {}
+    const copy = origFile.makeCopy(origName || ('original_' + oid), productFolder);
+    ensurePublicSharingItem_(copy);
+    return { ok: true, copied: true, fileId: String(copy.getId() || '') };
+  } catch (eCopyOrig) {
+    return { ok: false, error: String((eCopyOrig && eCopyOrig.message) || eCopyOrig) };
+  }
+}
+
+function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, forceTarget, productOpts) {
   if (forceTarget && reqDestMeta && reqDestMeta.id && !isForbiddenProjectBFolderId_(reqDestMeta.id)) {
     try {
       const forcedFld = DriveApp.getFolderById(reqDestMeta.id);
@@ -4988,6 +5145,25 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
             targetKey = 'MCP_PROVIDER_DEST';
           }
         }
+        // Estructura nube: <PROVEEDOR>/<SKU - NOMBRE>/ cuando hay >1 foto, video o vistas del producto;
+        // se conserva la foto original (Hoja "1" col D) copiándola dentro de la carpeta del producto.
+        let productFolderName = '';
+        const pOpts = productOpts || null;
+        if (pOpts && skuUpper && (pOpts.forceProductFolder || pOpts.checkExistingPhoto)) {
+          try {
+            const origId = readHoja1OriginalPhotoIdForSku_(ss, skuUpper);
+            const hasOtherOriginal = !!origId && origId !== String(pOpts.newFileId || '').trim();
+            if (pOpts.forceProductFolder || hasOtherOriginal) {
+              const prodFld = resolveOrCreateProductSubfolder_(targetFld, skuUpper, (invMeta && invMeta.nombre) || pOpts.productName || '');
+              if (prodFld) {
+                if (hasOtherOriginal) copyOriginalPhotoIntoProductFolder_(prodFld, origId, pOpts.newFileId);
+                targetFld = prodFld;
+                targetKey = 'MCP_PRODUCT_DEST';
+                productFolderName = String(prodFld.getName() || '');
+              }
+            }
+          } catch (eProdFld) {}
+        }
         return {
           meta: {
             key: targetKey,
@@ -4995,7 +5171,8 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
             name: String(targetFld.getName() || 'MCP FOTOS')
           },
           folder: targetFld,
-          isMcpCustom: true
+          isMcpCustom: true,
+          productFolderName: productFolderName
         };
       }
     } catch (eMcpDest) {}

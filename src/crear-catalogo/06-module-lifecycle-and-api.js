@@ -200,6 +200,15 @@
     parseClientReply: function (txt) {
       return parseCatalogClientReply(txt);
     },
+    setPhotoScalePct: function (pct) {
+      state.photoScalePct = clampPhotoScalePct(pct);
+      savePrefs();
+      if (_mountedRoot) render();
+      return state.photoScalePct;
+    },
+    resolveModularGroupPreviewSpec: function (itemsOpt) {
+      return resolveModularGroupPreviewSpec(Array.isArray(itemsOpt) ? itemsOpt : state.allItems);
+    },
     getStateSnapshot: function () {
       return {
         step: state.step,
@@ -211,6 +220,7 @@
         templateLayout: getActiveTemplateLayout(),
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
         templateLayoutModalOpen: Boolean(state.templateLayoutModal),
+        photoScalePct: clampPhotoScalePct(state.photoScalePct),
         includeIntroLogoPages: false,
         docName: resolveActiveCatalogDocName(),
         draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,

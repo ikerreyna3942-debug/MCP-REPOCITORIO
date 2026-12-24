@@ -263,6 +263,7 @@
               <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
                 <option value="ALL">Todos los módulos</option>
                 <option value="COMERCIAL">Solo Comercial</option>
+                <option value="CLAVES">🔑 Movimientos de claves</option>
                 <option value="COTIZACION">Cotización</option>
                 <option value="SEGUIMIENTO">Seguimiento</option>
                 <option value="CATALOGO">Catálogos</option>
@@ -467,6 +468,8 @@
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
       if (catF === 'COMERCIAL') {
         if (!isCommercialHistorialEntry(r)) return false;
+      } else if (catF === 'CLAVES') {
+        if (!(r.isKeyMovement || classifyKeyMovementEntry(r))) return false;
       } else if (catF !== 'ALL') {
         if ((r.category || classifyHistorialCategory(r)) !== catF) return false;
       }
@@ -1269,12 +1272,14 @@
         : (r.normKind === 'ALERTA' ? 'cm-pill-amber' : 'cm-pill-slate');
       const catKey = r.category || classifyHistorialCategory(r);
       const catMeta = (HIST_CATEGORY_META && HIST_CATEGORY_META[catKey]) || { label: 'Sistema', pill: 'cm-pill-slate' };
+      const keyLabel = r.keyLabel || (classifyKeyMovementEntry(r) ? (HIST_KEY_MOVE_LABELS[classifyKeyMovementEntry(r)] || 'Movimiento de clave') : '');
       return `
         <article class="cm-hist-audit-card">
           <div class="cm-hist-mcard-row">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <span class="cm-pill ${pillCls}">${escapeHtml(r.clasificacion)}</span>
               <span class="cm-pill ${catMeta.pill}">${escapeHtml(catMeta.label)}</span>
+              ${keyLabel ? `<span class="cm-pill cm-pill-bronze">🔑 ${escapeHtml(keyLabel)}</span>` : ''}
               ${r.referencia ? `<span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.referencia)}</span>` : ''}
             </div>
             <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fecha)}</time>

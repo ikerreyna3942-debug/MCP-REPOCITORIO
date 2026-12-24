@@ -4679,6 +4679,48 @@
         return rev ? (fid + ':' + rev) : fid;
     }
 
+    // Escrituras de --opt-* agrupadas en un solo requestAnimationFrame (cero layout thrashing al hacer scroll)
+    const optFitWriteQueue = [];
+    let optFitWriteScheduled = false;
+
+    function resolveOptFitForImg(imgEl, bboxOrFit) {
+        if (!bboxOrFit || bboxOrFit === 'skip') return 'skip';
+        if (typeof bboxOrFit.uMin === 'number') {
+            return computeOpticalFitForBox(bboxOrFit, resolveImgBoxRatio(imgEl)) || 'skip';
+        }
+        return bboxOrFit;
+    }
+
+    function readImgOptFitKey(imgEl) {
+        if (!imgEl || typeof imgEl.getAttribute !== 'function') return '';
+        return buildOptFitKey(imgEl.getAttribute('data-fid') || '', imgEl.getAttribute('data-rev') || '');
+    }
+
+    function flushOptFitWrites() {
+        optFitWriteScheduled = false;
+        const batch = optFitWriteQueue.splice(0, optFitWriteQueue.length);
+        for (let i = 0; i < batch.length; i++) {
+            const imgEl = batch[i][0];
+            if (!imgEl || imgEl.isConnected === false) continue;
+            // Si la foto cambió (otra revisión / otro SKU) entre la lectura y el frame, descartar la escritura obsoleta
+            if (readImgOptFitKey(imgEl) !== batch[i][2]) continue;
+            applyOptFitVars(imgEl, batch[i][1]);
+        }
+    }
+
+    function queueOptFitWrite(imgEl, bboxOrFit) {
+        if (!imgEl) return;
+        // Fase de lectura: resolver el encuadre (incluye proporción de caja) ANTES de cualquier escritura de estilo
+        optFitWriteQueue.push([imgEl, resolveOptFitForImg(imgEl, bboxOrFit), readImgOptFitKey(imgEl)]);
+        if (optFitWriteScheduled) return;
+        optFitWriteScheduled = true;
+        if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(flushOptFitWrites);
+        } else {
+            setTimeout(flushOptFitWrites, 16);
+        }
+    }
+
     function drainOptFitQueue() {
         optFitScheduled = false;
         const map = loadOptFitMap();
@@ -4691,7 +4733,7 @@
             const rev = imgEl.getAttribute('data-rev') || '';
             const fitKey = buildOptFitKey(fid, rev);
             if (fitKey && Object.prototype.hasOwnProperty.call(map, fitKey)) {
-                applyOptFitVars(imgEl, map[fitKey]);
+                queueOptFitWrite(imgEl, map[fitKey]);
                 continue;
             }
             const bbox = analyzeImageOpticalFit(imgEl);
@@ -4699,7 +4741,7 @@
                 map[fitKey] = bbox;
                 dirty = true;
             }
-            applyOptFitVars(imgEl, bbox);
+            queueOptFitWrite(imgEl, bbox);
             processed++;
         }
         if (dirty) scheduleSaveOptFitMap();
@@ -4723,7 +4765,7 @@
         const fitKey = buildOptFitKey(fid, rev);
         const map = loadOptFitMap();
         if (fitKey && Object.prototype.hasOwnProperty.call(map, fitKey)) {
-            applyOptFitVars(imgEl, map[fitKey]);
+            queueOptFitWrite(imgEl, map[fitKey]);
             return;
         }
         optFitQueue.push(imgEl);
@@ -4759,6 +4801,7 @@
             const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
             const firstSz = isMobileViewport ? '=w400' : '=w600';
             const secondSz = isMobileViewport ? '=w600' : '=w400';
+            try { imgEl.removeAttribute('srcset'); } catch (eSet) {}
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
             imgEl.crossOrigin = null;
             imgEl.referrerPolicy = 'no-referrer';
@@ -4816,6 +4859,7 @@
         const prefW = parseInt(imgEl.getAttribute('data-fallback-w') || '0', 10) || 320;
         const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
         if (fid && /^[a-zA-Z0-9_-]{15,}$/.test(fid)) {
+            try { imgEl.removeAttribute('srcset'); } catch (eSet) {}
             try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
             imgEl.crossOrigin = null;
             imgEl.referrerPolicy = 'no-referrer';
@@ -4853,6 +4897,37 @@
         return '';
     }
 
+    // Resolución HD consciente de devicePixelRatio para tarjetas del catálogo (nítidas en Retina / móviles 2x-3x)
+    var CARD_HD_THUMB_WIDTHS = [800, 1000, 1200];
+    var COMPACT_HD_THUMB_WIDTHS = [160, 240, 320];
+
+    function getInvDevicePixelRatio() {
+        const dpr = (typeof window !== 'undefined') ? Number(window.devicePixelRatio) : 1;
+        if (!(dpr > 0) || !isFinite(dpr)) return 1;
+        return Math.max(1, Math.min(3, dpr));
+    }
+
+    function getCardHdThumbWidth(compact) {
+        const widths = compact ? COMPACT_HD_THUMB_WIDTHS : CARD_HD_THUMB_WIDTHS;
+        const dpr = getInvDevicePixelRatio();
+        if (dpr <= 1.01) return widths[0];
+        if (dpr <= 2.01) return widths[1];
+        return widths[2];
+    }
+
+    function buildCardThumbSrcset(fid, rev, compact) {
+        if (!fid) return '';
+        const widths = compact ? COMPACT_HD_THUMB_WIDTHS : CARD_HD_THUMB_WIDTHS;
+        return widths.map(function (w, idx) {
+            return buildDriveLh3Url(fid, '=w' + w, rev) + ' ' + (idx + 1) + 'x';
+        }).join(', ');
+    }
+
+    // Tarjetas visibles sin scroll: carga inmediata con prioridad alta; el resto diferido (lazy)
+    function getAboveFoldEagerCount() {
+        return (typeof window !== 'undefined' && window.innerWidth >= 768) ? 8 : 6;
+    }
+
     function buildThumbHtml(it, opts) {
         const o = opts || {};
         const url = photoUrlForItem(it);
@@ -4863,11 +4938,13 @@
             return '<div class="inv-thumb"><div class="inv-thumb-stage is-empty"><div class="inv-thumb-placeholder">' + THUMB_PLACEHOLDER_SVG + '</div></div>' + videoBtnHtml + '</div>';
         }
         let targetUrl = url;
+        let srcsetAttr = '';
         if (fid) {
             const sz = o.compact
                 ? '=w160'
                 : (o.card && typeof window !== 'undefined' && window.innerWidth >= 768 ? '=w600' : '=w400');
             targetUrl = buildDriveLh3Url(fid, sz, rev);
+            srcsetAttr = ' srcset="' + escapeHtml(buildCardThumbSrcset(fid, rev, !!o.compact)) + '"';
         }
         const loadingAttr = o.eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
         const enableOptFit = !!(o.card || o.compact);
@@ -4895,7 +4972,7 @@
         return '<div class="inv-thumb"><div class="inv-thumb-stage">' +
             '<img width="' + imgW + '" height="' + imgH + '" ' + loadingAttr + ' decoding="async" referrerpolicy="no-referrer" crossorigin="anonymous" draggable="false" alt=""' +
             cardAttr + (fid ? (' data-fid="' + escapeHtml(fid) + '"') : '') + (rev ? (' data-rev="' + escapeHtml(rev) + '"') : '') + inlineFitStyle +
-            ' src="' + escapeHtml(targetUrl) + '"' +
+            srcsetAttr + ' src="' + escapeHtml(targetUrl) + '"' +
             (enableOptFit ? ' onload="window.__invOnCardImgLoad&&window.__invOnCardImgLoad(this)"' : '') +
             ' onerror="window.__invHandleCardImgError&&window.__invHandleCardImgError(this)">' +
             '</div>' + videoBtnHtml + '</div>';
@@ -5210,6 +5287,7 @@
     }
 
     function indexItemsAndGroups() {
+        invalidateSearchResultCache();
         applyStoredFotosOverridesToItems(allItems);
         rebuildLiveAutoVocab(allItems);
         allItems.sort((a, b) =>
@@ -5818,23 +5896,42 @@
         };
     }
 
-    function filterItemsMatchingSearchIfSubset(matchedItems, rawTrim) {
-        if (!rawTrim || matchedItems.length <= 1) return matchedItems;
-        const qNorm = normSearch(rawTrim);
+    // Tokens de búsqueda pre-normalizados y memorizados por consulta (evita re-normalizar por cada grupo al teclear)
+    var _parsedSearchQueryRaw = null;
+    var _parsedSearchQuery = null;
+
+    function getParsedSearchQuery(rawTrim) {
+        const raw = String(rawTrim == null ? '' : rawTrim);
+        if (_parsedSearchQuery && _parsedSearchQueryRaw === raw) return _parsedSearchQuery;
+        const qNorm = normSearch(raw);
         const rawTokens = qNorm.split(/\s+/).filter(Boolean);
         const meaningful = rawTokens.filter(t => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
         const qTokens = meaningful.length > 0 ? meaningful : rawTokens;
+        const stems = qTokens.map(tok => stemEs(tok));
+        _parsedSearchQueryRaw = raw;
+        _parsedSearchQuery = { qNorm: qNorm, qTokens: qTokens, stems: stems };
+        return _parsedSearchQuery;
+    }
+
+    function filterItemsMatchingSearchIfSubset(matchedItems, rawTrim) {
+        if (!rawTrim || matchedItems.length <= 1) return matchedItems;
+        const parsed = getParsedSearchQuery(rawTrim);
+        const qTokens = parsed.qTokens;
+        const qStems = parsed.stems;
         if (!qTokens.length) return matchedItems;
         const directHits = matchedItems.filter(it => {
             const s = it._search || '';
-            const words = s.split(/\s+/).filter(Boolean);
-            return qTokens.every(tok => {
-                const st = stemEs(tok);
+            let words = null;
+            for (let t = 0; t < qTokens.length; t++) {
+                const st = qStems[t];
                 if (st === 'siya' || st === 'siyon') {
-                    return words.some(w => stemEs(w) === st);
+                    if (!words) words = s.split(/\s+/).filter(Boolean);
+                    if (!words.some(w => stemEs(w) === st)) return false;
+                } else if (s.indexOf(qTokens[t]) === -1) {
+                    return false;
                 }
-                return s.indexOf(tok) !== -1;
-            });
+            }
+            return true;
         });
         return directHits.length > 0 ? directHits : matchedItems;
     }
@@ -5852,15 +5949,43 @@
         return baseLabel;
     }
 
+    // Caché LRU pequeña de resultados por colección (se invalida al re-indexar): retroceder/re-teclear es instantáneo
+    var SEARCH_RESULT_CACHE_MAX = 24;
+    var searchResultCacheGen = 0;
+    var searchResultCacheByCollection = (typeof WeakMap === 'function') ? new WeakMap() : null;
+
+    function invalidateSearchResultCache() {
+        searchResultCacheGen++;
+        searchResultCacheByCollection = (typeof WeakMap === 'function') ? new WeakMap() : null;
+        _parsedSearchQueryRaw = null;
+        _parsedSearchQuery = null;
+    }
+
     function searchGroupCollection(sourceGroups, rawTrim, scoreByKey) {
-        const qNorm = normSearch(rawTrim);
-        const rawTokens = qNorm.split(/\s+/).filter(Boolean);
-        const meaningfulTokens = rawTokens.filter(t => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
-        const qTokens = meaningfulTokens.length > 0 ? meaningfulTokens : rawTokens;
+        const parsedQuery = getParsedSearchQuery(rawTrim);
+        const qNorm = parsedQuery.qNorm;
+        const qTokens = parsedQuery.qTokens;
         const compactQ = qNorm.replace(/\s+/g, '');
 
         if (qTokens.length === 0) {
             return sourceGroups;
+        }
+
+        let collectionCache = null;
+        const cacheKey = qTokens.join(' ') + '\u0001' + compactQ;
+        if (searchResultCacheByCollection && sourceGroups && typeof sourceGroups === 'object') {
+            collectionCache = searchResultCacheByCollection.get(sourceGroups) || null;
+            if (!collectionCache || collectionCache.gen !== searchResultCacheGen || collectionCache.len !== sourceGroups.length) {
+                collectionCache = { gen: searchResultCacheGen, len: sourceGroups.length, map: new Map() };
+                searchResultCacheByCollection.set(sourceGroups, collectionCache);
+            }
+            const hit = collectionCache.map.get(cacheKey);
+            if (hit) {
+                collectionCache.map.delete(cacheKey);
+                collectionCache.map.set(cacheKey, hit);
+                for (let i = 0; i < hit.length; i++) scoreByKey.set(hit[i].grp.key, hit[i]);
+                return hit.map(entry => entry.grp);
+            }
         }
 
         const reqSilla = qTokens.some(t => stemEs(t) === 'siya');
@@ -5926,6 +6051,12 @@
         selected.forEach(entry => {
             scoreByKey.set(entry.grp.key, entry);
         });
+        if (collectionCache) {
+            collectionCache.map.set(cacheKey, selected);
+            while (collectionCache.map.size > SEARCH_RESULT_CACHE_MAX) {
+                collectionCache.map.delete(collectionCache.map.keys().next().value);
+            }
+        }
         return selected.map(entry => entry.grp);
     }
 
@@ -6957,8 +7088,51 @@
     // (BOTÓN STOCK: PIEZAS CON MAYOR CANTIDAD FÍSICA SIN CONTAR LPPT)
     // ------------------------------------------------------------------------
     let lastRenderedCardKeys = [];
+    let _filterRafId = 0;
+    let _pendingFilterArgs = null;
+    let _moreItemsRafId = 0;
+    let _pendingMoreBatchSize = 0;
+
+    function cancelScheduledFilterAndMoreRenders() {
+        if (_filterRafId) {
+            if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+                window.cancelAnimationFrame(_filterRafId);
+            } else {
+                clearTimeout(_filterRafId);
+            }
+            _filterRafId = 0;
+            _pendingFilterArgs = null;
+        }
+        if (_moreItemsRafId) {
+            if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+                window.cancelAnimationFrame(_moreItemsRafId);
+            } else {
+                clearTimeout(_moreItemsRafId);
+            }
+            _moreItemsRafId = 0;
+            _pendingMoreBatchSize = 0;
+        }
+    }
+
+    function scheduleApplyFilter(query, preserveCount, explicitMinCount) {
+        _pendingFilterArgs = [query, preserveCount, explicitMinCount];
+        if (_filterRafId) return;
+        const flush = function () {
+            _filterRafId = 0;
+            const args = _pendingFilterArgs;
+            _pendingFilterArgs = null;
+            if (args) applyFilter(args[0], args[1], args[2]);
+        };
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            _filterRafId = window.requestAnimationFrame(flush);
+        } else {
+            _filterRafId = setTimeout(flush, 16);
+        }
+    }
+    window.scheduleApplyFilter = scheduleApplyFilter;
 
     function applyFilter(query, preserveCount, explicitMinCount) {
+        cancelScheduledFilterAndMoreRenders();
         const rawTrim = String(query || '').trim();
         const clearBtn = document.getElementById('invClearBtn');
         if (clearBtn) {
@@ -7258,7 +7432,7 @@
                 if (sameKeys) {
                     const cards = container.children;
                     if (cards && cards.length === nextCount) {
-                        const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
+                        const eagerCount = getAboveFoldEagerCount();
                         let patchedAnyThumb = false;
                         for (let i = 0; i < nextCount; i++) {
                             const grp = filteredGroups[i];
@@ -7321,15 +7495,16 @@
                                     tmp.innerHTML = buildThumbHtml(thumbItem, { card: true, eager: i < eagerCount, boxRatio: 1 });
                                     const nextThumb = tmp.firstElementChild;
                                     if (nextThumb && thumbEl.parentNode) {
+                                        if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
+                                            window.CreataGuard.protectImages(nextThumb);
+                                        }
                                         thumbEl.parentNode.replaceChild(nextThumb, thumbEl);
                                         patchedAnyThumb = true;
                                     }
                                 }
                             }
                         }
-                        if (patchedAnyThumb && window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
-                            window.CreataGuard.protectImages(container);
-                        }
+                        void patchedAnyThumb;
                         const moreWrap = document.getElementById('invLoadMoreWrap');
                         if (moreWrap) moreWrap.classList.toggle('hidden', renderedCount >= filteredGroups.length);
                         return;
@@ -7378,6 +7553,20 @@
         stripEl.classList.toggle('can-scroll-right', stripEl.scrollLeft < maxScroll - 3);
     }
 
+    function scheduleHorizontalStripFade(stripEl) {
+        if (!stripEl) return;
+        if (stripEl.__fadeRafId) return;
+        const run = function () {
+            stripEl.__fadeRafId = 0;
+            updateHorizontalStripFade(stripEl);
+        };
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            stripEl.__fadeRafId = window.requestAnimationFrame(run);
+        } else {
+            run();
+        }
+    }
+
     function syncActivePillInStrip(stripEl, prevScrollLeft, shouldCenterActive, animate) {
         if (!stripEl || stripEl.style.display === 'none') return;
         stripEl.scrollLeft = prevScrollLeft || 0;
@@ -7406,7 +7595,7 @@
 
     function attachDesktopStripScroll(stripEl) {
         if (!stripEl) return;
-        stripEl.addEventListener('scroll', () => updateHorizontalStripFade(stripEl), { passive: true });
+        stripEl.addEventListener('scroll', () => scheduleHorizontalStripFade(stripEl), { passive: true });
         stripEl.addEventListener('wheel', (ev) => {
             const maxScroll = stripEl.scrollWidth - stripEl.clientWidth;
             if (maxScroll <= 2) return;
@@ -7416,7 +7605,7 @@
                 if (Math.abs(next - prev) >= 1) {
                     ev.preventDefault();
                     stripEl.scrollLeft = next;
-                    updateHorizontalStripFade(stripEl);
+                    scheduleHorizontalStripFade(stripEl);
                 }
             }
         }, { passive: false });
@@ -7441,7 +7630,7 @@
             }
             if (dragged) {
                 stripEl.scrollLeft = startScroll - dx;
-                updateHorizontalStripFade(stripEl);
+                scheduleHorizontalStripFade(stripEl);
             }
         });
         window.addEventListener('mouseup', () => {
@@ -7467,8 +7656,8 @@
         attachDesktopStripScroll(bar);
         attachDesktopStripScroll(subBar);
         window.addEventListener('resize', () => {
-            updateHorizontalStripFade(document.getElementById('invCategoryBar'));
-            updateHorizontalStripFade(document.getElementById('invSubCategoryBar'));
+            scheduleHorizontalStripFade(document.getElementById('invCategoryBar'));
+            scheduleHorizontalStripFade(document.getElementById('invSubCategoryBar'));
         }, { passive: true });
     }
 
@@ -7770,7 +7959,34 @@
         };
     }
 
+    function scheduleRenderMoreItems(batchSize) {
+        const size = (typeof batchSize === 'number' && batchSize > 0) ? batchSize : getAdaptivePageSize();
+        _pendingMoreBatchSize = Math.max(_pendingMoreBatchSize, size);
+        if (_moreItemsRafId) return;
+        const flush = function () {
+            _moreItemsRafId = 0;
+            const n = _pendingMoreBatchSize;
+            _pendingMoreBatchSize = 0;
+            if (n > 0) window.renderMoreItems(n);
+        };
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            _moreItemsRafId = window.requestAnimationFrame(flush);
+        } else {
+            _moreItemsRafId = setTimeout(flush, 16);
+        }
+    }
+    window.scheduleRenderMoreItems = scheduleRenderMoreItems;
+
     window.renderMoreItems = function (batchSize) {
+        if (_moreItemsRafId) {
+            if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+                window.cancelAnimationFrame(_moreItemsRafId);
+            } else {
+                clearTimeout(_moreItemsRafId);
+            }
+            _moreItemsRafId = 0;
+            _pendingMoreBatchSize = 0;
+        }
         const container = document.getElementById('invListContainer');
         const moreWrap = document.getElementById('invLoadMoreWrap');
         if (!container) return;
@@ -7806,7 +8022,7 @@
 
         const step = (typeof batchSize === 'number' && batchSize > 0) ? batchSize : getAdaptivePageSize();
         const nextEnd = Math.min(renderedCount + step, maxAllowed);
-        const eagerCount = (typeof window !== 'undefined' && window.innerWidth >= 768) ? 6 : 4;
+        const eagerCount = getAboveFoldEagerCount();
         const frag = document.createDocumentFragment();
 
         const isCardVideoPlayClick = (ev) => Boolean(ev && ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-inv-act="play-product-video"]'));
@@ -7862,12 +8078,13 @@
             frag.appendChild(row);
         }
 
+        // Proteger solo el lote nuevo (antes de insertarlo) para no re-escribir atributos de todas las fotos ya pintadas en cada scroll
+        if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
+            window.CreataGuard.protectImages(frag);
+        }
+
         container.appendChild(frag);
         renderedCount = nextEnd;
-
-        if (window.CreataGuard && typeof window.CreataGuard.protectImages === 'function') {
-            window.CreataGuard.protectImages(container);
-        }
 
         if (moreWrap) {
             if (renderedCount < maxAllowed) moreWrap.classList.remove('hidden');
@@ -8412,10 +8629,15 @@
             return label;
         }
 
+        let variantCardRenderSeq = 0;
+        const variantEagerCount = (typeof getAboveFoldEagerCount === 'function') ? getAboveFoldEagerCount() : 6;
+
         function renderVariantCardHtml(entry) {
             const it = entry.it;
             const skuKey = String(it.s || '').toUpperCase();
             const varLabel = entry.varLabel;
+            const isAboveFoldVariant = variantCardRenderSeq < variantEagerCount;
+            variantCardRenderSeq++;
             const matchedFab = (!currentGroupFabricKey) ? findMatchingFabricSwatchForItem(it, grp) : null;
             const matchedWood = (!matchedFab) ? findMatchingWoodSwatchForItem(it, grp) : null;
             let fabricPillHtml = '';
@@ -8444,7 +8666,7 @@
                 '<div class="inv-card-top-right">' +
                     buildCardCartControlHtml(skuKey) +
                 '</div>' +
-                buildThumbHtml(it, { card: true, eager: true, boxRatio: 4 / 3 }) +
+                buildThumbHtml(it, { card: true, eager: isAboveFoldVariant, boxRatio: 4 / 3 }) +
                 '<div class="inv-variant-card-body">' +
                     '<div class="inv-det-uniform-text font-bold uppercase leading-snug" style="color:#1A1816;">' +
                         formatTitleWithPriceHtml(varLabel, it.pr) +
@@ -8518,8 +8740,9 @@
                         if (fb.items && fb.items.length === 1 && sampleIt && sampleIt.s) {
                             currentGroupFabricSingleSkuMap.set(fb.key, sampleIt.s);
                         }
+                        const choiceCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                         const swatchUrl = getFabricSwatchPhotoUrl(fb.key, sampleIt);
-                        const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, 600) : '';
+                        const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, choiceCardHdW) : '';
                         const swatchFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                         const modCountTxt = fb.items.length === 1 ? '1 módulo disponible' : (fb.items.length + ' módulos disponibles');
                         const subMeta = fb.colorHint ? (fb.colorHint + ' · ' + modCountTxt) : modCountTxt;
@@ -8561,7 +8784,8 @@
 
                     const sampleSelIt = (selectedFb.items && selectedFb.items[0] && selectedFb.items[0].it) || null;
                     const swatchUrl = getFabricSwatchPhotoUrl(selectedFb.key, sampleSelIt);
-                    const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, 160) : '';
+                    const swatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
+                    const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, swatchHdW) : '';
                     const swatchSelFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                     const modCountTxt = selectedFb.items.length === 1 ? '1 módulo disponible' : (selectedFb.items.length + ' módulos disponibles');
                     const subMeta = selectedFb.colorHint ? (selectedFb.colorHint + ' · ' + modCountTxt) : modCountTxt;
@@ -8690,13 +8914,15 @@
                         crumbEl.classList.remove('hidden');
                     }
 
+                    const bedCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                     const sizeHtml = [];
                     for (let sIdx = 0; sIdx < orderedSizes.length; sIdx++) {
                         const sb = orderedSizes[sIdx];
                         const samplePhotoIt = firstPhotoItem(sb.items);
                         const photoUrl = samplePhotoIt ? photoUrlForItem(samplePhotoIt) : '';
-                        const photoSrc = photoUrl ? resolveVisualImgSrc(photoUrl, 520) : '';
+                        const photoSrc = photoUrl ? resolveVisualImgSrc(photoUrl, bedCardHdW) : '';
                         const photoFid = photoUrl ? extractDriveFileId(photoUrl) : '';
+                        const photoRev = photoUrl ? extractDrivePhotoRev(photoUrl) : '';
                         const sbAllWood = sb.orderedColors.length > 0 && sb.orderedColors.every(c => c.isWood);
                         const colCountTxt = sb.orderedColors.length === 1
                             ? (sbAllWood ? '1 acabado' : '1 color')
@@ -8711,6 +8937,7 @@
                         const stageInner = photoSrc
                             ? ('<img class="inv-bed-size-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" src="' + escapeHtml(photoSrc) + '" alt="' + escapeHtml(grpHeadTitle + ' ' + sb.label) + '"' +
                                (photoFid ? (' data-fid="' + escapeHtml(photoFid) + '"') : '') +
+                               (photoRev ? (' data-rev="' + escapeHtml(photoRev) + '"') : '') +
                                ' onerror="window.__invHandleCardImgError&&window.__invHandleCardImgError(this)">')
                             : ('<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🛏️</span><span>' + escapeHtml(sb.label) + '</span></div>');
 
@@ -8777,6 +9004,7 @@
                             );
                         }
 
+                        const choiceCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                         currentGroupFabricSingleSkuMap = new Map();
                         for (let cIdx = 0; cIdx < selectedSb.orderedColors.length; cIdx++) {
                             const fb = selectedSb.orderedColors[cIdx];
@@ -8785,7 +9013,7 @@
                                 currentGroupFabricSingleSkuMap.set(fb.key, sampleIt.s);
                             }
                             const swatchUrl = fb.isWood ? getWoodSwatchPhotoUrl(fb.key, sampleIt) : getFabricSwatchPhotoUrl(fb.key, sampleIt);
-                            const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, 600) : '';
+                            const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, choiceCardHdW) : '';
                             const swatchFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                             const pzCountTxt = fb.items.length === 1 ? '1 pieza' : (fb.items.length + ' piezas');
                             const subMeta = pzCountTxt;
@@ -8842,7 +9070,8 @@
 
                         const sampleSelIt = (selectedFb.items && selectedFb.items[0] && selectedFb.items[0].it) || null;
                         const swatchUrl = selectedFb.isWood ? getWoodSwatchPhotoUrl(selectedFb.key, sampleSelIt) : getFabricSwatchPhotoUrl(selectedFb.key, sampleSelIt);
-                        const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, 160) : '';
+                        const swatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
+                        const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, swatchHdW) : '';
                         const swatchSelFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                         const pzCountTxt = selectedFb.items.length === 1 ? '1 pieza disponible' : (selectedFb.items.length + ' piezas disponibles');
                         const subMeta = selectedFb.colorHint ? (selectedFb.colorHint + ' · ' + pzCountTxt) : (selectedFb.isWood ? ('🪵 Acabado Madera · ' + pzCountTxt) : pzCountTxt);
@@ -9321,9 +9550,14 @@
             const srcRaw = String(rawPhotoSource || '').trim();
             const driveId = extractDriveFileId(srcRaw);
             const driveRev = extractDrivePhotoRev(srcRaw);
-            const fastPreviewSz = (typeof window !== 'undefined' && window.innerWidth >= 768) ? '=w600' : '=w400';
+            // Vista previa instantánea = misma resolución DPR que la tarjeta del catálogo (sale de caché) y foto principal en HD ultra nítida
+            const fastPreviewSz = (typeof getCardHdThumbWidth === 'function')
+                ? ('=w' + getCardHdThumbWidth(false))
+                : ((typeof window !== 'undefined' && window.innerWidth >= 768) ? '=w600' : '=w400');
+            const detailDpr = (typeof window !== 'undefined' && Number(window.devicePixelRatio) > 0) ? Number(window.devicePixelRatio) : 1;
+            const detailHdSz = (detailDpr >= 2.5 || (typeof window !== 'undefined' && window.innerWidth >= 1440)) ? '=w2400' : '=w2000';
             const fastPreviewUrl = driveId ? buildDriveLh3Url(driveId, fastPreviewSz, driveRev) : '';
-            const photoUrl = driveId ? buildDriveLh3Url(driveId, '=w1000', driveRev) : resolveDriveOrImgUrl(srcRaw);
+            const photoUrl = driveId ? buildDriveLh3Url(driveId, detailHdSz, driveRev) : resolveDriveOrImgUrl(srcRaw);
             const photoWrapEl = document.getElementById('detPhotoWrap');
             const stageEl = document.getElementById('detPhotoCanvasStage');
             const imgEl = document.getElementById('detPhotoImg');
@@ -9382,6 +9616,8 @@
                     }
                     imgEl.setAttribute('referrerpolicy', 'no-referrer');
                     imgEl.referrerPolicy = 'no-referrer';
+                    imgEl.setAttribute('decoding', 'async');
+                    imgEl.decoding = 'async';
                     if (startStep > 0) {
                         try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
                         imgEl.crossOrigin = null;
@@ -9532,9 +9768,18 @@
                         const hiImg = new Image();
                         hiImg.crossOrigin = 'anonymous';
                         hiImg.referrerPolicy = 'no-referrer';
-                        hiImg.onload = function () {
-                            if (currentDetailItem === targetItem && imgEl && !imgEl.classList.contains('hidden')) {
+                        hiImg.decoding = 'async';
+                        const swapToHd = function () {
+                            if (currentDetailItem === targetItem && imgEl && !imgEl.classList.contains('hidden') && imgEl.getAttribute('data-fid') === driveId) {
                                 imgEl.src = photoUrl;
+                            }
+                        };
+                        hiImg.onload = function () {
+                            // Pre-decodificar fuera del hilo principal y cambiar src sin parpadeo
+                            if (typeof hiImg.decode === 'function') {
+                                hiImg.decode().then(swapToHd, swapToHd);
+                            } else {
+                                swapToHd();
                             }
                         };
                         hiImg.onerror = function () {};
@@ -9627,9 +9872,10 @@
         const matchedDetailFabric = findMatchingFabricSwatchForItem(it, currentGroup);
         const matchedDetailWood = findMatchingWoodSwatchForItem(it, currentGroup);
         if (specsGrid) {
+            const detSwatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
             let swatchCardsHtml = '';
             if (matchedDetailFabric && matchedDetailFabric.url) {
-                const fabThumb = resolveVisualImgSrc(matchedDetailFabric.url, 180);
+                const fabThumb = resolveVisualImgSrc(matchedDetailFabric.url, detSwatchHdW);
                 const fabFid = extractDriveFileId(matchedDetailFabric.url);
                 swatchCardsHtml +=
                     '<button type="button" class="inv-det-fabric-swatch-card inv-det-info-btn-span" data-det-fabric-zoom-url="' + escapeHtml(matchedDetailFabric.url) + '" data-det-fabric-zoom-label="' + escapeHtml('Tela · ' + matchedDetailFabric.label) + '" title="Toca para ampliar la tela">' +
@@ -9646,7 +9892,7 @@
                     '</button>';
             }
             if (matchedDetailWood && matchedDetailWood.url) {
-                const woodThumb = resolveVisualImgSrc(matchedDetailWood.url, 180);
+                const woodThumb = resolveVisualImgSrc(matchedDetailWood.url, detSwatchHdW);
                 const woodFid = extractDriveFileId(matchedDetailWood.url);
                 swatchCardsHtml +=
                     '<button type="button" class="inv-det-fabric-swatch-card is-wood inv-det-info-btn-span" data-det-fabric-zoom-url="' + escapeHtml(matchedDetailWood.url) + '" data-det-fabric-zoom-label="' + escapeHtml('Madera · ' + matchedDetailWood.label) + '" title="Toca para ampliar la madera">' +
@@ -9851,9 +10097,11 @@
             ? activeIdxOpt
             : Math.min(_detailActiveViewIdx, views.length - 1);
         _detailActiveViewIdx = safeIdx;
+        const viewThumbHdSz = '=w' + ((typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240);
         stripEl.innerHTML = views.map(function (v, idx) {
+            const viewRev = extractDrivePhotoRev(v.url);
             const thumbSrc = v.id
-                ? buildDriveLh3Url(v.id, '=w200', '')
+                ? buildDriveLh3Url(v.id, viewThumbHdSz, viewRev)
                 : resolveDriveOrImgUrl(v.url);
             const isActive = idx === safeIdx;
             const ariaLbl = v.label || (idx === 0 ? 'Principal' : ('Vista ' + idx));
@@ -15687,6 +15935,243 @@
         return newlyAdded;
     };
 
+    // ── Movimientos de claves (SKU): altas, bajas, cambios de precio, foto y modificaciones ────────────
+    // Línea base silenciosa en la primera carga ([BLOQUEADO-11]: jamás tormenta de avisos) + tope anti-tormenta.
+    const INV_NOTIF_KEY_SNAP_KEY = 'creata_inv_notif_key_snap_v1';
+    const INV_NOTIF_KEY_MOVES_KEY = 'creata_inv_notif_key_moves_v1';
+    const INV_NOTIF_KEY_REMOTE_SEEN_KEY = 'creata_inv_notif_key_remote_seen_v1';
+    const INV_NOTIF_KEY_GRACE_MS = 90000;
+    const INV_NOTIF_KEY_STORM_CAP = 30;
+    let _invNotifRemoteKeyMoves = [];
+
+    function notifHashStr(raw) {
+        const s = String(raw || '');
+        if (!s) return '';
+        let h = 5381;
+        for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+        return (h >>> 0).toString(36);
+    }
+
+    function buildKeySnapEntry(it) {
+        const info = window.computeSkuFiveStoresAndCedisInfo(it);
+        const st = (it && Array.isArray(it.st)) ? it.st : [];
+        const lppt = Math.max(0, Number(st[0]) || 0);
+        const phys = info.total;
+        const priceNum = Number(String((it && it.pr) || '').replace(/[^0-9.]/g, '')) || 0;
+        const photoHash = cleanStr(it && it.f) ? notifHashStr(extractDriveFileId(it.f) || it.f) : '';
+        let ovrHash = '';
+        let ovrTs = 0;
+        try {
+            const ovr = (typeof getProductOverrideForSku === 'function') ? getProductOverrideForSku(it && it.s) : null;
+            if (ovr && typeof ovr === 'object') {
+                ovrHash = notifHashStr(JSON.stringify(ovr));
+                ovrTs = parseFlexibleNotifTimestampMs(ovr.updatedAt);
+            }
+        } catch (eOvr) {}
+        return { phys: phys, lppt: lppt, pr: priceNum, f: photoHash, o: ovrHash, ots: ovrTs, avail: (phys + lppt) > 0 };
+    }
+
+    function readKeyMovesLog() {
+        return readNotifJsonList(INV_NOTIF_KEY_MOVES_KEY).filter(Boolean);
+    }
+
+    function normalizeKeyMoveKind(rawKind) {
+        const k = cleanStr(rawKind).toUpperCase();
+        if (/ALTA|NUEVA|NUEVO/.test(k)) return { kind: 'alta', label: 'Alta de clave' };
+        if (/BAJA|AGOTAD|ELIMIN|ARCHIV/.test(k)) return { kind: 'baja', label: 'Baja de clave' };
+        if (/PRECIO/.test(k)) return { kind: 'precio', label: 'Cambio de precio' };
+        if (/FOTO|IMAGEN/.test(k)) return { kind: 'foto', label: 'Foto de clave' };
+        if (/STOCK|EXISTENCIA|INVENTARIO/.test(k)) return { kind: 'stock', label: 'Movimiento de stock' };
+        if (/OVERRIDE|MODIF|PRODUCTO|EDIT/.test(k)) return { kind: 'mod', label: 'Modificación de clave' };
+        return { kind: 'mov', label: 'Movimiento de clave' };
+    }
+
+    window.ingestKeyMovementsForNotifications = function (items, skipPhysAltaSkus) {
+        if (!Array.isArray(items) || !items.length) return [];
+        const nowTs = Date.now();
+        const nowStr = new Date().toLocaleString('es-MX');
+        let snap = null;
+        try {
+            const raw = localStorage.getItem(INV_NOTIF_KEY_SNAP_KEY);
+            if (raw !== null) snap = JSON.parse(raw);
+        } catch (eSnapRead) { snap = null; }
+        const skipSet = skipPhysAltaSkus instanceof Set ? skipPhysAltaSkus : new Set();
+        const prevMap = (snap && snap.m && typeof snap.m === 'object') ? snap.m : null;
+        const nextMap = {};
+        const moves = [];
+        const inGrace = !prevMap || (nowTs - (Number(snap && snap.ts) || 0)) < INV_NOTIF_KEY_GRACE_MS;
+        const lastTs = Number(snap && snap.lastTs) || 0;
+
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const sku = cleanStr(it && it.s).toUpperCase();
+            if (!sku) continue;
+            const cur = buildKeySnapEntry(it);
+            const prevArr = prevMap ? prevMap[sku] : null;
+            const prev = Array.isArray(prevArr) ? { pr: prevArr[0], phys: prevArr[1], lppt: prevArr[2], f: prevArr[3], o: prevArr[4], ots: prevArr[5] } : null;
+            const name = cleanStr(it && (it.n || it.mo)) || sku;
+            const addMove = function (kind, label, detail) {
+                moves.push({
+                    id: 'c_' + sku + '_' + kind + '_' + nowTs,
+                    sku: sku, name: name, kind: kind, label: label, detail: detail,
+                    fecha: nowStr, ts: nowTs, seen: false, src: 'local'
+                });
+            };
+            if (!cur.avail) {
+                if (prev && ((Number(prev.phys) || 0) + (Number(prev.lppt) || 0)) > 0) {
+                    addMove('baja', 'Baja de clave', 'Agotada (sin existencia física ni LPPT)');
+                }
+                continue; // no se guarda en la línea base: "ausente" = no disponible
+            }
+            if (!prev) {
+                if (cur.phys > 0 && skipSet.has(sku)) {
+                    // ya notificada como "Nuevo SKU físico"
+                } else {
+                    addMove('alta', 'Alta de clave', cur.phys > 0
+                        ? ('Disponible: ' + cur.phys + ' pza física' + (cur.lppt > 0 ? ' · LPPT: ' + cur.lppt : ''))
+                        : ('Nueva disponibilidad LPPT: ' + cur.lppt + ' pza'));
+                }
+            } else {
+                const pPr = Number(prev.pr) || 0;
+                if (pPr > 0 && cur.pr > 0 && Math.abs(pPr - cur.pr) >= 0.5) {
+                    addMove('precio', 'Cambio de precio', '$' + pPr.toLocaleString('es-MX') + ' → $' + cur.pr.toLocaleString('es-MX'));
+                }
+                // Foto: solo si ambas versiones tienen foto (evita falsos avisos mientras carga el MCP)
+                if (cleanStr(prev.f) && cur.f && cleanStr(prev.f) !== cur.f) {
+                    addMove('foto', 'Foto de clave', 'Foto actualizada');
+                }
+                // Override / modificación de clave (solo cambios recientes; evita avisos por carga tardía de overrides)
+                if (cur.o && cleanStr(prev.o) !== cur.o && (cleanStr(prev.o) || (cur.ots && cur.ots > lastTs))) {
+                    addMove('mod', 'Modificación de clave', 'Ficha de producto modificada');
+                }
+                // Conservar foto/override previos si aún no han cargado (valor vacío ahora)
+                if (!cur.f && cleanStr(prev.f)) cur.f = prev.f;
+                if (!cur.pr && Number(prev.pr)) cur.pr = Number(prev.pr);
+                if (!cur.o && cleanStr(prev.o)) { cur.o = prev.o; cur.ots = prev.ots; }
+            }
+            nextMap[sku] = [cur.pr, cur.phys, cur.lppt, cur.f, cur.o, cur.ots];
+        }
+
+        try {
+            localStorage.setItem(INV_NOTIF_KEY_SNAP_KEY, JSON.stringify({
+                ts: prevMap ? (Number(snap.ts) || nowTs) : nowTs,
+                lastTs: nowTs,
+                m: nextMap
+            }));
+        } catch (eSnapSave) {}
+
+        if (inGrace || !moves.length) return [];
+        let toStore = moves;
+        if (moves.length > INV_NOTIF_KEY_STORM_CAP) {
+            toStore = [{
+                id: 'c_resumen_' + nowTs, sku: '', name: moves.length + ' claves', kind: 'mov',
+                label: 'Movimientos de claves', detail: moves.length + ' movimientos detectados en esta actualización',
+                fecha: nowStr, ts: nowTs, seen: false, src: 'local'
+            }];
+        }
+        const prevLog = readKeyMovesLog();
+        writeNotifJsonList(INV_NOTIF_KEY_MOVES_KEY, toStore.concat(prevLog), 80);
+        refreshInvNotificationsBadgeUI();
+        return toStore;
+    };
+
+    (function wrapIngestWithKeyMovements() {
+        const basePhysIngest = window.ingestPhysicalSkusForNotifications;
+        window.ingestPhysicalSkusForNotifications = function (items) {
+            const added = basePhysIngest(items);
+            try {
+                const skip = new Set((Array.isArray(added) ? added : []).map(function (x) { return cleanStr(x && x.sku).toUpperCase(); }));
+                window.ingestKeyMovementsForNotifications(items, skip);
+            } catch (eKeyIng) {}
+            return added;
+        };
+    })();
+
+    function readKeyRemoteSeenSet() {
+        try {
+            const raw = localStorage.getItem(INV_NOTIF_KEY_REMOTE_SEEN_KEY);
+            if (raw === null) return null;
+            const parsed = JSON.parse(raw);
+            return new Set(Array.isArray(parsed) ? parsed : []);
+        } catch (e) {
+            return new Set();
+        }
+    }
+
+    function writeKeyRemoteSeenSet(setObj) {
+        try {
+            localStorage.setItem(INV_NOTIF_KEY_REMOTE_SEEN_KEY, JSON.stringify(Array.from(setObj).slice(-300)));
+        } catch (e) {}
+    }
+
+    function ingestRemoteKeyMovements(resObj) {
+        if (!resObj || !resObj.ok) return;
+        const list = Array.isArray(resObj.items) ? resObj.items
+            : (Array.isArray(resObj.moves) ? resObj.moves
+                : (Array.isArray(resObj.movements) ? resObj.movements
+                    : (Array.isArray(resObj.rows) ? resObj.rows : null)));
+        if (!list) return;
+        const out = [];
+        for (let i = 0; i < list.length && out.length < 80; i++) {
+            const r = list[i];
+            if (!r || typeof r !== 'object') continue;
+            const sku = cleanStr(r.sku || r.clave || r.key).toUpperCase();
+            const rawKind = cleanStr(r.tipo || r.evento || r.accion || r.kind || r.type);
+            const fecha = cleanStr(r.fecha || r.timestamp || r.createdAt || r.ts);
+            const detail = cleanStr(r.detalle || r.detail || r.descripcion || r.note);
+            const nk = normalizeKeyMoveKind(rawKind + ' ' + detail.slice(0, 40));
+            const id = 'x_' + (cleanStr(r.id) || notifHashStr([sku, rawKind, fecha, detail].join('|')));
+            out.push({
+                id: id,
+                sku: sku,
+                name: cleanStr(r.nombre || r.name || r.producto || r.productName) || sku,
+                kind: nk.kind,
+                label: nk.label,
+                detail: [detail, cleanStr(r.usuario || r.user || r.por)].filter(Boolean).join(' · '),
+                fecha: fecha,
+                ts: parseFlexibleNotifTimestampMs(r.ts || fecha),
+                src: 'remote'
+            });
+        }
+        _invNotifRemoteKeyMoves = out;
+        // Primera carga remota: todo lo existente cuenta como ya visto (sin tormenta de avisos)
+        let seenSet = readKeyRemoteSeenSet();
+        if (seenSet === null) {
+            seenSet = new Set(out.map(function (x) { return x.id; }));
+            writeKeyRemoteSeenSet(seenSet);
+        }
+    }
+
+    function getKeyMovesForNotif() {
+        const remoteSeen = readKeyRemoteSeenSet() || new Set();
+        const remote = _invNotifRemoteKeyMoves.map(function (m) {
+            return Object.assign({}, m, { seen: remoteSeen.has(m.id) });
+        });
+        const local = readKeyMovesLog().filter(function (lm) {
+            // Si el backend ya registró el mismo movimiento (misma clave y tipo, ±10 min), usar solo el remoto
+            return !remote.some(function (rm) {
+                return rm.sku === lm.sku && rm.kind === lm.kind && Math.abs((Number(rm.ts) || 0) - (Number(lm.ts) || 0)) < 600000;
+            });
+        });
+        const merged = remote.concat(local);
+        merged.sort(function (a, b) { return (Number(b.ts) || 0) - (Number(a.ts) || 0); });
+        return merged.slice(0, 80);
+    }
+
+    function markKeyMoveRead(id) {
+        id = cleanStr(id);
+        if (!id) return;
+        if (id.indexOf('x_') === 0) {
+            const s = readKeyRemoteSeenSet() || new Set();
+            if (!s.has(id)) { s.add(id); writeKeyRemoteSeenSet(s); }
+            return;
+        }
+        const log = readKeyMovesLog();
+        let ch = false;
+        log.forEach(function (r) { if (r && !r.seen && r.id === id) { r.seen = true; ch = true; } });
+        if (ch) writeNotifJsonList(INV_NOTIF_KEY_MOVES_KEY, log, 80);
+    }
+
     function recordLocalUploadedPhotoNotification(payloadObj, resObj) {
         const p = payloadObj && typeof payloadObj === 'object' ? payloadObj : {};
         const r = resObj && typeof resObj === 'object' ? resObj : {};
@@ -16318,6 +16803,35 @@
             });
         }
 
+        // 7. Movimientos de claves (alta, baja, precio, foto, modificación) — cliente + historial del backend
+        const keyMovesArr = Array.isArray(data.keyMovesAll) ? data.keyMovesAll : [];
+        for (let i = 0; i < keyMovesArr.length; i++) {
+            const km = keyMovesArr[i];
+            if (!km || !km.id) continue;
+            const skuUp = cleanStr(km.sku).toUpperCase();
+            const unread = !km.seen;
+            const pillCls = (km.kind === 'baja') ? 'is-alert' : ((km.kind === 'alta') ? 'is-ok' : '');
+            items.push({
+                key: 'k:' + km.id,
+                kind: 'key',
+                unread: unread,
+                priority: 100,
+                ts: Number(km.ts) || 0,
+                html:
+                    '<div class="inv-notif-item is-clickable"' + notifItemAttrs('k:' + km.id, unread) +
+                        (skuUp ? (' data-inv-act="notif-open-sku" data-sku="' + escapeHtml(skuUp) + '"') : ' data-inv-act="notif-mark-read"') + '>' +
+                        '<div style="min-width:0;flex:1;">' +
+                            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                                '<span class="inv-notif-pill ' + pillCls + '">' + escapeHtml(cleanStr(km.label) || 'Movimiento de clave') + '</span>' +
+                                '<span style="font-weight:800;color:#1A1816;">' + escapeHtml(skuUp ? (skuUp + ' · ' + (cleanStr(km.name) || skuUp)) : cleanStr(km.name)) + '</span>' +
+                            '</div>' +
+                            (cleanStr(km.detail) ? ('<div style="color:#6F6860;margin-top:2px;">' + escapeHtml(cleanStr(km.detail)) + '</div>') : '') +
+                            (cleanStr(km.fecha) ? ('<div style="color:#8C857B;margin-top:2px;">' + escapeHtml(cleanStr(km.fecha)) + '</div>') : '') +
+                        '</div>' +
+                    '</div>'
+            });
+        }
+
         items.sort(function (a, b) {
             if (a.kind === 'update' && b.kind !== 'update') return -1;
             if (b.kind === 'update' && a.kind !== 'update') return 1;
@@ -16349,6 +16863,7 @@
         const quotesList = quotesAll.filter(function (q) { return seenStore.readQuotes.indexOf(notifQuoteKey(q)) < 0; });
         const photosList = photosAll.filter(function (p) { return seenStore.readPhotos.indexOf(notifPhotoKey(p)) < 0; });
         const videosList = videosAll.filter(function (v) { return seenStore.readVideos.indexOf(notifVideoKey(v)) < 0; });
+        const keyMovesAll = getKeyMovesForNotif();
         const skusAll = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY).filter(x => x);
         const skusLog = skusAll.filter(x => !x.seen);
         // Mostrar estrictamente cuando el cliente contestó su catálogo
@@ -16368,6 +16883,7 @@
             allVideos: allVideos,
             skusLog: skusLog,
             skusAll: skusAll,
+            keyMovesAll: keyMovesAll,
             quotesAll: quotesAll,
             photosAll: photosAll,
             videosAll: videosAll,
@@ -16423,6 +16939,7 @@
         setTabCnt('notifTabCntQuotes', counts.quotesList.length);
         setTabCnt('notifTabCntPhotos', counts.photosList.length);
         setTabCnt('notifTabCntSkus', counts.skusLog.length);
+        setTabCnt('notifTabCntKeys', counts.keyMovesAll.filter(function (m) { return !m.seen; }).length);
         setTabCnt('notifTabCntUpdates', counts.hasUpdate ? 1 : 0);
     }
 
@@ -16587,6 +17104,8 @@
                 st.readUpdateVer = verTag;
                 writeNotifSeen(st);
             }
+        } else if (kind === 'k') {
+            markKeyMoveRead(id);
         } else if (kind === 's') {
             const log = readNotifJsonList(INV_NOTIF_NEW_SKUS_LOG_KEY);
             let ch = false;
@@ -16722,6 +17241,10 @@
             if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
+            tasks.push(callInvWebAppPost('inv_key_movements_list', {
+                authToken: activeAdvisorSession.authToken || '',
+                limit: 80
+            }, 15000, true).then(function (r) { return { __keyMoves: true, res: r }; }).catch(function () { return { __keyMoves: true, res: null }; }));
             const results = await Promise.all(tasks);
             refreshedOk = true;
             const catRes = results[0];
@@ -16733,6 +17256,10 @@
                 _invNotifCatalogUnseenOverride = null;
             }
             const remotePh = results[1];
+            try {
+                const keyMovesRes = results[results.length - 1];
+                if (keyMovesRes && keyMovesRes.__keyMoves) ingestRemoteKeyMovements(keyMovesRes.res);
+            } catch (eKeyMv) {}
             if (Array.isArray(remotePh) && remotePh.length > 0) {
                 _invNotifRemotePhotos = remotePh;
             }
@@ -18709,6 +19236,152 @@
         removeFromCart(currentDetailItem.s);
     };
 
+    // ------------------------------------------------------------------------
+    // BOTÓN 2 DE PDF EN COTIZADOR ("Todas las claves" -> "Próximamente")
+    // Visible ÚNICAMENTE para kevin.reyna@grupoanipa.com en su sesión real (oculto en Vista Asesor y para todo otro usuario)
+    // ------------------------------------------------------------------------
+    let _kevinQuotePdfAllKeysBtnEl = null;
+    let _kevinAcceptedPdfAllKeysBtnEl = null;
+
+    function isKevinOnlyQuotePdfAllKeysAllowed() {
+        if (typeof isRealKevinOwner !== 'function' || !isRealKevinOwner()) return false;
+        if (typeof isKevinAdvisorPreviewActive === 'function' && isKevinAdvisorPreviewActive()) return false;
+        if (activeAdvisorSession && (activeAdvisorSession.forceAdvisorPreview || activeAdvisorSession.isGuest || activeAdvisorSession.mustChangeKey)) return false;
+        return true;
+    }
+
+    window.isKevinOnlyQuotePdfAllKeysAllowed = isKevinOnlyQuotePdfAllKeysAllowed;
+
+    window.triggerQuotePdfAllKeysSoon = function () {
+        if (!isKevinOnlyQuotePdfAllKeysAllowed()) return false;
+        const msg = 'Próximamente';
+        if (typeof showToast === 'function') showToast(msg);
+        try {
+            if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+                window.alert(msg);
+            } else if (typeof alert === 'function') {
+                alert(msg);
+            }
+        } catch (eAl) {}
+        return msg;
+    };
+
+    function hideOrRemoveKevinPdfBtn(btnEl) {
+        if (!btnEl) return;
+        try {
+            if (btnEl.classList && typeof btnEl.classList.add === 'function') btnEl.classList.add('hidden');
+            if (btnEl.style) btnEl.style.display = 'none';
+            if (btnEl.parentNode && typeof btnEl.parentNode.removeChild === 'function') {
+                btnEl.parentNode.removeChild(btnEl);
+            }
+        } catch (eRm) {}
+    }
+
+    function configureKevinQuotePdfBtn(btn, idStr, fullWidth) {
+        btn.id = idStr;
+        btn.type = 'button';
+        btn.className = fullWidth
+            ? 'w-full py-2 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider border shadow-sm transition flex items-center justify-center gap-1.5'
+            : 'px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider border transition inline-flex items-center justify-center gap-1.5';
+        if (btn.setAttribute) {
+            btn.setAttribute('type', 'button');
+            btn.setAttribute('onclick', 'triggerQuotePdfAllKeysSoon()');
+            btn.setAttribute('data-quote-pdf-all-keys', '1');
+            btn.setAttribute('style', 'border-color:#A38251; background:#FFFFFF; color:#252C32; font-size:11px;');
+        }
+        if (btn.style) {
+            btn.style.borderColor = '#A38251';
+            btn.style.background = '#FFFFFF';
+            btn.style.color = '#252C32';
+            btn.style.fontSize = '11px';
+            btn.style.display = fullWidth ? 'flex' : 'inline-flex';
+        }
+        if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
+        btn.textContent = '📄 PDF (Todas las claves)';
+        if (!btn._kevinAllKeysBound && typeof btn.addEventListener === 'function') {
+            btn._kevinAllKeysBound = true;
+            btn.addEventListener('click', function (ev) {
+                if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                window.triggerQuotePdfAllKeysSoon();
+            });
+        }
+        return btn;
+    }
+
+    function syncKevinOnlyQuotePdfAllKeysButton() {
+        if (typeof document === 'undefined') return null;
+        const allowed = isKevinOnlyQuotePdfAllKeysAllowed();
+        const existingBarBtn = (document.getElementById && document.getElementById('btnQuotePdfAllKeysSoon')) || _kevinQuotePdfAllKeysBtnEl;
+        const existingAccBtn = (document.getElementById && document.getElementById('btnDownloadErpPdfAllKeysModal')) || _kevinAcceptedPdfAllKeysBtnEl;
+
+        if (!allowed) {
+            hideOrRemoveKevinPdfBtn(existingBarBtn);
+            hideOrRemoveKevinPdfBtn(existingAccBtn);
+            return null;
+        }
+
+        // 1) Botón principal #btnQuotePdfAllKeysSoon en la barra/modal de PDF del Cotizador
+        const anchorBtn = (document.getElementById && (
+            document.getElementById('btnOpenGeneratedQuotePdfs') ||
+            document.getElementById('btnRefreshGeneratedQuotePdfs') ||
+            document.getElementById('btnDownloadErpPdfModal')
+        )) || null;
+        let barBtn = existingBarBtn;
+        if (!barBtn && document.createElement) {
+            barBtn = document.createElement('button');
+            _kevinQuotePdfAllKeysBtnEl = barBtn;
+        }
+        if (barBtn) {
+            configureKevinQuotePdfBtn(barBtn, 'btnQuotePdfAllKeysSoon', false);
+            if (!barBtn.parentNode && anchorBtn && anchorBtn.parentNode) {
+                if (typeof anchorBtn.parentNode.insertBefore === 'function') {
+                    anchorBtn.parentNode.insertBefore(barBtn, anchorBtn);
+                } else if (typeof anchorBtn.parentNode.appendChild === 'function') {
+                    anchorBtn.parentNode.appendChild(barBtn);
+                }
+            }
+        }
+
+        // 2) Botón hermano en #quoteAcceptedModal junto a #btnDownloadErpPdfModal (si existe otro ancla distinto)
+        const accAnchor = document.getElementById ? document.getElementById('btnDownloadErpPdfModal') : null;
+        if (accAnchor && accAnchor !== anchorBtn && accAnchor.parentNode) {
+            let accBtn = existingAccBtn;
+            if (!accBtn && document.createElement) {
+                accBtn = document.createElement('button');
+                _kevinAcceptedPdfAllKeysBtnEl = accBtn;
+            }
+            if (accBtn) {
+                configureKevinQuotePdfBtn(accBtn, 'btnDownloadErpPdfAllKeysModal', true);
+                if (!accBtn.parentNode) {
+                    if (typeof accAnchor.parentNode.insertBefore === 'function' && accAnchor.nextSibling) {
+                        accAnchor.parentNode.insertBefore(accBtn, accAnchor.nextSibling);
+                    } else if (typeof accAnchor.parentNode.appendChild === 'function') {
+                        accAnchor.parentNode.appendChild(accBtn);
+                    }
+                }
+            }
+        }
+        return barBtn || null;
+    }
+
+    window.syncKevinOnlyQuotePdfAllKeysButton = syncKevinOnlyQuotePdfAllKeysButton;
+    window.getQuotePdfAllKeysSoonButton = function () {
+        const el = (typeof document !== 'undefined' && document.getElementById && document.getElementById('btnQuotePdfAllKeysSoon')) || _kevinQuotePdfAllKeysBtnEl;
+        if (!el || !isKevinOnlyQuotePdfAllKeysAllowed()) return null;
+        return el;
+    };
+
+    if (typeof window.openQuoteGeneratedPdfsModal === 'function' && !window.openQuoteGeneratedPdfsModal._kevinPdfWrapped) {
+        const _origOpenQuoteGeneratedPdfsModal = window.openQuoteGeneratedPdfsModal;
+        const _wrappedOpenQuoteGeneratedPdfsModal = function () {
+            syncKevinOnlyQuotePdfAllKeysButton();
+            return _origOpenQuoteGeneratedPdfsModal.apply(this, arguments);
+        };
+        _wrappedOpenQuoteGeneratedPdfsModal._kevinPdfWrapped = true;
+        window.openQuoteGeneratedPdfsModal = _wrappedOpenQuoteGeneratedPdfsModal;
+    }
+
     window.openCartModal = async function () {
         if (isGuestSession()) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
@@ -18722,6 +19395,7 @@
         populateQuoteAdvisorControls();
         renderQuoteDraftsBar();
         renderCartItems();
+        syncKevinOnlyQuotePdfAllKeysButton();
         applyQuoteCompletedLockUI();
         renderMyRecentQuotes(myRecentQuotesList);
         document.getElementById('cartModal').classList.add('open');
@@ -18860,6 +19534,7 @@
     }
 
     function renderCartItems() {
+        syncKevinOnlyQuotePdfAllKeysButton();
         const wrap = document.getElementById('cartItemsContainer');
         const countLbl = document.getElementById('quoteItemsCountLabel');
         if (!wrap) return;
@@ -20348,6 +21023,7 @@
             pdfBtn.disabled = false;
             pdfBtn.innerHTML = '⬇ Descargar PDF';
         }
+        syncKevinOnlyQuotePdfAllKeysButton();
 
         if (titleEl) {
             titleEl.textContent = o.isQueued ? 'CREATA-muebles-cotización · En cola' : 'CREATA-muebles-cotización';
@@ -22116,13 +22792,14 @@
         for (let i = startRowIdx; i < table.rows.length; i++) {
             const rowCells = (table.rows[i] && table.rows[i].c) || [];
             const sku = cleanStr(gvizCellRaw(rowCells, colSku));
-            if (!sku || sku.toUpperCase() === 'SKU') {
-                if (!erpBannerText && colLiveStatus !== -1) {
-                    const candBanner = cleanStr(gvizCellFormatted(rowCells, colLiveStatus) || gvizCellRaw(rowCells, colLiveStatus));
-                    if (candBanner && /EN\s+VIVO|ERP|LPPT/i.test(candBanner)) {
-                        erpBannerText = candBanner;
-                    }
+            // Estado ERP (INVENTARIO_EN_VIVO!AV2): puede estar en la primera fila de datos (con SKU) o en filas sin SKU
+            if (!erpBannerText && colLiveStatus !== -1) {
+                const candBanner = cleanStr(gvizCellFormatted(rowCells, colLiveStatus) || gvizCellRaw(rowCells, colLiveStatus));
+                if (candBanner && /EN\s+VIVO|ERP|LPPT/i.test(candBanner)) {
+                    erpBannerText = candBanner;
                 }
+            }
+            if (!sku || sku.toUpperCase() === 'SKU') {
                 continue;
             }
             const skuUpper = sku.toUpperCase();
@@ -22265,6 +22942,9 @@
 
         if (liveItems.length === 0) return false;
         setErpLiveStatusBanner(erpBannerText);
+
+        // Enriquecimiento descriptivo SOLO LECTURA desde Base de Datos Generales (fallback automático a S Mueblería)
+        try { applyDatosGeneralEnrichmentToItems(liveItems); } catch (eDgEnrich) {}
 
         liveItems.sort((a, b) =>
             compareAlphaEs(a.n || a.s, b.n || b.s) ||
@@ -22529,6 +23209,177 @@
     }
     window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
 
+    // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
+    // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo
+    // 100% la fuente de las 11 existencias (st), del precio ERP (pr) y de LPPT; las fotos (f) solo vienen del MCP nube.
+    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v1';
+    const DATOS_GENERAL_RO_MIN_GAP_MS = 5 * 60 * 1000;
+    const DATOS_GENERAL_SHEET_ERR_RE = /^#(?:ERROR!?|REF!?|N\/A|VALUE!?|NAME\??|DIV\/0!?|NUM!?|NULL!?)$/i;
+    let datosGeneralBySku = new Map();
+    let datosGeneralCacheLoaded = false;
+    let lastDatosGeneralSyncMs = 0;
+    let datosGeneralSyncInFlight = false;
+
+    function cleanDatosGeneralVal(raw) {
+        const s = cleanStr(raw);
+        if (!s || DATOS_GENERAL_SHEET_ERR_RE.test(s)) return '';
+        return s;
+    }
+
+    function loadDatosGeneralCacheIfAny() {
+        if (datosGeneralCacheLoaded) return;
+        datosGeneralCacheLoaded = true;
+        try {
+            const raw = localStorage.getItem(DATOS_GENERAL_RO_CACHE_KEY);
+            if (!raw) return;
+            const obj = JSON.parse(raw);
+            if (!obj || !obj.bySku || typeof obj.bySku !== 'object') return;
+            const m = new Map();
+            Object.keys(obj.bySku).forEach(function (k) {
+                const sk = cleanDatosGeneralVal(k).toUpperCase();
+                if (sk && obj.bySku[k] && typeof obj.bySku[k] === 'object') m.set(sk, obj.bySku[k]);
+            });
+            if (m.size > 0 && datosGeneralBySku.size === 0) {
+                datosGeneralBySku = m;
+                lastDatosGeneralSyncMs = Number(obj.ts) || 0;
+            }
+        } catch (eDgCache) {}
+    }
+
+    function saveDatosGeneralCache(compactObj) {
+        try {
+            localStorage.setItem(DATOS_GENERAL_RO_CACHE_KEY, JSON.stringify({ ts: Date.now(), bySku: compactObj }));
+        } catch (eDgSave) {
+            // Almacenamiento lleno: se omite el respaldo, el enriquecimiento sigue en memoria
+        }
+    }
+
+    // Devuelve cuántos items cambiaron. Campos vacíos / N/A / #ERROR! en DATOS GENERAL NO pisan nada de S Mueblería.
+    function applyDatosGeneralEnrichmentToItems(itemsList) {
+        if (!Array.isArray(itemsList) || itemsList.length === 0) return 0;
+        loadDatosGeneralCacheIfAny();
+        if (!datosGeneralBySku || datosGeneralBySku.size === 0) return 0;
+        const DESC_FIELDS = ['m', 'mo', 'tp', 'n', 'c', 'tl', 'ct', 'md', 'cm', 'mt'];
+        const DESC_ORIG_MAP = {
+            m: '_origM',
+            mo: '_origMo',
+            tp: '_origTp',
+            n: '_origN',
+            c: '_origC',
+            tl: '_origTl',
+            ct: '_origCt',
+            md: '_origMd',
+            cm: '_origCm',
+            mt: '_origMt'
+        };
+        let changedCount = 0;
+        for (let i = 0; i < itemsList.length; i++) {
+            const it = itemsList[i];
+            if (!it || !it.s) continue;
+            const skuUpper = cleanStr(it.s).toUpperCase();
+            const dg = datosGeneralBySku.get(skuUpper);
+            if (!dg) continue; // SKU fuera de DATOS GENERAL → se conserva S Mueblería intacto
+            let changed = false;
+            for (let k = 0; k < DESC_FIELDS.length; k++) {
+                const key = DESC_FIELDS[k];
+                const origKey = DESC_ORIG_MAP[key];
+                const val = cleanDatosGeneralVal(dg[key]);
+                if (!val) continue;
+                const baseVal = cleanStr(it[origKey] !== undefined ? it[origKey] : it[key]);
+                if (baseVal !== val) {
+                    it[key] = val;
+                    if (it[origKey] !== undefined) it[origKey] = val;
+                    changed = true;
+                }
+            }
+            // Proveedor: solo completa si S Mueblería no lo trae (usa PREFIJO PROVEEDOR como respaldo)
+            if (!cleanStr(it.p)) {
+                const provVal = cleanDatosGeneralVal(dg.p) || cleanDatosGeneralVal(dg.pref);
+                if (provVal) {
+                    it.p = provVal;
+                    changed = true;
+                }
+            }
+            // Tiempo de entrega: solo si no hay llegada LPPT activa ni fecha de compras
+            const lpptEntries = liveLpptBySku.get(skuUpper);
+            const hasActiveLppt = (lpptEntries && lpptEntries.length > 0) || cleanStr(it.fe) || cleanStr(it.fcomp);
+            if (!hasActiveLppt && !cleanStr(it.lt) && !isComprasManagedDateProvider(it.p)) {
+                const ltClean = cleanDatosGeneralVal(dg.lt);
+                const ltVal = ltClean ? normalizeLeadTimeVal(ltClean) : '';
+                if (ltVal !== '' && ltVal !== 0) {
+                    it.lt = ltVal;
+                    changed = true;
+                }
+            }
+            // Precio: S Mueblería manda; prRef solo si el precio base ERP está vacío
+            const basePr = cleanStr(it._origPr !== undefined ? it._origPr : it.pr);
+            if (!basePr) {
+                const prRefClean = cleanDatosGeneralVal(dg.prRef);
+                const prRefFmt = prRefClean ? formatPrice(prRefClean) : '';
+                if (prRefFmt) {
+                    it.pr = prRefFmt;
+                    if (it._origPr !== undefined) it._origPr = prRefFmt;
+                    changed = true;
+                }
+            }
+            // it.st (11 ubicaciones) e it.f (fotos MCP) jamás se tocan aquí
+            if (changed) changedCount++;
+        }
+        return changedCount;
+    }
+    window.applyDatosGeneralEnrichmentToItems = applyDatosGeneralEnrichmentToItems;
+
+    async function syncDatosGeneralReadonlyLive(forceRefresh) {
+        loadDatosGeneralCacheIfAny();
+        if (datosGeneralSyncInFlight) return false;
+        const nowMs = Date.now();
+        if (forceRefresh !== true && lastDatosGeneralSyncMs > 0 && (nowMs - lastDatosGeneralSyncMs) < DATOS_GENERAL_RO_MIN_GAP_MS) {
+            return false;
+        }
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!tok) return false;
+        datosGeneralSyncInFlight = true;
+        try {
+            const resPayload = await callInvWebAppPost('inv_datos_general_readonly', { authToken: tok }, 25000, true);
+            if (!resPayload || !resPayload.ok || !resPayload.bySku || typeof resPayload.bySku !== 'object') return false;
+            lastDatosGeneralSyncMs = Date.now();
+            const KEEP = ['n', 'mo', 'tp', 'c', 'p', 'pref', 'm', 'tl', 'ct', 'md', 'cm', 'mt', 'lt', 'prRef'];
+            const nextMap = new Map();
+            const compact = {};
+            const keys = Object.keys(resPayload.bySku);
+            for (let i = 0; i < keys.length; i++) {
+                const sk = cleanDatosGeneralVal(keys[i]).toUpperCase();
+                const src = resPayload.bySku[keys[i]];
+                if (!sk || !src || typeof src !== 'object') continue;
+                const row = {};
+                let has = false;
+                for (let k = 0; k < KEEP.length; k++) {
+                    const v = cleanDatosGeneralVal(src[KEEP[k]]);
+                    if (v) { row[KEEP[k]] = v; has = true; }
+                }
+                if (has) { nextMap.set(sk, row); compact[sk] = row; }
+            }
+            if (nextMap.size === 0) return false;
+            datosGeneralBySku = nextMap;
+            saveDatosGeneralCache(compact);
+            if (!Array.isArray(allItems) || allItems.length === 0) return false;
+            const changedCount = applyDatosGeneralEnrichmentToItems(allItems);
+            if (changedCount > 0) {
+                applyAllProductOverridesToCatalog();
+                indexItemsAndGroups();
+                if (typeof scheduleSaveLiveInventoryCache === 'function') scheduleSaveLiveInventoryCache(allItems);
+                const inp = document.getElementById('invSearchInput');
+                if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+            }
+            return changedCount > 0;
+        } catch (eDgSync) {
+            return false; // Backend sin redeploy / sin red: S Mueblería sigue funcionando igual
+        } finally {
+            datosGeneralSyncInFlight = false;
+        }
+    }
+    window.syncDatosGeneralReadonlyLive = syncDatosGeneralReadonlyLive;
+
     let lastLiveSyncCompletedMs = 0;
     let lastOverridesSyncMs = 0;
     const MIN_LIVE_SYNC_GAP_MS = 30000;
@@ -22562,6 +23413,7 @@
             }
             if (Array.isArray(allItems) && allItems.length > 0) {
                 syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
+                syncDatosGeneralReadonlyLive(Boolean(forceNow)).catch(() => {});
             }
             setLiveConnectionStatus(!!ok);
         } catch (e) {

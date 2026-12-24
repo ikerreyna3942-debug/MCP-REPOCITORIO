@@ -418,6 +418,70 @@
         margin: 0;
         flex-shrink: 0;
       }
+      /* Encabezado compacto de plantillas: tamaño de foto interactivo + Modulares (Próximamente) */
+      .ccat-tpl-head-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+      }
+      .ccat-tpl-tools {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .ccat-photo-scale {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 4px 2px 8px;
+        border: 1px solid var(--cc-border);
+        border-radius: 999px;
+        background: #FFFFFF;
+        font-size: var(--cc-fs);
+        font-weight: 700;
+        color: var(--cc-dark);
+      }
+      .ccat-photo-scale input[type="range"] {
+        width: 110px;
+        accent-color: #A38251;
+        margin: 0;
+        cursor: pointer;
+        touch-action: pan-y;
+      }
+      .ccat-photo-scale-val {
+        min-width: 40px;
+        padding: 2px 6px;
+        border-radius: 999px;
+        border: 0;
+        background: #F3EFE8;
+        color: var(--cc-dark);
+        font-family: inherit;
+        font-size: var(--cc-fs);
+        font-weight: 800;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .ccat-tpl-tools .ccat-mini-chip { font-size: var(--cc-fs); }
+      .ccat-bottom-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .ccat-bottom-actions .ccat-btn { font-size: var(--cc-fs); }
+      @media (max-width: 640px) {
+        .ccat-tpl-tools { width: 100%; }
+        .ccat-photo-scale { flex: 1 1 auto; }
+        .ccat-photo-scale input[type="range"] { flex: 1 1 auto; width: auto; min-width: 70px; }
+        .ccat-bottom-actions { width: 100%; }
+        .ccat-bottom-actions .ccat-btn { flex: 1 1 auto; }
+      }
       /* 4 Plantillas con foto de referencia visual */
       .ccat-tpl-grid {
         display: grid;
@@ -1126,6 +1190,9 @@
     return out;
   }
 
+  // Últimos productos usados en las miniaturas de plantilla (para refrescar en tiempo real el tamaño de foto sin re-render completo)
+  let _ccatLastTplPreviewItems = [];
+
   // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + columnas × filas elegidas por plantilla)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
@@ -1142,12 +1209,17 @@
     const maxSpecs = ultraDense
       ? (isMultiCol ? 0 : 1)
       : (isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2)));
+    // Tamaño de texto CONSTANTE sin importar filas × columnas (las fichas recortan con ellipsis/overflow)
     const fsTitle = isMultiCol
-      ? (ultraDense ? (isExpanded ? '4.8px' : '3.2px') : (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px')))
-      : (ultraDense ? (isExpanded ? '5.6px' : '3.8px') : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px')));
+      ? (isExpanded ? CCAT_PREVIEW_FONT_PX.gridTitleXl : CCAT_PREVIEW_FONT_PX.gridTitle)
+      : (isExpanded ? CCAT_PREVIEW_FONT_PX.rowTitleXl : CCAT_PREVIEW_FONT_PX.rowTitle);
     const fsSmall = isMultiCol
-      ? (ultraDense ? (isExpanded ? '4.2px' : '3px') : (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px')))
-      : (ultraDense ? (isExpanded ? '4.8px' : '3.4px') : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px')));
+      ? (isExpanded ? CCAT_PREVIEW_FONT_PX.gridSmallXl : CCAT_PREVIEW_FONT_PX.gridSmall)
+      : (isExpanded ? CCAT_PREVIEW_FONT_PX.rowSmallXl : CCAT_PREVIEW_FONT_PX.rowSmall);
+    // Tamaño de foto interactivo (50..150 %): < 100 encoge la foto, > 100 agranda el área de foto
+    const photoK = getPhotoScaleFactor();
+    const photoFitPct = Math.round(getPhotoInnerFitFactor() * 100);
+    const photoImgStyle = `max-width:${photoFitPct}%;max-height:${photoFitPct}%;object-fit:contain;`;
     const gridGap = ultraDense ? (isExpanded ? '2px' : '1px') : (isExpanded ? '4px' : '2px');
     const logoSrc = getSafeLogoSrc();
 
@@ -1165,7 +1237,9 @@
 
     let bodyHtml = '';
     if (isMultiCol) {
-      const showMiniText = isExpanded || (cols <= 7 && rows <= 7);
+      const showMiniText = true;
+      const stagePct = Math.round(getScaledGridStageRatio(ultraDense ? 0.57 : 0.54) * 100);
+      const stageFlex = showMiniText ? `flex:0 0 ${stagePct}%;` : 'flex:1;';
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${gridGap};flex:1;min-height:0;">
           ${items.map(function (it) {
@@ -1175,10 +1249,10 @@
             const cardRadius = isVitrina ? '1.5px' : (ultraDense ? '2px' : '3.5px');
             const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
             return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${ultraDense ? '0.8px' : (isExpanded ? '2.5px' : '1.4px')};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
-                <img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              <div class="ccat-ref-photo" style="${stageFlex}min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
+                <img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex:1 1 auto;min-height:0;overflow:hidden;background:#FFFFFF;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -1187,14 +1261,16 @@
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
-      const imgW = cols >= 3 ? (isExpanded ? '24px' : '13px') : (cols === 2 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px'));
+      const imgBasePx = cols >= 3 ? (isExpanded ? 24 : 13) : (cols === 2 ? (isExpanded ? 34 : 20) : (isExpanded ? 54 : 30));
+      const imgW = Number((imgBasePx * Math.max(1, photoK)).toFixed(1)) + 'px';
+      const imgMaxH = Number(((isExpanded ? 42 : 24) * Math.max(1, photoK)).toFixed(1)) + 'px';
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};padding:${ultraDense ? '1.2px 2.5px' : (isExpanded ? '3px 5px' : '2px 3px')};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${ultraDense ? '2px' : (isExpanded ? '5px' : '3px')};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+              <div class="ccat-ref-photo" style="height:100%;max-height:${imgMaxH};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -1205,19 +1281,20 @@
         </div>`;
     } else {
       // 3. Lookbook Editorial (cols × rows alternadas en blanco formal)
+      const edImgPct = Math.round(Math.max(25, Math.min(62, 45 * Math.max(1, photoK))));
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             const isOdd = Math.floor(idx / cols) % 2 === 1;
-            const imgBox = `<div style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const imgBox = `<div class="ccat-ref-photo" style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
             const txtBox = `<div style="padding:${ultraDense ? '1.5px 2.5px' : (isExpanded ? '3.5px 6px' : '2px 3.5px')};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
               <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
               ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
               ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
-            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? ((100 - edImgPct) + '% ' + edImgPct + '%') : (edImgPct + '% ' + (100 - edImgPct) + '%')};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -1247,6 +1324,8 @@
     const included = getIncludedItems(matched);
     const cols = getDynamicCategoryColumns();
     const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 24);
+    const showPdfAllKeysBtn = isKevinOwnerCatalogSession();
+    _ccatLastTplPreviewItems = tplPreviewItems;
 
     const topFabrics = collectRankedTokens(state.allItems, 'fabricTokens', state.fabricQuery, 40);
     const topWoodTones = collectRankedTokens(state.allItems, 'woodToneTokens', state.woodToneQuery, 40);
@@ -1638,14 +1717,24 @@
 
           <!-- 4 Plantillas con vista previa de 1 hoja completa (al elegir pregunta columnas × filas) -->
           <div style="margin-top:12px;">
-            <strong style="display:block;margin-bottom:6px;">Plantilla del catálogo</strong>
+            <div class="ccat-tpl-head-row">
+              <strong>Plantilla del catálogo</strong>
+              <div class="ccat-tpl-tools">
+                <div class="ccat-photo-scale" title="Tamaño de foto">
+                  <span>📷 Foto</span>
+                  <input type="range" id="ccatPhotoScaleRange" data-ccat-photo-scale="1" min="${PHOTO_SCALE_MIN}" max="${PHOTO_SCALE_MAX}" step="5" value="${clampPhotoScalePct(state.photoScalePct)}" aria-label="Tamaño de foto">
+                  <button type="button" id="ccatPhotoScaleValue" class="ccat-photo-scale-val" data-ccat-action="reset-photo-scale" title="Restablecer 100%">${clampPhotoScalePct(state.photoScalePct)}%</button>
+                </div>
+                <button type="button" class="ccat-mini-chip" data-ccat-action="modular-grouping-soon">🧩 Modulares / Juegos (Próximamente)</button>
+              </div>
+            </div>
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
                 const isOn = normalizeTemplateId(state.templateId) === tpl.id;
                 const tLay = getActiveTemplateLayout(tpl.id);
                 return `
                   <div class="ccat-tpl-card ${isOn ? 'is-on' : ''}" data-ccat-action="set-template" data-tpl="${tpl.id}">
-                    <div class="ccat-tpl-ref-stage">
+                    <div class="ccat-tpl-ref-stage" data-tpl-ref="${tpl.id}">
                       <button type="button" class="ccat-tpl-ref-zoom" data-ccat-action="preview-template-ref" data-tpl="${tpl.id}" title="Ampliar hoja">🔍</button>
                       ${renderTemplateVisualReferenceHtml(tpl.id, tplPreviewItems, false)}
                     </div>
@@ -1670,9 +1759,12 @@
           <span style="color:var(--cc-muted);">·</span>
           <span id="ccatBottomSummaryCount">${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
         </div>
+        ${showPdfAllKeysBtn ? '<div class="ccat-bottom-actions">' : ''}
+        ${showPdfAllKeysBtn ? `<button type="button" id="ccatGeneratePdfAllKeysBtn" class="ccat-btn" style="padding:8px 14px;font-weight:800;" data-ccat-action="generate-pdf-all-keys">📄 PDF (Todas las claves)</button>` : ''}
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
           ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ') →')}
         </button>
+        ${showPdfAllKeysBtn ? '</div>' : ''}
       </div>
     `;
   }

@@ -465,8 +465,8 @@ test('SEC-06: AppsScript_Parche_Fotos_V2.gs has 100% doPost route parity with Cr
   const extraInParche = parcheActions.filter((a) => !creataActions.includes(a));
   assert.deepEqual(missingInParche, [], `AppsScript_Parche_Fotos_V2.gs doPost is missing routes: ${missingInParche.join(', ')}`);
   assert.deepEqual(extraInParche, [], `AppsScript_Parche_Fotos_V2.gs doPost has unexpected extra routes: ${extraInParche.join(', ')}`);
-  assert.equal(creataActions.length, 66, 'Expected 66 doPost routes in AppsScript_Creata_Drive_Sheets.gs');
-  assert.equal(parcheActions.length, 66, 'Expected 66 doPost routes in AppsScript_Parche_Fotos_V2.gs');
+  assert.equal(creataActions.length, 68, 'Expected 68 doPost routes in AppsScript_Creata_Drive_Sheets.gs');
+  assert.equal(parcheActions.length, 68, 'Expected 68 doPost routes in AppsScript_Parche_Fotos_V2.gs');
   assert.ok(parcheActions.includes('hist_archive_and_analyze_kevin'), 'Parche doPost must route hist_archive_and_analyze_kevin');
   assert.ok(parcheActions.includes('fotos_photo_action'), 'Parche doPost must route fotos_photo_action');
   assert.ok(parcheActions.includes('fotos_save_product_video'), 'Parche doPost must route fotos_save_product_video');
@@ -475,12 +475,20 @@ test('SEC-06: AppsScript_Parche_Fotos_V2.gs has 100% doPost route parity with Cr
   assert.ok(parcheActions.includes('mcp_catalog_batch'), 'Parche doPost must route mcp_catalog_batch');
   assert.ok(parcheActions.includes('mcp_catalog_sku'), 'Parche doPost must route mcp_catalog_sku');
   assert.ok(parcheActions.includes('mcp_configure_connection'), 'Parche doPost must route mcp_configure_connection');
+  assert.ok(parcheActions.includes('inv_datos_general_readonly'), 'Parche doPost must route inv_datos_general_readonly');
+  assert.ok(parcheActions.includes('inv_key_movements_list'), 'Parche doPost must route inv_key_movements_list');
 
-  // Ensure auth gate parity on SEC-07 & SEC-09 inside BOTH Creata and Parche doPost
+  // Ensure auth gate parity on SEC-07, SEC-09, inv_datos_general_readonly, and inv_key_movements_list inside BOTH Creata and Parche doPost
   assert.match(creataDoPost, /handleInvLogEvent_\(body,\s*gate\.tokenInfo \|\| null,\s*!!gate\.viaPin\)/, 'Creata doPost must forward gate.tokenInfo || null and !!gate.viaPin into handleInvLogEvent_');
   assert.match(parcheDoPost, /handleInvLogEvent_\(body,\s*gate\.tokenInfo \|\| null,\s*!!gate\.viaPin\)/, 'Parche doPost must forward gate.tokenInfo || null and !!gate.viaPin into handleInvLogEvent_');
   const plantMatch = parcheDoPost.match(/if \(action === 'inv_plantilla_status'\)[\s\S]{0,260}/);
   assert.ok(plantMatch && /allowGuest:\s*false/.test(plantMatch[0]), 'Parche doPost inv_plantilla_status must enforce allowGuest: false');
+  for (const [lbl, body] of [['Creata', creataDoPost], ['Parche', parcheDoPost]]) {
+    const dgMatch = body.match(/if \(action === 'inv_datos_general_readonly'\)[\s\S]{0,260}/);
+    assert.ok(dgMatch && /allowGuest:\s*true/.test(dgMatch[0]), `${lbl} doPost inv_datos_general_readonly must enforce allowGuest: true`);
+    const kmMatch = body.match(/if \(action === 'inv_key_movements_list'\)[\s\S]{0,260}/);
+    assert.ok(kmMatch && /allowGuest:\s*false/.test(kmMatch[0]), `${lbl} doPost inv_key_movements_list must enforce allowGuest: false`);
+  }
 });
 
 test('SEC-07: inv_log_event binds non-admin usuario & branch, restricts classification, blocks SEGUIMIENTO_COTIZACIONES/SEG_* injection, and fails closed without viaPin', () => {

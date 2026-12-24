@@ -632,6 +632,152 @@
         removeFromCart(currentDetailItem.s);
     };
 
+    // ------------------------------------------------------------------------
+    // BOTÓN 2 DE PDF EN COTIZADOR ("Todas las claves" -> "Próximamente")
+    // Visible ÚNICAMENTE para kevin.reyna@grupoanipa.com en su sesión real (oculto en Vista Asesor y para todo otro usuario)
+    // ------------------------------------------------------------------------
+    let _kevinQuotePdfAllKeysBtnEl = null;
+    let _kevinAcceptedPdfAllKeysBtnEl = null;
+
+    function isKevinOnlyQuotePdfAllKeysAllowed() {
+        if (typeof isRealKevinOwner !== 'function' || !isRealKevinOwner()) return false;
+        if (typeof isKevinAdvisorPreviewActive === 'function' && isKevinAdvisorPreviewActive()) return false;
+        if (activeAdvisorSession && (activeAdvisorSession.forceAdvisorPreview || activeAdvisorSession.isGuest || activeAdvisorSession.mustChangeKey)) return false;
+        return true;
+    }
+
+    window.isKevinOnlyQuotePdfAllKeysAllowed = isKevinOnlyQuotePdfAllKeysAllowed;
+
+    window.triggerQuotePdfAllKeysSoon = function () {
+        if (!isKevinOnlyQuotePdfAllKeysAllowed()) return false;
+        const msg = 'Próximamente';
+        if (typeof showToast === 'function') showToast(msg);
+        try {
+            if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+                window.alert(msg);
+            } else if (typeof alert === 'function') {
+                alert(msg);
+            }
+        } catch (eAl) {}
+        return msg;
+    };
+
+    function hideOrRemoveKevinPdfBtn(btnEl) {
+        if (!btnEl) return;
+        try {
+            if (btnEl.classList && typeof btnEl.classList.add === 'function') btnEl.classList.add('hidden');
+            if (btnEl.style) btnEl.style.display = 'none';
+            if (btnEl.parentNode && typeof btnEl.parentNode.removeChild === 'function') {
+                btnEl.parentNode.removeChild(btnEl);
+            }
+        } catch (eRm) {}
+    }
+
+    function configureKevinQuotePdfBtn(btn, idStr, fullWidth) {
+        btn.id = idStr;
+        btn.type = 'button';
+        btn.className = fullWidth
+            ? 'w-full py-2 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider border shadow-sm transition flex items-center justify-center gap-1.5'
+            : 'px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider border transition inline-flex items-center justify-center gap-1.5';
+        if (btn.setAttribute) {
+            btn.setAttribute('type', 'button');
+            btn.setAttribute('onclick', 'triggerQuotePdfAllKeysSoon()');
+            btn.setAttribute('data-quote-pdf-all-keys', '1');
+            btn.setAttribute('style', 'border-color:#A38251; background:#FFFFFF; color:#252C32; font-size:11px;');
+        }
+        if (btn.style) {
+            btn.style.borderColor = '#A38251';
+            btn.style.background = '#FFFFFF';
+            btn.style.color = '#252C32';
+            btn.style.fontSize = '11px';
+            btn.style.display = fullWidth ? 'flex' : 'inline-flex';
+        }
+        if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('hidden');
+        btn.textContent = '📄 PDF (Todas las claves)';
+        if (!btn._kevinAllKeysBound && typeof btn.addEventListener === 'function') {
+            btn._kevinAllKeysBound = true;
+            btn.addEventListener('click', function (ev) {
+                if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                window.triggerQuotePdfAllKeysSoon();
+            });
+        }
+        return btn;
+    }
+
+    function syncKevinOnlyQuotePdfAllKeysButton() {
+        if (typeof document === 'undefined') return null;
+        const allowed = isKevinOnlyQuotePdfAllKeysAllowed();
+        const existingBarBtn = (document.getElementById && document.getElementById('btnQuotePdfAllKeysSoon')) || _kevinQuotePdfAllKeysBtnEl;
+        const existingAccBtn = (document.getElementById && document.getElementById('btnDownloadErpPdfAllKeysModal')) || _kevinAcceptedPdfAllKeysBtnEl;
+
+        if (!allowed) {
+            hideOrRemoveKevinPdfBtn(existingBarBtn);
+            hideOrRemoveKevinPdfBtn(existingAccBtn);
+            return null;
+        }
+
+        // 1) Botón principal #btnQuotePdfAllKeysSoon en la barra/modal de PDF del Cotizador
+        const anchorBtn = (document.getElementById && (
+            document.getElementById('btnOpenGeneratedQuotePdfs') ||
+            document.getElementById('btnRefreshGeneratedQuotePdfs') ||
+            document.getElementById('btnDownloadErpPdfModal')
+        )) || null;
+        let barBtn = existingBarBtn;
+        if (!barBtn && document.createElement) {
+            barBtn = document.createElement('button');
+            _kevinQuotePdfAllKeysBtnEl = barBtn;
+        }
+        if (barBtn) {
+            configureKevinQuotePdfBtn(barBtn, 'btnQuotePdfAllKeysSoon', false);
+            if (!barBtn.parentNode && anchorBtn && anchorBtn.parentNode) {
+                if (typeof anchorBtn.parentNode.insertBefore === 'function') {
+                    anchorBtn.parentNode.insertBefore(barBtn, anchorBtn);
+                } else if (typeof anchorBtn.parentNode.appendChild === 'function') {
+                    anchorBtn.parentNode.appendChild(barBtn);
+                }
+            }
+        }
+
+        // 2) Botón hermano en #quoteAcceptedModal junto a #btnDownloadErpPdfModal (si existe otro ancla distinto)
+        const accAnchor = document.getElementById ? document.getElementById('btnDownloadErpPdfModal') : null;
+        if (accAnchor && accAnchor !== anchorBtn && accAnchor.parentNode) {
+            let accBtn = existingAccBtn;
+            if (!accBtn && document.createElement) {
+                accBtn = document.createElement('button');
+                _kevinAcceptedPdfAllKeysBtnEl = accBtn;
+            }
+            if (accBtn) {
+                configureKevinQuotePdfBtn(accBtn, 'btnDownloadErpPdfAllKeysModal', true);
+                if (!accBtn.parentNode) {
+                    if (typeof accAnchor.parentNode.insertBefore === 'function' && accAnchor.nextSibling) {
+                        accAnchor.parentNode.insertBefore(accBtn, accAnchor.nextSibling);
+                    } else if (typeof accAnchor.parentNode.appendChild === 'function') {
+                        accAnchor.parentNode.appendChild(accBtn);
+                    }
+                }
+            }
+        }
+        return barBtn || null;
+    }
+
+    window.syncKevinOnlyQuotePdfAllKeysButton = syncKevinOnlyQuotePdfAllKeysButton;
+    window.getQuotePdfAllKeysSoonButton = function () {
+        const el = (typeof document !== 'undefined' && document.getElementById && document.getElementById('btnQuotePdfAllKeysSoon')) || _kevinQuotePdfAllKeysBtnEl;
+        if (!el || !isKevinOnlyQuotePdfAllKeysAllowed()) return null;
+        return el;
+    };
+
+    if (typeof window.openQuoteGeneratedPdfsModal === 'function' && !window.openQuoteGeneratedPdfsModal._kevinPdfWrapped) {
+        const _origOpenQuoteGeneratedPdfsModal = window.openQuoteGeneratedPdfsModal;
+        const _wrappedOpenQuoteGeneratedPdfsModal = function () {
+            syncKevinOnlyQuotePdfAllKeysButton();
+            return _origOpenQuoteGeneratedPdfsModal.apply(this, arguments);
+        };
+        _wrappedOpenQuoteGeneratedPdfsModal._kevinPdfWrapped = true;
+        window.openQuoteGeneratedPdfsModal = _wrappedOpenQuoteGeneratedPdfsModal;
+    }
+
     window.openCartModal = async function () {
         if (isGuestSession()) return;
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey) {
@@ -645,6 +791,7 @@
         populateQuoteAdvisorControls();
         renderQuoteDraftsBar();
         renderCartItems();
+        syncKevinOnlyQuotePdfAllKeysButton();
         applyQuoteCompletedLockUI();
         renderMyRecentQuotes(myRecentQuotesList);
         document.getElementById('cartModal').classList.add('open');
@@ -783,6 +930,7 @@
     }
 
     function renderCartItems() {
+        syncKevinOnlyQuotePdfAllKeysButton();
         const wrap = document.getElementById('cartItemsContainer');
         const countLbl = document.getElementById('quoteItemsCountLabel');
         if (!wrap) return;
@@ -2271,6 +2419,7 @@
             pdfBtn.disabled = false;
             pdfBtn.innerHTML = '⬇ Descargar PDF';
         }
+        syncKevinOnlyQuotePdfAllKeysButton();
 
         if (titleEl) {
             titleEl.textContent = o.isQueued ? 'CREATA-muebles-cotización · En cola' : 'CREATA-muebles-cotización';

@@ -431,6 +431,7 @@
     includeIntroLogoPages: false,
     templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'vitrina'
     templateLayouts: buildDefaultTemplateLayoutsState(),
+    photoScalePct: 100, // Tamaño de foto interactivo (50..150 %) aplicado en vista previa y PDF
     sortMode: 'price-asc',
     priceFormat: 'desde',
     discountPct: 0,
@@ -465,6 +466,150 @@
     templatePreviewId: '',
     templateLayoutModal: null
   };
+
+  // Tamaño de texto de la información del producto CONSTANTE (no cambia al modificar filas × columnas)
+  // PDF (pt) y vista previa de hoja (px miniatura / px ampliada). Las fichas se adaptan con
+  // recorte limpio (ellipsis / line-clamp / overflow) en lugar de encoger el texto.
+  const CCAT_INFO_FONT_PT = Object.freeze({
+    gridTitle: 6.6, gridPrice: 6.4, gridSpec: 5.5,
+    rowTitle: 7.8, rowPrice: 7.4, rowSpec: 6.2
+  });
+  const CCAT_INFO_LINE_MM = Object.freeze({
+    gridTitle: 2.6, gridPrice: 2.5, gridSpec: 2.3,
+    rowTitle: 3.2, rowPrice: 3.0, rowSpec: 2.6
+  });
+  const CCAT_PREVIEW_FONT_PX = Object.freeze({
+    gridTitle: '4.8px', gridSmall: '4.2px', gridTitleXl: '7px', gridSmallXl: '6px',
+    rowTitle: '5.6px', rowSmall: '4.8px', rowTitleXl: '8px', rowSmallXl: '7px'
+  });
+
+  const PHOTO_SCALE_MIN = 50;
+  const PHOTO_SCALE_MAX = 150;
+  const PHOTO_SCALE_DEFAULT = 100;
+  const KEVIN_OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
+
+  function clampPhotoScalePct(v) {
+    const n = Math.round(Number(v));
+    if (!isFinite(n) || n <= 0) return PHOTO_SCALE_DEFAULT;
+    return Math.max(PHOTO_SCALE_MIN, Math.min(PHOTO_SCALE_MAX, n));
+  }
+
+  function getPhotoScaleFactor() {
+    return clampPhotoScalePct(state.photoScalePct) / 100;
+  }
+
+  // Proporción del área de foto en fichas de cuadrícula (Recuadro / Galería Vitrina):
+  // < 100 % encoge la foto dentro de su área; > 100 % agranda el área de foto (tope 80 %)
+  function getScaledGridStageRatio(baseRatio) {
+    const k = getPhotoScaleFactor();
+    if (k <= 1) return baseRatio;
+    return Math.min(0.8, Number((baseRatio * k).toFixed(3)));
+  }
+
+  // Factor interno de la imagen dentro de su caja (solo reduce cuando la escala es < 100 %)
+  function getPhotoInnerFitFactor() {
+    return Math.min(1, getPhotoScaleFactor());
+  }
+
+  // Botón "Todas las claves": visible ÚNICAMENTE para Kevin con su sesión real (nunca en Vista Asesor)
+  function getActiveCatalogSessionSafe() {
+    try {
+      if (!_ctx) return null;
+      if (_ctx.session && typeof _ctx.session === 'object') return _ctx.session;
+      if (typeof _ctx.getSession === 'function') {
+        const s = _ctx.getSession();
+        if (s && typeof s === 'object') return s;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function isKevinOwnerCatalogSession() {
+    try {
+      const sess = getActiveCatalogSessionSafe();
+      if (!sess || sess.mustChangeKey || sess.isGuest || sess.forceAdvisorPreview) return false;
+      if (sess.isAdmin === false && String(sess.puesto || '').toUpperCase().indexOf('ASESOR') !== -1) return false;
+      const em = String(sess.correo || sess.email || '').trim().toLowerCase().replace(/,/g, '.');
+      if (em !== KEVIN_OWNER_EMAIL) return false;
+      try {
+        if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('creata_inv_kevin_role_preview_v1') === 'ASESOR') return false;
+      } catch (eSs) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function showComingSoonAlert() {
+    const msg = 'Próximamente';
+    if (typeof showModuleToast === 'function') showModuleToast(msg);
+    try {
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+        window.alert(msg);
+      }
+    } catch (eAl) {}
+    return msg;
+  }
+
+  /**
+   * (Próximamente) Agrupa productos modulares / juegos de varias claves en una sola ficha.
+   * Listo para activarse cuando el usuario lo desbloquee; HOY no se usa en el render ni en el PDF.
+   *
+   * Reglas preparadas:
+   *  - Agrupa salas modulares (SALAS MODULARES / SALAS EN L), juegos de comedor (mesa + sillas) y
+   *    recámaras / camas (cama + burós + cabecera) por MODELO normalizado (+ categoría principal).
+   *  - Suma los precios de lista de cada componente (priceNum × cantidad de piezas del juego).
+   *  - Elige la foto del juego completo: primero la clave cuyo nombre indique conjunto
+   *    (JUEGO / SET / COMPLETO / MODULAR / SALA EN L), si no, la de mayor precio con foto.
+   *
+   * @param {Array<Object>} items Productos normalizados del constructor (normalizeBuilderItems).
+   * @returns {Array<{groupKey:string, model:string, mainCategory:string, kind:string, skus:string[],
+   *   components:Array<{sku:string,name:string,priceNum:number,qty:number}>, totalPriceNum:number,
+   *   image:string, coverSku:string}>} Solo grupos con 2 o más claves.
+   */
+  function resolveModularGroupPreviewSpec(items) {
+    const list = Array.isArray(items) ? items : [];
+    const MODULAR_RE = /(MODULAR|SECCIONAL|SALA(S)? EN L|ESQUINER|CHAISE|COMEDOR|SILLA|MESA DE COMEDOR|CAMA|CABECERA|BURO|BURÓ|RECAMARA|RECÁMARA)/;
+    const COVER_RE = /(JUEGO|SET|COMPLETO|CONJUNTO|MODULAR|SALA EN L)/;
+    const groups = {};
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it) continue;
+      const blob = String([it.mainCategory, it.subCategory, it.categoryLabel, it.rawType, it.name].join(' ')).toUpperCase();
+      if (!MODULAR_RE.test(blob)) continue;
+      const model = String(it.model || '').trim().toUpperCase();
+      if (!model || model === '—' || model === '-') continue;
+      const kind = /COMEDOR|SILLA|MESA DE COMEDOR/.test(blob) ? 'comedor'
+        : (/CAMA|CABECERA|BURO|BURÓ|RECAMARA|RECÁMARA/.test(blob) ? 'recamara' : 'sala-modular');
+      const key = kind + '|' + String(it.mainCategory || '').toUpperCase() + '|' + model;
+      if (!groups[key]) groups[key] = { groupKey: key, model: model, mainCategory: String(it.mainCategory || ''), kind: kind, members: [] };
+      groups[key].members.push(it);
+    }
+    return Object.keys(groups).map(function (k) {
+      const g = groups[k];
+      if (g.members.length < 2) return null;
+      const components = g.members.map(function (m) {
+        const meta = (state.partidasMeta && state.partidasMeta[m.id]) || {};
+        return { sku: String(m.sku || m.id || ''), name: String(m.name || ''), priceNum: Number(m.priceNum) || 0, qty: Math.max(1, Number(meta.qty) || 1) };
+      });
+      const totalPriceNum = components.reduce(function (acc, c) { return acc + c.priceNum * c.qty; }, 0);
+      const withPhoto = g.members.filter(function (m) { return m.image && m.image !== PLACEHOLDER_SVG; });
+      const cover = withPhoto.find(function (m) { return COVER_RE.test(String(m.name || '').toUpperCase()); })
+        || withPhoto.slice().sort(function (a, b) { return (Number(b.priceNum) || 0) - (Number(a.priceNum) || 0); })[0]
+        || g.members[0];
+      return {
+        groupKey: g.groupKey,
+        model: g.model,
+        mainCategory: g.mainCategory,
+        kind: g.kind,
+        skus: components.map(function (c) { return c.sku; }),
+        components: components,
+        totalPriceNum: Number(totalPriceNum.toFixed(2)),
+        image: String((cover && cover.image) || PLACEHOLDER_SVG),
+        coverSku: String((cover && (cover.sku || cover.id)) || '')
+      };
+    }).filter(Boolean);
+  }
 
   function hasVal(v) {
     const t = String(v == null ? '' : v).trim().toUpperCase();
@@ -775,6 +920,7 @@
       if (p.templateLayouts && typeof p.templateLayouts === 'object') {
         state.templateLayouts = sanitizeTemplateLayoutsMap(p.templateLayouts);
       }
+      if (p.photoScalePct !== undefined) state.photoScalePct = clampPhotoScalePct(p.photoScalePct);
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
       state.includeIntroLogoPages = false;
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
@@ -805,6 +951,7 @@
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({
         templateId: state.templateId,
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+        photoScalePct: clampPhotoScalePct(state.photoScalePct),
         deliveryMode: state.deliveryMode,
         includeIntroLogoPages: false,
         advisorWhatsapp: state.advisorWhatsapp,
@@ -842,6 +989,7 @@
       deliveryMode: state.deliveryMode || 'url',
       templateId: normalizeTemplateId(state.templateId),
       templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+      photoScalePct: clampPhotoScalePct(state.photoScalePct),
       sortMode: state.sortMode || 'price-asc',
       priceFormat: state.priceFormat || 'desde',
       discountPct: Number(state.discountPct) || 0,
@@ -872,6 +1020,7 @@
     if (d.templateLayouts && typeof d.templateLayouts === 'object') {
       state.templateLayouts = sanitizeTemplateLayoutsMap(d.templateLayouts);
     }
+    if (d.photoScalePct !== undefined) state.photoScalePct = clampPhotoScalePct(d.photoScalePct);
     state.sortMode = d.sortMode || 'price-asc';
     state.priceFormat = d.priceFormat || 'desde';
     state.discountPct = Math.max(0, Math.min(95, Number(d.discountPct) || 0));
@@ -1617,7 +1766,7 @@
     const activeTplId = normalizeTemplateId(state.templateId);
     const activeLayout = getActiveTemplateLayout(activeTplId);
 
-    return {
+    const payloadOut = {
       v: 4,
       dn: resolveActiveCatalogDocName(),
       ct: state.clientTitle || '',
@@ -1642,6 +1791,10 @@
       s: sliceItems.map(function (it) { return it.sku; }),
       d: compactItems
     };
+    // Tamaño de foto (50..150 %) solo se guarda cuando difiere de 100 % (payloads por defecto intactos)
+    const psPct = clampPhotoScalePct(state.photoScalePct);
+    if (psPct !== 100) payloadOut.ps = psPct;
+    return payloadOut;
   }
 
   // ---- Nombre del PDF y del Link del catálogo (estrictamente desde menú + → Configuración) ----
@@ -2444,6 +2597,7 @@
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>⬇️ Descargar PDF</button>
+                ${isKevinOwnerCatalogSession() ? '<button type="button" class="ccat-btn" data-ccat-action="generate-pdf-all-keys">📄 PDF (Todas las claves)</button>' : ''}
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>📲 Enviar PDF por WhatsApp</button>
                 ${rm.pdfStatus === 'ready' ? `<button type="button" class="ccat-btn" data-ccat-action="result-view-pdf" title="Abrir vista previa del PDF generado">👁️ Ver PDF</button>` : ''}
               </div>
@@ -2786,7 +2940,7 @@
   function showModuleToast(msg) {
     if (!_mountedRoot) return;
     let t = _mountedRoot.querySelector ? _mountedRoot.querySelector('.ccat-toast') : null;
-    if (!t && typeof document !== 'undefined' && document.createElement) {
+    if (!t && typeof document !== 'undefined' && document.createElement && typeof _mountedRoot.appendChild === 'function') {
       t = document.createElement('div');
       t.className = 'ccat-toast';
       _mountedRoot.appendChild(t);
@@ -3219,6 +3373,70 @@
         accent-color: var(--cc-dark);
         margin: 0;
         flex-shrink: 0;
+      }
+      /* Encabezado compacto de plantillas: tamaño de foto interactivo + Modulares (Próximamente) */
+      .ccat-tpl-head-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+      }
+      .ccat-tpl-tools {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .ccat-photo-scale {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 4px 2px 8px;
+        border: 1px solid var(--cc-border);
+        border-radius: 999px;
+        background: #FFFFFF;
+        font-size: var(--cc-fs);
+        font-weight: 700;
+        color: var(--cc-dark);
+      }
+      .ccat-photo-scale input[type="range"] {
+        width: 110px;
+        accent-color: #A38251;
+        margin: 0;
+        cursor: pointer;
+        touch-action: pan-y;
+      }
+      .ccat-photo-scale-val {
+        min-width: 40px;
+        padding: 2px 6px;
+        border-radius: 999px;
+        border: 0;
+        background: #F3EFE8;
+        color: var(--cc-dark);
+        font-family: inherit;
+        font-size: var(--cc-fs);
+        font-weight: 800;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .ccat-tpl-tools .ccat-mini-chip { font-size: var(--cc-fs); }
+      .ccat-bottom-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .ccat-bottom-actions .ccat-btn { font-size: var(--cc-fs); }
+      @media (max-width: 640px) {
+        .ccat-tpl-tools { width: 100%; }
+        .ccat-photo-scale { flex: 1 1 auto; }
+        .ccat-photo-scale input[type="range"] { flex: 1 1 auto; width: auto; min-width: 70px; }
+        .ccat-bottom-actions { width: 100%; }
+        .ccat-bottom-actions .ccat-btn { flex: 1 1 auto; }
       }
       /* 4 Plantillas con foto de referencia visual */
       .ccat-tpl-grid {
@@ -3928,6 +4146,9 @@
     return out;
   }
 
+  // Últimos productos usados en las miniaturas de plantilla (para refrescar en tiempo real el tamaño de foto sin re-render completo)
+  let _ccatLastTplPreviewItems = [];
+
   // Vista previa de 1 hoja Carta completa (logotipo CREATA compacto arriba + columnas × filas elegidas por plantilla)
   function renderTemplateVisualReferenceHtml(tplId, previewItems, isExpanded) {
     const f = state.fields;
@@ -3944,12 +4165,17 @@
     const maxSpecs = ultraDense
       ? (isMultiCol ? 0 : 1)
       : (isMultiCol ? (isExpanded ? (dense ? 1 : 2) : 1) : (isExpanded ? (cols > 1 ? 2 : 3) : (cols > 1 ? 1 : 2)));
+    // Tamaño de texto CONSTANTE sin importar filas × columnas (las fichas recortan con ellipsis/overflow)
     const fsTitle = isMultiCol
-      ? (ultraDense ? (isExpanded ? '4.8px' : '3.2px') : (isExpanded ? (dense ? '6px' : '7px') : (dense ? '4.2px' : '4.8px')))
-      : (ultraDense ? (isExpanded ? '5.6px' : '3.8px') : (isExpanded ? (cols > 1 ? '7px' : '8.5px') : (cols > 1 ? '4.8px' : '6px')));
+      ? (isExpanded ? CCAT_PREVIEW_FONT_PX.gridTitleXl : CCAT_PREVIEW_FONT_PX.gridTitle)
+      : (isExpanded ? CCAT_PREVIEW_FONT_PX.rowTitleXl : CCAT_PREVIEW_FONT_PX.rowTitle);
     const fsSmall = isMultiCol
-      ? (ultraDense ? (isExpanded ? '4.2px' : '3px') : (isExpanded ? (dense ? '5.2px' : '6px') : (dense ? '3.8px' : '4.2px')))
-      : (ultraDense ? (isExpanded ? '4.8px' : '3.4px') : (isExpanded ? (cols > 1 ? '6px' : '7.5px') : (cols > 1 ? '4.2px' : '5.2px')));
+      ? (isExpanded ? CCAT_PREVIEW_FONT_PX.gridSmallXl : CCAT_PREVIEW_FONT_PX.gridSmall)
+      : (isExpanded ? CCAT_PREVIEW_FONT_PX.rowSmallXl : CCAT_PREVIEW_FONT_PX.rowSmall);
+    // Tamaño de foto interactivo (50..150 %): < 100 encoge la foto, > 100 agranda el área de foto
+    const photoK = getPhotoScaleFactor();
+    const photoFitPct = Math.round(getPhotoInnerFitFactor() * 100);
+    const photoImgStyle = `max-width:${photoFitPct}%;max-height:${photoFitPct}%;object-fit:contain;`;
     const gridGap = ultraDense ? (isExpanded ? '2px' : '1px') : (isExpanded ? '4px' : '2px');
     const logoSrc = getSafeLogoSrc();
 
@@ -3967,7 +4193,9 @@
 
     let bodyHtml = '';
     if (isMultiCol) {
-      const showMiniText = isExpanded || (cols <= 7 && rows <= 7);
+      const showMiniText = true;
+      const stagePct = Math.round(getScaledGridStageRatio(ultraDense ? 0.57 : 0.54) * 100);
+      const stageFlex = showMiniText ? `flex:0 0 ${stagePct}%;` : 'flex:1;';
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${gridGap};flex:1;min-height:0;">
           ${items.map(function (it) {
@@ -3977,10 +4205,10 @@
             const cardRadius = isVitrina ? '1.5px' : (ultraDense ? '2px' : '3.5px');
             const stageBorder = isVitrina ? '1px solid #111111' : '1px solid #E8E8E8';
             return `<div style="border:${cardBorder};border-radius:${cardRadius};padding:${ultraDense ? '0.8px' : (isExpanded ? '2.5px' : '1.4px')};display:flex;flex-direction:column;justify-content:space-between;background:#FFFFFF;min-width:0;min-height:0;overflow:hidden;">
-              <div style="flex:1;min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
-                <img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+              <div class="ccat-ref-photo" style="${stageFlex}min-height:0;background:#FFFFFF;${showMiniText ? ('border-bottom:' + stageBorder + ';') : ''}display:flex;align-items:center;justify-content:center;padding:${ultraDense ? '0.5px' : '1px'};overflow:hidden;">
+                <img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>
-              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex-shrink:0;background:#FFFFFF;">
+              ${showMiniText ? `<div style="margin-top:1px;min-width:0;flex:1 1 auto;min-height:0;overflow:hidden;background:#FFFFFF;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -3989,14 +4217,16 @@
           }).join('')}
         </div>`;
     } else if (normTpl === 'lista') {
-      const imgW = cols >= 3 ? (isExpanded ? '24px' : '13px') : (cols === 2 ? (isExpanded ? '34px' : '20px') : (isExpanded ? '54px' : '30px'));
+      const imgBasePx = cols >= 3 ? (isExpanded ? 24 : 13) : (cols === 2 ? (isExpanded ? 34 : 20) : (isExpanded ? 54 : 30));
+      const imgW = Number((imgBasePx * Math.max(1, photoK)).toFixed(1)) + 'px';
+      const imgMaxH = Number(((isExpanded ? 42 : 24) * Math.max(1, photoK)).toFixed(1)) + 'px';
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};padding:${ultraDense ? '1.2px 2.5px' : (isExpanded ? '3px 5px' : '2px 3px')};display:grid;grid-template-columns:${imgW} 1fr auto;gap:${ultraDense ? '2px' : (isExpanded ? '5px' : '3px')};align-items:center;background:#FFFFFF;min-height:0;min-width:0;overflow:hidden;">
-              <div style="height:100%;max-height:${isExpanded ? '42px' : '24px'};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
+              <div class="ccat-ref-photo" style="height:100%;max-height:${imgMaxH};background:#FFFFFF;border-right:1px solid #E8E8E8;display:flex;align-items:center;justify-content:center;padding:1px 2px 1px 1px;overflow:hidden;"><img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>
               <div style="min-width:0;">
                 <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
                 ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
@@ -4007,19 +4237,20 @@
         </div>`;
     } else {
       // 3. Lookbook Editorial (cols × rows alternadas en blanco formal)
+      const edImgPct = Math.round(Math.max(25, Math.min(62, 45 * Math.max(1, photoK))));
       bodyHtml = `
         <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${ultraDense ? (isExpanded ? '2.5px' : '1.4px') : (isExpanded ? '4.5px' : '2.5px')};flex:1;min-height:0;">
           ${items.map(function (it, idx) {
             const img = escapeHtml(it.image || PLACEHOLDER_SVG);
             const meta = miniMetaLine(it);
             const isOdd = Math.floor(idx / cols) % 2 === 1;
-            const imgBox = `<div style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
+            const imgBox = `<div class="ccat-ref-photo" style="background:#FFFFFF;padding:${ultraDense ? '1px' : '2px'};display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;${isOdd ? 'border-left:1px solid #E8E8E8;' : 'border-right:1px solid #E8E8E8;'}"><img src="${img}" alt="" loading="lazy" style="${photoImgStyle}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"></div>`;
             const txtBox = `<div style="padding:${ultraDense ? '1.5px 2.5px' : (isExpanded ? '3.5px 6px' : '2px 3.5px')};display:flex;flex-direction:column;justify-content:center;min-width:0;background:#FFFFFF;overflow:hidden;">
               <div style="font-size:${fsTitle};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
               ${f.precio && Number(it.priceNum) > 0 ? `<div style="font-size:${fsSmall};font-weight:800;color:#111111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(formatItemPrice(it))}</div>` : ''}
               ${meta ? `<div style="font-size:${fsSmall};color:#4A4A4A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(meta)}</div>` : ''}
             </div>`;
-            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? '55% 45%' : '45% 55%'};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
+            return `<div style="border:1px solid #D9D9D9;border-radius:${ultraDense ? '2.5px' : '4px'};display:grid;grid-template-columns:${isOdd ? ((100 - edImgPct) + '% ' + edImgPct + '%') : (edImgPct + '% ' + (100 - edImgPct) + '%')};background:#FFFFFF;overflow:hidden;min-height:0;min-width:0;">${isOdd ? (txtBox + imgBox) : (imgBox + txtBox)}</div>`;
           }).join('')}
         </div>`;
     }
@@ -4049,6 +4280,8 @@
     const included = getIncludedItems(matched);
     const cols = getDynamicCategoryColumns();
     const tplPreviewItems = (included.length ? included : (matched.length ? matched : state.allItems)).slice(0, 24);
+    const showPdfAllKeysBtn = isKevinOwnerCatalogSession();
+    _ccatLastTplPreviewItems = tplPreviewItems;
 
     const topFabrics = collectRankedTokens(state.allItems, 'fabricTokens', state.fabricQuery, 40);
     const topWoodTones = collectRankedTokens(state.allItems, 'woodToneTokens', state.woodToneQuery, 40);
@@ -4440,14 +4673,24 @@
 
           <!-- 4 Plantillas con vista previa de 1 hoja completa (al elegir pregunta columnas × filas) -->
           <div style="margin-top:12px;">
-            <strong style="display:block;margin-bottom:6px;">Plantilla del catálogo</strong>
+            <div class="ccat-tpl-head-row">
+              <strong>Plantilla del catálogo</strong>
+              <div class="ccat-tpl-tools">
+                <div class="ccat-photo-scale" title="Tamaño de foto">
+                  <span>📷 Foto</span>
+                  <input type="range" id="ccatPhotoScaleRange" data-ccat-photo-scale="1" min="${PHOTO_SCALE_MIN}" max="${PHOTO_SCALE_MAX}" step="5" value="${clampPhotoScalePct(state.photoScalePct)}" aria-label="Tamaño de foto">
+                  <button type="button" id="ccatPhotoScaleValue" class="ccat-photo-scale-val" data-ccat-action="reset-photo-scale" title="Restablecer 100%">${clampPhotoScalePct(state.photoScalePct)}%</button>
+                </div>
+                <button type="button" class="ccat-mini-chip" data-ccat-action="modular-grouping-soon">🧩 Modulares / Juegos (Próximamente)</button>
+              </div>
+            </div>
             <div class="ccat-tpl-grid">
               ${TEMPLATE_OPTIONS.map(function (tpl) {
                 const isOn = normalizeTemplateId(state.templateId) === tpl.id;
                 const tLay = getActiveTemplateLayout(tpl.id);
                 return `
                   <div class="ccat-tpl-card ${isOn ? 'is-on' : ''}" data-ccat-action="set-template" data-tpl="${tpl.id}">
-                    <div class="ccat-tpl-ref-stage">
+                    <div class="ccat-tpl-ref-stage" data-tpl-ref="${tpl.id}">
                       <button type="button" class="ccat-tpl-ref-zoom" data-ccat-action="preview-template-ref" data-tpl="${tpl.id}" title="Ampliar hoja">🔍</button>
                       ${renderTemplateVisualReferenceHtml(tpl.id, tplPreviewItems, false)}
                     </div>
@@ -4472,9 +4715,12 @@
           <span style="color:var(--cc-muted);">·</span>
           <span id="ccatBottomSummaryCount">${included.length} seleccionados${totalPieces !== included.length ? (' (' + totalPieces + ' pzas)') : ''}</span>
         </div>
+        ${showPdfAllKeysBtn ? '<div class="ccat-bottom-actions">' : ''}
+        ${showPdfAllKeysBtn ? `<button type="button" id="ccatGeneratePdfAllKeysBtn" class="ccat-btn" style="padding:8px 14px;font-weight:800;" data-ccat-action="generate-pdf-all-keys">📄 PDF (Todas las claves)</button>` : ''}
         <button type="button" id="ccatGenerateCatalogBtn" class="ccat-btn ccat-btn-gold" style="padding:8px 18px;font-weight:800;" data-ccat-action="go-step2">
           ${state.editingCatalogId ? ('Guardar URL ' + escapeHtml(state.editingCatalogId) + ' (' + included.length + ') →') : ('Generar Catálogo (' + included.length + ') →')}
         </button>
+        ${showPdfAllKeysBtn ? '</div>' : ''}
       </div>
     `;
   }
@@ -4711,17 +4957,24 @@
     const ultraDense = isMultiCol ? (cols >= 6 || rows >= 8) : (cols >= 3 || rows >= 8);
     const rowGapMm = (rows >= 7 || cols >= 6) ? 1.6 : 3;
     const rowHMm = Number(((242 - rowGapMm * (rows - 1)) / rows).toFixed(2));
-    const stageHMm = Number((rowHMm * (ultraDense ? 0.57 : 0.54)).toFixed(2));
+    // Tamaño de foto interactivo (50..150 %): > 100 agranda el área de foto, < 100 encoge la foto dentro de su área
+    const photoK = getPhotoScaleFactor();
+    const photoFitPct = Math.round(getPhotoInnerFitFactor() * 100);
+    const stageHMm = Number((rowHMm * getScaledGridStageRatio(ultraDense ? 0.57 : 0.54)).toFixed(2));
     const denseGrid = !ultraDense && (cols >= 4 || rows >= 6);
     const spaciousGrid = cols <= 2 && rows <= 4;
-    const gridTitlePt = ultraDense ? (cols >= 8 ? 3.8 : 4.6) : (denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6));
-    const gridPricePt = ultraDense ? (cols >= 8 ? 3.6 : 4.4) : (denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4));
-    const gridSpecPt = ultraDense ? 3.4 : (denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5));
+    // Texto de información del producto con tamaño CONSTANTE (no se encoge al cambiar filas × columnas)
+    const gridTitlePt = CCAT_INFO_FONT_PT.gridTitle;
+    const gridPricePt = CCAT_INFO_FONT_PT.gridPrice;
+    const gridSpecPt = CCAT_INFO_FONT_PT.gridSpec;
     const gridMaxPairs = ultraDense ? 0 : (denseGrid ? (cols >= 5 || rows >= 7 ? 1 : 2) : (spaciousGrid ? 4 : 3));
-    const rowTitlePt = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rows >= 6 ? 6.8 : 7.6) : (rows >= 6 ? 7.8 : 8.8));
-    const rowPricePt = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rows >= 6 ? 6.5 : 7.2) : (rows >= 6 ? 7.4 : 8.2));
-    const rowSpecPt = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rows >= 6 ? 5.4 : 6.0) : (rows >= 6 ? 6.2 : 6.9));
-    const listaImgW = cols >= 3 ? '17mm' : (cols === 2 ? '26mm' : (rows >= 8 ? '34mm' : '48mm'));
+    const rowTitlePt = CCAT_INFO_FONT_PT.rowTitle;
+    const rowPricePt = CCAT_INFO_FONT_PT.rowPrice;
+    const rowSpecPt = CCAT_INFO_FONT_PT.rowSpec;
+    const listaImgBaseMm = cols >= 3 ? 17 : (cols === 2 ? 26 : (rows >= 8 ? 34 : 48));
+    const listaImgW = Number((listaImgBaseMm * Math.max(1, photoK)).toFixed(1)) + 'mm';
+    const edImgPct = Math.round(Math.max(25, Math.min(62, 45 * Math.max(1, photoK))));
+    const pdfImgSrc = function (it) { return normalizePdfImageUrl(it.image, 1400) || it.image; };
     const listaPriceW = cols >= 3 ? '17mm' : (cols === 2 ? '24mm' : (rows >= 8 ? '32mm' : '42mm'));
     const f = state.fields;
     const logoSrc = getSafeLogoSrc();
@@ -4743,7 +4996,7 @@
               const pairs = gridMaxPairs > 0 ? collectCompactRecuadroSpecPairs(it).slice(0, gridMaxPairs) : [];
               return `<article class="ccat-pdf-card-15${isVitrina ? ' is-vitrina' : ''}">
                 <div class="ccat-pdf-stage-15">
-                  <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                  <img src="${escapeHtml(pdfImgSrc(it))}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                 </div>
                 <div class="ccat-pdf-body-15">
                   <div class="ccat-pdf-name-15">${escapeHtml(it.name)}</div>
@@ -4764,7 +5017,7 @@
               }).join(' · ');
               return `<article class="ccat-pdf-lista-5">
                 <div class="ccat-pdf-lista-img">
-                  <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                  <img src="${escapeHtml(pdfImgSrc(it))}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
                 </div>
                 <div class="ccat-pdf-lista-info">
                   <div class="ccat-pdf-row-name">${escapeHtml(it.name)}</div>
@@ -4781,7 +5034,7 @@
               const pairs = collectItemSpecPairs(it).slice(0, ultraDense ? 2 : (cols > 1 ? 4 : 6));
               const isOdd = Math.floor(idx / cols) % 2 === 1;
               const imgHtml = `<div class="ccat-pdf-ed-img">
-                <img src="${escapeHtml(it.image)}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
+                <img src="${escapeHtml(pdfImgSrc(it))}" alt="${escapeHtml(it.name)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'">
               </div>`;
               const infoHtml = `<div class="ccat-pdf-ed-info">
                 <div class="ccat-pdf-row-name">${escapeHtml(it.name)}</div>
@@ -4826,7 +5079,7 @@
     .ccat-pdf-card-15.is-vitrina { border: 0.35mm solid #BDBDBD; border-radius: 1mm; }
     .ccat-pdf-stage-15 { height: ${stageHMm}mm; padding: ${ultraDense ? '0.6mm' : '1.4mm'}; background: #FFFFFF; border-bottom: 0.22mm solid #E8E8E8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .ccat-pdf-card-15.is-vitrina .ccat-pdf-stage-15 { border-bottom: 0.35mm solid #111111; }
-    .ccat-pdf-stage-15 img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-stage-15 img { max-width: ${photoFitPct}%; max-height: ${photoFitPct}%; object-fit: contain; }
     .ccat-pdf-body-15 { padding: ${ultraDense ? '0.6mm 1mm' : '1.2mm 2mm'}; background: #FFFFFF; display: flex; flex-direction: column; gap: ${ultraDense ? '0.25mm' : '0.45mm'}; overflow: hidden; flex: 1; }
     .ccat-pdf-name-15 { font-size: ${gridTitlePt}pt; line-height: 1.12; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-pdf-price-15 { font-size: ${gridPricePt}pt; line-height: 1.12; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
@@ -4836,17 +5089,17 @@
     .ccat-pdf-stack-5 { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: ${rowGapMm}mm; }
     .ccat-pdf-lista-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.4mm' : '2mm'}; padding: ${ultraDense ? '1mm 1.5mm' : '2mm 2.5mm'}; background: #FFFFFF; display: grid; grid-template-columns: ${listaImgW} minmax(0, 1fr) auto; gap: ${ultraDense ? '1.6mm' : (cols > 1 ? '2.5mm' : '4mm')}; align-items: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
     .ccat-pdf-lista-img { height: calc(${rowHMm}mm - ${ultraDense ? '3mm' : '6mm'}); background: #FFFFFF; padding: 0.8mm; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; padding-right: ${ultraDense ? '1.4mm' : '2.5mm'}; }
-    .ccat-pdf-lista-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-lista-img img { max-width: ${photoFitPct}%; max-height: ${photoFitPct}%; object-fit: contain; }
     .ccat-pdf-lista-info { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: ${ultraDense ? '0.6mm' : '1.2mm'}; }
     .ccat-pdf-row-name { font-size: ${rowTitlePt}pt; line-height: 1.16; font-weight: 800; color: #111111; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : 2}; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-pdf-row-specs { font-size: ${rowSpecPt}pt; line-height: 1.2; color: #4A4A4A; display: -webkit-box; -webkit-line-clamp: ${ultraDense ? 1 : (rows >= 6 ? 3 : 4)}; -webkit-box-orient: vertical; overflow: hidden; }
     .ccat-pdf-row-specs strong { font-size: ${rowSpecPt}pt; font-weight: 700; color: #222222; }
     .ccat-pdf-lista-price { min-width: ${listaPriceW}; max-width: ${cols >= 3 ? '20mm' : (cols === 2 ? '28mm' : '44mm')}; border-left: 0.25mm solid #D9D9D9; padding: ${ultraDense ? '1mm 0 1mm 1.4mm' : '2mm 0 2mm 2.5mm'}; background: #FFFFFF; color: #111111; font-size: ${rowPricePt}pt; font-weight: 800; text-align: center; line-height: 1.18; }
-    .ccat-pdf-ed-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.4mm' : '2mm'}; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: 45% 55%; break-inside: avoid; page-break-inside: avoid; }
-    .ccat-pdf-ed-5.is-odd { grid-template-columns: 55% 45%; }
+    .ccat-pdf-ed-5 { height: ${rowHMm}mm; border: 0.28mm solid #D9D9D9; border-radius: ${ultraDense ? '1.4mm' : '2mm'}; overflow: hidden; background: #FFFFFF; display: grid; grid-template-columns: ${edImgPct}% ${100 - edImgPct}%; break-inside: avoid; page-break-inside: avoid; }
+    .ccat-pdf-ed-5.is-odd { grid-template-columns: ${100 - edImgPct}% ${edImgPct}%; }
     .ccat-pdf-ed-img { height: ${rowHMm}mm; background: #FFFFFF; padding: ${ultraDense ? '1mm' : '2mm'}; display: flex; align-items: center; justify-content: center; border-right: 0.22mm solid #E8E8E8; }
     .ccat-pdf-ed-5.is-odd .ccat-pdf-ed-img { border-right: none; border-left: 0.22mm solid #E8E8E8; }
-    .ccat-pdf-ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ccat-pdf-ed-img img { max-width: ${photoFitPct}%; max-height: ${photoFitPct}%; object-fit: contain; }
     .ccat-pdf-ed-info { padding: ${ultraDense ? '1.2mm 2mm' : '2.5mm 3.5mm'}; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: ${ultraDense ? '0.5mm' : '1mm'}; overflow: hidden; }
     .ccat-pdf-ed-price { font-size: ${rowPricePt}pt; font-weight: 800; color: #111111; line-height: 1.16; }
     .ccat-pdf-ed-specs { display: grid; grid-template-columns: repeat(${cols > 1 || ultraDense ? 1 : 2}, minmax(0, 1fr)); gap: 0.5mm 2mm; }
@@ -4905,19 +5158,43 @@
       .trim();
   }
 
-  function normalizePdfImageUrl(raw) {
+  // Fotos del PDF en alta resolución: lh3 =w1400 / =w1600 (antes =w560 se veía pixeleado)
+  function normalizePdfImageUrl(raw, capPx) {
     const s = String(raw || '').trim();
     if (!s) return '';
     if (/^data:image\//i.test(s) || /^blob:/i.test(s)) return s;
+    const wPx = Number(capPx) > 720 ? 1600 : 1400;
     if (/^https?:\/\/lh3\.googleusercontent\.com\/d\//i.test(s)) {
-      return s.replace(/=w\d+\b/, '=w560');
+      if (/=w\d+\b/.test(s)) return s.replace(/=w\d+\b/, '=w' + wPx);
+      if (/=s\d+\b/.test(s)) return s.replace(/=s\d+\b/, '=w' + wPx);
+      if (/=[a-z]/i.test(s.split('/d/')[1] || '')) return s;
+      return s + '=w' + wPx;
     }
     if (/^https?:\/\/lh3\.googleusercontent\.com/i.test(s)) return s;
     const m = s.match(/[-\w]{25,}/);
     if (m && (s.indexOf('drive.google.com') !== -1 || !/^https?:\/\//i.test(s))) {
-      return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w560';
+      return 'https://lh3.googleusercontent.com/d/' + m[0] + '=w' + wPx;
     }
     return s;
+  }
+
+  // Resolución de decodificación adaptativa (~300 dpi del área de foto real × tamaño de foto), tope 1400 px
+  function computePdfImageCapPx(normTpl, cols, rows) {
+    const isMulti = normTpl === 'recuadro' || normTpl === 'vitrina';
+    const gapMm = (rows >= 7 || cols >= 6) ? 1.6 : 3;
+    const rowHMm = (242 - gapMm * (rows - 1)) / Math.max(1, rows);
+    const cardWMm = (199.9 - gapMm * (cols - 1)) / Math.max(1, cols);
+    const k = getPhotoScaleFactor();
+    let sideMm;
+    if (isMulti) {
+      sideMm = Math.max(cardWMm, rowHMm * getScaledGridStageRatio(0.57));
+    } else if (normTpl === 'lista') {
+      const baseW = cols >= 3 ? Math.min(18, cardWMm * 0.27) : (cols === 2 ? Math.min(28, cardWMm * 0.30) : (rows >= 8 ? 34 : 48));
+      sideMm = Math.max(rowHMm, baseW * Math.max(1, k));
+    } else {
+      sideMm = Math.max(rowHMm, cardWMm * Math.min(0.62, 0.45 * Math.max(1, k)));
+    }
+    return Math.max(480, Math.min(1400, Math.round(sideMm * 11.8)));
   }
 
   const PDF_IMG_CACHE_MAX = 140;
@@ -4934,9 +5211,9 @@
   function loadImageForPdf(src, maxSidePx) {
     return new Promise(function (resolve) {
       if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
-      const raw = normalizePdfImageUrl(src);
-      if (!raw || raw.indexOf('data:image/svg+xml') === 0) return resolve(null);
       const cap = maxSidePx || 560;
+      const raw = normalizePdfImageUrl(src, cap);
+      if (!raw || raw.indexOf('data:image/svg+xml') === 0) return resolve(null);
       const cacheKey = raw.length < 320 ? (raw + '|' + cap) : '';
       if (cacheKey && _pdfDecodedImgCache.has(cacheKey)) {
         return resolve(_pdfDecodedImgCache.get(cacheKey));
@@ -4978,8 +5255,10 @@
               if (!ctx) return finish(null);
               ctx.fillStyle = '#FFFFFF';
               ctx.fillRect(0, 0, cw, ch);
+              ctx.imageSmoothingEnabled = true;
+              if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
               ctx.drawImage(img, 0, 0, cw, ch);
-              const dataUrl = cv.toDataURL('image/jpeg', 0.85);
+              const dataUrl = cv.toDataURL('image/jpeg', cap >= 900 ? 0.9 : 0.86);
               finish({ dataUrl: dataUrl, w: cw, h: ch, format: 'JPEG' });
             } catch (e) {
               finish(null);
@@ -5113,7 +5392,8 @@
     // Precarga paralela (lotes de 10 con caché LRU en memoria) de logotipo + fotos de productos
     const logoPromise = logoSrc ? loadLogoForPdf(logoSrc) : Promise.resolve(null);
     const imgMap = {};
-    const imgCapPx = isMultiCol ? 480 : 560;
+    const preLay = getActiveTemplateLayout(normTpl);
+    const imgCapPx = computePdfImageCapPx(normTpl, preLay.cols, preLay.rows);
     const batchSize = 10;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
@@ -5142,6 +5422,14 @@
     const rowH = Number(((242 - rowGap * (rowsPerPage - 1)) / rowsPerPage).toFixed(2));
     const denseGrid = !ultraDense && (cols >= 4 || rowsPerPage >= 6);
     const spaciousGrid = cols <= 2 && rowsPerPage <= 4;
+    // Tamaño de foto interactivo (50..150 %) y texto de información CONSTANTE en todas las densidades
+    const photoK = getPhotoScaleFactor();
+    const photoFit = getPhotoInnerFitFactor();
+    function drawScaledPhoto(imgObj, x, y, boxW, boxH) {
+      const w = boxW * photoFit;
+      const h = boxH * photoFit;
+      drawPdfImageContain(pdf, imgObj, x + (boxW - w) / 2, y + (boxH - h) / 2, w, h);
+    }
 
     function fitPdfSingleLine(text, maxW) {
       const clean = pdfSafeText(text);
@@ -5187,15 +5475,15 @@
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
       const cardH = rowH;
-      const stageH = Number((cardH * (ultraDense ? 0.57 : 0.54)).toFixed(2));
+      const stageH = Number((cardH * getScaledGridStageRatio(ultraDense ? 0.57 : 0.54)).toFixed(2));
       const imgPad = ultraDense ? 0.7 : 1.4;
       const textPadX = ultraDense ? 1.0 : 2.0;
-      const titleFs = ultraDense ? (cols >= 8 ? 3.8 : 4.6) : (denseGrid ? 5.8 : (spaciousGrid ? 7.8 : 6.6));
-      const priceFs = ultraDense ? (cols >= 8 ? 3.6 : 4.4) : (denseGrid ? 5.6 : (spaciousGrid ? 7.4 : 6.4));
-      const specFs = ultraDense ? 3.4 : (denseGrid ? 4.9 : (spaciousGrid ? 6.4 : 5.5));
-      const lineStepTitle = ultraDense ? 1.55 : (denseGrid ? 2.2 : (spaciousGrid ? 3.2 : 2.6));
-      const lineStepPrice = ultraDense ? 1.45 : (denseGrid ? 2.1 : (spaciousGrid ? 3.0 : 2.5));
-      const lineStepSpec = ultraDense ? 1.35 : (denseGrid ? 2.0 : (spaciousGrid ? 2.8 : 2.3));
+      const titleFs = CCAT_INFO_FONT_PT.gridTitle;
+      const priceFs = CCAT_INFO_FONT_PT.gridPrice;
+      const specFs = CCAT_INFO_FONT_PT.gridSpec;
+      const lineStepTitle = CCAT_INFO_LINE_MM.gridTitle;
+      const lineStepPrice = CCAT_INFO_LINE_MM.gridPrice;
+      const lineStepSpec = CCAT_INFO_LINE_MM.gridSpec;
       const maxPairs = ultraDense ? 0 : (denseGrid ? (cols >= 5 || rowsPerPage >= 7 ? 1 : 2) : (spaciousGrid ? 4 : 3));
 
       for (let i = 0; i < items.length; i += cols) {
@@ -5218,7 +5506,7 @@
           }
 
           // Foto con margen interior proporcional sobre fondo blanco puro
-          drawPdfImageContain(pdf, imgMap[it.id], cx + imgPad, cy + imgPad, Math.max(2, cardW - imgPad * 2), Math.max(2, stageH - imgPad * 2));
+          drawScaledPhoto(imgMap[it.id], cx + imgPad, cy + imgPad, Math.max(2, cardW - imgPad * 2), Math.max(2, stageH - imgPad * 2));
           if (isVitrina) {
             pdf.setDrawColor(17, 17, 17);
             pdf.setLineWidth(0.35);
@@ -5229,23 +5517,24 @@
           pdf.line(cx, cy + stageH, cx + cardW, cy + stageH);
 
           // Cuerpo de datos formal en blanco y negro/gris
-          let ty = cy + stageH + (ultraDense ? 1.9 : 3.0);
+          let ty = cy + stageH + lineStepTitle + 0.4;
           const textW = Math.max(4, cardW - textPadX * 2);
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
           if (ultraDense) {
-            if (ty <= cy + cardH - 0.8) {
+            if (ty <= cy + cardH - 1.0) {
               pdf.text(fitPdfSingleLine(it.name, textW), cx + textPadX, ty);
               ty += lineStepTitle + 0.25;
             }
           } else {
-            const nameLines = pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
+            const nameMax = (ty + lineStepTitle <= cy + cardH - 1.8) ? 2 : 1;
+            const nameLines = nameMax === 1 ? [fitPdfSingleLine(it.name, textW)] : pdf.splitTextToSize(pdfSafeText(it.name), textW).slice(0, 2);
             pdf.text(nameLines, cx + textPadX, ty);
             ty += nameLines.length * lineStepTitle + 0.4;
           }
 
-          if (f.precio && Number(it.priceNum) > 0 && ty <= cy + cardH - (ultraDense ? 0.7 : 1.8)) {
+          if (f.precio && Number(it.priceNum) > 0 && ty <= cy + cardH - (ultraDense ? 1.0 : 1.8)) {
             pdf.setFont('helvetica', 'bold');
             pdf.setFontSize(priceFs);
             pdf.setTextColor(17, 17, 17);
@@ -5276,13 +5565,14 @@
       // cols (1..3) × rowsPerPage (1..10) fichas horizontales en hoja Carta (estilo formal blanco sin cajas de color)
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
-      const imgColW = cols >= 3 ? Math.min(18, cardW * 0.27) : (cols === 2 ? Math.min(28, cardW * 0.30) : (rowsPerPage >= 8 ? 34 : 48));
+      const imgColBaseW = cols >= 3 ? Math.min(18, cardW * 0.27) : (cols === 2 ? Math.min(28, cardW * 0.30) : (rowsPerPage >= 8 ? 34 : 48));
+      const imgColW = Math.min(cardW * 0.42, imgColBaseW * Math.max(1, photoK));
       const priceColW = f.precio ? (cols >= 3 ? Math.min(18, cardW * 0.27) : (cols === 2 ? Math.min(26, cardW * 0.27) : (rowsPerPage >= 8 ? 34 : 44))) : 0;
       const padH = ultraDense ? 4 : (cols > 1 ? 8 : 12);
       const infoColW = Math.max(12, cardW - imgColW - priceColW - (priceColW ? padH : (ultraDense ? 4 : 8)));
-      const titleFs = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8));
-      const specFs = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.2 : 6.9));
-      const priceFs = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2));
+      const titleFs = CCAT_INFO_FONT_PT.rowTitle;
+      const specFs = CCAT_INFO_FONT_PT.rowSpec;
+      const priceFs = CCAT_INFO_FONT_PT.rowPrice;
       const imgMargin = ultraDense ? 1.2 : 2.0;
 
       for (let i = 0; i < items.length; i += cols) {
@@ -5299,24 +5589,24 @@
           pdf.roundedRect(cx, ry, cardW, rowH, ultraDense ? 1.2 : 2.0, ultraDense ? 1.2 : 2.0, 'FD');
 
           // Foto izquierda sobre blanco puro + separador sutil gris
-          drawPdfImageContain(pdf, imgMap[it.id], cx + imgMargin, ry + imgMargin, Math.max(3, imgColW - imgMargin * 1.8), Math.max(3, rowH - imgMargin * 2));
+          drawScaledPhoto(imgMap[it.id], cx + imgMargin, ry + imgMargin, Math.max(3, imgColW - imgMargin * 1.8), Math.max(3, rowH - imgMargin * 2));
           pdf.setDrawColor(232, 232, 232);
           pdf.setLineWidth(0.22);
           pdf.line(cx + imgColW + 0.6, ry + imgMargin, cx + imgColW + 0.6, ry + rowH - imgMargin);
 
           // Info central formal
           const ix = cx + imgColW + (ultraDense ? 1.8 : (cols > 1 ? 3.0 : 4.5));
-          let ty = ry + Math.min(ultraDense ? 5.2 : 7.5, rowH * (ultraDense ? 0.30 : 0.22));
+          let ty = ry + Math.max(CCAT_INFO_LINE_MM.rowTitle + 0.6, Math.min(ultraDense ? 5.2 : 7.5, rowH * (ultraDense ? 0.30 : 0.22)));
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(titleFs);
           pdf.setTextColor(17, 17, 17);
           if (ultraDense) {
             pdf.text(fitPdfSingleLine(it.name, infoColW), ix, ty);
-            ty += (cols >= 3 ? 2.4 : 2.8) + 0.6;
+            ty += CCAT_INFO_LINE_MM.rowTitle + 0.6;
           } else {
             const nm = pdf.splitTextToSize(pdfSafeText(it.name), infoColW).slice(0, 2);
             pdf.text(nm, ix, ty);
-            ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 1.0;
+            ty += nm.length * CCAT_INFO_LINE_MM.rowTitle + 1.0;
           }
 
           const specText = pairs.slice(0, ultraDense ? 2 : pairs.length).map(function (p) { return p[0] + ': ' + p[1]; }).join('  |  ');
@@ -5324,7 +5614,7 @@
             pdf.setFont('helvetica', 'normal');
             pdf.setFontSize(specFs);
             pdf.setTextColor(74, 74, 74);
-            const maxSpecLines = ultraDense ? 2 : Math.max(1, Math.min(rowsPerPage <= 3 ? 7 : 4, Math.floor((ry + rowH - 2.0 - ty) / (cols > 1 ? 2.5 : 3.0)) + 1));
+            const maxSpecLines = Math.max(1, Math.min(ultraDense ? 2 : (rowsPerPage <= 3 ? 7 : 4), Math.floor((ry + rowH - 2.0 - ty) / CCAT_INFO_LINE_MM.rowSpec) + 1));
             const spLines = pdf.splitTextToSize(pdfSafeText(specText), infoColW).slice(0, maxSpecLines);
             pdf.text(spLines, ix, ty);
           }
@@ -5341,7 +5631,7 @@
             const pLines = ultraDense
               ? [fitPdfSingleLine(formatItemPrice(it), Math.max(6, priceColW - 2.2))]
               : pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), priceColW - 4).slice(0, 3);
-            const startPy = ry + (rowH / 2) - ((pLines.length - 1) * 1.7) + 1.0;
+            const startPy = ry + (rowH / 2) - ((pLines.length - 1) * (CCAT_INFO_LINE_MM.rowPrice / 2)) + 1.0;
             pdf.text(pLines, px + priceColW / 2, startPy, { align: 'center' });
           }
         }
@@ -5351,11 +5641,11 @@
       // Plantilla 3: Lookbook Editorial (cols (1..3) × rowsPerPage (1..10) filas alternadas, fondo blanco puro)
       const gap = rowGap;
       const cardW = (contentW - gap * (cols - 1)) / cols;
-      const imgW = cardW * 0.45;
+      const imgW = cardW * Math.max(0.25, Math.min(0.62, 0.45 * Math.max(1, photoK)));
       const infoW = cardW - imgW;
-      const titleFs = ultraDense ? (cols >= 3 ? 5.6 : 6.6) : (cols > 1 ? (rowsPerPage >= 6 ? 6.8 : 7.6) : (rowsPerPage >= 6 ? 7.8 : 8.8));
-      const priceFs = ultraDense ? (cols >= 3 ? 5.4 : 6.4) : (cols > 1 ? (rowsPerPage >= 6 ? 6.5 : 7.2) : (rowsPerPage >= 6 ? 7.4 : 8.2));
-      const specFs = ultraDense ? (cols >= 3 ? 4.6 : 5.2) : (cols > 1 ? (rowsPerPage >= 6 ? 5.4 : 6.0) : (rowsPerPage >= 6 ? 6.0 : 6.7));
+      const titleFs = CCAT_INFO_FONT_PT.rowTitle;
+      const priceFs = CCAT_INFO_FONT_PT.rowPrice;
+      const specFs = CCAT_INFO_FONT_PT.rowSpec;
       const edPad = ultraDense ? 1.4 : 2.5;
 
       for (let i = 0; i < items.length; i += cols) {
@@ -5380,9 +5670,9 @@
           pdf.setLineWidth(0.22);
           pdf.line(sepX, ry, sepX, ry + rowH);
 
-          drawPdfImageContain(pdf, imgMap[it.id], imgX + edPad, ry + edPad, Math.max(3, imgW - edPad * 2), Math.max(3, rowH - edPad * 2));
+          drawScaledPhoto(imgMap[it.id], imgX + edPad, ry + edPad, Math.max(3, imgW - edPad * 2), Math.max(3, rowH - edPad * 2));
 
-          let ty = ry + Math.min(ultraDense ? 5.0 : 7.5, rowH * (ultraDense ? 0.28 : 0.22));
+          let ty = ry + Math.max(CCAT_INFO_LINE_MM.rowTitle + 0.6, Math.min(ultraDense ? 5.0 : 7.5, rowH * (ultraDense ? 0.28 : 0.22)));
           const tx = infoX + (ultraDense ? 1.8 : (cols > 1 ? 3.0 : 4.5));
           const tw = Math.max(8, infoW - (ultraDense ? 3.6 : (cols > 1 ? 6.0 : 9.0)));
           pdf.setFont('helvetica', 'bold');
@@ -5390,11 +5680,11 @@
           pdf.setTextColor(17, 17, 17);
           if (ultraDense) {
             pdf.text(fitPdfSingleLine(it.name, tw), tx, ty);
-            ty += (cols >= 3 ? 2.3 : 2.7) + 0.5;
+            ty += CCAT_INFO_LINE_MM.rowTitle + 0.5;
           } else {
             const nm = pdf.splitTextToSize(pdfSafeText(it.name), tw).slice(0, 2);
             pdf.text(nm, tx, ty);
-            ty += nm.length * (cols > 1 ? 3.0 : 3.6) + 0.8;
+            ty += nm.length * CCAT_INFO_LINE_MM.rowTitle + 0.8;
           }
 
           if (f.precio && Number(it.priceNum) > 0 && ty <= ry + rowH - (ultraDense ? 1.4 : 2.4)) {
@@ -5403,11 +5693,11 @@
             pdf.setTextColor(17, 17, 17);
             if (ultraDense) {
               pdf.text(fitPdfSingleLine(formatItemPrice(it), tw), tx, ty);
-              ty += (cols >= 3 ? 2.2 : 2.5) + 0.5;
+              ty += CCAT_INFO_LINE_MM.rowPrice + 0.5;
             } else {
               const pLines = pdf.splitTextToSize(pdfSafeText(formatItemPrice(it)), tw).slice(0, 2);
               pdf.text(pLines, tx, ty);
-              ty += pLines.length * (cols > 1 ? 2.8 : 3.4) + 1.0;
+              ty += pLines.length * CCAT_INFO_LINE_MM.rowPrice + 1.0;
             }
           }
 
@@ -5417,7 +5707,7 @@
           if (cols > 1 || ultraDense) {
             for (let s = 0; s < pairs.length && ty <= ry + rowH - (ultraDense ? 1.2 : 2.2); s++) {
               pdf.text(fitPdfSingleLine(pairs[s][0] + ': ' + pairs[s][1], tw), tx, ty);
-              ty += (ultraDense ? 2.0 : 2.8);
+              ty += CCAT_INFO_LINE_MM.rowSpec;
             }
           } else {
             const colW2 = (tw - 3) / 2;
@@ -6090,6 +6380,7 @@
     const prevSnapshot = {
       templateId: state.templateId,
       templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+      photoScalePct: state.photoScalePct,
       clientTitle: state.clientTitle,
       clientNote: state.clientNote,
       deliveryMode: state.deliveryMode,
@@ -6110,6 +6401,7 @@
       } else {
         setTemplateLayoutDim(savedTplId, savedSpec.defaultCols, savedSpec.defaultRows);
       }
+      state.photoScalePct = clampPhotoScalePct(parsedPayload.ps !== undefined ? parsedPayload.ps : PHOTO_SCALE_DEFAULT);
       state.clientTitle = String(parsedPayload.ct || meta.cliente || '').trim();
       state.clientNote = String(parsedPayload.cn || '').trim();
       state.priceFormat = String(parsedPayload.pf || 'normal');
@@ -6189,6 +6481,7 @@
     } finally {
       state.templateId = prevSnapshot.templateId;
       state.templateLayouts = prevSnapshot.templateLayouts;
+      state.photoScalePct = prevSnapshot.photoScalePct;
       state.clientTitle = prevSnapshot.clientTitle;
       state.clientNote = prevSnapshot.clientNote;
       state.deliveryMode = prevSnapshot.deliveryMode;
@@ -6296,6 +6589,43 @@
     }
   }
 
+  // Tamaño de foto en tiempo real (evento input): refresca SOLO las miniaturas de hoja sin re-render completo
+  let _ccatPhotoScaleRaf = 0;
+  function refreshTemplatePhotoScaleLive() {
+    if (!_mountedRoot || typeof _mountedRoot.querySelector !== 'function') return;
+    const pct = clampPhotoScalePct(state.photoScalePct);
+    const valEl = _mountedRoot.querySelector('#ccatPhotoScaleValue');
+    if (valEl) valEl.textContent = pct + '%';
+    const rangeEl = _mountedRoot.querySelector('#ccatPhotoScaleRange');
+    if (rangeEl && String(rangeEl.value) !== String(pct)) rangeEl.value = String(pct);
+    if (typeof _mountedRoot.querySelectorAll !== 'function') return;
+    const stages = _mountedRoot.querySelectorAll('[data-tpl-ref]');
+    for (let i = 0; i < stages.length; i++) {
+      const stage = stages[i];
+      const sheetEl = stage && stage.lastElementChild;
+      if (!sheetEl || sheetEl.classList && sheetEl.classList.contains('ccat-tpl-ref-zoom')) continue;
+      const tplId = stage.getAttribute('data-tpl-ref');
+      try {
+        sheetEl.outerHTML = renderTemplateVisualReferenceHtml(tplId, _ccatLastTplPreviewItems, false);
+      } catch (eOut) {}
+    }
+  }
+
+  function setPhotoScaleLive(val, persistNow) {
+    state.photoScalePct = clampPhotoScalePct(val);
+    const schedule = (typeof requestAnimationFrame === 'function')
+      ? requestAnimationFrame
+      : function (fn) { return setTimeout(fn, 16); };
+    if (!_ccatPhotoScaleRaf) {
+      _ccatPhotoScaleRaf = schedule(function () {
+        _ccatPhotoScaleRaf = 0;
+        refreshTemplatePhotoScaleLive();
+      });
+    }
+    if (persistNow) savePrefs();
+    else scheduleSavePrefsDebounced();
+  }
+
   function bindEvents() {
     if (!_mountedRoot) return;
     bindCatalogFreeZoomIfOpen();
@@ -6366,6 +6696,12 @@
           scheduleDebouncedCatalogInputRerender('ccatSimEditorSearchInput', !state.similarEditorModal.query.trim());
         }
       });
+
+      const photoRange = _mountedRoot.querySelector('#ccatPhotoScaleRange');
+      if (photoRange && photoRange.addEventListener) {
+        photoRange.addEventListener('input', function (ev) { setPhotoScaleLive(ev.target.value, false); });
+        photoRange.addEventListener('change', function (ev) { setPhotoScaleLive(ev.target.value, true); });
+      }
 
       const keepCliChk = _mountedRoot.querySelector('#ccatKeepClientItemsChk');
       if (keepCliChk && keepCliChk.addEventListener) {
@@ -6595,6 +6931,7 @@
     if (p.ly && typeof p.ly === 'object') {
       setTemplateLayoutDim(state.templateId, p.ly.c, p.ly.r);
     }
+    if (p.ps !== undefined) state.photoScalePct = clampPhotoScalePct(p.ps);
     if (p.sm) state.sortMode = p.sm;
     if (p.pf) state.priceFormat = p.pf;
     if (p.dp !== undefined) state.discountPct = Math.min(getActiveMaxDiscountPct(), Math.max(0, Number(p.dp) || 0));
@@ -7066,6 +7403,20 @@
       syncActiveCatalogDraft();
       savePrefs();
       render();
+      return;
+    }
+    if (act === 'reset-photo-scale') {
+      setPhotoScaleLive(PHOTO_SCALE_DEFAULT, true);
+      return;
+    }
+    if (act === 'modular-grouping-soon') {
+      showComingSoonAlert();
+      return;
+    }
+    if (act === 'generate-pdf-all-keys') {
+      // Botón exclusivo de Kevin (sesión real): PDF considerando todas las claves del sistema (Próximamente)
+      if (!isKevinOwnerCatalogSession()) return;
+      showComingSoonAlert();
       return;
     }
     if (act === 'preview-template-ref') {
@@ -7710,6 +8061,15 @@
     parseClientReply: function (txt) {
       return parseCatalogClientReply(txt);
     },
+    setPhotoScalePct: function (pct) {
+      state.photoScalePct = clampPhotoScalePct(pct);
+      savePrefs();
+      if (_mountedRoot) render();
+      return state.photoScalePct;
+    },
+    resolveModularGroupPreviewSpec: function (itemsOpt) {
+      return resolveModularGroupPreviewSpec(Array.isArray(itemsOpt) ? itemsOpt : state.allItems);
+    },
     getStateSnapshot: function () {
       return {
         step: state.step,
@@ -7721,6 +8081,7 @@
         templateLayout: getActiveTemplateLayout(),
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
         templateLayoutModalOpen: Boolean(state.templateLayoutModal),
+        photoScalePct: clampPhotoScalePct(state.photoScalePct),
         includeIntroLogoPages: false,
         docName: resolveActiveCatalogDocName(),
         draftsCount: Array.isArray(state.drafts) ? state.drafts.length : 0,

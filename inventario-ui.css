@@ -753,9 +753,12 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: contain;
   display: block;
-  transform: translate(var(--opt-tx, 0%), var(--opt-ty, 0%)) scale(var(--opt-scale, 1));
+  transform: translate3d(var(--opt-tx, 0%), var(--opt-ty, 0%), 0) scale(var(--opt-scale, 1));
   transform-origin: center center;
   transition: transform 180ms ease;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1223,11 +1226,17 @@ main#invMainView.inv-main {
   object-fit: contain;
   display: block;
   transform-origin: center center;
-  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-user-drag: none;
+}
+
+.inv-visual-lightbox-stage.is-gesture-active img {
+  will-change: transform;
 }
 
 #detVariantsList .inv-row.inv-variant-card {
@@ -1240,6 +1249,7 @@ main#invMainView.inv-main {
   border: 1px solid var(--inv-border);
   border-radius: 12px;
   overflow: hidden;
+  contain: layout style paint;
   cursor: pointer;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -1335,9 +1345,12 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: contain;
   display: block;
-  transform: translate(var(--opt-tx, 0%), var(--opt-ty, 0%)) scale(var(--opt-scale, 1));
+  transform: translate3d(var(--opt-tx, 0%), var(--opt-ty, 0%), 0) scale(var(--opt-scale, 1));
   transform-origin: center center;
   transition: transform 180ms ease;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 #detRelatedStockList .inv-thumb img,
@@ -1346,9 +1359,12 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: contain;
   display: block;
-  transform: translate(var(--opt-tx, 0%), var(--opt-ty, 0%)) scale(var(--opt-scale, 1));
+  transform: translate3d(var(--opt-tx, 0%), var(--opt-ty, 0%), 0) scale(var(--opt-scale, 1));
   transform-origin: center center;
   transition: transform 180ms ease;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 /* ============================================================================
@@ -1977,9 +1993,12 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: contain;
   display: block;
-  transform: translate(var(--opt-tx, 0%), var(--opt-ty, 0%)) scale(var(--opt-scale, 1));
+  transform: translate3d(var(--opt-tx, 0%), var(--opt-ty, 0%), 0) scale(var(--opt-scale, 1));
   transform-origin: center center;
   transition: transform 180ms ease;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 #productDetailModal .inv-det-top-info-grid {
@@ -2126,6 +2145,9 @@ main#invMainView.inv-main {
   max-height: 100%;
   object-fit: contain;
   display: block;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 /* ============================================================================
@@ -3384,6 +3406,9 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: cover;
   display: block;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 #detVariantsList .inv-fabric-choice-empty {
@@ -3703,6 +3728,9 @@ main#invMainView.inv-main {
   height: 100%;
   object-fit: contain;
   display: block;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 #detVariantsList .inv-bed-size-pill {

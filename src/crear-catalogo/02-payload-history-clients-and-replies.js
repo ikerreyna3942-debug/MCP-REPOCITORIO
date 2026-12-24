@@ -178,7 +178,7 @@
     const activeTplId = normalizeTemplateId(state.templateId);
     const activeLayout = getActiveTemplateLayout(activeTplId);
 
-    return {
+    const payloadOut = {
       v: 4,
       dn: resolveActiveCatalogDocName(),
       ct: state.clientTitle || '',
@@ -203,6 +203,10 @@
       s: sliceItems.map(function (it) { return it.sku; }),
       d: compactItems
     };
+    // Tamaño de foto (50..150 %) solo se guarda cuando difiere de 100 % (payloads por defecto intactos)
+    const psPct = clampPhotoScalePct(state.photoScalePct);
+    if (psPct !== 100) payloadOut.ps = psPct;
+    return payloadOut;
   }
 
   // ---- Nombre del PDF y del Link del catálogo (estrictamente desde menú + → Configuración) ----
@@ -1005,6 +1009,7 @@
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="ccat-btn ccat-btn-dark" style="flex:1;" data-ccat-action="result-download-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>⬇️ Descargar PDF</button>
+                ${isKevinOwnerCatalogSession() ? '<button type="button" class="ccat-btn" data-ccat-action="generate-pdf-all-keys">📄 PDF (Todas las claves)</button>' : ''}
                 <button type="button" class="ccat-btn ccat-btn-gold" style="flex:1;" data-ccat-action="result-send-pdf"${rm.pdfStatus === 'building' ? ' disabled' : ''}>📲 Enviar PDF por WhatsApp</button>
                 ${rm.pdfStatus === 'ready' ? `<button type="button" class="ccat-btn" data-ccat-action="result-view-pdf" title="Abrir vista previa del PDF generado">👁️ Ver PDF</button>` : ''}
               </div>
@@ -1347,7 +1352,7 @@
   function showModuleToast(msg) {
     if (!_mountedRoot) return;
     let t = _mountedRoot.querySelector ? _mountedRoot.querySelector('.ccat-toast') : null;
-    if (!t && typeof document !== 'undefined' && document.createElement) {
+    if (!t && typeof document !== 'undefined' && document.createElement && typeof _mountedRoot.appendChild === 'function') {
       t = document.createElement('div');
       t.className = 'ccat-toast';
       _mountedRoot.appendChild(t);

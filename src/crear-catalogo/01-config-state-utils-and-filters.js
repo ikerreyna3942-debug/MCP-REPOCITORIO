@@ -415,6 +415,7 @@
     includeIntroLogoPages: false,
     templateId: 'recuadro', // 'recuadro' | 'lista' | 'editorial' | 'vitrina'
     templateLayouts: buildDefaultTemplateLayoutsState(),
+    photoScalePct: 100, // Tamaño de foto interactivo (50..150 %) aplicado en vista previa y PDF
     sortMode: 'price-asc',
     priceFormat: 'desde',
     discountPct: 0,
@@ -449,6 +450,150 @@
     templatePreviewId: '',
     templateLayoutModal: null
   };
+
+  // Tamaño de texto de la información del producto CONSTANTE (no cambia al modificar filas × columnas)
+  // PDF (pt) y vista previa de hoja (px miniatura / px ampliada). Las fichas se adaptan con
+  // recorte limpio (ellipsis / line-clamp / overflow) en lugar de encoger el texto.
+  const CCAT_INFO_FONT_PT = Object.freeze({
+    gridTitle: 6.6, gridPrice: 6.4, gridSpec: 5.5,
+    rowTitle: 7.8, rowPrice: 7.4, rowSpec: 6.2
+  });
+  const CCAT_INFO_LINE_MM = Object.freeze({
+    gridTitle: 2.6, gridPrice: 2.5, gridSpec: 2.3,
+    rowTitle: 3.2, rowPrice: 3.0, rowSpec: 2.6
+  });
+  const CCAT_PREVIEW_FONT_PX = Object.freeze({
+    gridTitle: '4.8px', gridSmall: '4.2px', gridTitleXl: '7px', gridSmallXl: '6px',
+    rowTitle: '5.6px', rowSmall: '4.8px', rowTitleXl: '8px', rowSmallXl: '7px'
+  });
+
+  const PHOTO_SCALE_MIN = 50;
+  const PHOTO_SCALE_MAX = 150;
+  const PHOTO_SCALE_DEFAULT = 100;
+  const KEVIN_OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
+
+  function clampPhotoScalePct(v) {
+    const n = Math.round(Number(v));
+    if (!isFinite(n) || n <= 0) return PHOTO_SCALE_DEFAULT;
+    return Math.max(PHOTO_SCALE_MIN, Math.min(PHOTO_SCALE_MAX, n));
+  }
+
+  function getPhotoScaleFactor() {
+    return clampPhotoScalePct(state.photoScalePct) / 100;
+  }
+
+  // Proporción del área de foto en fichas de cuadrícula (Recuadro / Galería Vitrina):
+  // < 100 % encoge la foto dentro de su área; > 100 % agranda el área de foto (tope 80 %)
+  function getScaledGridStageRatio(baseRatio) {
+    const k = getPhotoScaleFactor();
+    if (k <= 1) return baseRatio;
+    return Math.min(0.8, Number((baseRatio * k).toFixed(3)));
+  }
+
+  // Factor interno de la imagen dentro de su caja (solo reduce cuando la escala es < 100 %)
+  function getPhotoInnerFitFactor() {
+    return Math.min(1, getPhotoScaleFactor());
+  }
+
+  // Botón "Todas las claves": visible ÚNICAMENTE para Kevin con su sesión real (nunca en Vista Asesor)
+  function getActiveCatalogSessionSafe() {
+    try {
+      if (!_ctx) return null;
+      if (_ctx.session && typeof _ctx.session === 'object') return _ctx.session;
+      if (typeof _ctx.getSession === 'function') {
+        const s = _ctx.getSession();
+        if (s && typeof s === 'object') return s;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function isKevinOwnerCatalogSession() {
+    try {
+      const sess = getActiveCatalogSessionSafe();
+      if (!sess || sess.mustChangeKey || sess.isGuest || sess.forceAdvisorPreview) return false;
+      if (sess.isAdmin === false && String(sess.puesto || '').toUpperCase().indexOf('ASESOR') !== -1) return false;
+      const em = String(sess.correo || sess.email || '').trim().toLowerCase().replace(/,/g, '.');
+      if (em !== KEVIN_OWNER_EMAIL) return false;
+      try {
+        if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('creata_inv_kevin_role_preview_v1') === 'ASESOR') return false;
+      } catch (eSs) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function showComingSoonAlert() {
+    const msg = 'Próximamente';
+    if (typeof showModuleToast === 'function') showModuleToast(msg);
+    try {
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+        window.alert(msg);
+      }
+    } catch (eAl) {}
+    return msg;
+  }
+
+  /**
+   * (Próximamente) Agrupa productos modulares / juegos de varias claves en una sola ficha.
+   * Listo para activarse cuando el usuario lo desbloquee; HOY no se usa en el render ni en el PDF.
+   *
+   * Reglas preparadas:
+   *  - Agrupa salas modulares (SALAS MODULARES / SALAS EN L), juegos de comedor (mesa + sillas) y
+   *    recámaras / camas (cama + burós + cabecera) por MODELO normalizado (+ categoría principal).
+   *  - Suma los precios de lista de cada componente (priceNum × cantidad de piezas del juego).
+   *  - Elige la foto del juego completo: primero la clave cuyo nombre indique conjunto
+   *    (JUEGO / SET / COMPLETO / MODULAR / SALA EN L), si no, la de mayor precio con foto.
+   *
+   * @param {Array<Object>} items Productos normalizados del constructor (normalizeBuilderItems).
+   * @returns {Array<{groupKey:string, model:string, mainCategory:string, kind:string, skus:string[],
+   *   components:Array<{sku:string,name:string,priceNum:number,qty:number}>, totalPriceNum:number,
+   *   image:string, coverSku:string}>} Solo grupos con 2 o más claves.
+   */
+  function resolveModularGroupPreviewSpec(items) {
+    const list = Array.isArray(items) ? items : [];
+    const MODULAR_RE = /(MODULAR|SECCIONAL|SALA(S)? EN L|ESQUINER|CHAISE|COMEDOR|SILLA|MESA DE COMEDOR|CAMA|CABECERA|BURO|BURÓ|RECAMARA|RECÁMARA)/;
+    const COVER_RE = /(JUEGO|SET|COMPLETO|CONJUNTO|MODULAR|SALA EN L)/;
+    const groups = {};
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it) continue;
+      const blob = String([it.mainCategory, it.subCategory, it.categoryLabel, it.rawType, it.name].join(' ')).toUpperCase();
+      if (!MODULAR_RE.test(blob)) continue;
+      const model = String(it.model || '').trim().toUpperCase();
+      if (!model || model === '—' || model === '-') continue;
+      const kind = /COMEDOR|SILLA|MESA DE COMEDOR/.test(blob) ? 'comedor'
+        : (/CAMA|CABECERA|BURO|BURÓ|RECAMARA|RECÁMARA/.test(blob) ? 'recamara' : 'sala-modular');
+      const key = kind + '|' + String(it.mainCategory || '').toUpperCase() + '|' + model;
+      if (!groups[key]) groups[key] = { groupKey: key, model: model, mainCategory: String(it.mainCategory || ''), kind: kind, members: [] };
+      groups[key].members.push(it);
+    }
+    return Object.keys(groups).map(function (k) {
+      const g = groups[k];
+      if (g.members.length < 2) return null;
+      const components = g.members.map(function (m) {
+        const meta = (state.partidasMeta && state.partidasMeta[m.id]) || {};
+        return { sku: String(m.sku || m.id || ''), name: String(m.name || ''), priceNum: Number(m.priceNum) || 0, qty: Math.max(1, Number(meta.qty) || 1) };
+      });
+      const totalPriceNum = components.reduce(function (acc, c) { return acc + c.priceNum * c.qty; }, 0);
+      const withPhoto = g.members.filter(function (m) { return m.image && m.image !== PLACEHOLDER_SVG; });
+      const cover = withPhoto.find(function (m) { return COVER_RE.test(String(m.name || '').toUpperCase()); })
+        || withPhoto.slice().sort(function (a, b) { return (Number(b.priceNum) || 0) - (Number(a.priceNum) || 0); })[0]
+        || g.members[0];
+      return {
+        groupKey: g.groupKey,
+        model: g.model,
+        mainCategory: g.mainCategory,
+        kind: g.kind,
+        skus: components.map(function (c) { return c.sku; }),
+        components: components,
+        totalPriceNum: Number(totalPriceNum.toFixed(2)),
+        image: String((cover && cover.image) || PLACEHOLDER_SVG),
+        coverSku: String((cover && (cover.sku || cover.id)) || '')
+      };
+    }).filter(Boolean);
+  }
 
   function hasVal(v) {
     const t = String(v == null ? '' : v).trim().toUpperCase();
@@ -759,6 +904,7 @@
       if (p.templateLayouts && typeof p.templateLayouts === 'object') {
         state.templateLayouts = sanitizeTemplateLayoutsMap(p.templateLayouts);
       }
+      if (p.photoScalePct !== undefined) state.photoScalePct = clampPhotoScalePct(p.photoScalePct);
       if (p.deliveryMode === 'pdf' || p.deliveryMode === 'url') state.deliveryMode = p.deliveryMode;
       state.includeIntroLogoPages = false;
       if (typeof p.advisorWhatsapp === 'string') state.advisorWhatsapp = p.advisorWhatsapp;
@@ -789,6 +935,7 @@
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({
         templateId: state.templateId,
         templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+        photoScalePct: clampPhotoScalePct(state.photoScalePct),
         deliveryMode: state.deliveryMode,
         includeIntroLogoPages: false,
         advisorWhatsapp: state.advisorWhatsapp,
@@ -826,6 +973,7 @@
       deliveryMode: state.deliveryMode || 'url',
       templateId: normalizeTemplateId(state.templateId),
       templateLayouts: sanitizeTemplateLayoutsMap(state.templateLayouts),
+      photoScalePct: clampPhotoScalePct(state.photoScalePct),
       sortMode: state.sortMode || 'price-asc',
       priceFormat: state.priceFormat || 'desde',
       discountPct: Number(state.discountPct) || 0,
@@ -856,6 +1004,7 @@
     if (d.templateLayouts && typeof d.templateLayouts === 'object') {
       state.templateLayouts = sanitizeTemplateLayoutsMap(d.templateLayouts);
     }
+    if (d.photoScalePct !== undefined) state.photoScalePct = clampPhotoScalePct(d.photoScalePct);
     state.sortMode = d.sortMode || 'price-asc';
     state.priceFormat = d.priceFormat || 'desde';
     state.discountPct = Math.max(0, Math.min(95, Number(d.discountPct) || 0));

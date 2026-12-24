@@ -520,10 +520,15 @@
             return label;
         }
 
+        let variantCardRenderSeq = 0;
+        const variantEagerCount = (typeof getAboveFoldEagerCount === 'function') ? getAboveFoldEagerCount() : 6;
+
         function renderVariantCardHtml(entry) {
             const it = entry.it;
             const skuKey = String(it.s || '').toUpperCase();
             const varLabel = entry.varLabel;
+            const isAboveFoldVariant = variantCardRenderSeq < variantEagerCount;
+            variantCardRenderSeq++;
             const matchedFab = (!currentGroupFabricKey) ? findMatchingFabricSwatchForItem(it, grp) : null;
             const matchedWood = (!matchedFab) ? findMatchingWoodSwatchForItem(it, grp) : null;
             let fabricPillHtml = '';
@@ -552,7 +557,7 @@
                 '<div class="inv-card-top-right">' +
                     buildCardCartControlHtml(skuKey) +
                 '</div>' +
-                buildThumbHtml(it, { card: true, eager: true, boxRatio: 4 / 3 }) +
+                buildThumbHtml(it, { card: true, eager: isAboveFoldVariant, boxRatio: 4 / 3 }) +
                 '<div class="inv-variant-card-body">' +
                     '<div class="inv-det-uniform-text font-bold uppercase leading-snug" style="color:#1A1816;">' +
                         formatTitleWithPriceHtml(varLabel, it.pr) +
@@ -626,8 +631,9 @@
                         if (fb.items && fb.items.length === 1 && sampleIt && sampleIt.s) {
                             currentGroupFabricSingleSkuMap.set(fb.key, sampleIt.s);
                         }
+                        const choiceCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                         const swatchUrl = getFabricSwatchPhotoUrl(fb.key, sampleIt);
-                        const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, 600) : '';
+                        const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, choiceCardHdW) : '';
                         const swatchFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                         const modCountTxt = fb.items.length === 1 ? '1 módulo disponible' : (fb.items.length + ' módulos disponibles');
                         const subMeta = fb.colorHint ? (fb.colorHint + ' · ' + modCountTxt) : modCountTxt;
@@ -669,7 +675,8 @@
 
                     const sampleSelIt = (selectedFb.items && selectedFb.items[0] && selectedFb.items[0].it) || null;
                     const swatchUrl = getFabricSwatchPhotoUrl(selectedFb.key, sampleSelIt);
-                    const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, 160) : '';
+                    const swatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
+                    const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, swatchHdW) : '';
                     const swatchSelFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                     const modCountTxt = selectedFb.items.length === 1 ? '1 módulo disponible' : (selectedFb.items.length + ' módulos disponibles');
                     const subMeta = selectedFb.colorHint ? (selectedFb.colorHint + ' · ' + modCountTxt) : modCountTxt;
@@ -798,13 +805,15 @@
                         crumbEl.classList.remove('hidden');
                     }
 
+                    const bedCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                     const sizeHtml = [];
                     for (let sIdx = 0; sIdx < orderedSizes.length; sIdx++) {
                         const sb = orderedSizes[sIdx];
                         const samplePhotoIt = firstPhotoItem(sb.items);
                         const photoUrl = samplePhotoIt ? photoUrlForItem(samplePhotoIt) : '';
-                        const photoSrc = photoUrl ? resolveVisualImgSrc(photoUrl, 520) : '';
+                        const photoSrc = photoUrl ? resolveVisualImgSrc(photoUrl, bedCardHdW) : '';
                         const photoFid = photoUrl ? extractDriveFileId(photoUrl) : '';
+                        const photoRev = photoUrl ? extractDrivePhotoRev(photoUrl) : '';
                         const sbAllWood = sb.orderedColors.length > 0 && sb.orderedColors.every(c => c.isWood);
                         const colCountTxt = sb.orderedColors.length === 1
                             ? (sbAllWood ? '1 acabado' : '1 color')
@@ -819,6 +828,7 @@
                         const stageInner = photoSrc
                             ? ('<img class="inv-bed-size-img" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" src="' + escapeHtml(photoSrc) + '" alt="' + escapeHtml(grpHeadTitle + ' ' + sb.label) + '"' +
                                (photoFid ? (' data-fid="' + escapeHtml(photoFid) + '"') : '') +
+                               (photoRev ? (' data-rev="' + escapeHtml(photoRev) + '"') : '') +
                                ' onerror="window.__invHandleCardImgError&&window.__invHandleCardImgError(this)">')
                             : ('<div class="inv-fabric-choice-empty"><span class="inv-fabric-choice-empty-ico" aria-hidden="true">🛏️</span><span>' + escapeHtml(sb.label) + '</span></div>');
 
@@ -885,6 +895,7 @@
                             );
                         }
 
+                        const choiceCardHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(false) : 800;
                         currentGroupFabricSingleSkuMap = new Map();
                         for (let cIdx = 0; cIdx < selectedSb.orderedColors.length; cIdx++) {
                             const fb = selectedSb.orderedColors[cIdx];
@@ -893,7 +904,7 @@
                                 currentGroupFabricSingleSkuMap.set(fb.key, sampleIt.s);
                             }
                             const swatchUrl = fb.isWood ? getWoodSwatchPhotoUrl(fb.key, sampleIt) : getFabricSwatchPhotoUrl(fb.key, sampleIt);
-                            const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, 600) : '';
+                            const swatchSrc = swatchUrl ? resolveVisualImgSrc(swatchUrl, choiceCardHdW) : '';
                             const swatchFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                             const pzCountTxt = fb.items.length === 1 ? '1 pieza' : (fb.items.length + ' piezas');
                             const subMeta = pzCountTxt;
@@ -950,7 +961,8 @@
 
                         const sampleSelIt = (selectedFb.items && selectedFb.items[0] && selectedFb.items[0].it) || null;
                         const swatchUrl = selectedFb.isWood ? getWoodSwatchPhotoUrl(selectedFb.key, sampleSelIt) : getFabricSwatchPhotoUrl(selectedFb.key, sampleSelIt);
-                        const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, 160) : '';
+                        const swatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
+                        const swatchThumb = swatchUrl ? resolveVisualImgSrc(swatchUrl, swatchHdW) : '';
                         const swatchSelFid = swatchUrl ? extractDriveFileId(swatchUrl) : '';
                         const pzCountTxt = selectedFb.items.length === 1 ? '1 pieza disponible' : (selectedFb.items.length + ' piezas disponibles');
                         const subMeta = selectedFb.colorHint ? (selectedFb.colorHint + ' · ' + pzCountTxt) : (selectedFb.isWood ? ('🪵 Acabado Madera · ' + pzCountTxt) : pzCountTxt);
@@ -1429,9 +1441,14 @@
             const srcRaw = String(rawPhotoSource || '').trim();
             const driveId = extractDriveFileId(srcRaw);
             const driveRev = extractDrivePhotoRev(srcRaw);
-            const fastPreviewSz = (typeof window !== 'undefined' && window.innerWidth >= 768) ? '=w600' : '=w400';
+            // Vista previa instantánea = misma resolución DPR que la tarjeta del catálogo (sale de caché) y foto principal en HD ultra nítida
+            const fastPreviewSz = (typeof getCardHdThumbWidth === 'function')
+                ? ('=w' + getCardHdThumbWidth(false))
+                : ((typeof window !== 'undefined' && window.innerWidth >= 768) ? '=w600' : '=w400');
+            const detailDpr = (typeof window !== 'undefined' && Number(window.devicePixelRatio) > 0) ? Number(window.devicePixelRatio) : 1;
+            const detailHdSz = (detailDpr >= 2.5 || (typeof window !== 'undefined' && window.innerWidth >= 1440)) ? '=w2400' : '=w2000';
             const fastPreviewUrl = driveId ? buildDriveLh3Url(driveId, fastPreviewSz, driveRev) : '';
-            const photoUrl = driveId ? buildDriveLh3Url(driveId, '=w1000', driveRev) : resolveDriveOrImgUrl(srcRaw);
+            const photoUrl = driveId ? buildDriveLh3Url(driveId, detailHdSz, driveRev) : resolveDriveOrImgUrl(srcRaw);
             const photoWrapEl = document.getElementById('detPhotoWrap');
             const stageEl = document.getElementById('detPhotoCanvasStage');
             const imgEl = document.getElementById('detPhotoImg');
@@ -1490,6 +1507,8 @@
                     }
                     imgEl.setAttribute('referrerpolicy', 'no-referrer');
                     imgEl.referrerPolicy = 'no-referrer';
+                    imgEl.setAttribute('decoding', 'async');
+                    imgEl.decoding = 'async';
                     if (startStep > 0) {
                         try { imgEl.removeAttribute('crossorigin'); } catch (e) {}
                         imgEl.crossOrigin = null;
@@ -1640,9 +1659,18 @@
                         const hiImg = new Image();
                         hiImg.crossOrigin = 'anonymous';
                         hiImg.referrerPolicy = 'no-referrer';
-                        hiImg.onload = function () {
-                            if (currentDetailItem === targetItem && imgEl && !imgEl.classList.contains('hidden')) {
+                        hiImg.decoding = 'async';
+                        const swapToHd = function () {
+                            if (currentDetailItem === targetItem && imgEl && !imgEl.classList.contains('hidden') && imgEl.getAttribute('data-fid') === driveId) {
                                 imgEl.src = photoUrl;
+                            }
+                        };
+                        hiImg.onload = function () {
+                            // Pre-decodificar fuera del hilo principal y cambiar src sin parpadeo
+                            if (typeof hiImg.decode === 'function') {
+                                hiImg.decode().then(swapToHd, swapToHd);
+                            } else {
+                                swapToHd();
                             }
                         };
                         hiImg.onerror = function () {};
@@ -1735,9 +1763,10 @@
         const matchedDetailFabric = findMatchingFabricSwatchForItem(it, currentGroup);
         const matchedDetailWood = findMatchingWoodSwatchForItem(it, currentGroup);
         if (specsGrid) {
+            const detSwatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
             let swatchCardsHtml = '';
             if (matchedDetailFabric && matchedDetailFabric.url) {
-                const fabThumb = resolveVisualImgSrc(matchedDetailFabric.url, 180);
+                const fabThumb = resolveVisualImgSrc(matchedDetailFabric.url, detSwatchHdW);
                 const fabFid = extractDriveFileId(matchedDetailFabric.url);
                 swatchCardsHtml +=
                     '<button type="button" class="inv-det-fabric-swatch-card inv-det-info-btn-span" data-det-fabric-zoom-url="' + escapeHtml(matchedDetailFabric.url) + '" data-det-fabric-zoom-label="' + escapeHtml('Tela · ' + matchedDetailFabric.label) + '" title="Toca para ampliar la tela">' +
@@ -1754,7 +1783,7 @@
                     '</button>';
             }
             if (matchedDetailWood && matchedDetailWood.url) {
-                const woodThumb = resolveVisualImgSrc(matchedDetailWood.url, 180);
+                const woodThumb = resolveVisualImgSrc(matchedDetailWood.url, detSwatchHdW);
                 const woodFid = extractDriveFileId(matchedDetailWood.url);
                 swatchCardsHtml +=
                     '<button type="button" class="inv-det-fabric-swatch-card is-wood inv-det-info-btn-span" data-det-fabric-zoom-url="' + escapeHtml(matchedDetailWood.url) + '" data-det-fabric-zoom-label="' + escapeHtml('Madera · ' + matchedDetailWood.label) + '" title="Toca para ampliar la madera">' +
@@ -1959,9 +1988,11 @@
             ? activeIdxOpt
             : Math.min(_detailActiveViewIdx, views.length - 1);
         _detailActiveViewIdx = safeIdx;
+        const viewThumbHdSz = '=w' + ((typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240);
         stripEl.innerHTML = views.map(function (v, idx) {
+            const viewRev = extractDrivePhotoRev(v.url);
             const thumbSrc = v.id
-                ? buildDriveLh3Url(v.id, '=w200', '')
+                ? buildDriveLh3Url(v.id, viewThumbHdSz, viewRev)
                 : resolveDriveOrImgUrl(v.url);
             const isActive = idx === safeIdx;
             const ariaLbl = v.label || (idx === 0 ? 'Principal' : ('Vista ' + idx));
