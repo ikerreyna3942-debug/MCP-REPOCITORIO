@@ -728,6 +728,28 @@ function doPost(e) {
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false });
       return jsonResponse_(hacerPublicasFotosInventario_(body || {}));
     }
+    if (action === 'mcp_catalog_batch') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_mcp_batch', maxHits: 90, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleMcpCatalogBatch_(body || {}));
+    }
+    if (action === 'mcp_catalog_sku') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_mcp_sku', maxHits: 120, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleMcpCatalogSku_(body || {}));
+    }
+    if (action === 'mcp_configure_connection') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_mcp_cfg', maxHits: 15, windowSec: 60 });
+      if (!gate.ok) {
+        const reqEmailNorm = String((body && (body.advisorEmail || body.email || body.correo)) || '').trim().toLowerCase().replace(/,/g, '.');
+        const hasOwnerKey = Boolean(body && String(body.accessKey || '').trim() && reqEmailNorm === OWNER_FOTOS_EMAIL_);
+        if (!hasOwnerKey) {
+          return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+        }
+      }
+      if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
+      return jsonResponse_(handleMcpConfigureConnection_(body || {}));
+    }
     if (
       action === 'fotos_subir_list' ||
       action === 'fotos_subir_upload_inbox' ||

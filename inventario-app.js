@@ -104,6 +104,7 @@
     }
     const PAGE_SIZE = getAdaptivePageSize();
     const CANONICAL_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec';
+    const MCP_FOTOS_CLOUD_DEFAULT_URL = 'https://web-production-16e99775.up.railway.app';
     const CART_KEY = 'creata_inv_open_cart_v1';
     const DEFAULT_MIN_STOCK = 2;
 
@@ -16715,6 +16716,9 @@
             if (typeof syncProductOverridesFromCloud === 'function') {
                 tasks.push(syncProductOverridesFromCloud(true, { silent: true }).catch(function () { return null; }));
             }
+            if (typeof window.syncMcpCatalogPhotosLive === 'function') {
+                tasks.push(window.syncMcpCatalogPhotosLive(Boolean(forceManual)).catch(function () { return false; }));
+            }
             if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }
@@ -21568,7 +21572,7 @@
                     rows[i] = r;
                 }
                 const gz = await gzipTextToB64(JSON.stringify({ v: 2, fields: LIVE_CACHE_FIELDS, wh: WAREHOUSES, rows: rows }));
-                localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: Date.now(), gz: gz }));
+                localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: Date.now(), mcpOnly: true, gz: gz }));
             } catch (e) {
                 // Si el almacenamiento del navegador está lleno, simplemente no se guarda el respaldo
             }
@@ -21582,6 +21586,7 @@
             if (!raw) return false;
             const obj = JSON.parse(raw);
             if (!obj || !obj.gz || !obj.ts || (Date.now() - Number(obj.ts)) > LIVE_CACHE_MAX_AGE_MS) return false;
+            const isMcpAuthoritativeCache = Boolean(obj.mcpOnly);
             const data = JSON.parse(await gunzipB64ToText(obj.gz));
             if (!data || !Array.isArray(data.rows) || !Array.isArray(data.wh)) return false;
             if (data.wh.join('|') !== WAREHOUSES.join('|')) return false;
@@ -21594,6 +21599,7 @@
                 if (!Array.isArray(r)) continue;
                 const it = {};
                 for (let k = 0; k < fieldList.length; k++) it[fieldList[k]] = r[k];
+                if (!isMcpAuthoritativeCache) it.f = '';
                 if (it.fcomp === undefined) it.fcomp = '';
                 const st = r[fieldList.length];
                 it.st = (Array.isArray(st) && st.length === WAREHOUSES.length) ? st.map(v => Math.max(0, Number(v) || 0)) : emptyStocks();
@@ -22039,6 +22045,10 @@
         };
     }
 
+    const mcpCatalogPhotosBySku = new Map();
+    let mcpCatalogAuthoritativeLoaded = false;
+    let lastMcpPhotoSyncMs = 0;
+
     function applyLiveGvizTable(table) {
         if (!table || !Array.isArray(table.rows) || !Array.isArray(table.cols)) return false;
 
@@ -22081,7 +22091,6 @@
         const colMo = findCol('MODELO');
         const colNombre = findCol('NOMBRE');
         const colVar = findCol('VARIANTE');
-        const colFoto = findCol('FOTO');
         const colCat = findCol('CATEGORIA');
         const colTela = findCol('TELA');
         const colColorTela = findCol('COLOR DE TELA');
@@ -22148,8 +22157,7 @@
             const erpFallbackPr = liveErpPricesBySku.get(skuUpper) || '';
             const prFormatted = formatPrice(rawPr) || formatPrice(erpFallbackPr) || '';
 
-            // Fuente canónica única: cada columna presente en INVENTARIO_EN_VIVO manda 100% (incluso si está vacía).
-            // Solo recurrir a prevIt si la columna no vino en la respuesta (colIdx < 0), nunca resucitar caché vieja.
+            // Fuente canónica única de inventario: INVENTARIO_EN_VIVO para existencias/metadatos, y MCP nube exclusivamente para fotos (.f).
             const liveCol = (colIdx, prevVal) => (colIdx >= 0 ? cleanStr(gvizCellRaw(rowCells, colIdx)) : cleanStr(prevVal));
             liveItems.push(normalizeInventoryItemLive({
                 s: sku,
@@ -22158,7 +22166,7 @@
                 mo: liveCol(colMo, prevIt && prevIt.mo),
                 n: liveCol(colNombre, prevIt && prevIt.n) || sku,
                 vr: liveCol(colVar, prevIt && prevIt.vr),
-                f: liveCol(colFoto, prevIt && prevIt.f),
+                f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
                 c: liveCol(colCat, prevIt && prevIt.c),
                 tl: liveCol(colTela, prevIt && prevIt.tl),
                 ct: liveCol(colColorTela, prevIt && prevIt.ct),
@@ -22196,7 +22204,7 @@
                     mo: (erpMeta && erpMeta.mo) || (prevIt && prevIt.mo) || '',
                     n: (erpMeta && erpMeta.n) || (prevIt && prevIt.n) || skuUpper,
                     vr: (prevIt && prevIt.vr) || '',
-                    f: '',
+                    f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
                     c: (prevIt && prevIt.c) || '',
                     tl: (prevIt && prevIt.tl) || '',
                     ct: (prevIt && prevIt.ct) || '',
@@ -22236,7 +22244,7 @@
                     mo: (prevIt && prevIt.mo) || '',
                     n: firstEntry.nom || (prevIt && prevIt.n) || skuUpper,
                     vr: (prevIt && prevIt.vr) || '',
-                    f: '',
+                    f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
                     c: (prevIt && prevIt.c) || '',
                     tl: (prevIt && prevIt.tl) || '',
                     ct: (prevIt && prevIt.ct) || '',
@@ -22399,72 +22407,127 @@
         return false;
     }
 
-    async function syncHoja1PhotoFallbackLive() {
-        if (!META.sheetId || !Array.isArray(allItems) || !allItems.length) return false;
+    let mcpPhotoSyncInFlight = false;
+    async function syncMcpCatalogPhotosLive(forceRefresh) {
+        if (!Array.isArray(allItems) || !allItems.length) return false;
+        if (mcpPhotoSyncInFlight) return false;
+        const nowMs = Date.now();
+        if (forceRefresh !== true && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
+            return false;
+        }
+        mcpPhotoSyncInFlight = true;
         try {
-            const url = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(META.sheetId) +
-                '/gviz/tq?tqx=out:csv&headers=0&sheet=1&range=A1:D9500&_t=' + Date.now();
-            const resp = await fetch(url, { cache: 'no-store' });
-            if (!resp || !resp.ok) return false;
-            const csv = await resp.text();
-            if (!csv || /^\s*</.test(csv)) return false;
-            if (_lastHoja1RawText && csv === _lastHoja1RawText) return false;
-            const lines = csv.split(/\r?\n/);
-            if (lines.length < 3) return false;
-            _lastHoja1RawText = csv;
-            const photoBySku = new Map();
-            for (let i = 2; i < lines.length; i++) {
-                const ln = lines[i];
-                if (!ln || ln.indexOf('http') === -1) continue;
-                // Parse 4 simple CSV cells (SKU, Nombre, Foto, Link)
-                const cols = [];
-                let cur = '';
-                let inQ = false;
-                for (let c = 0; c < ln.length; c++) {
-                    const ch = ln[c];
-                    if (ch === '"') {
-                        if (inQ && ln[c + 1] === '"') { cur += '"'; c++; }
-                        else inQ = !inQ;
-                    } else if (ch === ',' && !inQ) {
-                        cols.push(cur);
-                        cur = '';
-                    } else {
-                        cur += ch;
+            let resPayload = null;
+            const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
+                ? window.CREATA_MCP_DIRECT_CONFIG
+                : null;
+            if (directCfg && cleanStr(directCfg.apiKey)) {
+                const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                const feedResp = await fetch(base + '/api/v1/catalog/sheet-feed.csv?w=900', {
+                    method: 'GET',
+                    headers: { 'X-API-Key': cleanStr(directCfg.apiKey) },
+                    cache: 'no-store'
+                });
+                if (feedResp && feedResp.ok) {
+                    const csvText = await feedResp.text();
+                    const lines = String(csvText || '').split(/\r?\n/);
+                    const mapObj = {};
+                    for (let i = 1; i < lines.length; i++) {
+                        const ln = lines[i];
+                        if (!ln) continue;
+                        const parts = ln.split(',');
+                        const sk = cleanStr(parts[0]).toUpperCase();
+                        const fotoUrl = cleanStr(parts[1]);
+                        const driveUrl = cleanStr(parts[2]);
+                        if (sk && (driveUrl || fotoUrl)) {
+                            mapObj[sk] = driveUrl || fotoUrl;
+                        }
+                    }
+                    resPayload = { ok: true, mcpConnected: true, bySku: mapObj };
+                }
+            } else {
+                const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+                if (!tok) return false;
+                resPayload = await callInvWebAppPost('mcp_catalog_batch', {
+                    authToken: tok,
+                    allWithPhotos: true,
+                    forceRefresh: forceRefresh === true,
+                    thumbWidth: 900
+                }, 20000, true);
+            }
+
+            if (!resPayload || !resPayload.ok) return false;
+            lastMcpPhotoSyncMs = Date.now();
+            if (resPayload.mcpConnected === false) {
+                return false;
+            }
+
+            const rawBySku = (resPayload.bySku && typeof resPayload.bySku === 'object')
+                ? resPayload.bySku
+                : ((resPayload.by_sku && typeof resPayload.by_sku === 'object') ? resPayload.by_sku : null);
+            if (!rawBySku) return false;
+
+            const nextMap = new Map();
+            const keys = Object.keys(rawBySku);
+            for (let k = 0; k < keys.length; k++) {
+                const rawKey = keys[k];
+                const sk = cleanStr(rawKey).toUpperCase();
+                if (!sk) continue;
+                const val = rawBySku[rawKey];
+                let link = '';
+                if (typeof val === 'string') {
+                    link = cleanStr(val);
+                } else if (val && typeof val === 'object') {
+                    const est = cleanStr(val.estado).toLowerCase();
+                    if (!est || est === 'disponible') {
+                        link = cleanStr(val.drive_view_url || val.driveUrl || val.thumbnail_url || val.thumbUrl);
                     }
                 }
-                cols.push(cur);
-                const sk = cleanStr(cols[0]).toUpperCase();
-                const link = cleanStr(cols[3]);
-                if (sk && /^https?:\/\//i.test(link) && !photoBySku.has(sk)) {
-                    photoBySku.set(sk, link);
+                if (link && /^https?:\/\//i.test(link)) {
+                    nextMap.set(sk, link);
                 }
             }
-            if (!photoBySku.size) return false;
+
+            mcpCatalogPhotosBySku.clear();
+            nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
+            mcpCatalogAuthoritativeLoaded = true;
+
             let changed = false;
             for (let i = 0; i < allItems.length; i++) {
                 const it = allItems[i];
                 if (!it || !it.s) continue;
                 const sk = cleanStr(it.s).toUpperCase();
-                const liveLink = photoBySku.get(sk);
-                if (!liveLink) continue;
-                const liveFid = extractDriveFileId(liveLink);
+                const mcpLink = nextMap.get(sk) || '';
+                const mcpFid = extractDriveFileId(mcpLink);
                 const curFid = extractDriveFileId(it.f);
-                if (!curFid || (liveFid && curFid !== liveFid)) {
-                    it.f = liveLink;
-                    if (liveFid) failedDrivePhotoIds.delete(liveFid);
+                const curClean = cleanStr(it.f);
+                if (mcpLink) {
+                    if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
+                        it.f = mcpLink;
+                        if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                        changed = true;
+                    }
+                } else if (curClean) {
+                    it.f = '';
                     changed = true;
                 }
             }
             if (changed) {
                 indexItemsAndGroups();
+                if (typeof scheduleSaveLiveInventoryCache === 'function') {
+                    scheduleSaveLiveInventoryCache(allItems);
+                }
                 const inp = document.getElementById('invSearchInput');
                 if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
             }
             return changed;
-        } catch (eH1) {
+        } catch (eMcpSync) {
             return false;
+        } finally {
+            mcpPhotoSyncInFlight = false;
         }
     }
+    window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
 
     let lastLiveSyncCompletedMs = 0;
     let lastOverridesSyncMs = 0;
@@ -22497,8 +22560,8 @@
             if (!ok) {
                 ok = await tryWebAppLiveSync();
             }
-            if (ok) {
-                syncHoja1PhotoFallbackLive().catch(() => {});
+            if (Array.isArray(allItems) && allItems.length > 0) {
+                syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
             }
             setLiveConnectionStatus(!!ok);
         } catch (e) {

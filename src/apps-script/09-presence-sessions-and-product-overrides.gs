@@ -1142,6 +1142,9 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
     SpreadsheetApp.flush();
     try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eClr) {}
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { notifyMcpCatalogRefresh_(); } catch (eMcpOv) {}
+    }
 
     try {
       registrarEventoHistorial_(ss, {

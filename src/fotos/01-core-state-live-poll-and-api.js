@@ -21,6 +21,7 @@
     const FOTOS_OFFLINE_IDB_STORE = 'pending_photos';
     const FOTOS_INBOX_SYNC_STORAGE = 'creata_fotos_inbox_sync_v1';
     const RECENT_UPLOADS_STORAGE = 'creata_fotos_recent_uploads_v1';
+    const MCP_FOTOS_CLOUD_BASE_URL = 'https://web-production-16e99775.up.railway.app';
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     const LIVE_INBOX_POLL_MS = 4000;
     const LIVE_INBOX_IDLE_POLL_MS = 18000;
@@ -1142,3 +1143,16 @@
     function isComprasManagedDateProvider(provRaw) {
         return /\b(?:SKANOR|BARSA)\b/i.test(cleanStr(provRaw));
     }
+
+    window.configureMcpFotosConnection = async function (opts) {
+        const cfg = (opts && typeof opts === 'object') ? opts : {};
+        return callWebAppPost('mcp_configure_connection', Object.assign({}, buildOwnerAuthPayload(), cfg), 25000);
+    };
+
+    window.fetchMcpCatalogBatchInFotos = async function (skusList, thumbWidth) {
+        const skus = Array.isArray(skusList) ? skusList : [];
+        return callWebAppPost('mcp_catalog_batch', Object.assign({}, buildOwnerAuthPayload(), {
+            skus: skus,
+            thumbWidth: Number(thumbWidth) > 0 ? Number(thumbWidth) : 900
+        }), 25000);
+    };

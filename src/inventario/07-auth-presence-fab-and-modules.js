@@ -4938,6 +4938,9 @@
             if (typeof syncProductOverridesFromCloud === 'function') {
                 tasks.push(syncProductOverridesFromCloud(true, { silent: true }).catch(function () { return null; }));
             }
+            if (typeof window.syncMcpCatalogPhotosLive === 'function') {
+                tasks.push(window.syncMcpCatalogPhotosLive(Boolean(forceManual)).catch(function () { return false; }));
+            }
             if (forceManual && typeof window.checkInventarioUpdate === 'function') {
                 tasks.push(window.checkInventarioUpdate(false).catch(function () { return null; }));
             }

@@ -100,6 +100,7 @@
     }
     const PAGE_SIZE = getAdaptivePageSize();
     const CANONICAL_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec';
+    const MCP_FOTOS_CLOUD_DEFAULT_URL = 'https://web-production-16e99775.up.railway.app';
     const CART_KEY = 'creata_inv_open_cart_v1';
     const DEFAULT_MIN_STOCK = 2;
 

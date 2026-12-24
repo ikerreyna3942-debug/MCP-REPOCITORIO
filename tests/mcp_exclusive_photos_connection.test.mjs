@@ -1,0 +1,340 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import vm from 'node:vm';
+import { createMockGasEnvironment } from './gas_mock_env.mjs';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const CREATA_GS = path.join(REPO_ROOT, 'AppsScript_Creata_Drive_Sheets.gs');
+const PARCHE_GS = path.join(REPO_ROOT, 'AppsScript_Parche_Fotos_V2.gs');
+const INV_JS = path.join(REPO_ROOT, 'inventario-app.js');
+const FOTOS_JS = path.join(REPO_ROOT, 'fotos-productos-app.js');
+
+const IDS = {
+  SHEET_CONTROL: '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8',
+  PARENT_FOTOS: '1MJ90Y9Jsjd5jezwLnSUekuR15rcWFYxi',
+  SUBIR_PREN: '11_rR-qhgM02Sfx9zw7uHU5AwXvTpKD4p',
+  SUBIR_PROPT_FORBIDDEN: '1Xc-gaDUJHNSd_XSTob3b39CNYoC9UreX',
+  CATEGORIAS_ROOT: '1KZh-AzOejRbz9TdHYF52yaiuejPtT-sN',
+  FOTOS_SALAS: '1U6c00y6L-53eR1h-Y8O8m9762S-0-8_C',
+  CUSTOM_MCP_DEST: '1McpCustomDestFolderProjectA2026xyz'
+};
+
+const KEVIN_AUTH = {
+  advisorEmail: 'kevin.reyna@grupoanipa.com',
+  accessKey: 'KEVIN2026'
+};
+
+test('MCP-01: Offline inventory bundles have 0 embedded photo links while preserving all SKUs and stocks', () => {
+  const parts = ['inventario-data-1.js', 'inventario-data-2.js', 'inventario-data-3.js'];
+  const dataSb = { window: {} };
+  for (const fn of parts) {
+    const src = fs.readFileSync(path.join(REPO_ROOT, fn), 'utf8');
+    vm.runInNewContext(src, dataSb, { filename: fn });
+  }
+  assert.equal(typeof dataSb.window.CREATA_INV_GZ, 'string');
+  assert.ok(dataSb.window.CREATA_INV_GZ.length > 1000, 'Expected non-empty CREATA_INV_GZ');
+  const cols = JSON.parse(zlib.gunzipSync(Buffer.from(dataSb.window.CREATA_INV_GZ, 'base64')).toString('utf8'));
+  assert.ok(Array.isArray(cols) && cols.length >= 16, 'Decompressed inventory columns must be valid');
+  assert.ok(cols[0].length >= 4500, 'All inventory SKUs must remain intact');
+  const nonEmptyPhotos = cols[5].filter((v) => String(v || '').trim() !== '');
+  assert.equal(nonEmptyPhotos.length, 0, 'Offline inventory bundles must have 0 embedded photo links');
+});
+
+test('MCP-02: Frontend bundles connect exclusively to Cloud MCP and purge legacy live item photo cache', () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const fotosSrc = fs.readFileSync(FOTOS_JS, 'utf8');
+
+  assert.match(invSrc, /https:\/\/web-production-16e99775\.up\.railway\.app/);
+  assert.match(invSrc, /async function syncMcpCatalogPhotosLive\(/);
+  assert.match(invSrc, /mcpOnly:\s*true/);
+  assert.match(invSrc, /if \(!isMcpAuthoritativeCache\) it\.f = '';/);
+  assert.doesNotMatch(invSrc, /syncHoja1PhotoFallbackLive/, 'Direct Hoja 1 photo scraping must be removed from Cotizador');
+  assert.doesNotMatch(invSrc, /sheet=1&range=A1:D9500/, 'Direct GViz sheet=1 photo CSV scraping must be removed from Cotizador');
+
+  assert.match(fotosSrc, /window\.configureMcpFotosConnection\s*=/);
+  assert.match(fotosSrc, /window\.fetchMcpCatalogBatchInFotos\s*=/);
+  assert.match(fotosSrc, /https:\/\/web-production-16e99775\.up\.railway\.app/);
+});
+
+test('MCP-03: Cotizador VM populates and unlinks item photos exclusively from MCP catalog feed', async () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  let feedCsvBody = 'SKU,URL_FOTO,URL_DRIVE\nARMMAR3PKECO,https://lh3.googleusercontent.com/d/1McpArmonyFileId123456=w900,https://drive.google.com/file/d/1McpArmonyFileId123456/view?usp=sharing\n';
+  const sb = {
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} }
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => feedCsvBody,
+      json: async () => ({ ok: true })
+    }),
+    URL,
+    URLSearchParams,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.CREATA_MCP_DIRECT_CONFIG = {
+    baseUrl: 'https://web-production-16e99775.up.railway.app',
+    apiKey: 'mcp_test_key_123'
+  };
+  sb.window.CREATA_INV_DATA = [
+    { s: 'ARMMAR3PKECO', tp: 'SOFA', mo: 'MARENO', n: 'MARENO SOFA KELSI COTTON', vr: 'KELSI COTTON', f: '', c: 'SALAS & SOFÁS', p: 'ARMONY', pr: '$37,893.08', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'SIN-FOTO-01', tp: 'MESA', mo: 'NOVA', n: 'MESA NOVA', vr: 'NOGAL', f: 'https://drive.google.com/file/d/1StalePoisonedPhotoId999/view', c: 'COMEDORES', p: 'ARTEX', pr: '$12,000.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__MCP_TEST__ = { allItems: () => allItems, indexItemsAndGroups }; window.__CREATA_INV_AUDIT__ = {'
+  );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+  sb.window.__MCP_TEST__.indexItemsAndGroups();
+
+  const changed = await sb.window.syncMcpCatalogPhotosLive(true);
+  assert.equal(changed, true);
+
+  const itemsBySku = new Map(sb.window.__MCP_TEST__.allItems().map((x) => [x.s, x]));
+  assert.equal(
+    itemsBySku.get('ARMMAR3PKECO').f,
+    'https://drive.google.com/file/d/1McpArmonyFileId123456/view?usp=sharing',
+    'MCP photo must be assigned to ARMMAR3PKECO'
+  );
+  assert.equal(
+    itemsBySku.get('SIN-FOTO-01').f,
+    '',
+    'Any SKU not present in MCP feed must have stale photo unlinked to empty string'
+  );
+});
+
+function setupMcpBackendEnv(scriptPaths = [CREATA_GS]) {
+  const env = createMockGasEnvironment({
+    activeSpreadsheetId: IDS.SHEET_CONTROL
+  });
+
+  env.makeFolder(IDS.PARENT_FOTOS, 'Fotos de del proyeto');
+  env.makeFolder(IDS.SUBIR_PREN, 'SUBIR PREN', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.SUBIR_PROPT_FORBIDDEN, 'SUBIR PROPT', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.CATEGORIAS_ROOT, 'CATEGORIAS MUEBLES Y ACCESORIOS', { parentId: IDS.PARENT_FOTOS });
+  env.makeFolder(IDS.FOTOS_SALAS, 'FOTOS SALAS', { parentId: IDS.CATEGORIAS_ROOT });
+  env.makeFolder(IDS.CUSTOM_MCP_DEST, 'BASE FOTOS MCP NUEVA', { parentId: IDS.CATEGORIAS_ROOT });
+
+  const invHeader = ['SKU', 'TIPO DE PRODUCTO', 'MODELO', 'NOMBRE', 'VARIANTE', 'FOTO', 'CATEGORIA', 'TELA', 'COLOR DE TELA', 'MADERA', 'COLOR DE MADERA', 'MATERIALES', 'MEDIDAS', 'PROVEEDOR'];
+  const invRow = ['ARMMAR3PKECO', 'SOFA', 'MARENO', 'MARENO SOFA KELSI COTTON', 'KELSI COTTON', '', 'SALAS & SOFÁS', 'KELSI COTTON', 'COTTON', 'PINO', '', 'TELA', '245X106X90 CM', 'ARMONY'];
+
+  env.makeSpreadsheet(IDS.SHEET_CONTROL, 'Control de Productos', {
+    '1': [
+      ['SKU', 'NOMBRE', 'FOTO APP', 'LINK FOTO APP', 'A COLOCAR', 'FOTO'],
+      ['', '=ARRAYFORMULA()', '=MAP()', '', '=ARRAYFORMULA()', '=MAP()'],
+      ['ARMMAR3PKECO', 'MARENO SOFA KELSI COTTON', '', '', '', '']
+    ],
+    INVENTARIO_EN_VIVO: [
+      ['CREATA'],
+      invHeader,
+      invRow
+    ],
+    'CUENTAS ADMINISTRATIVAS': [
+      [''],
+      ['', 'ADMINISTRACIÓN GENERAL', 'Nombre', 'Puesto', 'Correo', 'Contraseña Temporal', 'Contraseña', '', 'Descuento'],
+      ['', 'ADMINISTRACIÓN GENERAL', 'Kevin Reyna', 'ADMINISTRADOR', 'kevin.reyna@grupoanipa.com', '', 'KEVIN2026', '', '100%'],
+      ['', 'SUCURSAL PLAYA', 'Asesor Demo', 'ASESOR DE VENTAS', 'asesor.demo@grupoanipa.com', '', 'ASESOR2026', '', '24%']
+    ],
+    HISTORIAL: [['CENTRO DE ANALISIS'], ['KPI'], ['KPI'], ['KPI']]
+  });
+
+  const httpLog = [];
+  env.context.UrlFetchApp = {
+    fetch: (url, opts = {}) => {
+      httpLog.push({ url, method: String(opts.method || 'get').toLowerCase(), headers: opts.headers || {}, payload: opts.payload || '' });
+      if (url.includes('/api/v1/catalog/refresh')) {
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ok: true, refreshed: true }) };
+      }
+      if (url.includes('/api/v1/catalog/sheet-feed.csv')) {
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => 'SKU,URL_FOTO,URL_DRIVE\nARMMAR3PKECO,https://lh3.googleusercontent.com/d/1McpFile999=w900,https://drive.google.com/file/d/1McpFile999/view?usp=sharing\n'
+        };
+      }
+      if (url.includes('/api/v1/catalog/batch')) {
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({
+            ok: true,
+            source: 'google_sheets_gviz_readonly',
+            found_with_photo: 1,
+            items: [{ sku: 'ARMMAR3PKECO', file_id: '1McpFile999', estado: 'disponible', drive_view_url: 'https://drive.google.com/file/d/1McpFile999/view?usp=sharing' }],
+            by_sku: {
+              ARMMAR3PKECO: { sku: 'ARMMAR3PKECO', file_id: '1McpFile999', estado: 'disponible', drive_view_url: 'https://drive.google.com/file/d/1McpFile999/view?usp=sharing' }
+            }
+          })
+        };
+      }
+      if (url.includes('/api/v1/catalog/sku/')) {
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({
+            ok: true,
+            sku: 'ARMMAR3PKECO',
+            primary_photo: { file_id: '1McpFile999', estado: 'disponible' }
+          })
+        };
+      }
+      return { getResponseCode: () => 404, getContentText: () => '{}' };
+    }
+  };
+  env.httpLog = httpLog;
+
+  for (const sp of scriptPaths) {
+    env.loadScript(sp);
+  }
+  return env;
+}
+
+function callPost(env, payload) {
+  const out = env.context.doPost({
+    postData: { contents: JSON.stringify(payload) },
+    parameter: {}
+  });
+  return JSON.parse(out.getContent());
+}
+
+for (const [label, scripts] of [
+  ['Creata', [CREATA_GS]],
+  ['Creata + Parche', [CREATA_GS, PARCHE_GS]]
+]) {
+  test(`MCP-04 (${label}): Exclusive MCP configuration, batch/SKU queries, configurable destination folder upload, and creata-videos disablement`, () => {
+    const env = setupMcpBackendEnv(scripts);
+
+    const loginOwner = callPost(env, {
+      action: 'inv_login',
+      email: 'kevin.reyna@grupoanipa.com',
+      accessKey: 'KEVIN2026'
+    });
+    assert.equal(loginOwner.ok, true, `Expected owner login ok: ${JSON.stringify(loginOwner)}`);
+    const ownerTok = loginOwner.authToken || (loginOwner.user && loginOwner.user.authToken);
+
+    const loginAdvisor = callPost(env, {
+      action: 'inv_login',
+      email: 'asesor.demo@grupoanipa.com',
+      accessKey: 'ASESOR2026'
+    });
+    assert.equal(loginAdvisor.ok, true, `Expected advisor login ok: ${JSON.stringify(loginAdvisor)}`);
+    const advisorTok = loginAdvisor.authToken || (loginAdvisor.user && loginAdvisor.user.authToken);
+
+    // 1) Before configuring MCP API Key, batch returns clean empty map (no errors)
+    const preBatch = callPost(env, {
+      action: 'mcp_catalog_batch',
+      authToken: advisorTok,
+      allWithPhotos: true
+    });
+    assert.equal(preBatch.ok, true);
+    assert.equal(preBatch.mcpConnected, false);
+    assert.equal(preBatch.apiKeyRequired, true);
+    assert.deepEqual(preBatch.bySku, {});
+
+    // 2) Non-owner cannot configure MCP connection
+    const blockedAdvisorCfg = callPost(env, {
+      action: 'mcp_configure_connection',
+      authToken: advisorTok,
+      destFolderId: IDS.CUSTOM_MCP_DEST
+    });
+    assert.equal(blockedAdvisorCfg.ok, false);
+
+    // 3) Forbidden Project B folder is rejected even for owner
+    const blockedProjB = callPost(env, {
+      action: 'mcp_configure_connection',
+      authToken: ownerTok,
+      advisorEmail: 'kevin.reyna@grupoanipa.com',
+      destFolderId: `https://drive.google.com/drive/folders/${IDS.SUBIR_PROPT_FORBIDDEN}`
+    });
+    assert.equal(blockedProjB.ok, false);
+    assert.equal(blockedProjB.forbiddenFolder, true);
+
+    // 4) Owner configures Cloud MCP API Key + custom destination folder URL + provider subfolder grouping
+    const cfgOk = callPost(env, {
+      action: 'mcp_configure_connection',
+      authToken: ownerTok,
+      advisorEmail: 'kevin.reyna@grupoanipa.com',
+      mcpApiKey: 'mcp_secret_live_key_2026',
+      destFolderId: `https://drive.google.com/drive/folders/${IDS.CUSTOM_MCP_DEST}?usp=sharing`,
+      organizeByProvider: true
+    });
+    assert.equal(cfgOk.ok, true, `Expected mcp_configure_connection ok: ${JSON.stringify(cfgOk)}`);
+    assert.equal(cfgOk.apiKeyConfigured, true);
+    assert.equal(cfgOk.destFolderId, IDS.CUSTOM_MCP_DEST);
+    assert.equal(cfgOk.destFolderName, 'BASE FOTOS MCP NUEVA');
+    assert.equal(cfgOk.organizeByProvider, true);
+    assert.equal(JSON.stringify(cfgOk).includes('mcp_secret_live_key_2026'), false, 'Secret API key must never be echoed back');
+
+    // 5) mcp_catalog_batch (allWithPhotos + explicit skus) and mcp_catalog_sku work via Cloud MCP
+    const feedRes = callPost(env, {
+      action: 'mcp_catalog_batch',
+      authToken: advisorTok,
+      allWithPhotos: true
+    });
+    assert.equal(feedRes.ok, true);
+    assert.equal(feedRes.mcpConnected, true);
+    assert.equal(feedRes.bySku.ARMMAR3PKECO, 'https://drive.google.com/file/d/1McpFile999/view?usp=sharing');
+
+    const batchRes = callPost(env, {
+      action: 'mcp_catalog_batch',
+      authToken: advisorTok,
+      skus: ['ARMMAR3PKECO']
+    });
+    assert.equal(batchRes.ok, true);
+    assert.equal(batchRes.mcpConnected, true);
+    assert.equal(batchRes.bySku.ARMMAR3PKECO.file_id, '1McpFile999');
+
+    const skuRes = callPost(env, {
+      action: 'mcp_catalog_sku',
+      authToken: advisorTok,
+      sku: 'ARMMAR3PKECO'
+    });
+    assert.equal(skuRes.ok, true);
+    assert.equal(skuRes.data.primary_photo.file_id, '1McpFile999');
+
+    // 6) Direct photo upload drops into configured MCP destination folder (<BASE FOTOS MCP NUEVA>/<ARMONY>) and triggers MCP refresh
+    const httpCountBeforeUpload = env.httpLog.length;
+    const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=';
+    const upRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken: ownerTok,
+      action: 'fotos_direct_upload_assign',
+      sku: 'ARMMAR3PKECO',
+      fileName: 'mareno-sofa-kelsi-cotton.png',
+      dataUrl: 'data:image/png;base64,' + tinyPngB64
+    });
+    assert.equal(upRes.ok, true, `Expected direct upload ok: ${JSON.stringify(upRes)}`);
+    assert.equal(upRes.destFolderKey, 'MCP_PROVIDER_DEST');
+    assert.equal(upRes.destFolderName, 'ARMONY');
+    assert.notEqual(upRes.destFolderId, IDS.CUSTOM_MCP_DEST, 'Should create/use ARMONY subfolder inside custom MCP destination folder');
+
+    const refreshCalls = env.httpLog.slice(httpCountBeforeUpload).filter((h) => h.url.includes('/api/v1/catalog/refresh'));
+    assert.ok(refreshCalls.length >= 1, 'Uploading a photo must automatically notify Cloud MCP /api/v1/catalog/refresh');
+
+    // 7) Legacy creata-videos repo push is disabled by default even if GITHUB_VIDEOS_TOKEN were present
+    env.scriptProps.set('GITHUB_VIDEOS_TOKEN', 'ghp_legacy_unused');
+    const ghSkip = env.context.uploadVideoToGitHubPagesRepo_('ARMMAR3PKECO', { ext: 'mp4', base64: 'AAAA' }, 'kevin.reyna@grupoanipa.com');
+    assert.equal(ghSkip.ok, false);
+    assert.equal(ghSkip.skipped, true);
+  });
+}
