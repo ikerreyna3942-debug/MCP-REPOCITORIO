@@ -534,6 +534,11 @@
 
     function loadAdvisorSession() {
         hydrateInvFromDesktopVault();
+        const siblingKeys = [
+            'creata_app4_pilot_session_v1',
+            'creata_private_kevin_fotos_v1',
+            'creata_private_kevin_hist_v1'
+        ];
         try {
             const raw = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || 'null');
             if (raw && typeof raw === 'object' && raw.correo && (raw.branchLabel || raw.sheetTab)) {
@@ -541,15 +546,27 @@
                 if (Array.isArray(enriched.allLocations)) {
                     enriched.allLocations = enriched.allLocations.map(enrichAdvisorLocation);
                 }
+                // Si la sesión primaria viene sin authToken (ej. vault/PWA heredado), tomarlo de sesión hermana del mismo correo
+                if (!cleanStr(enriched.authToken)) {
+                    const targetEmail = cleanStr(enriched.correo).toLowerCase().replace(/,/g, '.');
+                    for (let si = 0; si < siblingKeys.length; si++) {
+                        try {
+                            const sp = JSON.parse(localStorage.getItem(siblingKeys[si]) || 'null');
+                            const cand = (sp && sp.invSession && typeof sp.invSession === 'object') ? sp.invSession : sp;
+                            const sMail = cleanStr(cand && cand.correo).toLowerCase().replace(/,/g, '.');
+                            const sTok = cleanStr((cand && cand.authToken) || (sp && sp.authToken));
+                            if (sTok && (!sMail || sMail === targetEmail)) {
+                                enriched.authToken = sTok;
+                                try { localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(enriched)); } catch (eSaveTok) {}
+                                break;
+                            }
+                        } catch (eSibTok) {}
+                    }
+                }
                 return enriched;
             }
         } catch (e) {}
         // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Historial
-        const siblingKeys = [
-            'creata_app4_pilot_session_v1',
-            'creata_private_kevin_fotos_v1',
-            'creata_private_kevin_hist_v1'
-        ];
         for (let i = 0; i < siblingKeys.length; i++) {
             try {
                 const parsed = JSON.parse(localStorage.getItem(siblingKeys[i]) || 'null');

@@ -7875,6 +7875,8 @@
     state.excludedIds = {};
   }
 
+  let _mcpAssetsListener = null;
+
   const CreataCrearCatalogoModule = {
     mount: function (rootEl, ctx) {
       if (!rootEl) return;
@@ -7886,6 +7888,22 @@
       const rawList = (typeof _ctx.getCatalogBuilderItems === 'function') ? _ctx.getCatalogBuilderItems() : [];
       state.allItems = normalizeBuilderItems(rawList);
       initCatalogDraftsSystem();
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        if (_mcpAssetsListener && typeof window.removeEventListener === 'function') {
+          window.removeEventListener('creata-mcp-assets-updated', _mcpAssetsListener);
+        }
+        _mcpAssetsListener = function () {
+          if (!_mountedRoot || !_ctx || typeof _ctx.getCatalogBuilderItems !== 'function') return;
+          try {
+            const refreshed = _ctx.getCatalogBuilderItems();
+            if (Array.isArray(refreshed) && refreshed.length > 0) {
+              state.allItems = normalizeBuilderItems(refreshed);
+              render();
+            }
+          } catch (eMcpCatRef) {}
+        };
+        window.addEventListener('creata-mcp-assets-updated', _mcpAssetsListener);
+      }
 
       const picked = (typeof _ctx.consumeCatalogPicks === 'function') ? _ctx.consumeCatalogPicks() : [];
       if (picked && picked.length) {

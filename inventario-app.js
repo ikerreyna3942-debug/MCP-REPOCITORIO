@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-24.6'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.7'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -12996,6 +12996,11 @@
 
     function loadAdvisorSession() {
         hydrateInvFromDesktopVault();
+        const siblingKeys = [
+            'creata_app4_pilot_session_v1',
+            'creata_private_kevin_fotos_v1',
+            'creata_private_kevin_hist_v1'
+        ];
         try {
             const raw = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || 'null');
             if (raw && typeof raw === 'object' && raw.correo && (raw.branchLabel || raw.sheetTab)) {
@@ -13003,15 +13008,27 @@
                 if (Array.isArray(enriched.allLocations)) {
                     enriched.allLocations = enriched.allLocations.map(enrichAdvisorLocation);
                 }
+                // Si la sesión primaria viene sin authToken (ej. vault/PWA heredado), tomarlo de sesión hermana del mismo correo
+                if (!cleanStr(enriched.authToken)) {
+                    const targetEmail = cleanStr(enriched.correo).toLowerCase().replace(/,/g, '.');
+                    for (let si = 0; si < siblingKeys.length; si++) {
+                        try {
+                            const sp = JSON.parse(localStorage.getItem(siblingKeys[si]) || 'null');
+                            const cand = (sp && sp.invSession && typeof sp.invSession === 'object') ? sp.invSession : sp;
+                            const sMail = cleanStr(cand && cand.correo).toLowerCase().replace(/,/g, '.');
+                            const sTok = cleanStr((cand && cand.authToken) || (sp && sp.authToken));
+                            if (sTok && (!sMail || sMail === targetEmail)) {
+                                enriched.authToken = sTok;
+                                try { localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(enriched)); } catch (eSaveTok) {}
+                                break;
+                            }
+                        } catch (eSibTok) {}
+                    }
+                }
                 return enriched;
             }
         } catch (e) {}
         // Respaldo multi-pestaña: reutilizar sesión válida creada desde CREATA App, Fotos o Historial
-        const siblingKeys = [
-            'creata_app4_pilot_session_v1',
-            'creata_private_kevin_fotos_v1',
-            'creata_private_kevin_hist_v1'
-        ];
         for (let i = 0; i < siblingKeys.length; i++) {
             try {
                 const parsed = JSON.parse(localStorage.getItem(siblingKeys[i]) || 'null');
@@ -23299,7 +23316,9 @@
                 mo: liveCol(colMo, prevIt && prevIt.mo),
                 n: liveCol(colNombre, prevIt && prevIt.n) || sku,
                 vr: liveCol(colVar, prevIt && prevIt.vr),
-                f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
+                f: mcpCatalogAuthoritativeLoaded
+                    ? (mcpCatalogPhotosBySku.get(skuUpper) || '')
+                    : (mcpCatalogPhotosBySku.get(skuUpper) || cleanStr(prevIt && prevIt.f)),
                 c: liveCol(colCat, prevIt && prevIt.c),
                 tl: liveCol(colTela, prevIt && prevIt.tl),
                 ct: liveCol(colColorTela, prevIt && prevIt.ct),
@@ -23337,7 +23356,9 @@
                     mo: (erpMeta && erpMeta.mo) || (prevIt && prevIt.mo) || '',
                     n: (erpMeta && erpMeta.n) || (prevIt && prevIt.n) || skuUpper,
                     vr: (prevIt && prevIt.vr) || '',
-                    f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
+                    f: mcpCatalogAuthoritativeLoaded
+                        ? (mcpCatalogPhotosBySku.get(skuUpper) || '')
+                        : (mcpCatalogPhotosBySku.get(skuUpper) || cleanStr(prevIt && prevIt.f)),
                     c: (prevIt && prevIt.c) || '',
                     tl: (prevIt && prevIt.tl) || '',
                     ct: (prevIt && prevIt.ct) || '',
@@ -23377,7 +23398,9 @@
                     mo: (prevIt && prevIt.mo) || '',
                     n: firstEntry.nom || (prevIt && prevIt.n) || skuUpper,
                     vr: (prevIt && prevIt.vr) || '',
-                    f: mcpCatalogAuthoritativeLoaded ? (mcpCatalogPhotosBySku.get(skuUpper) || '') : '',
+                    f: mcpCatalogAuthoritativeLoaded
+                        ? (mcpCatalogPhotosBySku.get(skuUpper) || '')
+                        : (mcpCatalogPhotosBySku.get(skuUpper) || cleanStr(prevIt && prevIt.f)),
                     c: (prevIt && prevIt.c) || '',
                     tl: (prevIt && prevIt.tl) || '',
                     ct: (prevIt && prevIt.ct) || '',
@@ -23549,6 +23572,13 @@
     let mcpTaxonomyRevision = 0;
     const MCP_TAXONOMY_CACHE_STORAGE_KEY = 'creata_mcp_taxonomy_cache_v1';
     const MCP_TAXONOMY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const MCP_PHOTOS_CACHE_STORAGE_KEY = 'creata_mcp_photos_cache_v1';
+    const MCP_PHOTOS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const MCP_RETRY_DELAYS_MS = [15000, 45000, 120000];
+    const mcpRetryState = {
+        photos: { attempts: 0, timer: null },
+        taxonomy: { attempts: 0, timer: null }
+    };
     const mcpCatalogRevBySku = new Map();
     const mcpTaxonomyPhotoByOverrideKey = new Map();
     const mcpTaxonomyAssetsByCategory = {
@@ -23559,6 +23589,116 @@
         materiales: []
     };
     let lastMcpTaxonomySyncMs = 0;
+
+    function emitCreataMcpAssetsUpdated(kind, count) {
+        try {
+            if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+            const detail = { kind: cleanStr(kind) || 'mcp', count: Number(count) || 0, ts: Date.now() };
+            const ev = (typeof CustomEvent === 'function')
+                ? new CustomEvent('creata-mcp-assets-updated', { detail: detail })
+                : { type: 'creata-mcp-assets-updated', detail: detail };
+            window.dispatchEvent(ev);
+        } catch (eEmitMcp) {}
+    }
+
+    function recordMcpDiagStatus(channel, code, detail) {
+        try {
+            const entry = {
+                channel: cleanStr(channel) || 'mcp',
+                code: cleanStr(code) || 'unknown',
+                detail: cleanStr(detail),
+                ts: Date.now()
+            };
+            if (typeof window !== 'undefined') {
+                if (!window.__CREATA_MCP_DIAG__ || typeof window.__CREATA_MCP_DIAG__ !== 'object') {
+                    window.__CREATA_MCP_DIAG__ = {};
+                }
+                window.__CREATA_MCP_DIAG__[entry.channel] = entry;
+            }
+            const userEmail = cleanStr(activeAdvisorSession && activeAdvisorSession.correo).toLowerCase();
+            if (userEmail === 'kevin.reyna@grupoanipa.com' && typeof console !== 'undefined' && typeof console.warn === 'function') {
+                console.warn('[Creata MCP][' + entry.channel + '] ' + entry.code + (entry.detail ? ': ' + entry.detail : ''));
+            }
+        } catch (eDiag) {}
+    }
+
+    function resetMcpRetry(channel) {
+        const st = mcpRetryState[channel];
+        if (!st) return;
+        st.attempts = 0;
+        if (st.timer) {
+            try { clearTimeout(st.timer); } catch (eClr) {}
+            st.timer = null;
+        }
+    }
+
+    function scheduleMcpRetry(channel) {
+        const st = mcpRetryState[channel];
+        if (!st || st.timer || st.attempts >= MCP_RETRY_DELAYS_MS.length) return;
+        const delay = MCP_RETRY_DELAYS_MS[st.attempts++];
+        st.timer = setTimeout(function () {
+            st.timer = null;
+            if (channel === 'photos') {
+                syncMcpCatalogPhotosLive(false).catch(() => false);
+            } else if (channel === 'taxonomy') {
+                syncMcpTaxonomyAssetsLive(false).catch(() => false);
+            }
+        }, delay);
+    }
+
+    async function resolveOrRenewMcpAuthToken(forceMint) {
+        if (!forceMint) {
+            const cur = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+            if (cur) return cur;
+        }
+        if (typeof renewInvAuthTokenIfPossible === 'function' && activeAdvisorSession && cleanStr(activeAdvisorSession.correo)) {
+            try {
+                const renewed = cleanStr(await renewInvAuthTokenIfPossible(activeAdvisorSession, forceMint === true));
+                if (renewed) return renewed;
+            } catch (eRenew) {}
+        }
+        return forceMint ? '' : cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+    }
+
+    function saveMcpPhotosCacheToStorage() {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage || mcpCatalogPhotosBySku.size === 0) return;
+            const bySku = {};
+            mcpCatalogPhotosBySku.forEach((v, k) => {
+                if (k && v) bySku[k] = v;
+            });
+            localStorage.setItem(MCP_PHOTOS_CACHE_STORAGE_KEY, JSON.stringify({ ts: Date.now(), bySku: bySku }));
+        } catch (ePhotoCacheSave) {}
+    }
+
+    (function hydrateMcpPhotosFromLocalStorage() {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage) return;
+            const raw = localStorage.getItem(MCP_PHOTOS_CACHE_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.bySku || typeof parsed.bySku !== 'object') return;
+            if (parsed.ts && (Date.now() - Number(parsed.ts)) > MCP_PHOTOS_CACHE_TTL_MS) return;
+            const keys = Object.keys(parsed.bySku);
+            let loadedCount = 0;
+            for (let i = 0; i < keys.length; i++) {
+                const sk = cleanStr(keys[i]).toUpperCase();
+                const url = cleanStr(parsed.bySku[keys[i]]);
+                if (sk && url && /^https?:\/\//i.test(url)) {
+                    mcpCatalogPhotosBySku.set(sk, url);
+                    loadedCount++;
+                }
+            }
+            if (loadedCount > 0 && Array.isArray(allItems) && allItems.length > 0) {
+                for (let j = 0; j < allItems.length; j++) {
+                    const it = allItems[j];
+                    if (!it || !it.s || cleanStr(it.f)) continue;
+                    const cachedUrl = mcpCatalogPhotosBySku.get(cleanStr(it.s).toUpperCase());
+                    if (cachedUrl) it.f = cachedUrl;
+                }
+            }
+        } catch (ePhotoCacheLoad) {}
+    })();
 
     function registerMcpTaxonomyAssetsList(category, items) {
         const cat = cleanStr(category).toLowerCase();
@@ -23639,12 +23779,13 @@
         } catch (eTaxCacheLoad) {}
     })();
 
-    async function fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tok, forceRefresh) {
+    async function fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tokRef, forceRefresh) {
         const merged = [];
         const seenIds = new Set();
         const MAX_PAGES = 5;
         let lastHasMore = false;
         let failedMidPagination = false;
+        const tokenBox = (tokRef && typeof tokRef === 'object') ? tokRef : { token: cleanStr(tokRef), renewedOnce: false, diagCode: '' };
         for (let page = 1; page <= MAX_PAGES; page++) {
             let res = null;
             if (directCfg && cleanStr(directCfg.apiKey)) {
@@ -23665,22 +23806,40 @@
                     }
                 } catch (eDirect) {}
             }
-            // R6: si directCfg falló o no existe, caer a GAS mcp_catalog_assets autenticado
-            if ((!res || !res.ok) && tok && typeof callInvWebAppPost === 'function') {
+            // R6: si directCfg falló o no existe, caer a GAS mcp_catalog_assets autenticado (con renovación automática 1 vez si authRequired)
+            if ((!res || !res.ok) && tokenBox.token && typeof callInvWebAppPost === 'function') {
                 try {
-                    const gasRes = await callInvWebAppPost('mcp_catalog_assets', {
-                        authToken: tok,
+                    let gasRes = await callInvWebAppPost('mcp_catalog_assets', {
+                        authToken: tokenBox.token,
                         category: cat,
                         page: page,
                         pageSize: 200,
                         forceRefresh: forceRefresh === true
                     }, 18000, true);
+                    if (gasRes && gasRes.authRequired && !tokenBox.renewedOnce) {
+                        tokenBox.renewedOnce = true;
+                        const freshTok = await resolveOrRenewMcpAuthToken(true);
+                        if (freshTok && freshTok !== tokenBox.token) {
+                            tokenBox.token = freshTok;
+                            gasRes = await callInvWebAppPost('mcp_catalog_assets', {
+                                authToken: tokenBox.token,
+                                category: cat,
+                                page: page,
+                                pageSize: 200,
+                                forceRefresh: forceRefresh === true
+                            }, 18000, true);
+                        }
+                    }
                     if (gasRes && gasRes.ok && Array.isArray(gasRes.items)) {
                         res = {
                             ok: true,
                             items: gasRes.items,
                             has_more: Boolean(gasRes.has_more)
                         };
+                    } else if (gasRes && gasRes.authRequired) {
+                        tokenBox.diagCode = 'auth_required';
+                    } else if (gasRes && gasRes.mcpConnected === false) {
+                        tokenBox.diagCode = gasRes.apiKeyRequired ? 'api_key_required' : 'mcp_disconnected';
                     }
                 } catch (eGas) {}
             }
@@ -23720,14 +23879,20 @@
         const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
             ? window.CREATA_MCP_DIRECT_CONFIG
             : null;
-        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
-        if (!directCfg && !tok) return false;
+        const tok = (directCfg && cleanStr(directCfg.apiKey)) ? '' : await resolveOrRenewMcpAuthToken(false);
+        if ((!directCfg || !cleanStr(directCfg.apiKey)) && !tok) {
+            recordMcpDiagStatus('taxonomy', 'missing_token', 'Sin authToken activo para consultar mcp_catalog_assets');
+            scheduleMcpRetry('taxonomy');
+            return false;
+        }
         mcpTaxonomySyncInFlight = true;
         let updatedAny = false;
+        let totalLoaded = 0;
+        const tokRef = { token: tok, renewedOnce: false, diagCode: '' };
         try {
             const results = await Promise.all(categories.map(async (cat) => {
                 try {
-                    const items = await fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tok, forceRefresh);
+                    const items = await fetchAllMcpTaxonomyCategoryPages(cat, directCfg, tokRef, forceRefresh);
                     return { cat, items: items.length ? items : null };
                 } catch (eCat) {
                     return { cat, items: null };
@@ -23738,15 +23903,25 @@
                 if (r && Array.isArray(r.items) && r.items.length > 0) {
                     registerMcpTaxonomyAssetsList(r.cat, r.items);
                     updatedAny = true;
+                    totalLoaded += r.items.length;
                 }
             }
             if (updatedAny) {
+                resetMcpRetry('taxonomy');
                 lastMcpTaxonomySyncMs = Date.now();
                 saveMcpTaxonomyCacheToStorage();
+                emitCreataMcpAssetsUpdated('taxonomy', totalLoaded);
                 if (typeof rerenderCatalogAfterOverrideChange === 'function') {
                     try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
                 } else if (typeof indexItemsAndGroups === 'function') {
                     try { indexItemsAndGroups(); } catch (eIdx) {}
+                }
+            } else {
+                if (tokRef.diagCode) {
+                    recordMcpDiagStatus('taxonomy', tokRef.diagCode, 'Sin activos devueltos por MCP taxonomy');
+                }
+                if (tokRef.diagCode !== 'api_key_required') {
+                    scheduleMcpRetry('taxonomy');
                 }
             }
             return updatedAny;
@@ -23763,7 +23938,7 @@
     async function syncMcpCatalogPhotosLive(forceRefresh) {
         if (mcpPhotoSyncInFlight) return false;
         const nowMs = Date.now();
-        if (forceRefresh !== true && mcpCatalogPhotosBySku.size > 0 && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
+        if (forceRefresh !== true && mcpCatalogAuthoritativeLoaded && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
             return false;
         }
         mcpPhotoSyncInFlight = true;
@@ -23802,19 +23977,40 @@
                     resPayload = { ok: true, mcpConnected: true, bySku: mapObj, revBySku: revBySku };
                 }
             } else {
-                const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
-                if (!tok) return false;
+                let tok = await resolveOrRenewMcpAuthToken(false);
+                if (!tok) {
+                    recordMcpDiagStatus('photos', 'missing_token', 'Sin authToken activo para consultar mcp_catalog_batch');
+                    scheduleMcpRetry('photos');
+                    return false;
+                }
                 resPayload = await callInvWebAppPost('mcp_catalog_batch', {
                     authToken: tok,
                     allWithPhotos: true,
-                    forceRefresh: forceRefresh === true && mcpCatalogPhotosBySku.size > 0,
+                    forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
                     thumbWidth: 900
                 }, 45000, true);
+                if (resPayload && resPayload.authRequired) {
+                    const freshTok = await resolveOrRenewMcpAuthToken(true);
+                    if (freshTok && freshTok !== tok) {
+                        tok = freshTok;
+                        resPayload = await callInvWebAppPost('mcp_catalog_batch', {
+                            authToken: tok,
+                            allWithPhotos: true,
+                            forceRefresh: forceRefresh === true && mcpCatalogAuthoritativeLoaded,
+                            thumbWidth: 900
+                        }, 45000, true);
+                    }
+                }
             }
 
-            if (!resPayload || !resPayload.ok) return false;
+            if (!resPayload || !resPayload.ok) {
+                recordMcpDiagStatus('photos', (resPayload && resPayload.authRequired) ? 'auth_required' : 'batch_failed', cleanStr(resPayload && resPayload.error));
+                scheduleMcpRetry('photos');
+                return false;
+            }
             lastMcpPhotoSyncMs = Date.now();
             if (resPayload.mcpConnected === false) {
+                recordMcpDiagStatus('photos', resPayload.apiKeyRequired ? 'api_key_required' : 'mcp_disconnected', cleanStr(resPayload.error || 'MCP desconectado'));
                 return false;
             }
 
@@ -23845,9 +24041,11 @@
             }
 
             if (nextMap.size > 0) {
+                resetMcpRetry('photos');
                 mcpCatalogPhotosBySku.clear();
                 nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
                 mcpCatalogAuthoritativeLoaded = true;
+                saveMcpPhotosCacheToStorage();
 
                 let changed = false;
                 if (Array.isArray(allItems) && allItems.length > 0) {
@@ -23886,6 +24084,7 @@
                     const inp = document.getElementById('invSearchInput');
                     if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
                 }
+                emitCreataMcpAssetsUpdated('photos', nextMap.size);
                 return changed;
             }
 
@@ -23907,6 +24106,8 @@
             }
             return false;
         } catch (eMcpSync) {
+            recordMcpDiagStatus('photos', 'network_error', String((eMcpSync && eMcpSync.message) || eMcpSync || ''));
+            scheduleMcpRetry('photos');
             return false;
         } finally {
             mcpPhotoSyncInFlight = false;
@@ -23938,7 +24139,7 @@
 
     async function flushHydrateVisibleMcpPhotos() {
         if (mcpVisibleHydrateInFlight || mcpVisibleHydrateQueue.size === 0) return;
-        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        const tok = await resolveOrRenewMcpAuthToken(false);
         if (!tok) return;
         const batch = [];
         mcpVisibleHydrateQueue.forEach(function (sk) {
@@ -23983,11 +24184,13 @@
                     }
                 }
                 if (changed) {
+                    saveMcpPhotosCacheToStorage();
                     if (typeof scheduleSaveLiveInventoryCache === 'function') {
                         scheduleSaveLiveInventoryCache(allItems);
                     }
                     const inp = document.getElementById('invSearchInput');
                     if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+                    emitCreataMcpAssetsUpdated('photos', mcpCatalogPhotosBySku.size);
                 }
             }
         } catch (eHydrate) {

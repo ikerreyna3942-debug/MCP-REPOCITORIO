@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-24.6';
+    const CREATA_APP_VERSION = 'shell-2026-12-24.7';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1261,7 +1261,7 @@
 
         // 1. Limpiar intentos previos de descarga/actualización y CacheStorage (NUNCA borrar creata_app4_autoreload_guard_v2)
         try {
-            ['creata_just_updated_ts', 'creata_app4_code_hash_v1', 'creata_app4_release_tag_v1', 'creata_inv_app_release_v1', 'creata_app4_code_check_ts', 'creata_inv_live_cache_v5'].forEach((k) => {
+            ['creata_just_updated_ts', 'creata_app4_code_hash_v1', 'creata_app4_release_tag_v1', 'creata_inv_app_release_v1', 'creata_app4_code_check_ts', 'creata_inv_live_cache_v5', 'creata_mcp_taxonomy_cache_v1', 'creata_mcp_photos_cache_v1'].forEach((k) => {
                 try { localStorage.removeItem(k); } catch (eK) {}
             });
         } catch (eKeys) {}
@@ -1353,8 +1353,10 @@
         } catch (eApk) {}
         try {
             if (window.creataNative && typeof window.creataNative.clearCacheAndReload === 'function') {
-                await window.creataNative.clearCacheAndReload(targetUrl);
-                return;
+                const elecRes = await window.creataNative.clearCacheAndReload(targetUrl);
+                if (elecRes && elecRes.ok === true && !elecRes.debounced) {
+                    return;
+                }
             }
         } catch (eElec) {}
         try {

@@ -760,3 +760,174 @@ test('MCP-07: Claude audit fixes (C1 UI wiring, C2 multi-page pagination, C3 Fot
   // R7: localStorage cache persisted
   assert.ok(storage.has('creata_mcp_taxonomy_cache_v1'), 'Expected taxonomy cache in localStorage');
 });
+
+test('MCP-08: All-versions resilience (24h photos cache & GViz non-wipe, authRequired auto-renewal, sibling authToken borrow, Electron debounce fallthrough, Crear Catálogo live event)', async () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const appCreataSrc = fs.readFileSync(path.join(REPO_ROOT, 'app-creata.js'), 'utf8');
+  const crearCatSrc = fs.readFileSync(path.join(REPO_ROOT, 'crear-catalogo-app.js'), 'utf8');
+
+  // 1) Static contracts for Electron debounce fallthrough, cache purge & Crear Catálogo event listener
+  assert.match(appCreataSrc, /'creata_mcp_taxonomy_cache_v1'/);
+  assert.match(appCreataSrc, /'creata_mcp_photos_cache_v1'/);
+  assert.match(appCreataSrc, /if\s*\(elecRes\s*&&\s*elecRes\.ok\s*===\s*true\s*&&\s*!elecRes\.debounced\)/);
+  assert.match(crearCatSrc, /addEventListener\('creata-mcp-assets-updated'/);
+
+  // 2) Pre-seed localStorage with:
+  //    - 24h MCP photos cache (creata_mcp_photos_cache_v1)
+  //    - primary session WITHOUT authToken + sibling pilot session WITH expired authToken (tests borrow + renewal!)
+  //    - saved creds so renewInvAuthTokenIfPossible can mint a fresh token via inv_login
+  const storage = new Map();
+  storage.set('creata_mcp_photos_cache_v1', JSON.stringify({
+    ts: Date.now(),
+    bySku: {
+      ARMMAR3PKECO: 'https://drive.google.com/file/d/1CachedPhoto24h001/view?usp=sharing'
+    }
+  }));
+  storage.set('creata_inv_advisor_session_v1', JSON.stringify({
+    correo: 'asesor.demo@grupoanipa.com',
+    nombre: 'Asesor Demo',
+    branchKey: 'PLAYA',
+    sheetTab: 'PLAYA'
+  }));
+  storage.set('creata_app4_pilot_session_v1', JSON.stringify({
+    correo: 'asesor.demo@grupoanipa.com',
+    authToken: 'EXPIRED_TOK_001'
+  }));
+  storage.set('creata_app4_saved_creds_v1', JSON.stringify({
+    e: 'asesor.demo@grupoanipa.com',
+    p: Buffer.from('ASESOR2026', 'utf8').toString('base64')
+  }));
+
+  const postCalls = [];
+  const dispatchedEvents = [];
+  const sb = {
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} },
+      cookie: ''
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    atob: (s) => Buffer.from(String(s || ''), 'base64').toString('binary'),
+    btoa: (s) => Buffer.from(String(s || ''), 'binary').toString('base64'),
+    fetch: async (_url, opts = {}) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      postCalls.push({ action: body.action, authToken: body.authToken, category: body.category || '' });
+      if (body.action === 'inv_login') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, authToken: 'FRESH_RENEWED_TOK_2026' })
+        };
+      }
+      if (body.action === 'mcp_catalog_batch') {
+        if (body.authToken === 'EXPIRED_TOK_001') {
+          return { ok: true, status: 200, json: async () => ({ ok: false, authRequired: true }) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            mcpConnected: true,
+            bySku: {
+              ARMMAR3PKECO: 'https://drive.google.com/file/d/1LiveFreshMcp002/view?usp=sharing'
+            }
+          })
+        };
+      }
+      if (body.action === 'mcp_catalog_assets') {
+        if (body.authToken === 'EXPIRED_TOK_001') {
+          return { ok: true, status: 200, json: async () => ({ ok: false, authRequired: true }) };
+        }
+        const items = body.category === 'portadas'
+          ? [{ file_id: '1LivePortada001', display_name: 'SALA MARENO', drive_view_url: 'https://drive.google.com/file/d/1LivePortada001/view?usp=sharing' }]
+          : [];
+        return { ok: true, status: 200, json: async () => ({ ok: true, has_more: false, items }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.dispatchEvent = (ev) => { dispatchedEvents.push(ev); return true; };
+  sb.window.CREATA_INV_DATA = [
+    { s: 'ARMMAR3PKECO', tp: 'SOFA', mo: 'MARENO', n: 'MARENO SOFA KELSI COTTON', vr: 'KELSI COTTON', f: '', c: 'SALAS', p: 'ARMONY', pr: '$37,893.08', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__MCP08__ = { applyLiveGvizTable, activeAdvisorSession: () => activeAdvisorSession, allItems: () => allItems }; window.__CREATA_INV_AUDIT__ = {'
+  );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+
+  // A) Sibling authToken was borrowed into activeAdvisorSession & persisted to primary session key
+  assert.equal(sb.window.__MCP08__.activeAdvisorSession().authToken, 'EXPIRED_TOK_001', 'loadAdvisorSession must borrow valid authToken from sibling pilot session');
+  const savedPrimary = JSON.parse(storage.get('creata_inv_advisor_session_v1'));
+  assert.equal(savedPrimary.authToken, 'EXPIRED_TOK_001');
+
+  // B) 24h MCP photos cache hydrated ARMMAR3PKECO immediately on boot
+  const bootItem = sb.window.__MCP08__.allItems().find((x) => x.s === 'ARMMAR3PKECO');
+  assert.ok(bootItem && bootItem.f.includes('1CachedPhoto24h001'), `Expected cached MCP photo on boot, got ${bootItem && bootItem.f}`);
+
+  // C) Live GViz table arriving BEFORE MCP sync MUST NOT wipe cached photo to ''
+  const gvizOk = sb.window.__MCP08__.applyLiveGvizTable({
+    cols: [
+      { label: 'SKU' }, { label: 'TIPO DE PRODUCTO' }, { label: 'MODELO' },
+      { label: 'NOMBRE' }, { label: 'VARIANTE' }, { label: 'FOTO' },
+      { label: 'CATEGORIA' }, { label: 'PROVEEDOR' }, { label: 'PRECIO' },
+      { label: 'CEDIS' }, { label: 'CASA CREATA' }
+    ],
+    rows: [{
+      c: [
+        { v: 'ARMMAR3PKECO' }, { v: 'SOFA' }, { v: 'MARENO' },
+        { v: 'MARENO SOFA KELSI COTTON' }, { v: 'KELSI COTTON' }, { v: '' },
+        { v: 'SALAS' }, { v: 'ARMONY' }, { v: 37893.08 },
+        { v: 3 }, { v: 1 }
+      ]
+    }]
+  });
+  assert.equal(gvizOk, true);
+  const afterGvizItem = sb.window.__MCP08__.allItems().find((x) => x.s === 'ARMMAR3PKECO');
+  assert.ok(
+    afterGvizItem && afterGvizItem.f.includes('1CachedPhoto24h001'),
+    `GViz live sync before MCP must preserve cached MCP photo instead of wiping to empty, got: "${afterGvizItem && afterGvizItem.f}"`
+  );
+
+  // D) syncMcpCatalogPhotosLive hits authRequired on EXPIRED_TOK_001, renews via inv_login, retries once, updates photo & 24h cache, emits event
+  const photoChanged = await sb.window.syncMcpCatalogPhotosLive(true);
+  assert.equal(photoChanged, true);
+  assert.ok(postCalls.some((c) => c.action === 'inv_login'), 'Must call inv_login to renew expired authToken');
+  assert.ok(postCalls.some((c) => c.action === 'mcp_catalog_batch' && c.authToken === 'FRESH_RENEWED_TOK_2026'), 'Must retry mcp_catalog_batch with renewed token');
+  const afterLiveMcp = sb.window.__MCP08__.allItems().find((x) => x.s === 'ARMMAR3PKECO');
+  assert.ok(afterLiveMcp && afterLiveMcp.f.includes('1LiveFreshMcp002'));
+  const updatedPhotoCache = JSON.parse(storage.get('creata_mcp_photos_cache_v1'));
+  assert.ok(updatedPhotoCache.bySku.ARMMAR3PKECO.includes('1LiveFreshMcp002'));
+
+  // E) syncMcpTaxonomyAssetsLive uses renewed token (and also emits creata-mcp-assets-updated)
+  const taxChanged = await sb.window.syncMcpTaxonomyAssetsLive(true);
+  assert.equal(taxChanged, true);
+  assert.ok(dispatchedEvents.some((e) => e && e.type === 'creata-mcp-assets-updated' && e.detail && e.detail.kind === 'photos'));
+  assert.ok(dispatchedEvents.some((e) => e && e.type === 'creata-mcp-assets-updated' && e.detail && e.detail.kind === 'taxonomy'));
+});
