@@ -773,6 +773,11 @@ function doPost(e) {
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
       return jsonResponse_(handleMcpCatalogSku_(body || {}));
     }
+    if (action === 'mcp_catalog_assets') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_mcp_assets', maxHits: 120, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleMcpCatalogAssets_(body || {}));
+    }
     if (action === 'mcp_configure_connection') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_mcp_cfg', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {

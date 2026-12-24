@@ -113,13 +113,15 @@
                 <span id="offlineSyncStatusText" class="offline-sync-text">📡 Sin conexión · Las fotos se guardan y suben solas al volver la red</span>
             </div>
 
-            <!-- SELECTOR PRINCIPAL ARRIBA: SKUs · PORTADAS · TELAS · MADERAS -->
+            <!-- SELECTOR PRINCIPAL ARRIBA: SKUs · PORTADAS · TELA-MADERA · TELAS · MADERAS · MATERIALES -->
             <section class="fotos-mode-hero" aria-label="Modo">
                 <div id="fotosWorkModeBar" class="fotos-work-mode-bar" role="tablist" aria-label="Modo">
                     <button type="button" class="fotos-work-mode-btn active" data-work-mode="SKU" role="tab" aria-selected="true" onclick="setFotosWorkMode('SKU')">📦 SKUs</button>
                     <button type="button" class="fotos-work-mode-btn" data-work-mode="COVER" role="tab" aria-selected="false" onclick="setFotosWorkMode('COVER')">🖼️ Portadas</button>
+                    <button type="button" class="fotos-work-mode-btn" data-work-mode="FABRIC_WOOD" role="tab" aria-selected="false" onclick="setFotosWorkMode('FABRIC_WOOD')">🎨 Tela - Madera</button>
                     <button type="button" class="fotos-work-mode-btn" data-work-mode="FABRIC" role="tab" aria-selected="false" onclick="setFotosWorkMode('FABRIC')">🧵 Telas</button>
                     <button type="button" class="fotos-work-mode-btn" data-work-mode="WOOD" role="tab" aria-selected="false" onclick="setFotosWorkMode('WOOD')">🪵 Maderas</button>
+                    <button type="button" class="fotos-work-mode-btn" data-work-mode="MATERIAL" role="tab" aria-selected="false" onclick="setFotosWorkMode('MATERIAL')">🪨 Materiales</button>
                 </div>
                 <p id="fotosWorkModeHint" class="fotos-mode-hint hidden"></p>
             </section>
@@ -154,8 +156,9 @@
 
                             <div class="filter-pills-row" style="margin-bottom:8px;">
                                 <button type="button" class="filter-pill active" data-filter="ALL" onclick="setSkuFilterMode('ALL')">Todos</button>
-                                <button type="button" class="filter-pill" data-filter="NO_PHOTO" onclick="setSkuFilterMode('NO_PHOTO')">Sin foto</button>
-                                <button type="button" class="filter-pill" data-filter="HAS_PHOTO" onclick="setSkuFilterMode('HAS_PHOTO')">Con foto</button>
+                                <button type="button" class="filter-pill" data-filter="HAS_PHOTO" onclick="setSkuFilterMode('HAS_PHOTO')">Cargadas</button>
+                                <button type="button" class="filter-pill" data-filter="NO_PHOTO" onclick="setSkuFilterMode('NO_PHOTO')">No cargadas</button>
+                                <button type="button" class="filter-pill" data-filter="ARCHIVED" onclick="setSkuFilterMode('ARCHIVED')">Archivadas</button>
                                 <button type="button" class="filter-pill" data-filter="IN_INV" onclick="setSkuFilterMode('IN_INV')">Stock</button>
                             </div>
 
@@ -193,8 +196,8 @@
 
                             <div class="filter-pills-row" style="margin-bottom:8px;">
                                 <button type="button" class="filter-pill active" data-visual-filter="ALL" onclick="setVisualTargetFilter('ALL')">Todos</button>
-                                <button type="button" class="filter-pill" data-visual-filter="NO_PHOTO" onclick="setVisualTargetFilter('NO_PHOTO')">Sin foto</button>
-                                <button type="button" class="filter-pill" data-visual-filter="HAS_PHOTO" onclick="setVisualTargetFilter('HAS_PHOTO')">Con foto</button>
+                                <button type="button" class="filter-pill" data-visual-filter="HAS_PHOTO" onclick="setVisualTargetFilter('HAS_PHOTO')">Cargadas</button>
+                                <button type="button" class="filter-pill" data-visual-filter="NO_PHOTO" onclick="setVisualTargetFilter('NO_PHOTO')">No cargadas</button>
                             </div>
 
                             <div id="visualAddCustomSwatchBox" class="visual-add-swatch-row hidden">
@@ -478,7 +481,7 @@
                         </div>
                     </div>
 
-                    <!-- GALERÍA: SUBIR PREN / CARGADAS / ARCHIVADAS -->
+                    <!-- GALERÍA: SUBIR PREN / CARGADAS / NO CARGADAS / ARCHIVADAS -->
                     <div id="secGalleryInbox" class="panel-card">
                         <div class="panel-header">
                             <div class="gallery-mode-tabs">
@@ -490,13 +493,13 @@
                                     <span>Cargadas</span>
                                     <span id="loadedHeaderBadge" class="panel-badge">0</span>
                                 </button>
-                                <button type="button" id="tabGalleryArchived" class="gallery-tab-btn" onclick="setGalleryMode('ARCHIVED')">
-                                    <span>Archivadas</span>
-                                    <span id="archivedHeaderBadge" class="panel-badge">0</span>
-                                </button>
                                 <button type="button" id="tabGalleryUnloaded" class="gallery-tab-btn" onclick="setGalleryMode('UNLOADED')">
                                     <span>No cargadas</span>
                                     <span id="unloadedHeaderBadge" class="panel-badge">0</span>
+                                </button>
+                                <button type="button" id="tabGalleryArchived" class="gallery-tab-btn" onclick="setGalleryMode('ARCHIVED')">
+                                    <span>Archivadas</span>
+                                    <span id="archivedHeaderBadge" class="panel-badge">0</span>
                                 </button>
                             </div>
                         </div>
@@ -617,7 +620,7 @@
     <script src="./creata-back-nav.js?v=be9cedd3"></script>
     <script src="./creata-live-alerts.js?v=3827373d"></script>
     <script src="./creata-img.js?v=fa9630bb"></script>
-    <script src="./fotos-productos-app.js?v=e59a0aaf"></script>
+    <script src="./fotos-productos-app.js?v=9219c291"></script>
     <script>
     (function () {
         function isMainCssLoaded() {

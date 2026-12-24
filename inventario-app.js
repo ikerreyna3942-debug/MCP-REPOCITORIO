@@ -242,8 +242,8 @@
             const k = String(rawKey || '').trim().toUpperCase();
             const ovr = rawMap[rawKey];
             if (!k || !ovr || typeof ovr !== 'object') continue;
-            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VVID:') === 0 ||
-                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
+            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VMAT:') === 0 || k.indexOf('VTMD:') === 0 || k.indexOf('VVID:') === 0 ||
+                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'MATERIAL_SWATCH' || ovr.category === 'FABRIC_WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
             if (isVisual) {
                 const safeNote = sanitizeVisualOverrideUrl(ovr.note);
                 out[k] = Object.assign({}, ovr, { sku: k, note: safeNote });
@@ -3185,6 +3185,14 @@
         return compactVisualOverrideKey('VWOD:', woodKey);
     }
 
+    function buildMaterialSwatchOverrideKey(matKey) {
+        return compactVisualOverrideKey('VMAT:', matKey);
+    }
+
+    function buildFabricWoodSwatchOverrideKey(tmdKey) {
+        return compactVisualOverrideKey('VTMD:', tmdKey);
+    }
+
     const DEFAULT_WOOD_SWATCHES_CATALOG = (function buildDefaultWoodSwatchesCatalog() {
         const pairs = [
             ['BELLOTA ARTEX', '1jmUL8QeEN7ZneS0Od9zd2O89yn1HJeNV'],
@@ -3298,6 +3306,9 @@
         }
         if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_CATALOG[k]) {
             return sanitizeVisualOverrideUrl(cleanStr(DEFAULT_WOOD_SWATCHES_CATALOG[k].note));
+        }
+        if (typeof mcpTaxonomyPhotoByOverrideKey !== 'undefined' && mcpTaxonomyPhotoByOverrideKey && mcpTaxonomyPhotoByOverrideKey.has(k)) {
+            return sanitizeVisualOverrideUrl(cleanStr(mcpTaxonomyPhotoByOverrideKey.get(k)));
         }
         return '';
     }
@@ -12653,6 +12664,9 @@
             if (activeAdvisorSession && cleanStr(activeAdvisorSession.authToken) && !activeAdvisorSession.mustChangeKey) {
                 if (typeof window.syncMcpCatalogPhotosLive === 'function') {
                     window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
+                }
+                if (typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                    window.syncMcpTaxonomyAssetsLive(false).catch(function () { return false; });
                 }
                 if (typeof window.syncDatosGeneralReadonlyLive === 'function') {
                     window.syncDatosGeneralReadonlyLive(false).catch(function () { return false; });
@@ -23115,6 +23129,100 @@
     }
 
     let mcpPhotoSyncInFlight = false;
+    const mcpCatalogRevBySku = new Map();
+    const mcpTaxonomyPhotoByOverrideKey = new Map();
+    const mcpTaxonomyAssetsByCategory = {
+        portadas: [],
+        tela_madera: [],
+        telas: [],
+        maderas: [],
+        materiales: []
+    };
+    let lastMcpTaxonomySyncMs = 0;
+
+    function registerMcpTaxonomyAssetsList(category, items) {
+        const cat = cleanStr(category).toLowerCase();
+        if (!cat || !Array.isArray(items)) return;
+        mcpTaxonomyAssetsByCategory[cat] = items.slice();
+        const prefixMap = {
+            portadas: 'VCOV:',
+            tela_madera: 'VTMD:',
+            telas: 'VFAB:',
+            maderas: 'VWOD:',
+            materiales: 'VMAT:'
+        };
+        const prefix = prefixMap[cat];
+        if (!prefix || typeof compactVisualOverrideKey !== 'function') return;
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (!it || !it.file_id) continue;
+            const rawName = cleanStr(it.label || it.file_name || '')
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/[_]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!rawName) continue;
+            const ovKey = compactVisualOverrideKey(prefix, rawName);
+            const url = cleanStr(it.drive_view_url || it.thumbnail_url || ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing'));
+            if (ovKey && url && !mcpTaxonomyPhotoByOverrideKey.has(ovKey)) {
+                mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.__CREATA_MCP_TAXONOMY_ASSETS__ = mcpTaxonomyAssetsByCategory;
+        }
+    }
+
+    async function syncMcpTaxonomyAssetsLive(forceRefresh) {
+        const nowMs = Date.now();
+        if (forceRefresh !== true && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
+            return false;
+        }
+        const categories = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
+        const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
+            ? window.CREATA_MCP_DIRECT_CONFIG
+            : null;
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!directCfg && !tok) return false;
+        lastMcpTaxonomySyncMs = nowMs;
+        let updatedAny = false;
+        for (let c = 0; c < categories.length; c++) {
+            const cat = categories[c];
+            try {
+                let res = null;
+                if (directCfg && cleanStr(directCfg.apiKey)) {
+                    const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                    const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
+                        method: 'GET',
+                        headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
+                        cache: 'no-store'
+                    });
+                    if (resp && resp.ok) {
+                        const parsed = await resp.json();
+                        res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+                    }
+                } else if (tok && typeof callInvWebAppPost === 'function') {
+                    res = await callInvWebAppPost('mcp_catalog_assets', {
+                        authToken: tok,
+                        category: cat,
+                        page: 1,
+                        pageSize: 200,
+                        forceRefresh: forceRefresh === true
+                    }, 18000, true);
+                }
+                if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
+                    registerMcpTaxonomyAssetsList(cat, res.items);
+                    updatedAny = true;
+                }
+            } catch (eCat) {}
+        }
+        if (updatedAny && typeof rerenderCatalogAfterOverrideChange === 'function') {
+            try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
+        }
+        return updatedAny;
+    }
+    window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
+
     async function syncMcpCatalogPhotosLive(forceRefresh) {
         if (mcpPhotoSyncInFlight) return false;
         const nowMs = Date.now();
@@ -23124,6 +23232,7 @@
         mcpPhotoSyncInFlight = true;
         try {
             let resPayload = null;
+            const revBySku = {};
             const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
                 ? window.CREATA_MCP_DIRECT_CONFIG
                 : null;
@@ -23142,14 +23251,18 @@
                         const ln = lines[i];
                         if (!ln) continue;
                         const parts = ln.split(',');
-                        const sk = cleanStr(parts[0]).toUpperCase();
-                        const fotoUrl = cleanStr(parts[1]);
-                        const driveUrl = cleanStr(parts[2]);
+                        const sk = cleanStr(parts[0]).replace(/^"|"$/g, '').toUpperCase();
+                        const fotoUrl = cleanStr(parts[1]).replace(/^"|"$/g, '');
+                        const driveUrl = cleanStr(parts[2]).replace(/^"|"$/g, '');
+                        const estadoCol = cleanStr(parts[3]).replace(/^"|"$/g, '').toUpperCase();
+                        const revCol = cleanStr(parts[4]).replace(/^"|"$/g, '');
+                        if (estadoCol === 'ARCHIVADO' || estadoCol === 'ELIMINADO') continue;
                         if (sk && (driveUrl || fotoUrl)) {
                             mapObj[sk] = driveUrl || fotoUrl;
+                            if (revCol) revBySku[sk] = revCol;
                         }
                     }
-                    resPayload = { ok: true, mcpConnected: true, bySku: mapObj };
+                    resPayload = { ok: true, mcpConnected: true, bySku: mapObj, revBySku: revBySku };
                 }
             } else {
                 const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
@@ -23209,6 +23322,13 @@
                         const mcpFid = extractDriveFileId(mcpLink);
                         const curFid = extractDriveFileId(it.f);
                         const curClean = cleanStr(it.f);
+                        const nextRev = revBySku[sk] || '';
+                        const prevRev = mcpCatalogRevBySku.get(sk) || '';
+                        if (nextRev && nextRev !== prevRev) {
+                            mcpCatalogRevBySku.set(sk, nextRev);
+                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                            changed = true;
+                        }
                         if (mcpLink) {
                             if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
                                 it.f = mcpLink;
@@ -26536,7 +26656,7 @@
                 const rows = parseCsvText(txt);
                 if (!Array.isArray(rows) || rows.length < 2) continue;
                 const firstSkuCell = cleanStr(rows[0] && rows[0][0]).toUpperCase();
-                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
+                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VMAT:') !== 0 && firstSkuCell.indexOf('VTMD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
                 const startIdx = firstSkuCell === 'SKU' ? 1 : 0;
                 const mapOut = {};
                 for (let i = startIdx; i < rows.length; i++) {
@@ -26545,7 +26665,7 @@
                     if (!sku) continue;
                     const statusRaw = cleanStr(r[1] || 'VISIBLE').toUpperCase();
                     const noteStr = cleanStr(r[5]);
-                    if (/^V(?:FAB|COV|WOD):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
+                    if (/^V(?:FAB|COV|WOD|MAT|TMD):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
                     const pRaw = cleanStr(r[4]);
                     const pNum = (pRaw !== '' && isFinite(Number(pRaw))) ? Number(pRaw) : null;
                     mapOut[sku] = {

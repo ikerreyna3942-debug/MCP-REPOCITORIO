@@ -471,7 +471,8 @@ test('Frontend Historial + Crear Catálogo: SWR instant hydration, lazy viewport
                 ],
                 HISTORIAL: [
                   ['FECHA Y HORA', 'CLASIFICACIÓN', 'MÓDULO / ARCHIVO', 'EVENTO / MOVIMIENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE', 'ANÁLISIS'],
-                  ['13/12/2026 10:05', 'MOVIMIENTO', 'Configuración · Productos Cotizador', 'PRODUCTO RESTORE (ACTIVO)', '✅ OK', 'kevin.reyna@grupoanipa.com', 'ADMINISTRADOR', 'VVID:SKU-DEMO', 'Video asignado', 'OK']
+                  ['13/12/2026 10:05', 'MOVIMIENTO', 'Configuración · Productos Cotizador', 'PRODUCTO RESTORE (ACTIVO)', '✅ OK', 'kevin.reyna@grupoanipa.com', 'ADMINISTRADOR', 'VVID:SKU-DEMO', 'Video asignado', 'OK'],
+                  ['13/12/2026 10:06', 'MOVIMIENTO', 'CREAR_CATALOGO', 'CATALOGO_CREADO', '✅ OK', 'ANA LOPEZ', 'PLAYA', 'CAT-20261213-5555', 'Catálogo PDF creado', 'OK']
                 ]
               },
               catalogItems: [
@@ -533,10 +534,10 @@ test('Frontend Historial + Crear Catálogo: SWR instant hydration, lazy viewport
   assert.match(capturedCsv, /COMO_SE_ENTERO/);
   assert.match(capturedCsv, /Instagram/);
 
-  // 4) Bitácora classifies VVID: video override under FOTOS (Fotos / Videos)
+  // 4) Bitácora keeps app-created 4 categories (Catálogos shown) and excludes FOTOS/VVID noise by default
   win.CreataHistorialModule.selectTab('historial');
-  assert.match(byId.get('hist_historialEntriesContainer').innerHTML, /Fotos \/ Videos/);
-  assert.match(byId.get('hist_historialEntriesContainer').innerHTML, /VVID:SKU-DEMO/);
+  assert.match(byId.get('hist_historialEntriesContainer').innerHTML, /CATALOGO_CREADO/);
+  assert.doesNotMatch(byId.get('hist_historialEntriesContainer').innerHTML, /VVID:SKU-DEMO/);
 
   // 5) Catalog PDF viewer/generator works via openSavedCatalogPdf without mutating builder state
   win.CreataHistorialModule.selectTab('catalogs');

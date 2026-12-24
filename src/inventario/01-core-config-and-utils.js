@@ -238,8 +238,8 @@
             const k = String(rawKey || '').trim().toUpperCase();
             const ovr = rawMap[rawKey];
             if (!k || !ovr || typeof ovr !== 'object') continue;
-            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VVID:') === 0 ||
-                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
+            const isVisual = k.indexOf('VFAB:') === 0 || k.indexOf('VCOV:') === 0 || k.indexOf('VWOD:') === 0 || k.indexOf('VMAT:') === 0 || k.indexOf('VTMD:') === 0 || k.indexOf('VVID:') === 0 ||
+                ovr.category === 'FABRIC_SWATCH' || ovr.category === 'VISUAL_COVER' || ovr.category === 'WOOD_SWATCH' || ovr.category === 'MATERIAL_SWATCH' || ovr.category === 'FABRIC_WOOD_SWATCH' || ovr.category === 'PRODUCT_VIDEO';
             if (isVisual) {
                 const safeNote = sanitizeVisualOverrideUrl(ovr.note);
                 out[k] = Object.assign({}, ovr, { sku: k, note: safeNote });

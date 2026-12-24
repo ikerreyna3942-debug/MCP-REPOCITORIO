@@ -64,6 +64,8 @@
     historialClassFilter: 'ALL',
     historialCategoryFilter: 'ALL',
     historialBranchFilter: 'ALL',
+    bodegaWarehouseFilter: 'ALL',
+    bodegaTypeFilter: 'ALL',
     quotesStoreFilter: 'ALL',
     quotesStatusFilter: 'ALL',
     segKindFilter: 'ALL',
@@ -77,6 +79,8 @@
     fastSnapRev: '',
     erpLiveCellText: '',
     historialRows: [],
+    _rawHistorialRows: [],
+    bodegaChanges: [],
     quoteRows: [],
     seguimientoEntries: [],
     initialQuestionRows: [],
@@ -108,6 +112,7 @@
       quotes: HIST_PAGE_SIZE_DEFAULT,
       seguimiento: HIST_PAGE_SIZE_DEFAULT,
       historial: HIST_PAGE_SIZE_DEFAULT,
+      bodegas: HIST_PAGE_SIZE_DEFAULT,
       cuestionario: HIST_PAGE_SIZE_DEFAULT,
       photos: HIST_PAGE_SIZE_PHOTOS
     }
@@ -121,6 +126,7 @@
       catalogs: true,
       cuestionario: true,
       historial: true,
+      bodegas: true,
       stocksug: true,
       photos: true,
       users: true,
@@ -133,6 +139,7 @@
       quotes: HIST_PAGE_SIZE_DEFAULT,
       seguimiento: HIST_PAGE_SIZE_DEFAULT,
       historial: HIST_PAGE_SIZE_DEFAULT,
+      bodegas: HIST_PAGE_SIZE_DEFAULT,
       cuestionario: HIST_PAGE_SIZE_DEFAULT,
       photos: HIST_PAGE_SIZE_PHOTOS
     };

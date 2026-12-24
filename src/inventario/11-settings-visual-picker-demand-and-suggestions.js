@@ -652,7 +652,7 @@
                 const rows = parseCsvText(txt);
                 if (!Array.isArray(rows) || rows.length < 2) continue;
                 const firstSkuCell = cleanStr(rows[0] && rows[0][0]).toUpperCase();
-                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
+                if (firstSkuCell !== 'SKU' && firstSkuCell.indexOf('VFAB:') !== 0 && firstSkuCell.indexOf('VCOV:') !== 0 && firstSkuCell.indexOf('VWOD:') !== 0 && firstSkuCell.indexOf('VMAT:') !== 0 && firstSkuCell.indexOf('VTMD:') !== 0 && firstSkuCell.indexOf('VVID:') !== 0) continue;
                 const startIdx = firstSkuCell === 'SKU' ? 1 : 0;
                 const mapOut = {};
                 for (let i = startIdx; i < rows.length; i++) {
@@ -661,7 +661,7 @@
                     if (!sku) continue;
                     const statusRaw = cleanStr(r[1] || 'VISIBLE').toUpperCase();
                     const noteStr = cleanStr(r[5]);
-                    if (/^V(?:FAB|COV|WOD):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
+                    if (/^V(?:FAB|COV|WOD|MAT|TMD):/i.test(sku) && (/^blob:/i.test(noteStr) || /^data:/i.test(noteStr))) continue;
                     const pRaw = cleanStr(r[4]);
                     const pNum = (pRaw !== '' && isFinite(Number(pRaw))) ? Number(pRaw) : null;
                     mapOut[sku] = {

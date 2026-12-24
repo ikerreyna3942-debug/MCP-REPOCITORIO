@@ -1086,6 +1086,100 @@
     }
 
     let mcpPhotoSyncInFlight = false;
+    const mcpCatalogRevBySku = new Map();
+    const mcpTaxonomyPhotoByOverrideKey = new Map();
+    const mcpTaxonomyAssetsByCategory = {
+        portadas: [],
+        tela_madera: [],
+        telas: [],
+        maderas: [],
+        materiales: []
+    };
+    let lastMcpTaxonomySyncMs = 0;
+
+    function registerMcpTaxonomyAssetsList(category, items) {
+        const cat = cleanStr(category).toLowerCase();
+        if (!cat || !Array.isArray(items)) return;
+        mcpTaxonomyAssetsByCategory[cat] = items.slice();
+        const prefixMap = {
+            portadas: 'VCOV:',
+            tela_madera: 'VTMD:',
+            telas: 'VFAB:',
+            maderas: 'VWOD:',
+            materiales: 'VMAT:'
+        };
+        const prefix = prefixMap[cat];
+        if (!prefix || typeof compactVisualOverrideKey !== 'function') return;
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (!it || !it.file_id) continue;
+            const rawName = cleanStr(it.label || it.file_name || '')
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/[_]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!rawName) continue;
+            const ovKey = compactVisualOverrideKey(prefix, rawName);
+            const url = cleanStr(it.drive_view_url || it.thumbnail_url || ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing'));
+            if (ovKey && url && !mcpTaxonomyPhotoByOverrideKey.has(ovKey)) {
+                mcpTaxonomyPhotoByOverrideKey.set(ovKey, url);
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.__CREATA_MCP_TAXONOMY_ASSETS__ = mcpTaxonomyAssetsByCategory;
+        }
+    }
+
+    async function syncMcpTaxonomyAssetsLive(forceRefresh) {
+        const nowMs = Date.now();
+        if (forceRefresh !== true && lastMcpTaxonomySyncMs > 0 && (nowMs - lastMcpTaxonomySyncMs) < 120000) {
+            return false;
+        }
+        const categories = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
+        const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
+            ? window.CREATA_MCP_DIRECT_CONFIG
+            : null;
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!directCfg && !tok) return false;
+        lastMcpTaxonomySyncMs = nowMs;
+        let updatedAny = false;
+        for (let c = 0; c < categories.length; c++) {
+            const cat = categories[c];
+            try {
+                let res = null;
+                if (directCfg && cleanStr(directCfg.apiKey)) {
+                    const base = cleanStr(directCfg.baseUrl || MCP_FOTOS_CLOUD_DEFAULT_URL).replace(/\/+$/, '');
+                    const resp = await fetch(base + '/api/v1/catalog/assets?category=' + encodeURIComponent(cat) + '&page=1&page_size=200&w=900', {
+                        method: 'GET',
+                        headers: { 'X-API-Key': cleanStr(directCfg.apiKey), Accept: 'application/json' },
+                        cache: 'no-store'
+                    });
+                    if (resp && resp.ok) {
+                        const parsed = await resp.json();
+                        res = { ok: true, items: Array.isArray(parsed && parsed.items) ? parsed.items : [] };
+                    }
+                } else if (tok && typeof callInvWebAppPost === 'function') {
+                    res = await callInvWebAppPost('mcp_catalog_assets', {
+                        authToken: tok,
+                        category: cat,
+                        page: 1,
+                        pageSize: 200,
+                        forceRefresh: forceRefresh === true
+                    }, 18000, true);
+                }
+                if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
+                    registerMcpTaxonomyAssetsList(cat, res.items);
+                    updatedAny = true;
+                }
+            } catch (eCat) {}
+        }
+        if (updatedAny && typeof rerenderCatalogAfterOverrideChange === 'function') {
+            try { rerenderCatalogAfterOverrideChange(true); } catch (eRr) {}
+        }
+        return updatedAny;
+    }
+    window.syncMcpTaxonomyAssetsLive = syncMcpTaxonomyAssetsLive;
+
     async function syncMcpCatalogPhotosLive(forceRefresh) {
         if (mcpPhotoSyncInFlight) return false;
         const nowMs = Date.now();
@@ -1095,6 +1189,7 @@
         mcpPhotoSyncInFlight = true;
         try {
             let resPayload = null;
+            const revBySku = {};
             const directCfg = (typeof window !== 'undefined' && window.CREATA_MCP_DIRECT_CONFIG && typeof window.CREATA_MCP_DIRECT_CONFIG === 'object')
                 ? window.CREATA_MCP_DIRECT_CONFIG
                 : null;
@@ -1113,14 +1208,18 @@
                         const ln = lines[i];
                         if (!ln) continue;
                         const parts = ln.split(',');
-                        const sk = cleanStr(parts[0]).toUpperCase();
-                        const fotoUrl = cleanStr(parts[1]);
-                        const driveUrl = cleanStr(parts[2]);
+                        const sk = cleanStr(parts[0]).replace(/^"|"$/g, '').toUpperCase();
+                        const fotoUrl = cleanStr(parts[1]).replace(/^"|"$/g, '');
+                        const driveUrl = cleanStr(parts[2]).replace(/^"|"$/g, '');
+                        const estadoCol = cleanStr(parts[3]).replace(/^"|"$/g, '').toUpperCase();
+                        const revCol = cleanStr(parts[4]).replace(/^"|"$/g, '');
+                        if (estadoCol === 'ARCHIVADO' || estadoCol === 'ELIMINADO') continue;
                         if (sk && (driveUrl || fotoUrl)) {
                             mapObj[sk] = driveUrl || fotoUrl;
+                            if (revCol) revBySku[sk] = revCol;
                         }
                     }
-                    resPayload = { ok: true, mcpConnected: true, bySku: mapObj };
+                    resPayload = { ok: true, mcpConnected: true, bySku: mapObj, revBySku: revBySku };
                 }
             } else {
                 const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
@@ -1180,6 +1279,13 @@
                         const mcpFid = extractDriveFileId(mcpLink);
                         const curFid = extractDriveFileId(it.f);
                         const curClean = cleanStr(it.f);
+                        const nextRev = revBySku[sk] || '';
+                        const prevRev = mcpCatalogRevBySku.get(sk) || '';
+                        if (nextRev && nextRev !== prevRev) {
+                            mcpCatalogRevBySku.set(sk, nextRev);
+                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                            changed = true;
+                        }
                         if (mcpLink) {
                             if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
                                 it.f = mcpLink;

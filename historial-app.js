@@ -71,6 +71,8 @@
     historialClassFilter: 'ALL',
     historialCategoryFilter: 'ALL',
     historialBranchFilter: 'ALL',
+    bodegaWarehouseFilter: 'ALL',
+    bodegaTypeFilter: 'ALL',
     quotesStoreFilter: 'ALL',
     quotesStatusFilter: 'ALL',
     segKindFilter: 'ALL',
@@ -84,6 +86,8 @@
     fastSnapRev: '',
     erpLiveCellText: '',
     historialRows: [],
+    _rawHistorialRows: [],
+    bodegaChanges: [],
     quoteRows: [],
     seguimientoEntries: [],
     initialQuestionRows: [],
@@ -115,6 +119,7 @@
       quotes: HIST_PAGE_SIZE_DEFAULT,
       seguimiento: HIST_PAGE_SIZE_DEFAULT,
       historial: HIST_PAGE_SIZE_DEFAULT,
+      bodegas: HIST_PAGE_SIZE_DEFAULT,
       cuestionario: HIST_PAGE_SIZE_DEFAULT,
       photos: HIST_PAGE_SIZE_PHOTOS
     }
@@ -128,6 +133,7 @@
       catalogs: true,
       cuestionario: true,
       historial: true,
+      bodegas: true,
       stocksug: true,
       photos: true,
       users: true,
@@ -140,6 +146,7 @@
       quotes: HIST_PAGE_SIZE_DEFAULT,
       seguimiento: HIST_PAGE_SIZE_DEFAULT,
       historial: HIST_PAGE_SIZE_DEFAULT,
+      bodegas: HIST_PAGE_SIZE_DEFAULT,
       cuestionario: HIST_PAGE_SIZE_DEFAULT,
       photos: HIST_PAGE_SIZE_PHOTOS
     };
@@ -630,6 +637,8 @@
     SISTEMA: { label: 'Sistema', pill: 'cm-pill-slate' }
   };
 
+  const APP_HISTORIAL_CATEGORIES = new Set(['COTIZACION', 'SEGUIMIENTO', 'CATALOGO', 'CUESTIONARIO']);
+
   function classifyHistorialCategory(entry) {
     if (!entry) return 'SISTEMA';
     const modNorm = normalizeUpper(entry.modulo);
@@ -638,6 +647,12 @@
     const detNorm = normalizeUpper(entry.detalle);
 
     if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) return 'SEGUIMIENTO';
+    if (
+      modNorm.includes('SINCRONIZARINVENTARIO') ||
+      /\bERP S MUEBLERIA (SIN CONEXION|EN MANTENIMIENTO)\b/.test(evNorm)
+    ) {
+      return 'PRODUCTOS';
+    }
     if (
       /\b(INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD|VISORREPORTES|SERVICIO EN VIVO|PLANTILLA|HANDLEINVSUBMITQUOTE|HANDLEDOWNLOADERPQUOTEPDF)\b/.test(modNorm) ||
       /\b(COTIZACION|COTIZADA|ALTA DE CLIENTE|ALTA DE PROSPECTO|DESCARGA DE PDF ORIGINAL)\b/.test(evNorm)
@@ -651,9 +666,9 @@
       return 'CUESTIONARIO';
     }
     if (
-      /\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|SUBIR PREN|VISUALES)\b/.test(modNorm) ||
+      /\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|SUBIR PREN|VISUALES|DRIVE FOTOS)\b/.test(modNorm) ||
       /\b(FOTO|FOTOS|ASSET VISUAL|PRODUCT VIDEO|VIDEO)\b/.test(evNorm) ||
-      /^V(?:VID|COV|FAB|WOD)(\s|$)/.test(refNorm) ||
+      /^V(?:VID|COV|FAB|WOD|MAT|TMD)(\s|$)/.test(refNorm) ||
       detNorm.includes('VVID:')
     ) {
       return 'FOTOS';
@@ -664,7 +679,7 @@
     if (modNorm.includes('DEMANDA SIN STOCK') || modNorm.includes('SUGERENCIAS DE COMPRA') || /\b(SIN STOCK|SUGERENCIA)\b/.test(evNorm)) {
       return 'STOCKSUG';
     }
-    if (modNorm.includes('PRODUCTOS COTIZADOR') || /\b(PRODUCTO|OVERRIDE)\b/.test(evNorm) || modNorm.includes('SINCRONIZARINVENTARIO')) {
+    if (modNorm.includes('PRODUCTOS COTIZADOR') || /\b(PRODUCTO|OVERRIDE)\b/.test(evNorm)) {
       return 'PRODUCTOS';
     }
     if (modNorm.includes('SESIONES') || modNorm.includes('INVITADOS') || modNorm.includes('HANDLEINVLOGIN') || /\b(SESION|SESIONES|LOGIN)\b/.test(evNorm)) {
@@ -760,24 +775,18 @@
 
   function isCommercialHistorialEntry(entry) {
     if (!entry) return false;
-    if (entry.normKind === 'FALLO' || entry.normKind === 'ALERTA') return true;
-
     const modNorm = normalizeUpper(entry.modulo);
     const evNorm = normalizeUpper(entry.evento);
 
-    if (/\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS|CUENTAS ADMINISTRATIVAS|PUSH 247|SESIONES)\b/.test(modNorm)) {
+    // Excluir ruido externo/sistema (incluso si llega clasificado como FALLO/ALERTA, ej. ERP offline)
+    if (
+      /\b(GESTOR FOTOS|FOTOS NUEVAS|FOTOS PRODUCTOS|SUBIR PREN|DRIVE FOTOS|HANDLEINVLOGIN|HANDLEINVUPDATEKEY|SINCRONIZARINVENTARIO|INVITADOS|CONFIGURACION|DEMANDA SIN STOCK|SUGERENCIAS DE COMPRA|ANALISIS VENTAS|CUENTAS ADMINISTRATIVAS|PUSH 247|SESIONES|PRODUCTOS COTIZADOR)\b/.test(modNorm) ||
+      /\bERP S MUEBLERIA (SIN CONEXION|EN MANTENIMIENTO)\b/.test(evNorm)
+    ) {
       return false;
     }
-    if (modNorm.includes('SEGUIMIENTO') || /^SEG(\s|$)/.test(evNorm)) {
-      return true;
-    }
-    if (/\b(INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD|VISORREPORTES|SERVICIO EN VIVO|PLANTILLA|HANDLEINVSUBMITQUOTE|HANDLEDOWNLOADERPQUOTEPDF)\b/.test(modNorm)) {
-      return true;
-    }
-    if (/\b(COTIZACION|COTIZADA|ALTA DE CLIENTE|ALTA DE PROSPECTO|DESCARGA DE PDF ORIGINAL)\b/.test(evNorm)) {
-      return true;
-    }
-    return false;
+    const cat = entry.category || classifyHistorialCategory(entry);
+    return APP_HISTORIAL_CATEGORIES.has(cat);
   }
 
   function isAppCreatedQuoteOrigin(rawOrigin) {
@@ -1055,6 +1064,7 @@
       if (!['WHATSAPP', 'EMAIL', 'TELEFONO', 'CIERRE'].includes(tipo)) continue;
       const fecha = cleanStr(r[0]);
       const usuario = cleanStr(r[2]);
+      if (/ERP|AppsScript\s*Cloud/i.test(usuario)) continue;
       const correo = normalizeEmail(r[3]);
       const sucursal = cleanStr(r[4]);
       const accion = cleanStr(r[5]);
@@ -1821,6 +1831,125 @@
   }
 
   // ============================================================================
+  // CAMBIOS EN BODEGAS (PARSEO + RESOLUCIÓN DE FOTO POR SKU SIN IMÁGENES ROTAS)
+  // ============================================================================
+  function resolveProductPhotoBySku(skuRaw, rowFotoUrl) {
+    const direct = resolveDrivePhotoPreview(rowFotoUrl, '');
+    if (direct) return direct;
+
+    const sku = cleanStr(skuRaw).toUpperCase();
+    if (!sku) return '';
+
+    try {
+      const invArr = Array.isArray(global.CREATA_INV_DATA) ? global.CREATA_INV_DATA : null;
+      if (invArr && invArr.length) {
+        for (let i = 0; i < invArr.length; i++) {
+          const it = invArr[i];
+          if (!it) continue;
+          const itSku = cleanStr(it.s || it.sku).toUpperCase();
+          if (itSku === sku) {
+            const found = resolveDrivePhotoPreview(it.f || it.foto || it.photoUrl || it.fotoUrl || '', '');
+            if (found) return found;
+            break;
+          }
+        }
+      }
+    } catch (eInvPh) {}
+
+    try {
+      const pRows = Array.isArray(state.photoRows) ? state.photoRows : [];
+      for (let j = 0; j < pRows.length; j++) {
+        const pr = pRows[j];
+        if (pr && cleanStr(pr.sku).toUpperCase() === sku && pr.previewUrl) {
+          return pr.previewUrl;
+        }
+      }
+    } catch (ePhRow) {}
+
+    return '';
+  }
+
+  function parseCambiosBodegasRows(rawInput) {
+    if (!Array.isArray(rawInput) || !rawInput.length) return [];
+    const out = [];
+    const first = rawInput[0];
+
+    if (first && typeof first === 'object' && !Array.isArray(first)) {
+      for (let i = 0; i < rawInput.length; i++) {
+        const it = rawInput[i] || {};
+        const sku = cleanStr(it.sku || it.SKU).toUpperCase();
+        const fechaHora = cleanStr(it.fechaHora || it.FECHA_HORA || it.fecha);
+        if (!sku && !fechaHora) continue;
+        const nombre = cleanStr(it.nombre || it.NOMBRE);
+        const proveedor = cleanStr(it.proveedor || it.PROVEEDOR);
+        const tipoCambio = cleanStr(it.tipoCambio || it.TIPO_CAMBIO).toUpperCase() || 'ENTRADA';
+        const bodegaUbicacion = cleanStr(it.bodegaUbicacion || it.BODEGA_UBICACION || it.bodega);
+        const antes = cleanStr(it.antes !== undefined ? it.antes : it.ANTES);
+        const despues = cleanStr(it.despues !== undefined ? it.despues : it.DESPUES);
+        const delta = cleanStr(it.delta !== undefined ? it.delta : it.DELTA);
+        const totalAntesDespues = cleanStr(it.totalAntesDespues || it.TOTAL_ANTES_DESPUES);
+        const fotoUrl = cleanStr(it.fotoUrl || it.FOTO_URL);
+        out.push({
+          idx: rawInput.length - i,
+          fechaHora,
+          ts: parseMxDateTime(fechaHora),
+          sku,
+          nombre,
+          proveedor,
+          tipoCambio,
+          bodegaUbicacion,
+          antes,
+          despues,
+          delta,
+          totalAntesDespues,
+          fotoUrl,
+          _search: normalizeSearchText([fechaHora, sku, nombre, proveedor, tipoCambio, bodegaUbicacion, antes, despues, delta, totalAntesDespues].join(' '))
+        });
+      }
+      out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+      return out;
+    }
+
+    let startIdx = 0;
+    if (Array.isArray(first) && /FECHA/i.test(cleanStr(first[0])) && /SKU/i.test(cleanStr(first[1]))) {
+      startIdx = 1;
+    }
+    for (let i = startIdx; i < rawInput.length; i++) {
+      const r = rawInput[i] || [];
+      const fechaHora = cleanStr(r[0]);
+      const sku = cleanStr(r[1]).toUpperCase();
+      if (!sku && !fechaHora) continue;
+      const nombre = cleanStr(r[2]);
+      const proveedor = cleanStr(r[3]);
+      const tipoCambio = cleanStr(r[4]).toUpperCase() || 'ENTRADA';
+      const bodegaUbicacion = cleanStr(r[5]);
+      const antes = cleanStr(r[6]);
+      const despues = cleanStr(r[7]);
+      const delta = cleanStr(r[8]);
+      const totalAntesDespues = cleanStr(r[9]);
+      const fotoUrl = cleanStr(r[10]);
+      out.push({
+        idx: i + 1,
+        fechaHora,
+        ts: parseMxDateTime(fechaHora),
+        sku,
+        nombre,
+        proveedor,
+        tipoCambio,
+        bodegaUbicacion,
+        antes,
+        despues,
+        delta,
+        totalAntesDespues,
+        fotoUrl,
+        _search: normalizeSearchText([fechaHora, sku, nombre, proveedor, tipoCambio, bodegaUbicacion, antes, despues, delta, totalAntesDespues].join(' '))
+      });
+    }
+    out.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
+    return out;
+  }
+
+  // ============================================================================
   // CACHÉ SWR INSTANTÁNEO + APLICACIÓN UNIFICADA DE ESTADO
   // ============================================================================
   function getHistFastCacheKey() {
@@ -1837,7 +1966,8 @@
       if ((Date.now() - Number(cached.savedAt)) > HIST_FAST_CACHE_TTL_MS) return false;
       if (Array.isArray(cached.quoteRows)) state.quoteRows = cached.quoteRows;
       if (Array.isArray(cached.seguimientoEntries)) state.seguimientoEntries = cached.seguimientoEntries;
-      if (Array.isArray(cached.historialRows)) state.historialRows = cached.historialRows;
+      if (Array.isArray(cached.historialRows)) state.historialRows = cached.historialRows.filter(isCommercialHistorialEntry);
+      if (Array.isArray(cached.bodegaChanges)) state.bodegaChanges = cached.bodegaChanges;
       if (Array.isArray(cached.initialQuestionRows)) state.initialQuestionRows = cached.initialQuestionRows;
       if (Array.isArray(cached.photoRows)) state.photoRows = cached.photoRows;
       if (Array.isArray(cached.demandRows)) state.demandRows = cached.demandRows;
@@ -1879,6 +2009,7 @@
         quoteRows: (state.quoteRows || []).slice(0, 400),
         seguimientoEntries: (state.seguimientoEntries || []).slice(0, 400),
         historialRows: (state.historialRows || []).slice(0, 500),
+        bodegaChanges: (state.bodegaChanges || []).slice(0, 300),
         initialQuestionRows: (state.initialQuestionRows || []).slice(0, 400),
         photoRows: (state.photoRows || []).slice(0, 200),
         demandRows: (state.demandRows || []).slice(0, 200),
@@ -1909,8 +2040,19 @@
     // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
     state.quoteRows = allQuotes.filter(isRecordInRoleScope);
     state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
-    // Mapeo completo de TODOS los cambios de la app por defecto (filtro COMERCIAL disponible en selector)
-    state.historialRows = isAdmin ? parsedHist : [];
+    // Bitácora principal filtrada estrictamente a los 4 módulos creados dentro de la app
+    // (Cotizaciones, Seguimientos, Catálogos y Cuestionarios), excluyendo ruido ERP/sistema/sesiones/fotos
+    state._rawHistorialRows = isAdmin ? parsedHist : [];
+    state.historialRows = isAdmin ? parsedHist.filter(isCommercialHistorialEntry) : [];
+    if (isAdmin) {
+      if (Array.isArray(o.cambiosBodegas)) {
+        state.bodegaChanges = parseCambiosBodegasRows(o.cambiosBodegas);
+      } else if (Array.isArray(o.cambiosBodegasRaw)) {
+        state.bodegaChanges = parseCambiosBodegasRows(o.cambiosBodegasRaw);
+      }
+    } else {
+      state.bodegaChanges = [];
+    }
     // Evitar condición de carrera: solo reemplazar initialQuestionRows si vino un array real
     if (Array.isArray(o.initialQRaw)) {
       state.initialQuestionRows = parseInitialQuestionRows(o.initialQRaw).filter(isRecordInRoleScope);
@@ -2010,6 +2152,8 @@
             photosRaw: shFast['FOTOS NUEVAS'],
             demandRaw: shFast.DEMANDA_SIN_STOCK,
             sugRaw: shFast.SUGERENCIAS_DE_COMPRA,
+            cambiosBodegasRaw: shFast.CAMBIOS_BODEGAS,
+            cambiosBodegas: Array.isArray(snapRes.cambiosBodegas) ? snapRes.cambiosBodegas : null,
             catalogItems: Array.isArray(snapRes.catalogItems) ? snapRes.catalogItems : null,
             presenceRes: snapRes.presence || null
           });
@@ -2057,20 +2201,27 @@
         Promise.all([
           fetchSheetRows('DEMANDA_SIN_STOCK', 'A:M', SHEET_ID).catch(() => null),
           fetchSheetRows('SUGERENCIAS_DE_COMPRA', 'A:I', SHEET_ID).catch(() => null),
-          fetchSheetRows('FOTOS NUEVAS', 'A:J', SHEET_ID).catch(() => null)
-        ]).then(([demandRawBg, sugRawBg, photosRawBg]) => {
+          fetchSheetRows('FOTOS NUEVAS', 'A:J', SHEET_ID).catch(() => null),
+          fetchSheetRows('CAMBIOS_BODEGAS', 'A:K', SHEET_ID).catch(() => null)
+        ]).then(([demandRawBg, sugRawBg, photosRawBg, cambiosBodBg]) => {
           if (!mounted || seq !== _histSyncSeq) return;
           if (Array.isArray(demandRawBg)) state.demandRows = parseDemandSinStockRows(demandRawBg);
           if (Array.isArray(sugRawBg)) state.suggestionRows = parseSuggestionsCompraRows(sugRawBg);
           if (Array.isArray(photosRawBg) && photosRawBg.length) {
             const baseP = parsePhotosSheetRows(photosRawBg);
-            state.photoRows = mergeDrivePhotosFromHistorial(baseP, state.historialRows);
+            state.photoRows = mergeDrivePhotosFromHistorial(baseP, state._rawHistorialRows || state.historialRows);
             state.dirtyTabs.photos = true;
+          }
+          if (Array.isArray(cambiosBodBg)) {
+            state.bodegaChanges = parseCambiosBodegasRows(cambiosBodBg);
+            state.dirtyTabs.bodegas = true;
+            populateDynamicFilterSelects();
           }
           state.dirtyTabs.stocksug = true;
           renderKpisAndCounts();
           if (state.activeTab === 'stocksug' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderStockSugTab();
           if (state.activeTab === 'photos' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderPhotosTab();
+          if (state.activeTab === 'bodegas' || (!isHistViewportDesktopOnly() && !isHistViewportMobileOnly())) renderBodegasTab();
         }).catch(() => {});
       }
 
@@ -2171,6 +2322,7 @@
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_bodegas" class="cm-hist-tab" data-hist-tab="bodegas">📦 Cambios en bodegas <span id="hist_tabCountBodegas" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
         ${isKevinExclusive ? `<button type="button" id="hist_tabBtn_users" class="cm-hist-tab" data-hist-tab="users">👥 Usuarios <span id="hist_tabCountUsers" class="cm-hist-tab-count">0</span></button>` : ''}
@@ -2390,19 +2542,12 @@
             </div>
             <div class="cm-hist-subbar-group">
               <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
-                <option value="ALL">Todos los módulos</option>
-                <option value="COMERCIAL">Solo Comercial</option>
-                <option value="CLAVES">🔑 Movimientos de claves</option>
-                <option value="COTIZACION">Cotización</option>
-                <option value="SEGUIMIENTO">Seguimiento</option>
+                <option value="ALL">App (4 módulos)</option>
+                <option value="COTIZACION">Cotizaciones</option>
+                <option value="SEGUIMIENTO">Seguimientos</option>
                 <option value="CATALOGO">Catálogos</option>
-                <option value="CUESTIONARIO">Cuestionario</option>
-                <option value="FOTOS">Fotos / Videos</option>
-                <option value="PRODUCTOS">Productos</option>
-                <option value="USUARIOS">Usuarios</option>
-                <option value="STOCKSUG">Sin Stock / Sug.</option>
-                <option value="SESIONES">Sesiones</option>
-                <option value="SISTEMA">Sistema</option>
+                <option value="CUESTIONARIO">Cuestionarios</option>
+                <option value="CLAVES">🔑 Movimientos de claves</option>
               </select>
               <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
                 <option value="ALL">Todas las áreas</option>
@@ -2411,6 +2556,29 @@
           </div>
           <div id="hist_historialEntriesContainer" class="cm-hist-audit-list"></div>
           <div id="hist_historialLoadMore"></div>
+        </section>` : ''}
+
+        <!-- TAB: CAMBIOS EN BODEGAS (ADMIN — EXISTENCIAS POR BODEGA/PISO CON FOTO) -->
+        ${isAdmin ? `
+        <section id="hist_tabPanel_bodegas" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <button type="button" class="cm-hist-filter-pill is-active" data-hist-bodega-type="ALL">Todos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="ENTRADA">⬆ Entradas</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="SALIDA">⬇ Salidas</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="TRASPASO">⇄ Traspasos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="AGOTADO">⛔ Agotados</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="NUEVO_STOCK">✨ Nuevo stock</button>
+            </div>
+            <div class="cm-hist-subbar-group">
+              <select id="hist_bodegasWarehouseSelect" class="cm-select" data-hist-change="bodegas-warehouse">
+                <option value="ALL">Todas las bodegas</option>
+              </select>
+              <span id="hist_bodegasFilterSummary" class="cm-tabular" style="font-size:var(--cm-ui-font);font-weight:700;color:var(--cm-muted);"></span>
+            </div>
+          </div>
+          <div id="hist_bodegasEntriesContainer" class="cm-hist-audit-list"></div>
+          <div id="hist_bodegasLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: SIN STOCK Y SUGERENCIAS DE PRODUCTOS (ADMIN) -->
@@ -2588,12 +2756,37 @@
       qOptSel.value = qOpts.includes(prevQOpt) ? prevQOpt : 'ALL';
       state.cuestionarioOptionFilter = qOptSel.value;
     }
+
+    const bodSel = $('hist_bodegasWarehouseSelect');
+    if (bodSel) {
+      const prevBod = state.bodegaWarehouseFilter || 'ALL';
+      const bods = Array.from(new Set((state.bodegaChanges || []).map(r => r.bodegaUbicacion).filter(Boolean))).sort();
+      bodSel.innerHTML = '<option value="ALL">Todas las bodegas</option>' +
+        bods.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+      bodSel.value = bods.includes(prevBod) ? prevBod : 'ALL';
+      state.bodegaWarehouseFilter = bodSel.value;
+    }
+  }
+
+  function getFilteredBodegaChanges() {
+    const q = normalizeSearchText(state.searchQuery);
+    const typeF = state.bodegaTypeFilter || 'ALL';
+    const whF = state.bodegaWarehouseFilter || 'ALL';
+    return (state.bodegaChanges || []).filter(r => {
+      if (typeF !== 'ALL' && r.tipoCambio !== typeF) return false;
+      if (whF !== 'ALL' && r.bodegaUbicacion !== whF) return false;
+      if (q && !r._search.includes(q)) return false;
+      return true;
+    });
   }
 
   function getFilteredHistorial() {
     const q = normalizeSearchText(state.searchQuery);
     const catF = state.historialCategoryFilter || 'ALL';
-    return state.historialRows.filter(r => {
+    const sourceRows = (catF === 'CLAVES' && Array.isArray(state._rawHistorialRows) && state._rawHistorialRows.length)
+      ? state._rawHistorialRows
+      : state.historialRows;
+    return sourceRows.filter(r => {
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
       if (catF === 'COMERCIAL') {
         if (!isCommercialHistorialEntry(r)) return false;
@@ -2953,6 +3146,7 @@
     setT('hist_tabCountSeg', String(state.seguimientoEntries.length));
     setT('hist_tabCountCuestionario', String((state.initialQuestionRows || []).length));
     setT('hist_tabCountHistorial', String(state.historialRows.length));
+    setT('hist_tabCountBodegas', String((state.bodegaChanges || []).length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountCatalogs', String(state.catalogRows.length));
     try {
@@ -3425,6 +3619,68 @@
       `;
     }).join('');
     renderLoadMoreBar('hist_historialLoadMore', 'historial', slice.length, rows.length);
+  }
+
+  function bodegaChangeBadgeHtml(tipo) {
+    const t = cleanStr(tipo).toUpperCase();
+    if (t === 'ENTRADA') return '<span class="cm-pill cm-pill-emerald">⬆ Entrada</span>';
+    if (t === 'NUEVO_STOCK') return '<span class="cm-pill cm-pill-emerald">✨ Nuevo stock</span>';
+    if (t === 'SALIDA') return '<span class="cm-pill cm-pill-amber">⬇ Salida</span>';
+    if (t === 'AGOTADO') return '<span class="cm-pill cm-pill-rose">⛔ Agotado</span>';
+    if (t === 'TRASPASO') return '<span class="cm-pill cm-pill-bronze">⇄ Traspaso</span>';
+    return `<span class="cm-pill cm-pill-slate">${escapeHtml(t || 'Cambio')}</span>`;
+  }
+
+  function renderBodegasTab() {
+    if (state.dirtyTabs) state.dirtyTabs.bodegas = false;
+    if (!state.session || !state.session.isAdmin) return;
+    const container = $('hist_bodegasEntriesContainer');
+    if (!container) return;
+    const rows = getFilteredBodegaChanges();
+    const sumEl = $('hist_bodegasFilterSummary');
+    if (sumEl) {
+      sumEl.textContent = `${rows.length} ${rows.length === 1 ? 'cambio' : 'cambios'}`;
+    }
+    if (!rows.length) {
+      container.innerHTML = '<div class="cm-empty">Sin cambios registrados en bodegas todavía.</div>';
+      renderLoadMoreBar('hist_bodegasLoadMore', 'bodegas', 0, 0);
+      return;
+    }
+
+    const limit = (state.renderLimits && Number(state.renderLimits.bodegas)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = rows.slice(0, limit);
+
+    container.innerHTML = slice.map((r, idx) => {
+      const photoUrl = resolveProductPhotoBySku(r.sku, r.fotoUrl);
+      const thumbHtml = photoUrl
+        ? `<button type="button" data-hist-open-bodega-photo="${idx}" title="Ver foto de ${escapeHtml(r.sku)}" style="flex:0 0 64px;width:64px;height:64px;padding:0;border:1px solid #E8E4DE;border-radius:10px;overflow:hidden;background:#F8F6F2;cursor:pointer;display:flex;align-items:center;justify-content:center;"><img width="64" height="64" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(r.nombre || r.sku)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)" style="width:100%;height:100%;object-fit:cover;display:block;"></button>`
+        : `<div aria-label="Sin foto" style="flex:0 0 64px;width:64px;height:64px;border:1px dashed #D6D1C9;border-radius:10px;background:#F8F6F2;color:#94A3B8;font-size:var(--cm-ui-font);font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15;padding:4px;">Sin foto</div>`;
+      const deltaStr = r.delta ? ` (${r.delta})` : '';
+      return `
+        <article class="cm-hist-audit-card" style="display:flex;gap:12px;align-items:flex-start;">
+          ${thumbHtml}
+          <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
+            <div class="cm-hist-mcard-row">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                ${bodegaChangeBadgeHtml(r.tipoCambio)}
+                <span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.sku || '—')}</span>
+                ${r.bodegaUbicacion ? `<span class="cm-pill cm-pill-slate">📍 ${escapeHtml(r.bodegaUbicacion)}</span>` : ''}
+              </div>
+              <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fechaHora || '—')}</time>
+            </div>
+            <div class="cm-hist-mcard-title">${escapeHtml(r.nombre || r.sku || 'Producto')}</div>
+            <div class="cm-hist-mcard-meta" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <strong class="cm-tabular">${escapeHtml(r.antes || '0')} → ${escapeHtml(r.despues || '0')}${escapeHtml(deltaStr)}</strong>
+              ${r.totalAntesDespues ? `<span class="cm-tabular" style="color:var(--cm-muted);">Total: ${escapeHtml(r.totalAntesDespues)}</span>` : ''}
+              ${r.proveedor ? `<span>${escapeHtml(r.proveedor)}</span>` : ''}
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    applySilentImageProtection(container);
+    renderLoadMoreBar('hist_bodegasLoadMore', 'bodegas', slice.length, rows.length);
   }
 
   // Protected Photos Tab (#15, #16 — ZERO download/Drive URL buttons, silent shield)
@@ -4080,6 +4336,8 @@
       renderCuestionarioTab();
     } else if (tabName === 'historial') {
       renderHistorialTab();
+    } else if (tabName === 'bodegas') {
+      renderBodegasTab();
     } else if (tabName === 'stocksug') {
       if (state.dirtyTabs) state.dirtyTabs.stocksug = false;
       renderStockSugTab();
@@ -4109,6 +4367,7 @@
     renderSeguimientoTab();
     renderCuestionarioTab();
     renderHistorialTab();
+    renderBodegasTab();
     renderStockSugTab();
     renderPhotosTab();
     if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();
@@ -5488,7 +5747,7 @@
       }
     }
     state.activeTab = tabName;
-    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users', 'presence'];
+    const allTabs = ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'bodegas', 'stocksug', 'photos', 'users', 'presence'];
     allTabs.forEach(t => {
       const btn = $('hist_tabBtn_' + t);
       const panel = $('hist_tabPanel_' + t);
@@ -5571,6 +5830,12 @@
         (u.perms && u.perms.plataformaPrograma === false) ? 'NO' : 'SI',
         u.lastPlatform || '', u.lastConnection || '', u.appVersion || ''
       ]);
+    } else if (state.activeTab === 'bodegas') {
+      filename = 'CREATA_Cambios_Bodegas.csv';
+      headers = ['FECHA_HORA', 'SKU', 'NOMBRE', 'PROVEEDOR', 'TIPO_CAMBIO', 'BODEGA_UBICACION', 'ANTES', 'DESPUES', 'DELTA', 'TOTAL_ANTES_DESPUES'];
+      rows = getFilteredBodegaChanges().map(r => [
+        r.fechaHora, r.sku, r.nombre, r.proveedor, r.tipoCambio, r.bodegaUbicacion, r.antes, r.despues, r.delta, r.totalAntesDespues
+      ]);
     } else if (state.activeTab === 'photos') {
       filename = 'CREATA_Historial_Fotos.csv';
       headers = ['SKU', 'PRODUCTO', 'AUTOR', 'AREA', 'FECHA'];
@@ -5639,6 +5904,8 @@
         historialClassFilter: state.historialClassFilter,
         historialCategoryFilter: state.historialCategoryFilter,
         historialBranchFilter: state.historialBranchFilter,
+        bodegaWarehouseFilter: state.bodegaWarehouseFilter,
+        bodegaTypeFilter: state.bodegaTypeFilter,
         quotesStoreFilter: state.quotesStoreFilter,
         quotesStatusFilter: state.quotesStatusFilter,
         segKindFilter: state.segKindFilter,
@@ -5749,6 +6016,19 @@
           state.historialBranchFilter = cp.historialBranchFilter;
         }
       }
+      if (cp.bodegaTypeFilter && ['ALL', 'ENTRADA', 'SALIDA', 'TRASPASO', 'AGOTADO', 'NUEVO_STOCK'].includes(cp.bodegaTypeFilter)) {
+        state.bodegaTypeFilter = cp.bodegaTypeFilter;
+        rootEl?.querySelectorAll('[data-hist-bodega-type]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-bodega-type') === state.bodegaTypeFilter);
+        });
+      }
+      if (cp.bodegaWarehouseFilter) {
+        const el = $('hist_bodegasWarehouseSelect');
+        if (el && Array.from(el.options).some(o => o.value === cp.bodegaWarehouseFilter)) {
+          el.value = cp.bodegaWarehouseFilter;
+          state.bodegaWarehouseFilter = cp.bodegaWarehouseFilter;
+        }
+      }
 
       switchHistoryTab(state.activeTab);
       renderAll();
@@ -5844,6 +6124,19 @@
         return;
       }
 
+      const bodTypeBtn = target.closest ? target.closest('[data-hist-bodega-type]') : null;
+      if (bodTypeBtn) {
+        state.bodegaTypeFilter = bodTypeBtn.getAttribute('data-hist-bodega-type') || 'ALL';
+        rootEl.querySelectorAll('[data-hist-bodega-type]').forEach(b => {
+          b.classList.toggle('is-active', b.getAttribute('data-hist-bodega-type') === state.bodegaTypeFilter);
+        });
+        state.renderLimits.bodegas = HIST_PAGE_SIZE_DEFAULT;
+        if (state.bodegaTypeFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderBodegasTab();
+        saveHistCheckpointNow();
+        return;
+      }
+
       const stockSugKindBtn = target.closest ? target.closest('[data-hist-stocksug-kind]') : null;
       if (stockSugKindBtn) {
         state.stockSugFilter = stockSugKindBtn.getAttribute('data-hist-stocksug-kind') || 'ALL';
@@ -5891,6 +6184,28 @@
         const idx = parseInt(photoTrigger.getAttribute('data-hist-open-photo'), 10);
         const list = getFilteredPhotos();
         if (!isNaN(idx) && list[idx]) openPhotoLightbox(list[idx]);
+        return;
+      }
+
+      const bodegaPhotoTrigger = target.closest ? target.closest('[data-hist-open-bodega-photo]') : null;
+      if (bodegaPhotoTrigger) {
+        const idx = parseInt(bodegaPhotoTrigger.getAttribute('data-hist-open-bodega-photo'), 10);
+        const list = getFilteredBodegaChanges();
+        const item = (!isNaN(idx) && list[idx]) ? list[idx] : null;
+        if (item) {
+          const previewUrl = resolveProductPhotoBySku(item.sku, item.fotoUrl);
+          if (previewUrl) {
+            openPhotoLightbox({
+              sku: item.sku,
+              nombreProducto: item.nombre || item.sku,
+              previewUrl,
+              quienSubio: item.proveedor || 'Inventario ERP',
+              puestoSucursal: item.bodegaUbicacion || 'Bodega',
+              fechaHora: item.fechaHora || '—',
+              ts: item.ts || 0
+            });
+          }
+        }
         return;
       }
 
@@ -6122,6 +6437,12 @@
         if (state.historialBranchFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
         renderHistorialTab();
         saveHistCheckpointNow();
+      } else if (kind === 'bodegas-warehouse') {
+        state.bodegaWarehouseFilter = el.value || 'ALL';
+        state.renderLimits.bodegas = HIST_PAGE_SIZE_DEFAULT;
+        if (state.bodegaWarehouseFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
+        renderBodegasTab();
+        saveHistCheckpointNow();
       } else if (kind === 'stocksug-status') {
         state.stockSugStatusFilter = el.value || 'ALL';
         if (state.stockSugStatusFilter !== 'ALL') notifyHistBackStatePush('hist_filter');
@@ -6250,6 +6571,8 @@
     state.quoteRows = [];
     state.seguimientoEntries = [];
     state.historialRows = [];
+    state._rawHistorialRows = [];
+    state.bodegaChanges = [];
     state.initialQuestionRows = [];
     state.demandRows = [];
     state.suggestionRows = [];
@@ -6586,14 +6909,16 @@
     state.role = adopted.role;
     state.allowedTabs = adopted.isAdmin
       ? (isExclusiveKevinSession()
-        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos', 'users']
-        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'stocksug', 'photos'])
+        ? ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'bodegas', 'stocksug', 'photos', 'users']
+        : ['overview', 'quotes', 'seguimiento', 'catalogs', 'cuestionario', 'historial', 'bodegas', 'stocksug', 'photos'])
       : ['quotes', 'seguimiento', 'catalogs', 'cuestionario', 'presence'];
     state.activeTab = adopted.isAdmin ? 'overview' : 'quotes';
     state.searchQuery = '';
     state.historialClassFilter = 'ALL';
     state.historialCategoryFilter = 'ALL';
     state.historialBranchFilter = 'ALL';
+    state.bodegaWarehouseFilter = 'ALL';
+    state.bodegaTypeFilter = 'ALL';
     state.quotesStoreFilter = 'ALL';
     state.quotesStatusFilter = 'ALL';
     state.segKindFilter = 'ALL';

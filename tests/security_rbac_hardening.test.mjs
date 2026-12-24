@@ -465,8 +465,8 @@ test('SEC-06: AppsScript_Parche_Fotos_V2.gs has 100% doPost route parity with Cr
   const extraInParche = parcheActions.filter((a) => !creataActions.includes(a));
   assert.deepEqual(missingInParche, [], `AppsScript_Parche_Fotos_V2.gs doPost is missing routes: ${missingInParche.join(', ')}`);
   assert.deepEqual(extraInParche, [], `AppsScript_Parche_Fotos_V2.gs doPost has unexpected extra routes: ${extraInParche.join(', ')}`);
-  assert.equal(creataActions.length, 68, 'Expected 68 doPost routes in AppsScript_Creata_Drive_Sheets.gs');
-  assert.equal(parcheActions.length, 68, 'Expected 68 doPost routes in AppsScript_Parche_Fotos_V2.gs');
+  assert.equal(creataActions.length, 69, 'Expected 69 doPost routes in AppsScript_Creata_Drive_Sheets.gs');
+  assert.equal(parcheActions.length, 69, 'Expected 69 doPost routes in AppsScript_Parche_Fotos_V2.gs');
   assert.ok(parcheActions.includes('hist_archive_and_analyze_kevin'), 'Parche doPost must route hist_archive_and_analyze_kevin');
   assert.ok(parcheActions.includes('fotos_photo_action'), 'Parche doPost must route fotos_photo_action');
   assert.ok(parcheActions.includes('fotos_save_product_video'), 'Parche doPost must route fotos_save_product_video');
@@ -474,6 +474,7 @@ test('SEC-06: AppsScript_Parche_Fotos_V2.gs has 100% doPost route parity with Cr
   assert.ok(parcheActions.includes('hist_get_fast_snapshot'), 'Parche doPost must route hist_get_fast_snapshot');
   assert.ok(parcheActions.includes('mcp_catalog_batch'), 'Parche doPost must route mcp_catalog_batch');
   assert.ok(parcheActions.includes('mcp_catalog_sku'), 'Parche doPost must route mcp_catalog_sku');
+  assert.ok(parcheActions.includes('mcp_catalog_assets'), 'Parche doPost must route mcp_catalog_assets');
   assert.ok(parcheActions.includes('mcp_configure_connection'), 'Parche doPost must route mcp_configure_connection');
   assert.ok(parcheActions.includes('inv_datos_general_readonly'), 'Parche doPost must route inv_datos_general_readonly');
   assert.ok(parcheActions.includes('inv_key_movements_list'), 'Parche doPost must route inv_key_movements_list');

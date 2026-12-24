@@ -7,16 +7,164 @@
     const VISUAL_UPLOAD_DRIVE_FOLDER_ID = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
 
     const visualState = {
-        workMode: 'SKU', // 'SKU' | 'COVER' | 'FABRIC' | 'WOOD'
+        workMode: 'SKU', // 'SKU' | 'COVER' | 'FABRIC_WOOD' | 'FABRIC' | 'WOOD' | 'MATERIAL'
         filterMode: 'ALL', // 'ALL' | 'NO_PHOTO' | 'HAS_PHOTO'
         searchQuery: '',
         overridesMap: {},
         covers: [],
+        fabricWoods: [],
         fabrics: [],
         woods: [],
+        materials: [],
+        mcpTaxonomyAssetsByCategory: {},
+        mcpTaxonomyLoadedAt: {},
         selectedOverrideKey: '',
         busy: false
     };
+
+    const VISUAL_WORK_MODE_META_FOTOS = {
+        COVER: {
+            prefix: 'VCOV:',
+            kind: 'cover',
+            categoryTag: 'VISUAL_COVER',
+            targetKindTag: 'PORTADA',
+            destFolderTag: '1.2 PORTADAS',
+            mcpCategory: 'portadas',
+            icon: '🖼️',
+            singular: 'Portada',
+            plural: 'Portadas',
+            badge: 'PORTADA',
+            searchPlaceholder: 'Buscar portada...',
+            addPlaceholder: 'Nueva portada (ej. SALA MODULAR NOVA)...'
+        },
+        FABRIC_WOOD: {
+            prefix: 'VTMD:',
+            kind: 'fabric_wood',
+            categoryTag: 'FABRIC_WOOD_SWATCH',
+            targetKindTag: 'TELA_MADERA',
+            destFolderTag: '3. TELA - MADERA',
+            mcpCategory: 'tela_madera',
+            icon: '🎨',
+            singular: 'Tela - Madera',
+            plural: 'Tela - Madera',
+            badge: 'TELA-MADERA',
+            searchPlaceholder: 'Buscar tela - madera...',
+            addPlaceholder: 'Nueva combinación (ej. Lino Arena + Parota)...'
+        },
+        FABRIC: {
+            prefix: 'VFAB:',
+            kind: 'fabric',
+            categoryTag: 'FABRIC_SWATCH',
+            targetKindTag: 'TELA',
+            destFolderTag: '4. TELAS',
+            mcpCategory: 'telas',
+            icon: '🧵',
+            singular: 'Tela',
+            plural: 'Telas',
+            badge: 'TELA',
+            searchPlaceholder: 'Buscar tela...',
+            addPlaceholder: 'Nueva tela (ej. Lino Arena)...'
+        },
+        WOOD: {
+            prefix: 'VWOD:',
+            kind: 'wood',
+            categoryTag: 'WOOD_SWATCH',
+            targetKindTag: 'MADERA',
+            destFolderTag: '5. MADERAS',
+            mcpCategory: 'maderas',
+            icon: '🪵',
+            singular: 'Madera',
+            plural: 'Maderas',
+            badge: 'MADERA',
+            searchPlaceholder: 'Buscar madera...',
+            addPlaceholder: 'Nueva madera (ej. Parota Natural)...'
+        },
+        MATERIAL: {
+            prefix: 'VMAT:',
+            kind: 'material',
+            categoryTag: 'MATERIAL_SWATCH',
+            targetKindTag: 'MATERIAL',
+            destFolderTag: '6. MATERIALES',
+            mcpCategory: 'materiales',
+            icon: '🪨',
+            singular: 'Material',
+            plural: 'Materiales',
+            badge: 'MATERIAL',
+            searchPlaceholder: 'Buscar material...',
+            addPlaceholder: 'Nuevo material (ej. Mármol Travertino)...'
+        }
+    };
+
+    function getVisualModeMetaFotos(modeRaw) {
+        return VISUAL_WORK_MODE_META_FOTOS[modeRaw] || VISUAL_WORK_MODE_META_FOTOS.COVER;
+    }
+
+    function stripImageExtensionFotos(rawName) {
+        return cleanStr(rawName).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function getTaxonomyAssetsForCategoryFotos(mcpCategory) {
+        const cat = cleanStr(mcpCategory).toLowerCase();
+        if (!cat) return [];
+        const byFid = new Map();
+        const mcpItems = (visualState.mcpTaxonomyAssetsByCategory && Array.isArray(visualState.mcpTaxonomyAssetsByCategory[cat]))
+            ? visualState.mcpTaxonomyAssetsByCategory[cat]
+            : [];
+        for (let i = 0; i < mcpItems.length; i++) {
+            const it = mcpItems[i];
+            if (!it || !it.file_id) continue;
+            const fid = cleanStr(it.file_id);
+            if (!fid || byFid.has(fid)) continue;
+            byFid.set(fid, {
+                fileId: fid,
+                name: cleanStr(it.file_name || it.label || fid),
+                viewUrl: cleanStr(it.drive_view_url || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing')),
+                thumbUrl: cleanStr(it.thumbnail_url || ''),
+                folderName: cleanStr(it.folder_path || it.folder_name || '')
+            });
+        }
+        const driveList = Array.isArray(state.loadedDriveFiles) ? state.loadedDriveFiles : [];
+        for (let d = 0; d < driveList.length; d++) {
+            const df = driveList[d];
+            if (!df || !df.id) continue;
+            if (cleanStr(df.taxonomyCategory).toLowerCase() !== cat) continue;
+            const fid = cleanStr(df.id);
+            if (!fid || byFid.has(fid)) continue;
+            byFid.set(fid, {
+                fileId: fid,
+                name: cleanStr(df.name || fid),
+                viewUrl: cleanStr(df.viewUrl || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing')),
+                thumbUrl: cleanStr(df.thumbUrl || ''),
+                folderName: cleanStr(df.folderName || '')
+            });
+        }
+        return Array.from(byFid.values());
+    }
+
+    async function hydrateVisualTargetsFromMcpCategoryInFotos(modeRaw, forceRefresh) {
+        const meta = VISUAL_WORK_MODE_META_FOTOS[modeRaw];
+        if (!meta || !meta.mcpCategory) return;
+        const cat = meta.mcpCategory;
+        const now = Date.now();
+        const lastAt = Number((visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[cat]) || 0);
+        if (!forceRefresh && lastAt && (now - lastAt) < 120000) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof callWebAppPost !== 'function') return;
+        visualState.mcpTaxonomyLoadedAt[cat] = now;
+        try {
+            const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
+            const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
+                category: cat,
+                page: 1,
+                pageSize: 200,
+                forceRefresh: !!forceRefresh
+            }, auth), 15000);
+            if (res && res.ok && Array.isArray(res.items)) {
+                visualState.mcpTaxonomyAssetsByCategory[cat] = res.items.slice();
+                rebuildVisualTargetsCatalog();
+            }
+        } catch (eMcpAssets) {}
+    }
 
     function compactVisualOverrideKeyFotos(prefix, rawKey) {
         const clean = String(rawKey || '')
@@ -197,6 +345,17 @@
         }
         if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_FOTOS[k]) {
             return cleanStr(DEFAULT_WOOD_SWATCHES_FOTOS[k].note);
+        }
+        const lists = [visualState.covers, visualState.fabricWoods, visualState.fabrics, visualState.woods, visualState.materials];
+        for (let li = 0; li < lists.length; li++) {
+            const arr = lists[li];
+            if (!Array.isArray(arr)) continue;
+            for (let i = 0; i < arr.length; i++) {
+                const it = arr[i];
+                if (it && String(it.overrideKey || '').toUpperCase() === k && it.drivePhotoUrl) {
+                    return cleanStr(it.drivePhotoUrl);
+                }
+            }
         }
         return '';
     }
@@ -1139,7 +1298,7 @@
         const ovMap = (visualState && visualState.overridesMap) || {};
         Object.keys(ovMap).forEach((rk) => {
             const sk = cleanStr(rk).toUpperCase();
-            if (!sk || seen.has(sk) || /^(?:VCOV|VCOVP|VFAB|VWOD):/i.test(sk)) return;
+            if (!sk || seen.has(sk) || /^(?:VCOV|VCOVP|VFAB|VWOD|VMAT|VTMD):/i.test(sk)) return;
             const explicitKey = getExplicitSwatchKeyForSkuInFotos(sk, fieldKey);
             if (explicitKey === ovKey) {
                 seen.add(sk);
@@ -1234,6 +1393,109 @@
             return true;
         });
 
+        // Construir catálogos de 3. TELA - MADERA (VTMD:) y 6. MATERIALES (VMAT:) + fusionar archivos en vivo de las 6 carpetas Drive
+        const buildSwatchListForTaxonomy = function (prefix, kind, categoryTag, mcpCat, baseArr) {
+            const out = Array.isArray(baseArr) ? baseArr.slice() : [];
+            const byKey = new Map();
+            out.forEach((item) => {
+                if (item && item.overrideKey) byKey.set(String(item.overrideKey).toUpperCase(), item);
+            });
+            Object.keys(ovMapAll).forEach((rk) => {
+                const k = String(rk || '').trim().toUpperCase();
+                if (k.indexOf(prefix) !== 0) return;
+                const ov = ovMapAll[rk];
+                if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                if (!byKey.has(k)) {
+                    const lbl = cleanStr(ov.name || k.slice(prefix.length)).toUpperCase();
+                    const rec = {
+                        kind: kind,
+                        overrideKey: k,
+                        targetKey: lbl,
+                        fabricKey: kind === 'fabric' ? lbl : '',
+                        woodKey: kind === 'wood' ? lbl : '',
+                        label: lbl,
+                        category: categoryTag,
+                        modelCount: 0,
+                        moduleCount: 0,
+                        sampleModels: [],
+                        isCustom: true,
+                        searchText: plainVisToken(lbl + ' ' + k),
+                        searchBlob: plainVisToken(lbl + ' ' + k)
+                    };
+                    out.push(rec);
+                    byKey.set(k, rec);
+                }
+            });
+            const taxAssets = getTaxonomyAssetsForCategoryFotos(mcpCat);
+            for (let ti = 0; ti < taxAssets.length; ti++) {
+                const ta = taxAssets[ti];
+                const stem = stripImageExtensionFotos(ta.name).toUpperCase();
+                if (!stem) continue;
+                const k = compactVisualOverrideKeyFotos(prefix, stem);
+                if (!k) continue;
+                const ov = ovMapAll[k];
+                if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
+                if (byKey.has(k)) {
+                    const ex = byKey.get(k);
+                    if (!ex.drivePhotoUrl) ex.drivePhotoUrl = ta.viewUrl;
+                } else {
+                    const rec = {
+                        kind: kind,
+                        overrideKey: k,
+                        targetKey: stem,
+                        fabricKey: kind === 'fabric' ? stem : '',
+                        woodKey: kind === 'wood' ? stem : '',
+                        label: stem,
+                        category: categoryTag,
+                        drivePhotoUrl: ta.viewUrl,
+                        colorHint: ta.folderName || '',
+                        modelCount: 0,
+                        moduleCount: 0,
+                        sampleModels: [],
+                        fromDriveTaxonomy: true,
+                        searchText: plainVisToken(stem + ' ' + ta.name + ' ' + k),
+                        searchBlob: plainVisToken(stem + ' ' + ta.name + ' ' + k)
+                    };
+                    out.push(rec);
+                    byKey.set(k, rec);
+                }
+            }
+            return out;
+        };
+
+        // Fusionar archivos en vivo de 1.2 PORTADAS
+        const portadaAssets = getTaxonomyAssetsForCategoryFotos('portadas');
+        for (let pi = 0; pi < portadaAssets.length; pi++) {
+            const pa = portadaAssets[pi];
+            const stem = stripImageExtensionFotos(pa.name).toUpperCase();
+            if (!stem) continue;
+            const k = compactVisualOverrideKeyFotos('VCOV:', stem);
+            if (!k) continue;
+            const ov = ovMapAll[k];
+            if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
+            if (covByKey.has(k)) {
+                const exCov = covByKey.get(k);
+                if (!exCov.drivePhotoUrl) exCov.drivePhotoUrl = pa.viewUrl;
+            } else {
+                const driveCov = {
+                    groupKey: stem.toLowerCase(),
+                    overrideKey: k,
+                    title: stem,
+                    subCat: '1.2 PORTADAS',
+                    mainCat: 'PORTADAS',
+                    isModular: 0,
+                    itemCount: 0,
+                    fabricCount: 0,
+                    samplePhoto: pa.viewUrl,
+                    drivePhotoUrl: pa.viewUrl,
+                    autoSkus: [],
+                    fromDriveTaxonomy: true
+                };
+                covers.push(driveCov);
+                covByKey.set(k, driveCov);
+            }
+        }
+
         // Priorizar Portadas personalizadas nuevas y Salas Modulares, Salas en L, Sofá Camas y Exterior
         covers.sort((a, b) =>
             ((b.isCustom ? 1 : 0) - (a.isCustom ? 1 : 0)) ||
@@ -1242,9 +1504,16 @@
             String(a.title || '').localeCompare(String(b.title || ''), 'es')
         );
 
+        fabrics = buildSwatchListForTaxonomy('VFAB:', 'fabric', 'FABRIC_SWATCH', 'telas', fabrics);
+        woods = buildSwatchListForTaxonomy('VWOD:', 'wood', 'WOOD_SWATCH', 'maderas', woods);
+        const fabricWoods = buildSwatchListForTaxonomy('VTMD:', 'fabric_wood', 'FABRIC_WOOD_SWATCH', 'tela_madera', []);
+        const materials = buildSwatchListForTaxonomy('VMAT:', 'material', 'MATERIAL_SWATCH', 'materiales', []);
+
         visualState.covers = covers;
+        visualState.fabricWoods = fabricWoods;
         visualState.fabrics = fabrics;
         visualState.woods = woods;
+        visualState.materials = materials;
 
         if (visualState.workMode !== 'SKU') {
             renderVisualTargetsList();
@@ -1253,8 +1522,10 @@
     }
 
     function getActiveVisualTargetsList() {
+        if (visualState.workMode === 'FABRIC_WOOD') return visualState.fabricWoods;
         if (visualState.workMode === 'FABRIC') return visualState.fabrics;
         if (visualState.workMode === 'WOOD') return visualState.woods;
+        if (visualState.workMode === 'MATERIAL') return visualState.materials;
         return visualState.covers;
     }
 
@@ -1287,7 +1558,7 @@
     };
 
     window.setFotosWorkMode = function (modeRaw) {
-        const nextMode = (modeRaw === 'COVER' || modeRaw === 'FABRIC' || modeRaw === 'WOOD') ? modeRaw : 'SKU';
+        const nextMode = Object.prototype.hasOwnProperty.call(VISUAL_WORK_MODE_META_FOTOS, modeRaw) ? modeRaw : 'SKU';
         visualState.workMode = nextMode;
         visualState.selectedOverrideKey = '';
         showVisualStageFeedback('', true);
@@ -1299,6 +1570,7 @@
         });
 
         const isSku = nextMode === 'SKU';
+        const modeMeta = isSku ? null : getVisualModeMetaFotos(nextMode);
         const skuControls = document.getElementById('skuFinderSkuControls');
         const visControls = document.getElementById('visualTargetsFinderWrap');
         const skuStage = document.getElementById('skuStageContentWrap');
@@ -1320,14 +1592,10 @@
         if (openCotBtn && !isSku) openCotBtn.classList.add('hidden');
 
         if (finderTitle) {
-            finderTitle.textContent = nextMode === 'COVER'
-                ? 'Portadas'
-                : (nextMode === 'FABRIC' ? 'Telas' : (nextMode === 'WOOD' ? 'Maderas' : 'Buscar SKU'));
+            finderTitle.textContent = isSku ? 'Buscar SKU' : modeMeta.plural;
         }
         if (stageTitle) {
-            stageTitle.textContent = nextMode === 'COVER'
-                ? 'Portada'
-                : (nextMode === 'FABRIC' ? 'Tela' : (nextMode === 'WOOD' ? 'Madera' : 'Producto'));
+            stageTitle.textContent = isSku ? 'Producto' : modeMeta.singular;
         }
         if (modeHint) {
             modeHint.textContent = '';
@@ -1340,34 +1608,26 @@
         const addSwatchBox = document.getElementById('visualAddCustomSwatchBox');
         const addSwatchInp = document.getElementById('visualNewSwatchNameInput');
         if (addSwatchBox) {
-            const showAdd = (nextMode === 'COVER' || nextMode === 'FABRIC' || nextMode === 'WOOD');
+            const showAdd = !isSku;
             addSwatchBox.classList.toggle('hidden', !showAdd);
             if (addSwatchInp && showAdd) {
-                addSwatchInp.placeholder = nextMode === 'COVER'
-                    ? 'Nueva portada (ej. SALA MODULAR NOVA)...'
-                    : (nextMode === 'WOOD'
-                        ? 'Nueva madera (ej. Parota Natural)...'
-                        : 'Nueva tela (ej. Lino Arena)...');
+                addSwatchInp.placeholder = modeMeta.addPlaceholder;
             }
         }
-        if (visSearchInp) {
-            visSearchInp.placeholder = nextMode === 'COVER'
-                ? 'Buscar modelo...'
-                : (nextMode === 'WOOD' ? 'Buscar madera...' : 'Buscar tela...');
+        if (visSearchInp && !isSku) {
+            visSearchInp.placeholder = modeMeta.searchPlaceholder;
         }
 
         const jumpFirstBtn = document.querySelector('#mobileFotosJumpBar .mobile-jump-btn[data-jump="secSkuFinder"]');
         if (jumpFirstBtn) {
-            jumpFirstBtn.textContent = nextMode === 'COVER'
-                ? 'Portadas'
-                : (nextMode === 'FABRIC' ? 'Telas' : (nextMode === 'WOOD' ? 'Maderas' : 'SKU'));
+            jumpFirstBtn.textContent = isSku ? 'SKU' : modeMeta.plural;
         }
 
         if (isSku) {
             applySkuFiltersAndRender();
             renderSelectedProductStage();
         } else {
-            if (rowBadge) rowBadge.textContent = nextMode === 'COVER' ? 'PORTADA' : (nextMode === 'WOOD' ? 'MADERA' : 'TELA');
+            if (rowBadge) rowBadge.textContent = modeMeta.badge;
             loadVisualOverridesFromLocalStorage();
             rebuildVisualTargetsCatalog();
             // Seguridad: nunca pre-seleccionar automáticamente el primer elemento
@@ -1375,6 +1635,7 @@
             renderVisualTargetsList();
             renderVisualTargetStage();
             syncFotosBackNav('visual_work_mode');
+            hydrateVisualTargetsFromMcpCategoryInFotos(nextMode, false);
         }
         updateAssignButtonState();
     };
@@ -1467,7 +1728,10 @@
 
         const isFabric = visualState.workMode === 'FABRIC';
         const isWood = visualState.workMode === 'WOOD';
-        const isSwatch = isFabric || isWood;
+        const isFabricWood = visualState.workMode === 'FABRIC_WOOD';
+        const isMaterial = visualState.workMode === 'MATERIAL';
+        const isSwatch = isFabric || isWood || isFabricWood || isMaterial;
+        const modeMeta = getVisualModeMetaFotos(visualState.workMode);
         const rawList = getActiveVisualTargetsList();
         const qNorm = normalizeSearchText(visualState.searchQuery || '');
 
@@ -1520,7 +1784,7 @@
 
             const thumbInner = thumbSrc
                 ? ('<img width="44" height="44" src="' + escapeHtml(thumbSrc) + '" alt="' + escapeHtml(title) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-drive-id="' + escapeHtml(fid) + '" onerror="handlePhotoImgError(this)">')
-                : ('<span aria-hidden="true">' + (isFabric ? '🧵' : (isWood ? '🪵' : '🖼️')) + '</span>');
+                : ('<span aria-hidden="true">' + modeMeta.icon + '</span>');
 
             return (
                 '<div class="visual-target-item' + (active ? ' active' : '') + '" role="button" tabindex="0" data-visual-key="' + escapeHtml(ovKey) + '" data-fotos-act="select-visual">' +
@@ -1544,7 +1808,7 @@
         const badgeEl = document.getElementById('visualPreviewBadge');
         const selPhoto = getActiveSelectedPhotoObject();
         const target = getSelectedVisualTargetObj();
-        const isSwatch = visualState.workMode === 'FABRIC' || visualState.workMode === 'WOOD';
+        const isSwatch = visualState.workMode === 'FABRIC' || visualState.workMode === 'WOOD' || visualState.workMode === 'FABRIC_WOOD' || visualState.workMode === 'MATERIAL';
 
         const canAssignGallery = !!(selPhoto && target);
         if (btn) {
@@ -1582,14 +1846,17 @@
         const piecesSec = document.getElementById('visualCoverPiecesSection');
         const isFabric = visualState.workMode === 'FABRIC';
         const isWood = visualState.workMode === 'WOOD';
+        const isFabricWood = visualState.workMode === 'FABRIC_WOOD';
+        const isMaterial = visualState.workMode === 'MATERIAL';
         const isCover = visualState.workMode === 'COVER';
-        const isSwatch = isFabric || isWood;
+        const isSwatch = isFabric || isWood || isFabricWood || isMaterial;
+        const modeMeta = getVisualModeMetaFotos(visualState.workMode);
         const target = getSelectedVisualTargetObj();
 
         if (!target) {
-            if (eyebrow) eyebrow.textContent = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
-            if (titleEl) titleEl.textContent = isFabric ? 'Elige tela' : (isWood ? 'Elige madera' : 'Elige modelo');
-            if (subEl) subEl.textContent = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Solo inicio');
+            if (eyebrow) eyebrow.textContent = modeMeta.singular;
+            if (titleEl) titleEl.textContent = 'Elige ' + modeMeta.singular.toLowerCase();
+            if (subEl) subEl.textContent = isCover ? 'Solo inicio' : modeMeta.destFolderTag;
             if (renameRow) renameRow.classList.add('hidden');
             if (renameInp) renameInp.value = '';
             if (provRow) provRow.classList.add('hidden');
@@ -1622,14 +1889,16 @@
         }
 
         if (eyebrow) {
-            eyebrow.textContent = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
+            eyebrow.textContent = modeMeta.singular;
         }
         if (titleEl) titleEl.textContent = label;
         if (renameRow && renameInp) {
-            const allowRename = isWood || isCover;
+            const allowRename = isWood || isCover || isFabricWood || isMaterial;
             renameRow.classList.toggle('hidden', !allowRename);
             if (allowRename) {
-                renameInp.placeholder = isWood ? 'Nombre de madera (sin proveedor)...' : 'Modificar nombre de portada...';
+                renameInp.placeholder = isWood
+                    ? 'Nombre de madera (sin proveedor)...'
+                    : (isCover ? 'Modificar nombre de portada...' : ('Modificar nombre de ' + modeMeta.singular.toLowerCase() + '...'));
                 if (document.activeElement !== renameInp) {
                     renameInp.value = label;
                 }
@@ -2025,19 +2294,19 @@
 
     async function persistVisualPhotoOverrideFromFotos(target, photoUrl, opMode) {
         if (!target || !target.overrideKey) return { ok: false, error: 'Elige primero.' };
-        const isFabric = visualState.workMode === 'FABRIC';
+        const modeMeta = getVisualModeMetaFotos(visualState.workMode);
         const isWood = visualState.workMode === 'WOOD';
-        const isSwatch = isFabric || isWood;
+        const isSwatch = visualState.workMode !== 'COVER';
         const ovKey = String(target.overrideKey).trim().toUpperCase();
         const op = opMode === 'DELETE' ? 'DELETE' : 'SAVE';
         const nextUrl = op === 'DELETE' ? '' : cleanStr(photoUrl);
         if (op === 'SAVE' && /^blob:/i.test(nextUrl)) {
             return { ok: false, error: 'URL temporal inválida; vuelve a subir la imagen.' };
         }
-        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey) : (target.title || target.groupKey);
-        const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
-        const targetKindTag = isFabric ? 'TELA' : (isWood ? 'MADERA' : 'PORTADA');
-        const destFolderTag = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
+        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey || target.targetKey) : (target.title || target.groupKey);
+        const categoryTag = modeMeta.categoryTag;
+        const targetKindTag = modeMeta.targetKindTag;
+        const destFolderTag = modeMeta.destFolderTag;
 
         const localEntry = op === 'DELETE' ? null : {
             sku: ovKey,
@@ -2169,16 +2438,17 @@
             if (inputEl) inputEl.value = '';
             return;
         }
+        const modeMeta = getVisualModeMetaFotos(visualState.workMode);
         const isFabric = visualState.workMode === 'FABRIC';
         const isWood = visualState.workMode === 'WOOD';
-        const isSwatch = isFabric || isWood;
-        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey) : (target.title || target.groupKey);
+        const isSwatch = visualState.workMode !== 'COVER';
+        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey || target.targetKey) : (target.title || target.groupKey);
         const ovKey = String(target.overrideKey).trim().toUpperCase();
-        const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
-        const kindParam = isFabric ? 'fabric' : (isWood ? 'wood' : 'cover');
-        const targetKindTag = isFabric ? 'TELA' : (isWood ? 'MADERA' : 'PORTADA');
-        const destFolderTag = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
-        const safeFileName = cleanStr(file.name) || ((isFabric ? 'tela_' : (isWood ? 'madera_' : 'portada_')) + Date.now() + '.jpg');
+        const categoryTag = modeMeta.categoryTag;
+        const kindParam = modeMeta.kind;
+        const targetKindTag = modeMeta.targetKindTag;
+        const destFolderTag = modeMeta.destFolderTag;
+        const safeFileName = cleanStr(file.name) || (modeMeta.kind + '_' + Date.now() + '.jpg');
         const localVisId = 'local_vis_' + Date.now() + '_' + Math.floor(Math.random() * 9000 + 1000);
         const hasPrevOverride = Object.prototype.hasOwnProperty.call(visualState.overridesMap, ovKey);
         const prevOverrideBeforeSave = hasPrevOverride ? visualState.overridesMap[ovKey] : null;
@@ -2359,15 +2629,16 @@
         const selPhoto = getActiveSelectedPhotoObject();
         if (!target || !selPhoto) return;
 
+        const modeMeta = getVisualModeMetaFotos(visualState.workMode);
         const isFabric = visualState.workMode === 'FABRIC';
         const isWood = visualState.workMode === 'WOOD';
-        const isSwatch = isFabric || isWood;
-        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey) : (target.title || target.groupKey);
+        const isSwatch = visualState.workMode !== 'COVER';
+        const label = isSwatch ? (target.label || target.fabricKey || target.woodKey || target.targetKey) : (target.title || target.groupKey);
         const ovKey = String(target.overrideKey).trim().toUpperCase();
-        const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
-        const kindParam = isFabric ? 'fabric' : (isWood ? 'wood' : 'cover');
-        const targetKindTag = isFabric ? 'TELA' : (isWood ? 'MADERA' : 'PORTADA');
-        const destFolderTag = isFabric ? 'Tela' : (isWood ? 'Madera' : 'Portada');
+        const categoryTag = modeMeta.categoryTag;
+        const kindParam = modeMeta.kind;
+        const targetKindTag = modeMeta.targetKindTag;
+        const destFolderTag = modeMeta.destFolderTag;
         const fromLoaded = !!selPhoto.fromLoaded;
         const rawPhotoId = cleanStr(selPhoto.id);
         let activePhotoId = rawPhotoId;
@@ -2624,7 +2895,8 @@
 
     window.createCustomVisualSwatchTarget = async function () {
         const mode = visualState.workMode;
-        if (mode !== 'COVER' && mode !== 'FABRIC' && mode !== 'WOOD') return;
+        if (!Object.prototype.hasOwnProperty.call(VISUAL_WORK_MODE_META_FOTOS, mode)) return;
+        const modeMeta = getVisualModeMetaFotos(mode);
         const inp = document.getElementById('visualNewSwatchNameInput');
         const rawName = cleanStr(inp ? inp.value : '');
         if (!rawName || rawName.length < 2) {
@@ -2635,16 +2907,18 @@
         const isCover = mode === 'COVER';
         const cleanUpper = rawName.toUpperCase();
         const groupKey = isCover ? ('custom_' + normalizePlainLowerVis(rawName)) : '';
-        const prefix = isCover ? 'VCOV:' : (mode === 'WOOD' ? 'VWOD:' : 'VFAB:');
+        const prefix = modeMeta.prefix;
         const overrideKey = compactVisualOverrideKeyFotos(prefix, isCover ? groupKey : rawName);
         if (!overrideKey) {
             showVisualStageFeedback('Nombre inválido.', false);
             return;
         }
         if (!Array.isArray(visualState.covers)) visualState.covers = [];
+        if (!Array.isArray(visualState.fabricWoods)) visualState.fabricWoods = [];
         if (!Array.isArray(visualState.fabrics)) visualState.fabrics = [];
         if (!Array.isArray(visualState.woods)) visualState.woods = [];
-        const list = isCover ? visualState.covers : (mode === 'WOOD' ? visualState.woods : visualState.fabrics);
+        if (!Array.isArray(visualState.materials)) visualState.materials = [];
+        const list = getActiveVisualTargetsList();
         let existing = list.find((t) => t && String(t.overrideKey || '').toUpperCase() === overrideKey);
         if (!existing) {
             if (isCover) {
@@ -2665,13 +2939,13 @@
                 };
             } else {
                 existing = {
-                    kind: mode === 'WOOD' ? 'wood' : 'fabric',
+                    kind: modeMeta.kind,
                     overrideKey: overrideKey,
                     targetKey: cleanUpper,
                     fabricKey: mode === 'FABRIC' ? cleanUpper : '',
                     woodKey: mode === 'WOOD' ? cleanUpper : '',
                     label: cleanUpper,
-                    category: mode === 'WOOD' ? 'WOOD_SWATCH' : 'FABRIC_SWATCH',
+                    category: modeMeta.categoryTag,
                     modelCount: 0,
                     moduleCount: 0,
                     sampleModels: [],
@@ -2714,7 +2988,7 @@
         showVisualStageFeedback(
             isCover
                 ? ('✨ Portada "' + dispNm + '" creada. Sube su foto o asigna sus piezas abajo.')
-                : ('✨ ' + (mode === 'WOOD' ? 'Madera' : 'Tela') + ' "' + dispNm + '" agregada. Ahora sube o arrastra su foto.'),
+                : ('✨ ' + modeMeta.singular + ' "' + dispNm + '" agregada (' + modeMeta.destFolderTag + '). Ahora sube o arrastra su foto.'),
             true
         );
         if (isCover) {
@@ -2739,7 +3013,8 @@
     window.saveSelectedVisualTargetName = async function () {
         if (visualState.busy) return;
         const mode = visualState.workMode;
-        if (mode !== 'WOOD' && mode !== 'COVER') return;
+        if (mode !== 'WOOD' && mode !== 'COVER' && mode !== 'FABRIC_WOOD' && mode !== 'MATERIAL') return;
+        const modeMeta = getVisualModeMetaFotos(mode);
         const target = getSelectedVisualTargetObj();
         const inp = document.getElementById('visualRenameInput');
         if (!target || !target.overrideKey || !inp) return;
@@ -2756,18 +3031,21 @@
         const provList = rawProvs
             ? Array.from(new Set(rawProvs.split(/[,;/|]+/).map((p) => cleanStr(p).toUpperCase()).filter(Boolean)))
             : [];
-        const cleanDispName = isWood ? rawName.replace(/\|\|/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() : rawName;
+        const cleanDispName = (mode !== 'COVER') ? rawName.replace(/\|\|/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() : rawName;
         const storedName = (isWood && provList.length)
             ? (cleanDispName + ' || ' + provList.join(', ')).slice(0, 140)
             : cleanDispName;
-        const categoryTag = isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER';
+        const categoryTag = modeMeta.categoryTag;
         const curUrl = getVisualOverridePhotoUrlInFotos(ovKey) || '';
 
         if (isWood) {
             target.label = cleanDispName;
             target.woodKey = cleanDispName;
-        } else {
+        } else if (mode === 'COVER') {
             target.title = cleanDispName;
+        } else {
+            target.label = cleanDispName;
+            target.targetKey = cleanDispName;
         }
         target.searchText = plainVisToken(cleanDispName + ' ' + provList.join(' ') + ' ' + ovKey);
         target.searchBlob = plainVisToken(cleanDispName + ' ' + provList.join(' ') + ' ' + ovKey);
@@ -2833,9 +3111,17 @@
         const ovKey = String(target.overrideKey).trim().toUpperCase();
         const isWood = visualState.workMode === 'WOOD' || ovKey.indexOf('VWOD:') === 0;
         const isFabric = visualState.workMode === 'FABRIC' || ovKey.indexOf('VFAB:') === 0;
-        const isCover = !isWood && !isFabric;
-        const categoryTag = isFabric ? 'FABRIC_SWATCH' : (isWood ? 'WOOD_SWATCH' : 'VISUAL_COVER');
-        const dispLabel = getVisualTargetDisplayNameInFotos(target, isFabric || isWood);
+        const isFabricWood = visualState.workMode === 'FABRIC_WOOD' || ovKey.indexOf('VTMD:') === 0;
+        const isMaterial = visualState.workMode === 'MATERIAL' || ovKey.indexOf('VMAT:') === 0;
+        const isCover = !isWood && !isFabric && !isFabricWood && !isMaterial;
+        const categoryTag = isFabric
+            ? 'FABRIC_SWATCH'
+            : (isWood
+                ? 'WOOD_SWATCH'
+                : (isFabricWood
+                    ? 'FABRIC_WOOD_SWATCH'
+                    : (isMaterial ? 'MATERIAL_SWATCH' : 'VISUAL_COVER')));
+        const dispLabel = getVisualTargetDisplayNameInFotos(target, !isCover);
         const piecesKey = isCover ? coverPiecesKeyFromCoverKeyFotos(ovKey) : '';
 
         visualState.busy = true;
@@ -2874,7 +3160,11 @@
 
             const list = isWood
                 ? visualState.woods
-                : (isFabric ? visualState.fabrics : visualState.covers);
+                : (isFabric
+                    ? visualState.fabrics
+                    : (isFabricWood
+                        ? visualState.fabricWoods
+                        : (isMaterial ? visualState.materials : visualState.covers)));
             if (Array.isArray(list)) {
                 const idx = list.findIndex((t) => t && String(t.overrideKey || '').toUpperCase() === ovKey);
                 if (idx !== -1) list.splice(idx, 1);

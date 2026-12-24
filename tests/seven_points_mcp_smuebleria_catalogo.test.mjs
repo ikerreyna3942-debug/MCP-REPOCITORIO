@@ -485,6 +485,7 @@ function buildUnifiedGasRuntime({ withParche = false, extraScriptProps = {}, dat
   env.makeFolder(IDS.PARENT_FOTOS, 'Fotos de del proyeto');
   const subidaFld = env.makeFolder(IDS.SUBIDA_DE_FOTOS, 'SUBIDA DE FOTOS', { parentId: IDS.PARENT_FOTOS });
   const cotizFld = env.makeFolder(IDS.COTIZACION_CLOUD, 'Cotizacipón', { parentId: IDS.PARENT_FOTOS });
+  const cotizProductosFld = env.makeFolder('1s0q76Ew566NoWWhef3dOeEAo3OvgR1vt', '2. Productos generales', { parentId: IDS.COTIZACION_CLOUD });
   const subirPrenFld = env.makeFolder(IDS.SUBIR_PREN, 'SUBIR PREN', { parentId: IDS.PARENT_FOTOS });
   env.makeFolder(IDS.SUBIR_PROPT_FORBIDDEN, 'SUBIR PROPT', { parentId: IDS.PARENT_FOTOS });
   env.makeFolder(IDS.CATEGORIAS_ROOT, 'CATEGORIAS MUEBLES Y ACCESORIOS', { parentId: IDS.PARENT_FOTOS });
@@ -834,6 +835,7 @@ function buildUnifiedGasRuntime({ withParche = false, extraScriptProps = {}, dat
     shDg,
     subidaFld,
     cotizFld,
+    cotizProductosFld,
     subirPrenFld,
     salasFld,
     presFld,
@@ -988,18 +990,19 @@ for (const [modeLabel, withParche] of [['Creata', false], ['Creata + Parche', tr
     assert.equal(rt.origArmonyFile.isTrashed(), false, 'Original photo in Project A must remain untouched');
 
     // 3) Configure MCP_FOTOS_DEST_FOLDER_ID = Cotizacipón (1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg)
-    //    Verify fotos_direct_upload_assign & fotos_save_product_video follow <PROVEEDOR>/<SKU - NOMBRE> and copy original photo
+    //    6-Folder guard MUST redirect root -> 2. Productos generales (1s0q76Ew566NoWWhef3dOeEAo3OvgR1vt)
+    //    and fotos_direct_upload_assign & fotos_save_product_video follow 2. Productos generales/<PROVEEDOR>/<SKU - NOMBRE> copying original photo
     const cfgCotiz = rt.post({
       action: 'mcp_configure_connection',
       authToken: kevinTok,
       advisorEmail: 'kevin.reyna@grupoanipa.com',
-      mcpBaseUrl: 'https://web-production-16e99775.up.railway.app',
+      mcpBaseUrl: 'https://fotos-anipa.kevin-reyna.workers.dev',
       mcpApiKey: 'mcp_live_secret_2026',
       destFolderId: IDS.COTIZACION_CLOUD,
       organizeByProvider: true
     });
     assert.equal(cfgCotiz.ok, true, `mcp_configure_connection Cotizacipón failed: ${JSON.stringify(cfgCotiz)}`);
-    assert.equal(cfgCotiz.destFolderId, IDS.COTIZACION_CLOUD);
+    assert.equal(cfgCotiz.destFolderId, '1s0q76Ew566NoWWhef3dOeEAo3OvgR1vt', 'Cotizacipón root must redirect safely to 2. Productos generales');
 
     const directMulti = rt.post({
       action: 'fotos_direct_upload_assign',
@@ -1012,8 +1015,8 @@ for (const [modeLabel, withParche] of [['Creata', false], ['Creata + Parche', tr
       dataUrl: TINY_JPEG_DATA_URL
     });
     assert.equal(directMulti.ok, true, `fotos_direct_upload_assign failed: ${JSON.stringify(directMulti)}`);
-    const cotizArmonyIt = rt.cotizFld.getFoldersByName('ARMONY');
-    assert.equal(cotizArmonyIt.hasNext(), true, 'Cotizacipón must organize under <PROVEEDOR> ARMONY');
+    const cotizArmonyIt = rt.cotizProductosFld.getFoldersByName('ARMONY');
+    assert.equal(cotizArmonyIt.hasNext(), true, '2. Productos generales must organize under <PROVEEDOR> ARMONY');
     const cotizArmonyFld = cotizArmonyIt.next();
     const cotizProdSubIt = cotizArmonyFld.getFolders();
     assert.equal(cotizProdSubIt.hasNext(), true, 'Cotizacipón/<PROVEEDOR> must create <SKU - NOMBRE> product subfolder');

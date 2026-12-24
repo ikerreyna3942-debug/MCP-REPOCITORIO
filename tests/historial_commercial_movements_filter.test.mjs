@@ -221,7 +221,7 @@ function createHistorialHarness({ histSheetRows, quotesSheetRows }) {
   };
 }
 
-test('Historial app keeps all buttons + failures/alerts, while filtering operational MOVIMIENTO rows strictly to Cotización and Seguimiento de cotizaciones', async () => {
+test('Historial app keeps all buttons + filters Bitácora strictly to the 4 app-created categories (Cotización, Seguimiento, Catálogos, Cuestionario)', async () => {
   const quotesRows = [
     [
       'ORDEN_SUCURSAL', 'FOLIO_SMUEBLERIA', 'ID_COTIZACION_ERP', 'FECHA_HORA', 'MODALIDAD_ORIGEN',
@@ -245,7 +245,7 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
     [],
     [],
     ['FECHA Y HORA', 'CLASIFICACIÓN', 'MÓDULO / ARCHIVO', 'EVENTO / MOVIMIENTO', 'ESTADO', 'USUARIO', 'SUCURSAL', 'REFERENCIA', 'DETALLE', 'ANÁLISIS'],
-    // --- SHOULD BE KEPT (Cotización + Seguimiento movements) ---
+    // --- SHOULD BE KEPT (4 app-created categories: COTIZACION, SEGUIMIENTO, CATALOGO, CUESTIONARIO) ---
     ['28/11/2026 09:01:00', 'MOVIMIENTO', 'AppsScript WCF · InsertarCotizacion', 'COTIZACIÓN CREADA EN S MUEBLERÍA', '✅ OK', 'Julio Cruz', 'PLAYA', 'PLY-501', 'Cotización creada por $23,200.00', 'OK'],
     ['28/11/2026 09:02:00', 'MOVIMIENTO', 'AppsScript + servicio_en_vivo.py', 'COTIZACIÓN CREADA VÍA COLA DE RESPALDO', '✅ OK', 'Julio Cruz', 'PLAYA', 'PLY-502', 'Cola respaldo', 'OK'],
     ['28/11/2026 09:03:00', 'MOVIMIENTO', 'AppsScript · plantilla', 'COTIZACIÓN GUARDADA EN REVISIÓN', '✅ OK', 'Julio Cruz', 'PLAYA', 'PLY-503', 'Guardada en revisión', 'OK'],
@@ -254,10 +254,11 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
     ['28/11/2026 09:06:00', 'MOVIMIENTO', 'AppsScript WCF · InsertarLead', 'ALTA DE PROSPECTO (LEAD) EN S MUEBLERÍA', '✅ OK', 'Julio Cruz', 'PLAYA', 'Lead ID 89', 'Alta prospecto cotizador', 'OK'],
     ['28/11/2026 09:07:00', 'MOVIMIENTO', 'SEGUIMIENTO_COTIZACIONES', 'SEG_WHATSAPP', '✅ OK', 'Julio Cruz', 'PLAYA', 'PLY-501', '{"folio":"PLY-501","phone":"9841112233"}', 'OK'],
     ['28/11/2026 09:08:00', 'MOVIMIENTO', 'SEGUIMIENTO_COTIZACIONES', 'SEG_CIERRE', '✅ OK', 'Julio Cruz', 'PLAYA', 'PLY-501', '{"folio":"PLY-501","estatus":"GANADA"}', 'OK'],
-    // --- SHOULD BE KEPT (Existing classified failures & alerts) ---
-    ['28/11/2026 09:09:00', 'FALLO DE CÓDIGO', 'AppsScript · sincronizarInventarioEnVivoDesdeERP', 'ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN', '❌ ERROR', 'Sistema', 'GENERAL', 'ERP', 'Timeout WCF', 'Token/red'],
+    ['28/11/2026 09:08:30', 'MOVIMIENTO', 'CREAR_CATALOGO', 'CATALOGO_CREADO', '✅ OK', 'Julio Cruz', 'PLAYA', 'CAT-101', 'Catálogo Sala Exterior', 'OK'],
+    ['28/11/2026 09:08:45', 'MOVIMIENTO', 'Pregunta Inicial', 'PREGUNTA INICIAL REGISTRADA', '✅ OK', 'Julio Cruz', 'PLAYA', 'PI-101', 'Instagram', 'OK'],
     ['28/11/2026 09:10:00', 'ALERTA TÉCNICA', 'AppsScript · handleInvSubmitQuote_', 'DESCUENTO EXTRA RECHAZADO POR TOPE DE PUESTO', '⚠️ ALERTA', 'Julio Cruz', 'PLAYA', 'PLY-501', 'Intentó 40%', 'Regla 24%'],
-    // --- SHOULD BE EXCLUDED FROM BITÁCORA (Other system/app operational movements) ---
+    // --- SHOULD BE EXCLUDED FROM BITÁCORA (ERP offline noise + Fotos + Sesiones + Productos + StockSug + Usuarios + Sistema) ---
+    ['28/11/2026 09:09:00', 'FALLO DE CÓDIGO', 'AppsScript · sincronizarInventarioEnVivoDesdeERP', 'ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN', '❌ ERROR', 'Sistema', 'GENERAL', 'ERP', 'Timeout WCF', 'Token/red'],
     ['28/11/2026 09:11:00', 'MOVIMIENTO', 'AppsScript · Drive FOTOS NUEVAS CARGADO', 'ARCHIVO DE FOTO GUARDADO EN DRIVE PARA DESCARGA', '✅ OK', 'Kevin (kevin.reyna@grupoanipa.com)', 'ADMIN', 'SKU-FOTO-1 · SILLA DEMO', 'Descarga: https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/view', 'OK'],
     ['28/11/2026 09:12:00', 'MOVIMIENTO', 'AppsScript · Gestor Fotos Hoja "1"', 'FOTO ARCHIVADA EN FOTOS ARCHIVADAS', '✅ OK', 'Kevin', 'FOTOS', 'SKU-FOTO-1', 'Movida a FOTOS ARCHIVADAS', 'OK'],
     ['28/11/2026 09:13:00', 'MOVIMIENTO', 'AppsScript · Gestor Fotos Hoja "1"', 'FOTO REGRESADA A ARCHIVO ORIGEN (SUBIR PREN)', '✅ OK', 'Kevin', 'FOTOS', 'SKU-FOTO-2', 'Regresada a SUBIR PREN', 'OK'],
@@ -274,14 +275,20 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
   const h = createHistorialHarness({ histSheetRows: histRows, quotesSheetRows: quotesRows });
   await new Promise((r) => setTimeout(r, 40));
 
-  // 1) All buttons and tabs remain intact
+  // 1) All existing buttons and tabs remain intact + new Cambios en bodegas tab added
   for (const btnId of [
     'hist_tabBtn_overview',
     'hist_tabBtn_quotes',
     'hist_tabBtn_seguimiento',
+    'hist_tabBtn_catalogs',
+    'hist_tabBtn_cuestionario',
     'hist_tabBtn_historial',
+    'hist_tabBtn_bodegas',
+    'hist_tabBtn_stocksug',
     'hist_tabBtn_photos',
+    'hist_tabBtn_users',
     'hist_btnKevinArchiveAnalyze',
+    'hist_btnPush247',
     'hist_btnLiveAlerts',
     'hist_btnRefreshLive'
   ]) {
@@ -291,43 +298,45 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
   // 2) Photos tab still extracts Drive photos from raw HISTORIAL rows
   assert.equal(h.byId.get('hist_tabCountPhotos').textContent, '1', 'Photos tab must still receive Drive photo entries');
 
-  // 3) Bitácora maps ALL 21 changes by default (8 commercial + 2 failures/alerts + 11 operational movements)
-  assert.equal(h.byId.get('hist_tabCountHistorial').textContent, '21', 'Bitácora must map all 21 changes by default');
+  // 3) Bitácora keeps ONLY the 11 app-created entries across the 4 requested categories
+  assert.equal(h.byId.get('hist_tabCountHistorial').textContent, '11', 'Bitácora must keep strictly the 11 app-created rows (Cotización, Seguimiento, Catálogos, Cuestionario)');
 
-  const fullAuditHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
-  assert.match(fullAuditHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
-  assert.match(fullAuditHtml, /SEG_WHATSAPP/);
-  assert.match(fullAuditHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
-  assert.match(fullAuditHtml, /ARCHIVO DE FOTO GUARDADO EN DRIVE/);
-  assert.match(fullAuditHtml, /INICIO DE SESIÓN EN INVENTARIO/);
-  assert.match(fullAuditHtml, /PRODUCTO EDITADO/);
+  const appOnlyAuditHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(appOnlyAuditHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
+  assert.match(appOnlyAuditHtml, /SEG_WHATSAPP/);
+  assert.match(appOnlyAuditHtml, /CATALOGO_CREADO/);
+  assert.match(appOnlyAuditHtml, /PREGUNTA INICIAL REGISTRADA/);
+  assert.match(appOnlyAuditHtml, /DESCUENTO EXTRA RECHAZADO POR TOPE DE PUESTO/);
+  // Noise strictly excluded
+  assert.doesNotMatch(appOnlyAuditHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
+  assert.doesNotMatch(appOnlyAuditHtml, /ARCHIVO DE FOTO GUARDADO EN DRIVE/);
+  assert.doesNotMatch(appOnlyAuditHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
+  assert.doesNotMatch(appOnlyAuditHtml, /INICIO DE SESIÓN EN INVENTARIO/);
+  assert.doesNotMatch(appOnlyAuditHtml, /PRODUCTO EDITADO/);
+  assert.doesNotMatch(appOnlyAuditHtml, /SOLICITUD SIN STOCK/);
+  assert.doesNotMatch(appOnlyAuditHtml, /CORTE Y RESGUARDO EJECUTIVO KEVIN/);
 
-  // 4) Switching category selector to COMERCIAL filters strictly to the 8 commercial movements + 2 failures/alerts = 10
+  // 4) Switching category selector filters cleanly within the 4 app categories
   const catSel = h.byId.get('hist_historialCategorySelect');
   assert.ok(catSel, '#hist_historialCategorySelect must exist');
   catSel.setAttribute('data-hist-change', 'hist-category');
-  catSel.value = 'COMERCIAL';
+  catSel.value = 'CATALOGO';
   h.rootEl.dispatchChange(catSel);
-  const commercialHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
-  assert.match(commercialHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
-  assert.match(commercialHtml, /SEG_WHATSAPP/);
-  assert.match(commercialHtml, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
-  assert.doesNotMatch(commercialHtml, /INICIO DE SESIÓN EN INVENTARIO/);
-  assert.doesNotMatch(commercialHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
+  const catHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(catHtml, /CATALOGO_CREADO/);
+  assert.doesNotMatch(catHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
 
-  // 4b) Switching category selector to FOTOS shows only photo/video movements
-  catSel.value = 'FOTOS';
+  catSel.value = 'CUESTIONARIO';
   h.rootEl.dispatchChange(catSel);
-  const fotosHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
-  assert.match(fotosHtml, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
-  assert.doesNotMatch(fotosHtml, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
+  const qHtml = h.byId.get('hist_historialEntriesContainer').innerHTML;
+  assert.match(qHtml, /PREGUNTA INICIAL REGISTRADA/);
+  assert.doesNotMatch(qHtml, /CATALOGO_CREADO/);
 
   // Restore ALL before CSV check
   catSel.value = 'ALL';
   h.rootEl.dispatchChange(catSel);
-  assert.ok(fullAuditHtml.includes('Fotos / Videos'), 'Category pill Fotos / Videos must be rendered');
 
-  // 5) Exporting Bitácora CSV includes CATEGORIA header and mapped entries
+  // 5) Exporting Bitácora CSV includes CATEGORIA header and ONLY the 4 app-created categories
   const tabHistBtn = h.byId.get('hist_tabBtn_historial');
   tabHistBtn.setAttribute('data-hist-tab', 'historial');
   tabHistBtn.closest = (sel) => (sel === '[data-hist-tab]' ? tabHistBtn : null);
@@ -341,7 +350,9 @@ test('Historial app keeps all buttons + failures/alerts, while filtering operati
   assert.match(csv, /FECHA,CLASIFICACION,CATEGORIA,MODULO,EVENTO/);
   assert.match(csv, /COTIZACIÓN CREADA EN S MUEBLERÍA/);
   assert.match(csv, /SEG_WHATSAPP/);
-  assert.match(csv, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
-  assert.match(csv, /INICIO DE SESIÓN EN INVENTARIO/);
-  assert.match(csv, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
+  assert.match(csv, /CATALOGO_CREADO/);
+  assert.match(csv, /PREGUNTA INICIAL REGISTRADA/);
+  assert.doesNotMatch(csv, /ERP S MUEBLERÍA SIN CONEXIÓN EN SINCRONIZACIÓN/);
+  assert.doesNotMatch(csv, /INICIO DE SESIÓN EN INVENTARIO/);
+  assert.doesNotMatch(csv, /FOTO ARCHIVADA EN FOTOS ARCHIVADAS/);
 });

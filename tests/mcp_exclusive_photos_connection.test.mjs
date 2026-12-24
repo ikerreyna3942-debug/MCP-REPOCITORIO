@@ -198,6 +198,27 @@ function setupMcpBackendEnv(scriptPaths = [CREATA_GS]) {
           })
         };
       }
+      if (url.includes('/api/v1/catalog/assets')) {
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({
+            ok: true,
+            rev: 'rev-6f-1',
+            category: 'materiales',
+            total: 1,
+            page: 1,
+            page_size: 200,
+            has_more: false,
+            items: [{
+              file_id: '1MatTravertino01',
+              file_name: 'MARMOL TRAVERTINO.jpg',
+              label: 'MARMOL TRAVERTINO',
+              category: 'materiales',
+              drive_view_url: 'https://drive.google.com/file/d/1MatTravertino01/view?usp=sharing'
+            }]
+          })
+        };
+      }
       return { getResponseCode: () => 404, getContentText: () => '{}' };
     }
   };
@@ -336,5 +357,144 @@ for (const [label, scripts] of [
     const ghSkip = env.context.uploadVideoToGitHubPagesRepo_('ARMMAR3PKECO', { ext: 'mp4', base64: 'AAAA' }, 'kevin.reyna@grupoanipa.com');
     assert.equal(ghSkip.ok, false);
     assert.equal(ghSkip.skipped, true);
+  });
+
+  test(`MCP-05 (${label}): 6-folder Cotizacipón routing (products, 5 visual categories, 1.1 Archivadas), mcp_catalog_assets proxy, and MCP_CATALOG_FEED_GEN invalidation`, () => {
+    const env = setupMcpBackendEnv(scripts);
+    const COTIZ_ROOT = '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg';
+    const F_APP_COTIZ = '14xl1L1utUvp5P7U8vIThIOKx3ZzGcVAw';
+    const F_ARCHIVADAS = '1c2ImFcJqml1PoR2KHkQw6Wb7okpkgr_m';
+    const F_PORTADAS = '1JxNounlG6nKfcMuHvw2WubDq7TZYfacx';
+    const F_PRODUCTOS = '1s0q76Ew566NoWWhef3dOeEAo3OvgR1vt';
+    const F_TELA_MADERA = '1mVwMy7RGdhgCzNlR5GG17X02_so2bk9B';
+    const F_TELAS = '1vLR4sGmcA7igH6n3PCP0JoeOvniw8nlV';
+    const F_MADERAS = '1FXpy_ghii3rkRu_dNfPzq4jfGj0i7rBk';
+    const F_MATERIALES = '1xEkbq99wU1z8VCYyrp3NA2iyfoTY-xpr';
+
+    env.makeFolder(COTIZ_ROOT, 'Cotizacipón');
+    env.makeFolder(F_APP_COTIZ, '1. APP COTIZACIÓN', { parentId: COTIZ_ROOT });
+    env.makeFolder(F_ARCHIVADAS, '1.1 Archivadas', { parentId: F_APP_COTIZ });
+    env.makeFolder(F_PORTADAS, '1.2 PORTADAS', { parentId: F_APP_COTIZ });
+    env.makeFolder(F_PRODUCTOS, '2. Productos generales', { parentId: COTIZ_ROOT });
+    env.makeFolder(F_TELA_MADERA, '3. TELA - MADERA', { parentId: COTIZ_ROOT });
+    env.makeFolder(F_TELAS, '4. TELAS', { parentId: COTIZ_ROOT });
+    env.makeFolder(F_MADERAS, '5. MADERAS', { parentId: COTIZ_ROOT });
+    env.makeFolder(F_MATERIALES, '6. MATERIALES', { parentId: COTIZ_ROOT });
+
+    const loginOwner = callPost(env, {
+      action: 'inv_login',
+      email: 'kevin.reyna@grupoanipa.com',
+      accessKey: 'KEVIN2026'
+    });
+    const ownerTok = loginOwner.authToken || (loginOwner.user && loginOwner.user.authToken);
+    env.scriptProps.set('FOTOS_MCP_API_KEY', 'mcp_secret_6folder_key');
+    // Even if legacy prop mistakenly pointed to Cotizacipón root, uploads MUST route into 2. Productos generales/<PROVEEDOR>
+    env.scriptProps.set('MCP_FOTOS_DEST_FOLDER_ID', COTIZ_ROOT);
+
+    const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=';
+
+    // 1) Product upload -> 2. Productos generales/<ARMONY> (NEVER Cotizacipón root)
+    const upProd = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken: ownerTok,
+      action: 'fotos_direct_upload_assign',
+      sku: 'ARMMAR3PKECO',
+      fileName: 'ARMMAR3PKECO_main.png',
+      dataUrl: 'data:image/png;base64,' + tinyPngB64
+    });
+    assert.equal(upProd.ok, true, `Product upload failed: ${JSON.stringify(upProd)}`);
+    assert.equal(upProd.destFolderName, 'ARMONY');
+    const armonyFld = env.foldersById.get(upProd.destFolderId);
+    assert.ok(armonyFld, 'ARMONY folder must exist');
+    assert.ok(armonyFld._state.parentIds.has(F_PRODUCTOS), 'ARMONY must be created inside 2. Productos generales, NOT Cotizacipón root');
+
+    // 2) Visual uploads route to exact 5 folders: 1.2 PORTADAS, 3. TELA - MADERA, 4. TELAS, 5. MADERAS, 6. MATERIALES
+    const visualCases = [
+      { key: 'VCOV:SALA_NOVA', kind: 'cover', expectedFolder: F_PORTADAS },
+      { key: 'VTMD:LINO_PAROTA', kind: 'fabric_wood', expectedFolder: F_TELA_MADERA },
+      { key: 'VFAB:LINO_ARENA', kind: 'fabric', expectedFolder: F_TELAS },
+      { key: 'VWOD:PAROTA_NAT', kind: 'wood', expectedFolder: F_MADERAS },
+      { key: 'VMAT:MARMOL_TRAV', kind: 'material', expectedFolder: F_MATERIALES }
+    ];
+    for (const vc of visualCases) {
+      const vRes = callPost(env, {
+        ...KEVIN_AUTH,
+        authToken: ownerTok,
+        action: 'fotos_upload_visual_override',
+        overrideKey: vc.key,
+        kind: vc.kind,
+        label: vc.key.slice(5),
+        fileName: `${vc.kind}_test.png`,
+        dataUrl: 'data:image/png;base64,' + tinyPngB64
+      });
+      assert.equal(vRes.ok, true, `Visual upload ${vc.key} failed: ${JSON.stringify(vRes)}`);
+      assert.ok(
+        env.foldersById.get(vc.expectedFolder)._state.fileIds.has(vRes.fileId),
+        `Visual upload ${vc.key} must land in official folder ${vc.expectedFolder}`
+      );
+    }
+
+    // 3) Archiving a photo moves it into 1.1 Archivadas without renaming
+    const archRes = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken: ownerTok,
+      action: 'fotos_photo_action',
+      op: 'archive',
+      sku: 'ARMMAR3PKECO',
+      driveFileId: upProd.fileId,
+      source: 'LOADED'
+    });
+    assert.equal(archRes.ok, true, `Archive action failed: ${JSON.stringify(archRes)}`);
+    assert.ok(env.foldersById.get(F_ARCHIVADAS)._state.fileIds.has(upProd.fileId), 'Archived photo must land in 1.1 Archivadas');
+
+    // 4) mcp_catalog_assets proxies active taxonomy categories and blocks archivadas
+    const matAssets = callPost(env, {
+      action: 'mcp_catalog_assets',
+      authToken: ownerTok,
+      category: 'materiales'
+    });
+    assert.equal(matAssets.ok, true);
+    assert.equal(matAssets.items.length, 1);
+    assert.equal(matAssets.items[0].file_id, '1MatTravertino01');
+
+    const blockedArchAssets = callPost(env, {
+      action: 'mcp_catalog_assets',
+      authToken: ownerTok,
+      category: 'archivadas'
+    });
+    assert.equal(blockedArchAssets.ok, false);
+
+    // 5) Bug #D fix: MCP_CATALOG_FEED_GEN increments on override save & invalidates stale batch cache
+    const genBefore = Number(env.scriptProps.get('MCP_CATALOG_FEED_GEN') || '1');
+    const firstFeed = callPost(env, { action: 'mcp_catalog_batch', authToken: ownerTok, allWithPhotos: true });
+    assert.equal(firstFeed.ok, true);
+    assert.equal(firstFeed.cached, false);
+    const secondFeed = callPost(env, { action: 'mcp_catalog_batch', authToken: ownerTok, allWithPhotos: true });
+    assert.equal(secondFeed.cached, true, 'Second call before mutation should hit V2 chunked cache');
+
+    const saveOv = callPost(env, {
+      ...KEVIN_AUTH,
+      authToken: ownerTok,
+      action: 'inv_product_override_save',
+      sku: 'VMAT:MARMOL_TRAV',
+      op: 'SAVE',
+      name: 'MARMOL TRAVERTINO',
+      category: 'MATERIAL_SWATCH',
+      note: 'https://drive.google.com/file/d/1MatTravertino01/view?usp=sharing'
+    });
+    assert.equal(saveOv.ok, true);
+    const genAfter = Number(env.scriptProps.get('MCP_CATALOG_FEED_GEN') || '1');
+    assert.ok(genAfter > genBefore, 'MCP_CATALOG_FEED_GEN must bump on override save');
+    const thirdFeed = callPost(env, { action: 'mcp_catalog_batch', authToken: ownerTok, allWithPhotos: true });
+    assert.equal(thirdFeed.cached, false, 'Feed after override save must bypass previous generation cache');
+
+    // 6) parseSimpleCsvLinesForMcp_ skips ARCHIVADO/ELIMINADO rows
+    const parsedCsv = env.context.parseSimpleCsvLinesForMcp_(
+      'SKU,URL_FOTO,URL_DRIVE,ESTADO,REV\n' +
+      'SKU_OK,https://fotos-anipa.kevin-reyna.workers.dev/img/SKU_OK.jpg,https://drive.google.com/file/d/1OkFile000000001/view,ACTIVO,r1\n' +
+      'SKU_ARC,https://fotos-anipa.kevin-reyna.workers.dev/img/SKU_ARC.jpg,https://drive.google.com/file/d/1ArcFile00000001/view,ARCHIVADO,r2\n'
+    );
+    assert.ok(parsedCsv.SKU_OK, 'ACTIVO SKU must be included');
+    assert.equal(parsedCsv.SKU_ARC, undefined, 'ARCHIVADO SKU must be excluded');
   });
 }

@@ -42,6 +42,7 @@
         <button type="button" id="hist_tabBtn_catalogs" class="cm-hist-tab" data-hist-tab="catalogs">Catálogos <span id="hist_tabCountCatalogs" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_cuestionario" class="cm-hist-tab" data-hist-tab="cuestionario">Cuestionario <span id="hist_tabCountCuestionario" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_historial" class="cm-hist-tab" data-hist-tab="historial">Bitácora <span id="hist_tabCountHistorial" class="cm-hist-tab-count">0</span></button>
+        <button type="button" id="hist_tabBtn_bodegas" class="cm-hist-tab" data-hist-tab="bodegas">📦 Cambios en bodegas <span id="hist_tabCountBodegas" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_stocksug" class="cm-hist-tab" data-hist-tab="stocksug">Sin Stock / Sug. <span id="hist_tabCountStockSug" class="cm-hist-tab-count">0</span></button>
         <button type="button" id="hist_tabBtn_photos" class="cm-hist-tab" data-hist-tab="photos">Fotos <span id="hist_tabCountPhotos" class="cm-hist-tab-count">0</span></button>
         ${isKevinExclusive ? `<button type="button" id="hist_tabBtn_users" class="cm-hist-tab" data-hist-tab="users">👥 Usuarios <span id="hist_tabCountUsers" class="cm-hist-tab-count">0</span></button>` : ''}
@@ -261,19 +262,12 @@
             </div>
             <div class="cm-hist-subbar-group">
               <select id="hist_historialCategorySelect" class="cm-select" data-hist-change="hist-category">
-                <option value="ALL">Todos los módulos</option>
-                <option value="COMERCIAL">Solo Comercial</option>
-                <option value="CLAVES">🔑 Movimientos de claves</option>
-                <option value="COTIZACION">Cotización</option>
-                <option value="SEGUIMIENTO">Seguimiento</option>
+                <option value="ALL">App (4 módulos)</option>
+                <option value="COTIZACION">Cotizaciones</option>
+                <option value="SEGUIMIENTO">Seguimientos</option>
                 <option value="CATALOGO">Catálogos</option>
-                <option value="CUESTIONARIO">Cuestionario</option>
-                <option value="FOTOS">Fotos / Videos</option>
-                <option value="PRODUCTOS">Productos</option>
-                <option value="USUARIOS">Usuarios</option>
-                <option value="STOCKSUG">Sin Stock / Sug.</option>
-                <option value="SESIONES">Sesiones</option>
-                <option value="SISTEMA">Sistema</option>
+                <option value="CUESTIONARIO">Cuestionarios</option>
+                <option value="CLAVES">🔑 Movimientos de claves</option>
               </select>
               <select id="hist_historialBranchSelect" class="cm-select" data-hist-change="hist-branch">
                 <option value="ALL">Todas las áreas</option>
@@ -282,6 +276,29 @@
           </div>
           <div id="hist_historialEntriesContainer" class="cm-hist-audit-list"></div>
           <div id="hist_historialLoadMore"></div>
+        </section>` : ''}
+
+        <!-- TAB: CAMBIOS EN BODEGAS (ADMIN — EXISTENCIAS POR BODEGA/PISO CON FOTO) -->
+        ${isAdmin ? `
+        <section id="hist_tabPanel_bodegas" class="cm-hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="cm-hist-subbar">
+            <div class="cm-hist-subbar-group">
+              <button type="button" class="cm-hist-filter-pill is-active" data-hist-bodega-type="ALL">Todos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="ENTRADA">⬆ Entradas</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="SALIDA">⬇ Salidas</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="TRASPASO">⇄ Traspasos</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="AGOTADO">⛔ Agotados</button>
+              <button type="button" class="cm-hist-filter-pill" data-hist-bodega-type="NUEVO_STOCK">✨ Nuevo stock</button>
+            </div>
+            <div class="cm-hist-subbar-group">
+              <select id="hist_bodegasWarehouseSelect" class="cm-select" data-hist-change="bodegas-warehouse">
+                <option value="ALL">Todas las bodegas</option>
+              </select>
+              <span id="hist_bodegasFilterSummary" class="cm-tabular" style="font-size:var(--cm-ui-font);font-weight:700;color:var(--cm-muted);"></span>
+            </div>
+          </div>
+          <div id="hist_bodegasEntriesContainer" class="cm-hist-audit-list"></div>
+          <div id="hist_bodegasLoadMore"></div>
         </section>` : ''}
 
         <!-- TAB: SIN STOCK Y SUGERENCIAS DE PRODUCTOS (ADMIN) -->
@@ -459,12 +476,37 @@
       qOptSel.value = qOpts.includes(prevQOpt) ? prevQOpt : 'ALL';
       state.cuestionarioOptionFilter = qOptSel.value;
     }
+
+    const bodSel = $('hist_bodegasWarehouseSelect');
+    if (bodSel) {
+      const prevBod = state.bodegaWarehouseFilter || 'ALL';
+      const bods = Array.from(new Set((state.bodegaChanges || []).map(r => r.bodegaUbicacion).filter(Boolean))).sort();
+      bodSel.innerHTML = '<option value="ALL">Todas las bodegas</option>' +
+        bods.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+      bodSel.value = bods.includes(prevBod) ? prevBod : 'ALL';
+      state.bodegaWarehouseFilter = bodSel.value;
+    }
+  }
+
+  function getFilteredBodegaChanges() {
+    const q = normalizeSearchText(state.searchQuery);
+    const typeF = state.bodegaTypeFilter || 'ALL';
+    const whF = state.bodegaWarehouseFilter || 'ALL';
+    return (state.bodegaChanges || []).filter(r => {
+      if (typeF !== 'ALL' && r.tipoCambio !== typeF) return false;
+      if (whF !== 'ALL' && r.bodegaUbicacion !== whF) return false;
+      if (q && !r._search.includes(q)) return false;
+      return true;
+    });
   }
 
   function getFilteredHistorial() {
     const q = normalizeSearchText(state.searchQuery);
     const catF = state.historialCategoryFilter || 'ALL';
-    return state.historialRows.filter(r => {
+    const sourceRows = (catF === 'CLAVES' && Array.isArray(state._rawHistorialRows) && state._rawHistorialRows.length)
+      ? state._rawHistorialRows
+      : state.historialRows;
+    return sourceRows.filter(r => {
       if (state.historialClassFilter !== 'ALL' && r.normKind !== state.historialClassFilter) return false;
       if (catF === 'COMERCIAL') {
         if (!isCommercialHistorialEntry(r)) return false;
@@ -824,6 +866,7 @@
     setT('hist_tabCountSeg', String(state.seguimientoEntries.length));
     setT('hist_tabCountCuestionario', String((state.initialQuestionRows || []).length));
     setT('hist_tabCountHistorial', String(state.historialRows.length));
+    setT('hist_tabCountBodegas', String((state.bodegaChanges || []).length));
     setT('hist_tabCountPhotos', String(state.photoRows.length));
     setT('hist_tabCountCatalogs', String(state.catalogRows.length));
     try {
@@ -1296,6 +1339,68 @@
       `;
     }).join('');
     renderLoadMoreBar('hist_historialLoadMore', 'historial', slice.length, rows.length);
+  }
+
+  function bodegaChangeBadgeHtml(tipo) {
+    const t = cleanStr(tipo).toUpperCase();
+    if (t === 'ENTRADA') return '<span class="cm-pill cm-pill-emerald">⬆ Entrada</span>';
+    if (t === 'NUEVO_STOCK') return '<span class="cm-pill cm-pill-emerald">✨ Nuevo stock</span>';
+    if (t === 'SALIDA') return '<span class="cm-pill cm-pill-amber">⬇ Salida</span>';
+    if (t === 'AGOTADO') return '<span class="cm-pill cm-pill-rose">⛔ Agotado</span>';
+    if (t === 'TRASPASO') return '<span class="cm-pill cm-pill-bronze">⇄ Traspaso</span>';
+    return `<span class="cm-pill cm-pill-slate">${escapeHtml(t || 'Cambio')}</span>`;
+  }
+
+  function renderBodegasTab() {
+    if (state.dirtyTabs) state.dirtyTabs.bodegas = false;
+    if (!state.session || !state.session.isAdmin) return;
+    const container = $('hist_bodegasEntriesContainer');
+    if (!container) return;
+    const rows = getFilteredBodegaChanges();
+    const sumEl = $('hist_bodegasFilterSummary');
+    if (sumEl) {
+      sumEl.textContent = `${rows.length} ${rows.length === 1 ? 'cambio' : 'cambios'}`;
+    }
+    if (!rows.length) {
+      container.innerHTML = '<div class="cm-empty">Sin cambios registrados en bodegas todavía.</div>';
+      renderLoadMoreBar('hist_bodegasLoadMore', 'bodegas', 0, 0);
+      return;
+    }
+
+    const limit = (state.renderLimits && Number(state.renderLimits.bodegas)) || HIST_PAGE_SIZE_DEFAULT;
+    const slice = rows.slice(0, limit);
+
+    container.innerHTML = slice.map((r, idx) => {
+      const photoUrl = resolveProductPhotoBySku(r.sku, r.fotoUrl);
+      const thumbHtml = photoUrl
+        ? `<button type="button" data-hist-open-bodega-photo="${idx}" title="Ver foto de ${escapeHtml(r.sku)}" style="flex:0 0 64px;width:64px;height:64px;padding:0;border:1px solid #E8E4DE;border-radius:10px;overflow:hidden;background:#F8F6F2;cursor:pointer;display:flex;align-items:center;justify-content:center;"><img width="64" height="64" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(r.nombre || r.sku)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.__histHandleImgError&&window.__histHandleImgError(this)" style="width:100%;height:100%;object-fit:cover;display:block;"></button>`
+        : `<div aria-label="Sin foto" style="flex:0 0 64px;width:64px;height:64px;border:1px dashed #D6D1C9;border-radius:10px;background:#F8F6F2;color:#94A3B8;font-size:var(--cm-ui-font);font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15;padding:4px;">Sin foto</div>`;
+      const deltaStr = r.delta ? ` (${r.delta})` : '';
+      return `
+        <article class="cm-hist-audit-card" style="display:flex;gap:12px;align-items:flex-start;">
+          ${thumbHtml}
+          <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
+            <div class="cm-hist-mcard-row">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                ${bodegaChangeBadgeHtml(r.tipoCambio)}
+                <span class="cm-pill cm-pill-slate cm-mono">${escapeHtml(r.sku || '—')}</span>
+                ${r.bodegaUbicacion ? `<span class="cm-pill cm-pill-slate">📍 ${escapeHtml(r.bodegaUbicacion)}</span>` : ''}
+              </div>
+              <time class="cm-tabular" style="font-size:var(--cm-ui-font);color:var(--cm-muted);">${escapeHtml(r.fechaHora || '—')}</time>
+            </div>
+            <div class="cm-hist-mcard-title">${escapeHtml(r.nombre || r.sku || 'Producto')}</div>
+            <div class="cm-hist-mcard-meta" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <strong class="cm-tabular">${escapeHtml(r.antes || '0')} → ${escapeHtml(r.despues || '0')}${escapeHtml(deltaStr)}</strong>
+              ${r.totalAntesDespues ? `<span class="cm-tabular" style="color:var(--cm-muted);">Total: ${escapeHtml(r.totalAntesDespues)}</span>` : ''}
+              ${r.proveedor ? `<span>${escapeHtml(r.proveedor)}</span>` : ''}
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    applySilentImageProtection(container);
+    renderLoadMoreBar('hist_bodegasLoadMore', 'bodegas', slice.length, rows.length);
   }
 
   // Protected Photos Tab (#15, #16 — ZERO download/Drive URL buttons, silent shield)
@@ -1951,6 +2056,8 @@
       renderCuestionarioTab();
     } else if (tabName === 'historial') {
       renderHistorialTab();
+    } else if (tabName === 'bodegas') {
+      renderBodegasTab();
     } else if (tabName === 'stocksug') {
       if (state.dirtyTabs) state.dirtyTabs.stocksug = false;
       renderStockSugTab();
@@ -1980,6 +2087,7 @@
     renderSeguimientoTab();
     renderCuestionarioTab();
     renderHistorialTab();
+    renderBodegasTab();
     renderStockSugTab();
     renderPhotosTab();
     if (state.catalogsLoaded || state.catalogRows.length) renderCatalogsTab();

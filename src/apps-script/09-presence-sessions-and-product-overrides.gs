@@ -1045,7 +1045,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     return { ok: false, error: 'Operación no permitida: ' + op };
   }
 
-  const isVisualOverrideKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+  const isVisualOverrideKey = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(sku);
   const isProductVideoKey = /^VVID:/i.test(sku);
   const isProductGalleryKey = /^VGAL:/i.test(sku);
   if ((isVisualOverrideKey || isProductVideoKey || isProductGalleryKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
@@ -1142,8 +1142,11 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
     SpreadsheetApp.flush();
     try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eClr) {}
+    if (typeof bumpMcpFeedCacheGen_ === 'function') {
+      try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
+    }
     if (typeof notifyMcpCatalogRefresh_ === 'function') {
-      try { notifyMcpCatalogRefresh_(); } catch (eMcpOv) {}
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpOv) {}
     }
 
     try {

@@ -317,10 +317,10 @@ test('Turn 2 — Cotizador Wood Swatches (VWOD:), zero fabric false-positives on
   assert.match(fotosJs, /WOOD_SWATCH/);
   assert.match(fotosJs, /findMatchingUploadedWoodForProduct/);
   assert.match(fotosJs, /FOTOS_VFAB_GENERIC_SINGLE_TOKENS/);
-  assert.match(gasMain, /kind === 'wood' \? 'WOOD_SWATCH'/);
-  assert.match(gasPatch, /kind === 'wood' \? 'WOOD_SWATCH'/);
-  assert.match(gasMain, /\^V\(\?:COV\|FAB\|WOD\):\/i\.test\(ovKey\)/);
-  assert.match(gasPatch, /\^V\(\?:COV\|FAB\|WOD\):\/i\.test\(ovKey\)/);
+  assert.match(gasMain, /kind === 'wood'[\s\S]{0,40}'WOOD_SWATCH'/);
+  assert.match(gasPatch, /kind === 'wood'[\s\S]{0,40}'WOOD_SWATCH'/);
+  assert.match(gasMain, /\^V\(\?:COV\|FAB\|WOD(?:\|MAT\|TMD)?\):\/i\.test\(ovKey\)/);
+  assert.match(gasPatch, /\^V\(\?:COV\|FAB\|WOD(?:\|MAT\|TMD)?\):\/i\.test\(ovKey\)/);
 });
 
 test('Turn 3 — BARMESAN6PRM (MESA SANTORINI 6P ROSA MORADA) and generic-color VFAB false-positive prevention (TELA BEIGE - LEONI, CUERDA BEIGE)', () => {

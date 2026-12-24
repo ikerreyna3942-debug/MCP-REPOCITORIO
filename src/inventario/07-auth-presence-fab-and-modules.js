@@ -612,6 +612,9 @@
                 if (typeof window.syncMcpCatalogPhotosLive === 'function') {
                     window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
                 }
+                if (typeof window.syncMcpTaxonomyAssetsLive === 'function') {
+                    window.syncMcpTaxonomyAssetsLive(false).catch(function () { return false; });
+                }
                 if (typeof window.syncDatosGeneralReadonlyLive === 'function') {
                     window.syncDatosGeneralReadonlyLive(false).catch(function () { return false; });
                 }

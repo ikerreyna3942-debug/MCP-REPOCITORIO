@@ -2926,11 +2926,34 @@ function handleHistGetFastSnapshot_(body) {
     PREGUNTA_INICIAL: pregScoped
   };
 
+  let cambiosBodegasItems = [];
   if (scope.isAdmin) {
     sheetsOut.HISTORIAL = readSheetTailWithHeaderSafe_(ssInv, TAB_HISTORIAL_, 6, 10, 1200);
     sheetsOut['FOTOS NUEVAS'] = readSheetTailWithHeaderSafe_(ssInv, CONFIG.TAB_NEW_PHOTOS || 'FOTOS NUEVAS', 1, 10, 400);
     sheetsOut.DEMANDA_SIN_STOCK = readSheetTailWithHeaderSafe_(ssInv, TAB_DEMANDA_SIN_STOCK_, 2, 13, 400);
     sheetsOut.SUGERENCIAS_DE_COMPRA = readSheetTailWithHeaderSafe_(ssInv, TAB_SUGERENCIAS_COMPRA_, 2, 9, 400);
+    const cambiosBodRaw = readSheetTailWithHeaderSafe_(ssInv, 'CAMBIOS_BODEGAS', 1, 11, 500);
+    sheetsOut.CAMBIOS_BODEGAS = cambiosBodRaw;
+    if (Array.isArray(cambiosBodRaw) && cambiosBodRaw.length > 1) {
+      for (let cb = cambiosBodRaw.length - 1; cb >= 1 && cambiosBodegasItems.length < 300; cb--) {
+        const cr = cambiosBodRaw[cb] || [];
+        const skuCb = String(cr[1] || '').trim().toUpperCase();
+        if (!skuCb && !String(cr[0] || '').trim()) continue;
+        cambiosBodegasItems.push({
+          fechaHora: String(cr[0] || '').trim(),
+          sku: skuCb,
+          nombre: String(cr[2] || '').trim(),
+          proveedor: String(cr[3] || '').trim(),
+          tipoCambio: String(cr[4] || '').trim().toUpperCase(),
+          bodegaUbicacion: String(cr[5] || '').trim(),
+          antes: String(cr[6] || '').trim(),
+          despues: String(cr[7] || '').trim(),
+          delta: String(cr[8] || '').trim(),
+          totalAntesDespues: String(cr[9] || '').trim(),
+          fotoUrl: String(cr[10] || '').trim()
+        });
+      }
+    }
   }
 
   return {
@@ -2941,6 +2964,7 @@ function handleHistGetFastSnapshot_(body) {
     isAdmin: Boolean(scope.isAdmin),
     sheets: sheetsOut,
     catalogItems: catalogItems,
+    cambiosBodegas: cambiosBodegasItems,
     presence: presencePayload,
     serverTimeMs: Date.now()
   };

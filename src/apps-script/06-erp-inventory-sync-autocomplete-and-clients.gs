@@ -323,13 +323,289 @@ function detectarCambiosPrecioClaves_(shInv, catRows) {
   return changes;
 }
 
+const TAB_CAMBIOS_BODEGAS_ = 'CAMBIOS_BODEGAS';
+const CAMBIOS_BODEGAS_HEADERS_ = [
+  'FECHA_HORA',
+  'SKU',
+  'NOMBRE',
+  'PROVEEDOR',
+  'TIPO_CAMBIO',
+  'BODEGA_UBICACION',
+  'ANTES',
+  'DESPUES',
+  'DELTA',
+  'TOTAL_ANTES_DESPUES',
+  'FOTO_URL'
+];
+
+function ensureCambiosBodegasSheet_(ss) {
+  const book = ss || getSpreadsheet_();
+  let sh = book.getSheetByName(TAB_CAMBIOS_BODEGAS_);
+  if (!sh) {
+    sh = book.insertSheet(TAB_CAMBIOS_BODEGAS_);
+  }
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, CAMBIOS_BODEGAS_HEADERS_.length).setValues([CAMBIOS_BODEGAS_HEADERS_]);
+    try {
+      sh.getRange(1, 1, 1, CAMBIOS_BODEGAS_HEADERS_.length)
+        .setBackground('#252C32')
+        .setFontColor('#FFFFFF')
+        .setFontWeight('bold')
+        .setHorizontalAlignment('center');
+      sh.setFrozenRows(1);
+    } catch (eStyleCb) {}
+  }
+  return sh;
+}
+
+function buildHoja1PhotoUrlMap_(ss) {
+  const map = {};
+  try {
+    const book = ss || getSpreadsheet_();
+    const sh1 = book.getSheetByName('1');
+    if (!sh1) return map;
+    const lastR = sh1.getLastRow();
+    if (lastR < 3) return map;
+    const vals = sh1.getRange(3, 1, lastR - 2, Math.min(4, sh1.getLastColumn())).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const sku = String((vals[i] && vals[i][0]) || '').trim().toUpperCase();
+      const link = String((vals[i] && vals[i][3]) || '').trim();
+      if (sku && link && /^https?:\/\//i.test(link) && !map[sku]) {
+        map[sku] = link;
+      }
+    }
+  } catch (eH1Map) {}
+  return map;
+}
+
+/**
+ * Registra cambios de inventario por SKU y por bodega/piso (14 almacenes ERP_WAREHOUSES_ORDER_)
+ * en la pestaña dedicada CAMBIOS_BODEGAS (ENTRADA, SALIDA, TRASPASO, AGOTADO, NUEVO_STOCK) + FOTO_URL.
+ */
+function registrarCambiosBodegasDeSync_(ss, ctx) {
+  try {
+    const c = ctx || {};
+    const catRows = c.catRange || [];
+    const out = c.outMatrix || [];
+    const prev = c.prevOAw || null;
+    if (!c.erpOk || !out.length || !prev) return 0;
+
+    let baselineTotal = 0;
+    let skusWithPrevStock = 0;
+    let flippedToZero = 0;
+    for (let i = 0; i < out.length; i++) {
+      const pr = prev[i];
+      if (!pr) continue;
+      const pTot = (Number(pr[3]) || 0) + (Number(pr[5]) || 0);
+      const nTot = (Number((out[i] || [])[3]) || 0) + (Number((out[i] || [])[5]) || 0);
+      baselineTotal += pTot;
+      if (pTot > 0) {
+        skusWithPrevStock++;
+        if (nTot <= 0) flippedToZero++;
+      }
+    }
+    if (baselineTotal <= 0) return 0;
+    // Protección contra caída parcial/glitch del ERP (>30% de SKUs con stock cayendo a 0 de golpe)
+    if (skusWithPrevStock >= 50 && (flippedToZero / skusWithPrevStock) > 0.30) {
+      return 0;
+    }
+
+    const candidates = [];
+    const whOrder = (typeof ERP_WAREHOUSES_ORDER_ !== 'undefined' && Array.isArray(ERP_WAREHOUSES_ORDER_))
+      ? ERP_WAREHOUSES_ORDER_
+      : [];
+
+    for (let i = 0; i < out.length; i++) {
+      const r = catRows[i];
+      const sku = String((r && r[0]) || '').trim().toUpperCase();
+      if (!sku) continue;
+      const pr = prev[i];
+      const nw = out[i];
+      if (!pr || !nw) continue;
+
+      const prevTot = (Number(pr[3]) || 0) + (Number(pr[5]) || 0);
+      const newTot = (Number(nw[3]) || 0) + (Number(nw[5]) || 0);
+      const posSlots = [];
+      const negSlots = [];
+
+      for (let w = 0; w < whOrder.length; w++) {
+        const whLabel = String(whOrder[w][1] || whOrder[w][0] || ('BODEGA ' + (w + 1))).trim();
+        const bIdx = 6 + (w * 2);
+        const pIdx = 7 + (w * 2);
+        const bBefore = Number(pr[bIdx]) || 0;
+        const bAfter = Number(nw[bIdx]) || 0;
+        if (bAfter !== bBefore) {
+          const dB = bAfter - bBefore;
+          const slotB = { label: whLabel + ' BODEGA', before: bBefore, after: bAfter, delta: dB };
+          if (dB > 0) posSlots.push(slotB);
+          else negSlots.push(slotB);
+        }
+        const pBefore = Number(pr[pIdx]) || 0;
+        const pAfter = Number(nw[pIdx]) || 0;
+        if (pAfter !== pBefore) {
+          const dP = pAfter - pBefore;
+          const slotP = { label: whLabel + ' PISO', before: pBefore, after: pAfter, delta: dP };
+          if (dP > 0) posSlots.push(slotP);
+          else negSlots.push(slotP);
+        }
+      }
+
+      if (!posSlots.length && !negSlots.length && newTot === prevTot) continue;
+
+      const nombre = String((r && r[3]) || '').trim();
+      const proveedor = String((r && r[13]) || '').trim();
+      const rawFotoInv = String((r && r[5]) || '').trim();
+      const invFotoUrl = /^https?:\/\//i.test(rawFotoInv) ? rawFotoInv : '';
+      const totalPair = prevTot + ' → ' + newTot;
+
+      if (prevTot > 0 && newTot <= 0) {
+        const slots = negSlots.length ? negSlots : [{ label: 'TOTAL BODEGA/PISO', before: prevTot, after: 0, delta: -prevTot }];
+        for (let s = 0; s < slots.length; s++) {
+          const sl = slots[s];
+          candidates.push({
+            prio: 3,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'AGOTADO',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: String(sl.delta),
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      } else if (prevTot <= 0 && newTot > 0) {
+        const slots = posSlots.length ? posSlots : [{ label: 'TOTAL BODEGA/PISO', before: 0, after: newTot, delta: newTot }];
+        for (let s = 0; s < slots.length; s++) {
+          const sl = slots[s];
+          candidates.push({
+            prio: 3,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'NUEVO_STOCK',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: '+' + sl.delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      } else if (posSlots.length > 0 && negSlots.length > 0) {
+        if (posSlots.length === 1 && negSlots.length === 1 && posSlots[0].delta === Math.abs(negSlots[0].delta)) {
+          const fromS = negSlots[0];
+          const toS = posSlots[0];
+          candidates.push({
+            prio: 2,
+            mag: posSlots[0].delta,
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'TRASPASO',
+            bodega: fromS.label + ' → ' + toS.label,
+            antes: fromS.before + ' / ' + toS.before,
+            despues: fromS.after + ' / ' + toS.after,
+            delta: '⇄ ' + posSlots[0].delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        } else {
+          const allTr = negSlots.concat(posSlots);
+          for (let s = 0; s < allTr.length; s++) {
+            const sl = allTr[s];
+            candidates.push({
+              prio: 2,
+              mag: Math.abs(sl.delta),
+              sku: sku,
+              nombre: nombre,
+              proveedor: proveedor,
+              tipo: 'TRASPASO',
+              bodega: sl.label,
+              antes: String(sl.before),
+              despues: String(sl.after),
+              delta: (sl.delta > 0 ? '+' : '') + sl.delta,
+              totalPair: totalPair,
+              invFotoUrl: invFotoUrl
+            });
+          }
+        }
+      } else {
+        const allSlots = posSlots.concat(negSlots);
+        for (let s = 0; s < allSlots.length; s++) {
+          const sl = allSlots[s];
+          candidates.push({
+            prio: 1,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: sl.delta > 0 ? 'ENTRADA' : 'SALIDA',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: (sl.delta > 0 ? '+' : '') + sl.delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      }
+    }
+
+    if (!candidates.length) return 0;
+
+    candidates.sort(function (a, b) {
+      return (b.prio - a.prio) || (b.mag - a.mag);
+    });
+    const capped = candidates.slice(0, 200);
+    const photoMap = buildHoja1PhotoUrlMap_(ss);
+    const fechaHora = safeSheetCellText_(formatCancunNow_(), 40);
+
+    const rowsToAppend = capped.map(function (item) {
+      const fotoUrl = photoMap[item.sku] || item.invFotoUrl || '';
+      return [
+        fechaHora,
+        safeSheetCellText_(item.sku, 80),
+        safeSheetCellText_(item.nombre, 200),
+        safeSheetCellText_(item.proveedor, 120),
+        safeSheetCellText_(item.tipo, 30),
+        safeSheetCellText_(item.bodega, 140),
+        safeSheetCellText_(item.antes, 40),
+        safeSheetCellText_(item.despues, 40),
+        safeSheetCellText_(item.delta, 40),
+        safeSheetCellText_(item.totalPair, 60),
+        safeSheetCellText_(fotoUrl, 400)
+      ];
+    });
+
+    const shCb = ensureCambiosBodegasSheet_(ss);
+    const startRow = Math.max(2, shCb.getLastRow() + 1);
+    if (typeof ensureSheetGridCapacity_ === 'function') {
+      ensureSheetGridCapacity_(shCb, startRow + rowsToAppend.length + 5, CAMBIOS_BODEGAS_HEADERS_.length);
+    }
+    shCb.getRange(startRow, 1, rowsToAppend.length, CAMBIOS_BODEGAS_HEADERS_.length).setValues(rowsToAppend);
+    try {
+      if (typeof bumpHistFastRev_ === 'function') bumpHistFastRev_();
+    } catch (eRevCb) {}
+    return rowsToAppend.length;
+  } catch (eCb) {
+    Logger.log('Aviso CAMBIOS_BODEGAS: ' + eCb);
+    return 0;
+  }
+}
+
 /**
  * Detecta y registra movimientos de claves tras una sincronización exitosa con el ERP:
  * ALTA DE CLAVE EN SISTEMA · BAJA / SIN EXISTENCIA DE CLAVE · CAMBIO DE PRECIO EN CLAVE · MOVIMIENTO DE STOCK EN CLAVES.
- * Una sola fila resumida por tipo en HISTORIAL (jamás miles de filas) + entradas ligeras en el anillo CREATA_KEY_MOVEMENTS_FEED_V1.
+ * Una sola fila resumida por tipo en HISTORIAL (jamás miles de filas) + entradas ligeras en el anillo CREATA_KEY_MOVEMENTS_FEED_V1
+ * + detalle por SKU y bodega/piso en CAMBIOS_BODEGAS.
  */
 function registrarMovimientosClavesDeSync_(ss, ctx) {
-  const res = { alta: 0, baja: 0, stock: 0, precio: 0 };
+  const res = { alta: 0, baja: 0, stock: 0, precio: 0, bodegas: 0 };
   try {
     const c = ctx || {};
     const catRows = c.catRange || [];
@@ -439,6 +715,7 @@ function registrarMovimientosClavesDeSync_(ss, ctx) {
           pushRing('MOVIMIENTO DE STOCK EN CLAVES', stockL, function (x) { return 'Existencia ' + (x.delta > 0 ? '+' : '') + x.delta + ' pzas'; }, 3);
         }
       }
+      res.bodegas = registrarCambiosBodegasDeSync_(ss, c);
     }
 
     const priceChanges = detectarCambiosPrecioClaves_(c.shInv, catRows);

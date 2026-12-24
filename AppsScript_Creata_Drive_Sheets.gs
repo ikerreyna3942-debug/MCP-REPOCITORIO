@@ -1726,6 +1726,11 @@ function doPost(e) {
       if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
       return jsonResponse_(handleMcpCatalogSku_(body || {}));
     }
+    if (action === 'mcp_catalog_assets') {
+      const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: true, allowAdminPin: true, rateBucket: 'post_mcp_assets', maxHits: 120, windowSec: 60 });
+      if (!gate.ok) return jsonResponse_(gate.rateLimited ? rateLimitErrPayload : { ok: false, authRequired: true });
+      return jsonResponse_(handleMcpCatalogAssets_(body || {}));
+    }
     if (action === 'mcp_configure_connection') {
       const gate = authorizePrivateTokenOrPin_(e, body, { allowGuest: false, requireAdmin: true, allowAdminPin: false, rateBucket: 'post_mcp_cfg', maxHits: 15, windowSec: 60 });
       if (!gate.ok) {
@@ -9117,13 +9122,289 @@ function detectarCambiosPrecioClaves_(shInv, catRows) {
   return changes;
 }
 
+const TAB_CAMBIOS_BODEGAS_ = 'CAMBIOS_BODEGAS';
+const CAMBIOS_BODEGAS_HEADERS_ = [
+  'FECHA_HORA',
+  'SKU',
+  'NOMBRE',
+  'PROVEEDOR',
+  'TIPO_CAMBIO',
+  'BODEGA_UBICACION',
+  'ANTES',
+  'DESPUES',
+  'DELTA',
+  'TOTAL_ANTES_DESPUES',
+  'FOTO_URL'
+];
+
+function ensureCambiosBodegasSheet_(ss) {
+  const book = ss || getSpreadsheet_();
+  let sh = book.getSheetByName(TAB_CAMBIOS_BODEGAS_);
+  if (!sh) {
+    sh = book.insertSheet(TAB_CAMBIOS_BODEGAS_);
+  }
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, CAMBIOS_BODEGAS_HEADERS_.length).setValues([CAMBIOS_BODEGAS_HEADERS_]);
+    try {
+      sh.getRange(1, 1, 1, CAMBIOS_BODEGAS_HEADERS_.length)
+        .setBackground('#252C32')
+        .setFontColor('#FFFFFF')
+        .setFontWeight('bold')
+        .setHorizontalAlignment('center');
+      sh.setFrozenRows(1);
+    } catch (eStyleCb) {}
+  }
+  return sh;
+}
+
+function buildHoja1PhotoUrlMap_(ss) {
+  const map = {};
+  try {
+    const book = ss || getSpreadsheet_();
+    const sh1 = book.getSheetByName('1');
+    if (!sh1) return map;
+    const lastR = sh1.getLastRow();
+    if (lastR < 3) return map;
+    const vals = sh1.getRange(3, 1, lastR - 2, Math.min(4, sh1.getLastColumn())).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const sku = String((vals[i] && vals[i][0]) || '').trim().toUpperCase();
+      const link = String((vals[i] && vals[i][3]) || '').trim();
+      if (sku && link && /^https?:\/\//i.test(link) && !map[sku]) {
+        map[sku] = link;
+      }
+    }
+  } catch (eH1Map) {}
+  return map;
+}
+
+/**
+ * Registra cambios de inventario por SKU y por bodega/piso (14 almacenes ERP_WAREHOUSES_ORDER_)
+ * en la pestaña dedicada CAMBIOS_BODEGAS (ENTRADA, SALIDA, TRASPASO, AGOTADO, NUEVO_STOCK) + FOTO_URL.
+ */
+function registrarCambiosBodegasDeSync_(ss, ctx) {
+  try {
+    const c = ctx || {};
+    const catRows = c.catRange || [];
+    const out = c.outMatrix || [];
+    const prev = c.prevOAw || null;
+    if (!c.erpOk || !out.length || !prev) return 0;
+
+    let baselineTotal = 0;
+    let skusWithPrevStock = 0;
+    let flippedToZero = 0;
+    for (let i = 0; i < out.length; i++) {
+      const pr = prev[i];
+      if (!pr) continue;
+      const pTot = (Number(pr[3]) || 0) + (Number(pr[5]) || 0);
+      const nTot = (Number((out[i] || [])[3]) || 0) + (Number((out[i] || [])[5]) || 0);
+      baselineTotal += pTot;
+      if (pTot > 0) {
+        skusWithPrevStock++;
+        if (nTot <= 0) flippedToZero++;
+      }
+    }
+    if (baselineTotal <= 0) return 0;
+    // Protección contra caída parcial/glitch del ERP (>30% de SKUs con stock cayendo a 0 de golpe)
+    if (skusWithPrevStock >= 50 && (flippedToZero / skusWithPrevStock) > 0.30) {
+      return 0;
+    }
+
+    const candidates = [];
+    const whOrder = (typeof ERP_WAREHOUSES_ORDER_ !== 'undefined' && Array.isArray(ERP_WAREHOUSES_ORDER_))
+      ? ERP_WAREHOUSES_ORDER_
+      : [];
+
+    for (let i = 0; i < out.length; i++) {
+      const r = catRows[i];
+      const sku = String((r && r[0]) || '').trim().toUpperCase();
+      if (!sku) continue;
+      const pr = prev[i];
+      const nw = out[i];
+      if (!pr || !nw) continue;
+
+      const prevTot = (Number(pr[3]) || 0) + (Number(pr[5]) || 0);
+      const newTot = (Number(nw[3]) || 0) + (Number(nw[5]) || 0);
+      const posSlots = [];
+      const negSlots = [];
+
+      for (let w = 0; w < whOrder.length; w++) {
+        const whLabel = String(whOrder[w][1] || whOrder[w][0] || ('BODEGA ' + (w + 1))).trim();
+        const bIdx = 6 + (w * 2);
+        const pIdx = 7 + (w * 2);
+        const bBefore = Number(pr[bIdx]) || 0;
+        const bAfter = Number(nw[bIdx]) || 0;
+        if (bAfter !== bBefore) {
+          const dB = bAfter - bBefore;
+          const slotB = { label: whLabel + ' BODEGA', before: bBefore, after: bAfter, delta: dB };
+          if (dB > 0) posSlots.push(slotB);
+          else negSlots.push(slotB);
+        }
+        const pBefore = Number(pr[pIdx]) || 0;
+        const pAfter = Number(nw[pIdx]) || 0;
+        if (pAfter !== pBefore) {
+          const dP = pAfter - pBefore;
+          const slotP = { label: whLabel + ' PISO', before: pBefore, after: pAfter, delta: dP };
+          if (dP > 0) posSlots.push(slotP);
+          else negSlots.push(slotP);
+        }
+      }
+
+      if (!posSlots.length && !negSlots.length && newTot === prevTot) continue;
+
+      const nombre = String((r && r[3]) || '').trim();
+      const proveedor = String((r && r[13]) || '').trim();
+      const rawFotoInv = String((r && r[5]) || '').trim();
+      const invFotoUrl = /^https?:\/\//i.test(rawFotoInv) ? rawFotoInv : '';
+      const totalPair = prevTot + ' → ' + newTot;
+
+      if (prevTot > 0 && newTot <= 0) {
+        const slots = negSlots.length ? negSlots : [{ label: 'TOTAL BODEGA/PISO', before: prevTot, after: 0, delta: -prevTot }];
+        for (let s = 0; s < slots.length; s++) {
+          const sl = slots[s];
+          candidates.push({
+            prio: 3,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'AGOTADO',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: String(sl.delta),
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      } else if (prevTot <= 0 && newTot > 0) {
+        const slots = posSlots.length ? posSlots : [{ label: 'TOTAL BODEGA/PISO', before: 0, after: newTot, delta: newTot }];
+        for (let s = 0; s < slots.length; s++) {
+          const sl = slots[s];
+          candidates.push({
+            prio: 3,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'NUEVO_STOCK',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: '+' + sl.delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      } else if (posSlots.length > 0 && negSlots.length > 0) {
+        if (posSlots.length === 1 && negSlots.length === 1 && posSlots[0].delta === Math.abs(negSlots[0].delta)) {
+          const fromS = negSlots[0];
+          const toS = posSlots[0];
+          candidates.push({
+            prio: 2,
+            mag: posSlots[0].delta,
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: 'TRASPASO',
+            bodega: fromS.label + ' → ' + toS.label,
+            antes: fromS.before + ' / ' + toS.before,
+            despues: fromS.after + ' / ' + toS.after,
+            delta: '⇄ ' + posSlots[0].delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        } else {
+          const allTr = negSlots.concat(posSlots);
+          for (let s = 0; s < allTr.length; s++) {
+            const sl = allTr[s];
+            candidates.push({
+              prio: 2,
+              mag: Math.abs(sl.delta),
+              sku: sku,
+              nombre: nombre,
+              proveedor: proveedor,
+              tipo: 'TRASPASO',
+              bodega: sl.label,
+              antes: String(sl.before),
+              despues: String(sl.after),
+              delta: (sl.delta > 0 ? '+' : '') + sl.delta,
+              totalPair: totalPair,
+              invFotoUrl: invFotoUrl
+            });
+          }
+        }
+      } else {
+        const allSlots = posSlots.concat(negSlots);
+        for (let s = 0; s < allSlots.length; s++) {
+          const sl = allSlots[s];
+          candidates.push({
+            prio: 1,
+            mag: Math.abs(sl.delta),
+            sku: sku,
+            nombre: nombre,
+            proveedor: proveedor,
+            tipo: sl.delta > 0 ? 'ENTRADA' : 'SALIDA',
+            bodega: sl.label,
+            antes: String(sl.before),
+            despues: String(sl.after),
+            delta: (sl.delta > 0 ? '+' : '') + sl.delta,
+            totalPair: totalPair,
+            invFotoUrl: invFotoUrl
+          });
+        }
+      }
+    }
+
+    if (!candidates.length) return 0;
+
+    candidates.sort(function (a, b) {
+      return (b.prio - a.prio) || (b.mag - a.mag);
+    });
+    const capped = candidates.slice(0, 200);
+    const photoMap = buildHoja1PhotoUrlMap_(ss);
+    const fechaHora = safeSheetCellText_(formatCancunNow_(), 40);
+
+    const rowsToAppend = capped.map(function (item) {
+      const fotoUrl = photoMap[item.sku] || item.invFotoUrl || '';
+      return [
+        fechaHora,
+        safeSheetCellText_(item.sku, 80),
+        safeSheetCellText_(item.nombre, 200),
+        safeSheetCellText_(item.proveedor, 120),
+        safeSheetCellText_(item.tipo, 30),
+        safeSheetCellText_(item.bodega, 140),
+        safeSheetCellText_(item.antes, 40),
+        safeSheetCellText_(item.despues, 40),
+        safeSheetCellText_(item.delta, 40),
+        safeSheetCellText_(item.totalPair, 60),
+        safeSheetCellText_(fotoUrl, 400)
+      ];
+    });
+
+    const shCb = ensureCambiosBodegasSheet_(ss);
+    const startRow = Math.max(2, shCb.getLastRow() + 1);
+    if (typeof ensureSheetGridCapacity_ === 'function') {
+      ensureSheetGridCapacity_(shCb, startRow + rowsToAppend.length + 5, CAMBIOS_BODEGAS_HEADERS_.length);
+    }
+    shCb.getRange(startRow, 1, rowsToAppend.length, CAMBIOS_BODEGAS_HEADERS_.length).setValues(rowsToAppend);
+    try {
+      if (typeof bumpHistFastRev_ === 'function') bumpHistFastRev_();
+    } catch (eRevCb) {}
+    return rowsToAppend.length;
+  } catch (eCb) {
+    Logger.log('Aviso CAMBIOS_BODEGAS: ' + eCb);
+    return 0;
+  }
+}
+
 /**
  * Detecta y registra movimientos de claves tras una sincronización exitosa con el ERP:
  * ALTA DE CLAVE EN SISTEMA · BAJA / SIN EXISTENCIA DE CLAVE · CAMBIO DE PRECIO EN CLAVE · MOVIMIENTO DE STOCK EN CLAVES.
- * Una sola fila resumida por tipo en HISTORIAL (jamás miles de filas) + entradas ligeras en el anillo CREATA_KEY_MOVEMENTS_FEED_V1.
+ * Una sola fila resumida por tipo en HISTORIAL (jamás miles de filas) + entradas ligeras en el anillo CREATA_KEY_MOVEMENTS_FEED_V1
+ * + detalle por SKU y bodega/piso en CAMBIOS_BODEGAS.
  */
 function registrarMovimientosClavesDeSync_(ss, ctx) {
-  const res = { alta: 0, baja: 0, stock: 0, precio: 0 };
+  const res = { alta: 0, baja: 0, stock: 0, precio: 0, bodegas: 0 };
   try {
     const c = ctx || {};
     const catRows = c.catRange || [];
@@ -9233,6 +9514,7 @@ function registrarMovimientosClavesDeSync_(ss, ctx) {
           pushRing('MOVIMIENTO DE STOCK EN CLAVES', stockL, function (x) { return 'Existencia ' + (x.delta > 0 ? '+' : '') + x.delta + ' pzas'; }, 3);
         }
       }
+      res.bodegas = registrarCambiosBodegasDeSync_(ss, c);
     }
 
     const priceChanges = detectarCambiosPrecioClaves_(c.shInv, catRows);
@@ -12243,6 +12525,145 @@ const VIDEOS_PRODUCTOS_FOLDER_NAME_ = 'VIDEOS PRODUCTOS';
 const VIDEOS_PRODUCTOS_PROP_KEY_ = 'PROJECT_A_VIDEOS_FOLDER_ID_V1';
 const PROJECT_A_DRIVE_INV_CACHE_KEY_ = 'PROJECT_A_DRIVE_INV_CACHE_V1';
 
+const COTIZACION_6_FOLDERS_ = {
+  APP_COTIZACION: {
+    id: '14xl1L1utUvp5P7U8vIThIOKx3ZzGcVAw',
+    prop: 'MCP_FOLDER_APP_COTIZACION_ID',
+    names: ['1. APP COTIZACION', 'APP COTIZACION']
+  },
+  ARCHIVADAS: {
+    id: '1c2ImFcJqml1PoR2KHkQw6Wb7okpkgr_m',
+    prop: 'MCP_FOLDER_ARCHIVADAS_ID',
+    parentKey: 'APP_COTIZACION',
+    names: ['1.1 ARCHIVADAS', 'ARCHIVADAS', 'FOTOS ARCHIVADAS']
+  },
+  PORTADAS: {
+    id: '1JxNounlG6nKfcMuHvw2WubDq7TZYfacx',
+    prop: 'MCP_FOLDER_PORTADAS_ID',
+    parentKey: 'APP_COTIZACION',
+    names: ['1.2 PORTADAS', 'PORTADAS']
+  },
+  PRODUCTOS: {
+    id: '1s0q76Ew566NoWWhef3dOeEAo3OvgR1vt',
+    prop: 'MCP_FOLDER_PRODUCTOS_ID',
+    names: ['2. PRODUCTOS GENERALES', 'PRODUCTOS GENERALES']
+  },
+  TELA_MADERA: {
+    id: '1mVwMy7RGdhgCzNlR5GG17X02_so2bk9B',
+    prop: 'MCP_FOLDER_TELA_MADERA_ID',
+    names: ['3. TELA - MADERA', 'TELA - MADERA']
+  },
+  TELAS: {
+    id: '1vLR4sGmcA7igH6n3PCP0JoeOvniw8nlV',
+    prop: 'MCP_FOLDER_TELAS_ID',
+    names: ['4. TELAS', 'TELAS']
+  },
+  MADERAS: {
+    id: '1FXpy_ghii3rkRu_dNfPzq4jfGj0i7rBk',
+    prop: 'MCP_FOLDER_MADERAS_ID',
+    names: ['5. MADERAS', 'MADERAS']
+  },
+  MATERIALES: {
+    id: '1xEkbq99wU1z8VCYyrp3NA2iyfoTY-xpr',
+    prop: 'MCP_FOLDER_MATERIALES_ID',
+    names: ['6. MATERIALES', 'MATERIALES']
+  }
+};
+
+function normCotizacionFolderName_(rawName) {
+  let s = String(rawName || '');
+  if (typeof s.normalize === 'function') {
+    s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  return s
+    .toUpperCase()
+    .trim()
+    .replace(/^\d+(?:\.\d+)*\.?\s*/, '')
+    .replace(/\s*-\s*/g, ' - ')
+    .replace(/\s+/g, ' ');
+}
+
+function isFolderDescendantOf_(folderObj, targetAncestorId) {
+  if (!folderObj || !targetAncestorId) return false;
+  let cur = folderObj;
+  for (let hop = 0; hop < 8; hop++) {
+    const fid = String((cur.getId && cur.getId()) || '').trim();
+    if (fid === targetAncestorId) return true;
+    const pIt = cur.getParents ? cur.getParents() : null;
+    if (!pIt || !pIt.hasNext()) break;
+    cur = pIt.next();
+  }
+  return false;
+}
+
+function isFolderInsideCotizacionRoot_(folderObj) {
+  return isFolderDescendantOf_(folderObj, COTIZACION_ROOT_FOLDER_ID_);
+}
+
+function resolveCotizacionFolder_(categoryKey, opts) {
+  const silent = Boolean(opts && opts.silent === true);
+  const key = String(categoryKey || '').trim().toUpperCase();
+  const spec = COTIZACION_6_FOLDERS_[key];
+  if (!spec) {
+    if (silent) return null;
+    throw new Error('Categoría de Cotizacipón desconocida: ' + key);
+  }
+
+  const propId = String(getProp_(spec.prop) || '').trim();
+  const candidates = [];
+  if (propId) candidates.push(propId);
+  if (spec.id && spec.id !== propId) candidates.push(spec.id);
+
+  for (let i = 0; i < candidates.length; i++) {
+    const cid = candidates[i];
+    if (!cid || isForbiddenProjectBFolderId_(cid)) continue;
+    try {
+      const fld = DriveApp.getFolderById(cid);
+      if (fld && (!fld.isTrashed || !fld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(fld, 8)) {
+        if (isFolderInsideCotizacionRoot_(fld)) {
+          ensurePublicSharingItem_(fld);
+          return { id: cid, name: String(fld.getName() || spec.names[0]), folder: fld };
+        }
+      }
+    } catch (eById) {}
+  }
+
+  try {
+    const parentMeta = spec.parentKey ? resolveCotizacionFolder_(spec.parentKey, { silent: true }) : null;
+    const parentFld = spec.parentKey
+      ? (parentMeta ? parentMeta.folder : null)
+      : DriveApp.getFolderById(COTIZACION_ROOT_FOLDER_ID_);
+    if (parentFld && (!parentFld.isTrashed || !parentFld.isTrashed())) {
+      const expectedNorms = spec.names.map(normCotizacionFolderName_);
+      const subIt = parentFld.getFolders();
+      while (subIt && subIt.hasNext()) {
+        const sub = subIt.next();
+        if (!sub || (sub.isTrashed && sub.isTrashed())) continue;
+        const subId = String(sub.getId() || '').trim();
+        if (!subId || isForbiddenProjectBFolderId_(subId)) continue;
+        if (expectedNorms.indexOf(normCotizacionFolderName_(sub.getName())) >= 0) {
+          ensurePublicSharingItem_(sub);
+          try { PropertiesService.getScriptProperties().setProperty(spec.prop, subId); } catch (eSaveProp) {}
+          return { id: subId, name: String(sub.getName() || spec.names[0]), folder: sub };
+        }
+      }
+    }
+  } catch (eFallback) {}
+
+  if (silent) return null;
+  throw new Error('No se encontró la carpeta oficial "' + spec.names[0] + '" dentro de Cotizacipón (fail-closed).');
+}
+
+function resolveVisualOverrideDestination_(ovKey, kind) {
+  const upperKey = String(ovKey || '').trim().toUpperCase();
+  const k = String(kind || '').trim().toLowerCase();
+  if (upperKey.indexOf('VFAB:') === 0 || k === 'fabric') return resolveCotizacionFolder_('TELAS', { silent: true });
+  if (upperKey.indexOf('VWOD:') === 0 || k === 'wood') return resolveCotizacionFolder_('MADERAS', { silent: true });
+  if (upperKey.indexOf('VMAT:') === 0 || k === 'material') return resolveCotizacionFolder_('MATERIALES', { silent: true });
+  if (upperKey.indexOf('VTMD:') === 0 || k === 'fabric_wood') return resolveCotizacionFolder_('TELA_MADERA', { silent: true });
+  return resolveCotizacionFolder_('PORTADAS', { silent: true });
+}
+
 function getProjectBMirrorTargets_() {
   return PROJECT_B_MIRROR_TARGETS_;
 }
@@ -12678,6 +13099,13 @@ function resolveOrCreateProjectAArchivedFolder_(createIfMissing) {
     try { CacheService.getScriptCache().put(FOTOS_ARCHIVADAS_PROP_KEY_, clean, 600); } catch (eC) {}
   };
 
+  // Prioridad 1 (Taxonomía oficial 6 carpetas): 1. APP COTIZACIÓN / 1.1 Archivadas
+  const cotizArch = resolveCotizacionFolder_('ARCHIVADAS', { silent: true });
+  if (cotizArch && cotizArch.folder) {
+    persistArchId(cotizArch.id);
+    return cotizArch;
+  }
+
   const knownId = getProjectAArchivedFolderIdFast_();
   if (knownId) {
     try {
@@ -12732,6 +13160,10 @@ function isDestCategoryFolderId_(folderId) {
   const fid = String(folderId || '').trim();
   if (!fid) return false;
   if (fid === CATEGORIAS_DEST_ROOT_FOLDER_ID_) return true;
+  const cotizKeys = Object.keys(COTIZACION_6_FOLDERS_);
+  for (let k = 0; k < cotizKeys.length; k++) {
+    if (COTIZACION_6_FOLDERS_[cotizKeys[k]].id === fid) return true;
+  }
   for (let i = 0; i < CATEGORIAS_DEST_FOLDERS_.length; i++) {
     if (CATEGORIAS_DEST_FOLDERS_[i].id === fid) return true;
   }
@@ -13163,7 +13595,13 @@ function ensureProjectAPublicFolders_(forceNow) {
   const folderIds = [
     SUBIR_INBOX_FOLDER_ID_,
     CATEGORIAS_DEST_ROOT_FOLDER_ID_,
-    FOTOS_NUEVAS_CARGADO_FOLDER_ID_
+    FOTOS_NUEVAS_CARGADO_FOLDER_ID_,
+    COTIZACION_6_FOLDERS_.PORTADAS.id,
+    COTIZACION_6_FOLDERS_.PRODUCTOS.id,
+    COTIZACION_6_FOLDERS_.TELA_MADERA.id,
+    COTIZACION_6_FOLDERS_.TELAS.id,
+    COTIZACION_6_FOLDERS_.MADERAS.id,
+    COTIZACION_6_FOLDERS_.MATERIALES.id
   ];
   for (let i = 0; i < CATEGORIAS_DEST_FOLDERS_.length; i++) {
     if (CATEGORIAS_DEST_FOLDERS_[i] && CATEGORIAS_DEST_FOLDERS_[i].id) {
@@ -13610,8 +14048,10 @@ function bumpFotosInboxRev_() {
   try {
     const cache = CacheService.getScriptCache();
     cache.put(KEY, nextRev, 300);
-    cache.remove('MCP_CATALOG_FEED_V1');
   } catch (eC) {}
+  if (typeof bumpMcpFeedCacheGen_ === 'function') {
+    try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
+  }
   if (typeof notifyMcpCatalogRefresh_ === 'function') {
     try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpBump) {}
   }
@@ -13951,7 +14391,34 @@ function collectProjectADriveInventory_(forceRefresh) {
   const seenArch = {};
   let complete = true;
 
-  const folderSpecs = CATEGORIAS_DEST_FOLDERS_.map((c) => ({ id: c.id, name: c.name, scanModelSubfolders: true }));
+  const folderSpecs = [];
+  // Taxonomía oficial 6 carpetas vivas en Cotizacipón (nunca escanea 1.1 Archivadas como Cargadas)
+  const cotizScanSpecs = [
+    { key: 'PRODUCTOS', tax: 'productos_generales', depth: 2 },
+    { key: 'PORTADAS', tax: 'portadas', depth: 0 },
+    { key: 'TELA_MADERA', tax: 'tela_madera', depth: 0 },
+    { key: 'TELAS', tax: 'telas', depth: 0 },
+    { key: 'MADERAS', tax: 'maderas', depth: 0 },
+    { key: 'MATERIALES', tax: 'materiales', depth: 0 }
+  ];
+  for (let ci = 0; ci < cotizScanSpecs.length; ci++) {
+    const cDef = cotizScanSpecs[ci];
+    const resolved = resolveCotizacionFolder_(cDef.key, { silent: true });
+    if (resolved && resolved.id) {
+      folderSpecs.push({
+        id: resolved.id,
+        name: resolved.name,
+        taxonomyCategory: cDef.tax,
+        scanModelSubfolders: cDef.depth >= 1,
+        scanNestedProductSubfolders: cDef.depth >= 2
+      });
+    }
+  }
+  // Respaldo legacy (se omite en vivo porque CATEGORIAS/FONDO BLANCO están en papelera; preserva compatibilidad en pruebas)
+  for (let li = 0; li < CATEGORIAS_DEST_FOLDERS_.length; li++) {
+    const c = CATEGORIAS_DEST_FOLDERS_[li];
+    folderSpecs.push({ id: c.id, name: c.name, scanModelSubfolders: true });
+  }
   folderSpecs.push({ id: CATEGORIAS_DEST_ROOT_FOLDER_ID_, name: 'CATEGORIAS MUEBLES Y ACCESORIOS', scanModelSubfolders: false });
   folderSpecs.push({ id: FOTOS_NUEVAS_CARGADO_FOLDER_ID_, name: 'FOTOS NUEVAS CARGADO', scanModelSubfolders: false });
 
@@ -13969,6 +14436,7 @@ function collectProjectADriveInventory_(forceRefresh) {
         if (!f || (f.isTrashed && f.isTrashed())) continue;
         const dto = buildDriveFileItemDto_(f, spec);
         if (!dto || seenLoaded[dto.id]) continue;
+        if (spec.taxonomyCategory) dto.taxonomyCategory = spec.taxonomyCategory;
         seenLoaded[dto.id] = true;
         loadedFileNames[dto.id] = dto.name;
         loadedDriveFiles.push(dto);
@@ -13994,9 +14462,38 @@ function collectProjectADriveInventory_(forceRefresh) {
             const sdto = buildDriveFileItemDto_(sf, subSpec);
             if (!sdto || seenLoaded[sdto.id]) continue;
             if (subName) sdto.modelFolderName = subName;
+            if (spec.taxonomyCategory) sdto.taxonomyCategory = spec.taxonomyCategory;
             seenLoaded[sdto.id] = true;
             loadedFileNames[sdto.id] = sdto.name;
             loadedDriveFiles.push(sdto);
+          }
+          if (complete && spec.scanNestedProductSubfolders && typeof subFld.getFolders === 'function') {
+            const prodIt = subFld.getFolders();
+            while (prodIt && prodIt.hasNext()) {
+              if ((Date.now() - startMs) > MAX_INV_MS) { complete = false; break; }
+              const prodFld = prodIt.next();
+              if (!prodFld || (prodFld.isTrashed && prodFld.isTrashed())) continue;
+              const prodId = String((prodFld.getId && prodFld.getId()) || '').trim();
+              if (!prodId || isForbiddenProjectBFolderId_(prodId)) continue;
+              const prodName = String((prodFld.getName && prodFld.getName()) || '').trim();
+              const prodSpec = {
+                id: prodId,
+                name: prodName ? (subSpec.name + ' / ' + prodName) : subSpec.name
+              };
+              const prodFiles = prodFld.getFiles();
+              while (prodFiles && prodFiles.hasNext()) {
+                if ((Date.now() - startMs) > MAX_INV_MS) { complete = false; break; }
+                const pf = prodFiles.next();
+                if (!pf || (pf.isTrashed && pf.isTrashed())) continue;
+                const pdto = buildDriveFileItemDto_(pf, prodSpec);
+                if (!pdto || seenLoaded[pdto.id]) continue;
+                if (prodName) pdto.modelFolderName = prodName;
+                if (spec.taxonomyCategory) pdto.taxonomyCategory = spec.taxonomyCategory;
+                seenLoaded[pdto.id] = true;
+                loadedFileNames[pdto.id] = pdto.name;
+                loadedDriveFiles.push(pdto);
+              }
+            }
           }
         }
       }
@@ -15156,12 +15653,27 @@ function handleFotosUploadVisualOverride_(body) {
     const actorEmail = String((auth.advisor && auth.advisor.correo) || OWNER_FOTOS_EMAIL_).trim();
 
     const ovKey = String(b.overrideKey || b.sku || '').trim().toUpperCase();
-    if (!ovKey || !/^V(?:COV|FAB|WOD):/i.test(ovKey) || ovKey.length > 80) {
-      return { ok: false, error: 'Clave de portada/tela/madera inválida.' };
+    if (!ovKey || !/^V(?:COV|FAB|WOD|MAT|TMD):/i.test(ovKey) || ovKey.length > 80) {
+      return { ok: false, error: 'Clave de portada/tela/madera/material/tela-madera inválida.' };
     }
-    const kind = String(b.kind || (ovKey.indexOf('VFAB:') === 0 ? 'fabric' : (ovKey.indexOf('VWOD:') === 0 ? 'wood' : 'cover'))).trim().toLowerCase();
+    const kind = String(
+      b.kind ||
+      (ovKey.indexOf('VFAB:') === 0
+        ? 'fabric'
+        : (ovKey.indexOf('VWOD:') === 0
+          ? 'wood'
+          : (ovKey.indexOf('VMAT:') === 0
+            ? 'material'
+            : (ovKey.indexOf('VTMD:') === 0 ? 'fabric_wood' : 'cover'))))
+    ).trim().toLowerCase();
     const label = String(b.label || b.name || ovKey).trim().slice(0, 140);
-    const categoryTag = kind === 'fabric' ? 'FABRIC_SWATCH' : (kind === 'wood' ? 'WOOD_SWATCH' : 'VISUAL_COVER');
+    const categoryTag = kind === 'fabric'
+      ? 'FABRIC_SWATCH'
+      : (kind === 'wood'
+        ? 'WOOD_SWATCH'
+        : (kind === 'material'
+          ? 'MATERIAL_SWATCH'
+          : (kind === 'fabric_wood' ? 'FABRIC_WOOD_SWATCH' : 'VISUAL_COVER')));
 
     const sourceInboxFileId = String(b.sourceInboxFileId || '').trim();
     const fromLoaded = !!b.fromLoaded;
@@ -15176,15 +15688,22 @@ function handleFotosUploadVisualOverride_(body) {
     }
 
     ensureProjectAPublicFolders_(false);
-    const customVisFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || getProp_('MCP_FOTOS_DEST_FOLDER_ID') || '').trim();
+    // Prioridad 1 (Taxonomía 6 carpetas): 1.2 PORTADAS / 3. TELA - MADERA / 4. TELAS / 5. MADERAS / 6. MATERIALES
     let targetFolder = null;
-    if (customVisFolderId && !isForbiddenProjectBFolderId_(customVisFolderId)) {
-      try {
-        const candVisFld = DriveApp.getFolderById(customVisFolderId);
-        if (candVisFld && (!candVisFld.isTrashed || !candVisFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(candVisFld, 8)) {
-          targetFolder = candVisFld;
-        }
-      } catch (eVisFld) {}
+    const visTaxDest = resolveVisualOverrideDestination_(ovKey, kind);
+    if (visTaxDest && visTaxDest.folder) {
+      targetFolder = visTaxDest.folder;
+    }
+    if (!targetFolder) {
+      const customVisFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || '').trim();
+      if (customVisFolderId && customVisFolderId !== COTIZACION_ROOT_FOLDER_ID_ && !isForbiddenProjectBFolderId_(customVisFolderId)) {
+        try {
+          const candVisFld = DriveApp.getFolderById(customVisFolderId);
+          if (candVisFld && (!candVisFld.isTrashed || !candVisFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(candVisFld, 8)) {
+            targetFolder = candVisFld;
+          }
+        } catch (eVisFld) {}
+      }
     }
     if (!targetFolder) {
       targetFolder = DriveApp.getFolderById(FOTOS_NUEVAS_CARGADO_FOLDER_ID_);
@@ -16506,8 +17025,8 @@ function handleFotosDelete_(body) {
       }
     }
 
-    // Proteger archivos que también están referenciados por Portadas (VCOV:) o Telas (VFAB:) activas en _INV_PRODUCT_OVERRIDES
-    const isVisualKeyDelete = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
+    // Proteger archivos que también están referenciados por Portadas (VCOV:) o Muestras (VFAB:/VWOD:/VMAT:/VTMD:) activas en _INV_PRODUCT_OVERRIDES
+    const isVisualKeyDelete = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
     if (driveFileId) {
       try {
         const ovMap = readProductOverridesMap_(ss);
@@ -16718,7 +17237,7 @@ function handleFotosPhotoAction_(body) {
     }
 
     const skuUpper = String(b.sku || '').trim().toUpperCase();
-    const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(skuUpper);
+    const isVisualKey = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
     let driveFileId = String(b.driveFileId || '').trim();
     const shortcutId = String(b.shortcutId || '').trim();
 
@@ -17177,9 +17696,12 @@ function getMcpFotosCloudConfig_() {
   ).trim().replace(/\/+$/, '');
   const safeBase = /^https:\/\//i.test(rawBase) ? rawBase : 'https://fotos-anipa.kevin-reyna.workers.dev';
   const apiKey = String(getProp_('FOTOS_MCP_API_KEY') || getProp_('MCP_API_KEY') || '').trim();
-  const destFolderId = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || COTIZACION_ROOT_FOLDER_ID_).trim();
+  const rawDestProp = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || '').trim();
+  // Nunca usar Cotizacipón ROOT como destino directo de productos: redirigir a `2. Productos generales`
+  const destFolderId = (rawDestProp && rawDestProp !== COTIZACION_ROOT_FOLDER_ID_)
+    ? rawDestProp
+    : COTIZACION_6_FOLDERS_.PRODUCTOS.id;
   const visualDestFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || '').trim();
-  // Estructura nube: <PROVEEDOR>/ activa por defecto cuando MCP_FOTOS_DEST_FOLDER_ID está configurado (kill-switch: MCP_FOTOS_BY_PROVIDER = '0').
   const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() !== '0';
   return {
     baseUrl: safeBase,
@@ -17301,10 +17823,26 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
   }
 
   const cfg = getMcpFotosCloudConfig_();
-  if (cfg.destFolderId && !isForbiddenProjectBFolderId_(cfg.destFolderId)) {
+  const productosMeta = resolveCotizacionFolder_('PRODUCTOS', { silent: true });
+  let baseFld = productosMeta ? productosMeta.folder : null;
+  let baseFldId = productosMeta ? productosMeta.id : '';
+
+  if (cfg.destFolderId && cfg.destFolderId !== COTIZACION_ROOT_FOLDER_ID_ && !isForbiddenProjectBFolderId_(cfg.destFolderId)) {
     try {
-      const baseFld = DriveApp.getFolderById(cfg.destFolderId);
-      if (baseFld && (!baseFld.isTrashed || !baseFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(baseFld, 8)) {
+      const candBase = DriveApp.getFolderById(cfg.destFolderId);
+      if (candBase && (!candBase.isTrashed || !candBase.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(candBase, 8)) {
+        // Si existe `2. Productos generales`, solo aceptar destinos dentro de esa rama (nunca PORTADAS/TELAS/raíz)
+        if (!productosMeta || isFolderDescendantOf_(candBase, productosMeta.id)) {
+          baseFld = candBase;
+          baseFldId = cfg.destFolderId;
+        }
+      }
+    } catch (eCandBase) {}
+  }
+
+  if (baseFld) {
+    try {
+      if ((!baseFld.isTrashed || !baseFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(baseFld, 8)) {
         let targetFld = baseFld;
         let targetKey = 'MCP_DEST';
         const rawProv = String((invMeta && invMeta.proveedor) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -17354,7 +17892,7 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
         return {
           meta: {
             key: targetKey,
-            id: String(targetFld.getId() || cfg.destFolderId),
+            id: String(targetFld.getId() || baseFldId),
             name: String(targetFld.getName() || 'MCP FOTOS')
           },
           folder: targetFld,
@@ -17377,6 +17915,44 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
   };
 }
 
+function getMcpFeedCacheGen_() {
+  try {
+    const g = String(PropertiesService.getScriptProperties().getProperty('MCP_CATALOG_FEED_GEN') || '1').trim();
+    return g || '1';
+  } catch (e) {
+    return '1';
+  }
+}
+
+function bumpMcpFeedCacheGen_() {
+  let next = 1;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const cur = parseInt(props.getProperty('MCP_CATALOG_FEED_GEN') || '1', 10) || 1;
+    next = cur + 1;
+    props.setProperty('MCP_CATALOG_FEED_GEN', String(next));
+  } catch (e) {}
+  try {
+    const cache = CacheService.getScriptCache();
+    const oldGen = String(Math.max(1, next - 1));
+    const keysToDrop = [
+      'MCP_CATALOG_FEED_V1',
+      'MCP_CATALOG_FEED_V2_META',
+      'MCP_CATALOG_FEED_V2_g' + oldGen + '_META'
+    ];
+    for (let i = 0; i < 12; i++) {
+      keysToDrop.push('MCP_CATALOG_FEED_V2_C_' + i);
+      keysToDrop.push('MCP_CATALOG_FEED_V2_g' + oldGen + '_C_' + i);
+    }
+    if (typeof cache.removeAll === 'function') {
+      cache.removeAll(keysToDrop);
+    } else {
+      for (let j = 0; j < keysToDrop.length; j++) cache.remove(keysToDrop[j]);
+    }
+  } catch (eClr) {}
+  return String(next);
+}
+
 function notifyMcpCatalogRefresh_(opts) {
   const forceNow = Boolean(opts && opts.force === true);
   const nowMs = Date.now();
@@ -17384,9 +17960,7 @@ function notifyMcpCatalogRefresh_(opts) {
     return { ok: true, throttled: true };
   }
   notifyMcpCatalogRefresh_._lastMs = nowMs;
-  try {
-    CacheService.getScriptCache().remove('MCP_CATALOG_FEED_V1');
-  } catch (eC) {}
+  bumpMcpFeedCacheGen_();
   const cfg = getMcpFotosCloudConfig_();
   if (!cfg.apiKey || typeof UrlFetchApp === 'undefined' || !UrlFetchApp || typeof UrlFetchApp.fetch !== 'function') {
     return { ok: false, skipped: true, reason: 'missing_api_key_or_fetch' };
@@ -17436,6 +18010,8 @@ function parseSimpleCsvLinesForMcp_(csvText) {
     const sk = String(cols[0] || '').trim().toUpperCase();
     const fotoUrl = String(cols[1] || '').trim();
     const driveUrl = String(cols[2] || '').trim();
+    const estadoCol = String(cols[3] || '').trim().toUpperCase();
+    if (estadoCol === 'ARCHIVADO' || estadoCol === 'ELIMINADO') continue;
     const chosen = driveUrl || fotoUrl;
     if (sk && /^https?:\/\//i.test(chosen)) {
       bySku[sk] = chosen;
@@ -17465,9 +18041,10 @@ function handleMcpCatalogBatch_(body) {
     const rawSkus = Array.isArray(b.skus) ? b.skus : [];
     const allWithPhotos = Boolean(b.allWithPhotos) || rawSkus.length === 0;
 
+    const feedGen = getMcpFeedCacheGen_();
     if (allWithPhotos) {
-      const cacheMetaKey = 'MCP_CATALOG_FEED_V2_META';
-      const cacheChunkPrefix = 'MCP_CATALOG_FEED_V2_C_';
+      const cacheMetaKey = 'MCP_CATALOG_FEED_V2_g' + feedGen + '_META';
+      const cacheChunkPrefix = 'MCP_CATALOG_FEED_V2_g' + feedGen + '_C_';
       const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
         ? CacheService.getScriptCache()
         : null;
@@ -17617,11 +18194,11 @@ function handleMcpCatalogBatch_(body) {
         ? CacheService.getScriptCache()
         : null;
       const toFetch = [];
-      const cacheKeys = cleanSkus.map(function (sk) { return 'MCP_SKU_V1_' + sk; });
+      const cacheKeys = cleanSkus.map(function (sk) { return 'MCP_SKU_g' + feedGen + '_' + sk; });
       const cachedMap = (cache && typeof cache.getAll === 'function') ? (cache.getAll(cacheKeys) || {}) : {};
       for (let i = 0; i < cleanSkus.length; i++) {
         const sk = cleanSkus[i];
-        const rawCached = cachedMap['MCP_SKU_V1_' + sk];
+        const rawCached = cachedMap['MCP_SKU_g' + feedGen + '_' + sk];
         if (rawCached) {
           try {
             const cObj = JSON.parse(rawCached);
@@ -17666,9 +18243,9 @@ function handleMcpCatalogBatch_(body) {
                 };
                 bySkuOut[sk] = entry;
                 foundCount++;
-                toPutCache['MCP_SKU_V1_' + sk] = JSON.stringify(entry);
+                toPutCache['MCP_SKU_g' + feedGen + '_' + sk] = JSON.stringify(entry);
               } else {
-                toPutCache['MCP_SKU_V1_' + sk] = JSON.stringify({ sku: sk, estado: 'sin_foto' });
+                toPutCache['MCP_SKU_g' + feedGen + '_' + sk] = JSON.stringify({ sku: sk, estado: 'sin_foto' });
               }
             } catch (eItemParse) {}
           }
@@ -17751,6 +18328,98 @@ function handleMcpCatalogSku_(body) {
       ok: false,
       mcpConnected: false,
       error: (errMcpSku && errMcpSku.message) ? errMcpSku.message : String(errMcpSku)
+    };
+  }
+}
+
+function handleMcpCatalogAssets_(body) {
+  try {
+    const b = body || {};
+    const category = String(b.category || 'all').trim().toLowerCase();
+    if (category === 'archivadas' || category === '1.1') {
+      return { ok: false, error: 'La categoría archivadas está excluida de los feeds activos.' };
+    }
+    const cfg = getMcpFotosCloudConfig_();
+    if (!cfg.apiKey) {
+      return {
+        ok: true,
+        mcpConnected: false,
+        apiKeyRequired: true,
+        baseUrl: cfg.baseUrl,
+        category: category,
+        total: 0,
+        items: []
+      };
+    }
+    if (typeof UrlFetchApp === 'undefined' || !UrlFetchApp || typeof UrlFetchApp.fetch !== 'function') {
+      return { ok: false, mcpConnected: false, error: 'UrlFetchApp no disponible.' };
+    }
+    const q = String(b.q || '').trim();
+    const supplier = String(b.supplier || '').trim();
+    const sku = String(b.sku || '').trim().toUpperCase();
+    const page = Math.max(1, parseInt(b.page || 1, 10) || 1);
+    const pageSize = Math.max(1, Math.min(200, parseInt(b.pageSize || b.page_size || 200, 10) || 200));
+    const w = Math.max(100, Math.min(2200, parseInt(b.w || b.thumbWidth || 900, 10) || 900));
+
+    const feedGen = getMcpFeedCacheGen_();
+    const canCache = !b.forceRefresh && !q && !supplier && !sku && page === 1;
+    const cacheKey = 'MCP_ASSETS_g' + feedGen + '_' + category + '_' + w;
+    const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+      ? CacheService.getScriptCache()
+      : null;
+    if (canCache && scache) {
+      try {
+        const cachedRaw = scache.get(cacheKey);
+        if (cachedRaw) {
+          const cachedObj = JSON.parse(cachedRaw);
+          if (cachedObj && Array.isArray(cachedObj.items)) {
+            return Object.assign({ ok: true, mcpConnected: true, cached: true, baseUrl: cfg.baseUrl }, cachedObj);
+          }
+        }
+      } catch (eCacheRead) {}
+    }
+
+    const qs = [
+      'category=' + encodeURIComponent(category),
+      'page=' + page,
+      'page_size=' + pageSize,
+      'w=' + w
+    ];
+    if (q) qs.push('q=' + encodeURIComponent(q));
+    if (supplier) qs.push('supplier=' + encodeURIComponent(supplier));
+    if (sku) qs.push('sku=' + encodeURIComponent(sku));
+
+    const resp = UrlFetchApp.fetch(cfg.baseUrl + '/api/v1/catalog/assets?' + qs.join('&'), {
+      method: 'get',
+      headers: { 'X-API-Key': cfg.apiKey, Accept: 'application/json' },
+      muteHttpExceptions: true
+    });
+    const code = resp ? resp.getResponseCode() : 0;
+    if (code < 200 || code >= 300) {
+      return { ok: false, mcpConnected: false, status: code, error: 'Servidor MCP respondió HTTP ' + code };
+    }
+    const parsed = JSON.parse(String(resp.getContentText() || '{}'));
+    const outPayload = {
+      rev: parsed.rev || null,
+      category: parsed.category || category,
+      total: Number(parsed.total || 0),
+      page: Number(parsed.page || page),
+      page_size: Number(parsed.page_size || pageSize),
+      has_more: Boolean(parsed.has_more),
+      items: Array.isArray(parsed.items) ? parsed.items : []
+    };
+    if (canCache && scache) {
+      try {
+        const ser = JSON.stringify(outPayload);
+        if (ser.length < 95000) scache.put(cacheKey, ser, 180);
+      } catch (eCachePut) {}
+    }
+    return Object.assign({ ok: true, mcpConnected: true, cached: false, baseUrl: cfg.baseUrl }, outPayload);
+  } catch (errAssets) {
+    return {
+      ok: false,
+      mcpConnected: false,
+      error: (errAssets && errAssets.message) ? errAssets.message : String(errAssets)
     };
   }
 }
@@ -20823,11 +21492,34 @@ function handleHistGetFastSnapshot_(body) {
     PREGUNTA_INICIAL: pregScoped
   };
 
+  let cambiosBodegasItems = [];
   if (scope.isAdmin) {
     sheetsOut.HISTORIAL = readSheetTailWithHeaderSafe_(ssInv, TAB_HISTORIAL_, 6, 10, 1200);
     sheetsOut['FOTOS NUEVAS'] = readSheetTailWithHeaderSafe_(ssInv, CONFIG.TAB_NEW_PHOTOS || 'FOTOS NUEVAS', 1, 10, 400);
     sheetsOut.DEMANDA_SIN_STOCK = readSheetTailWithHeaderSafe_(ssInv, TAB_DEMANDA_SIN_STOCK_, 2, 13, 400);
     sheetsOut.SUGERENCIAS_DE_COMPRA = readSheetTailWithHeaderSafe_(ssInv, TAB_SUGERENCIAS_COMPRA_, 2, 9, 400);
+    const cambiosBodRaw = readSheetTailWithHeaderSafe_(ssInv, 'CAMBIOS_BODEGAS', 1, 11, 500);
+    sheetsOut.CAMBIOS_BODEGAS = cambiosBodRaw;
+    if (Array.isArray(cambiosBodRaw) && cambiosBodRaw.length > 1) {
+      for (let cb = cambiosBodRaw.length - 1; cb >= 1 && cambiosBodegasItems.length < 300; cb--) {
+        const cr = cambiosBodRaw[cb] || [];
+        const skuCb = String(cr[1] || '').trim().toUpperCase();
+        if (!skuCb && !String(cr[0] || '').trim()) continue;
+        cambiosBodegasItems.push({
+          fechaHora: String(cr[0] || '').trim(),
+          sku: skuCb,
+          nombre: String(cr[2] || '').trim(),
+          proveedor: String(cr[3] || '').trim(),
+          tipoCambio: String(cr[4] || '').trim().toUpperCase(),
+          bodegaUbicacion: String(cr[5] || '').trim(),
+          antes: String(cr[6] || '').trim(),
+          despues: String(cr[7] || '').trim(),
+          delta: String(cr[8] || '').trim(),
+          totalAntesDespues: String(cr[9] || '').trim(),
+          fotoUrl: String(cr[10] || '').trim()
+        });
+      }
+    }
   }
 
   return {
@@ -20838,6 +21530,7 @@ function handleHistGetFastSnapshot_(body) {
     isAdmin: Boolean(scope.isAdmin),
     sheets: sheetsOut,
     catalogItems: catalogItems,
+    cambiosBodegas: cambiosBodegasItems,
     presence: presencePayload,
     serverTimeMs: Date.now()
   };
@@ -21891,7 +22584,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     return { ok: false, error: 'Operación no permitida: ' + op };
   }
 
-  const isVisualOverrideKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+  const isVisualOverrideKey = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(sku);
   const isProductVideoKey = /^VVID:/i.test(sku);
   const isProductGalleryKey = /^VGAL:/i.test(sku);
   if ((isVisualOverrideKey || isProductVideoKey || isProductGalleryKey) && op !== 'DELETE' && op !== 'ARCHIVE' && b.note !== undefined) {
@@ -21988,8 +22681,11 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
     SpreadsheetApp.flush();
     try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eClr) {}
+    if (typeof bumpMcpFeedCacheGen_ === 'function') {
+      try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
+    }
     if (typeof notifyMcpCatalogRefresh_ === 'function') {
-      try { notifyMcpCatalogRefresh_(); } catch (eMcpOv) {}
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpOv) {}
     }
 
     try {

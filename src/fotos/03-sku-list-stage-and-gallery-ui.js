@@ -15,6 +15,18 @@
         return (Number(st[whMeta.idx]) || 0) >= 1;
     }
 
+    function isSkuArchivedInFotos(prod) {
+        if (!prod) return false;
+        const sk = cleanStr(prod.sku).toUpperCase();
+        if (!sk) return false;
+        const ovMap = (typeof visualState !== 'undefined' && visualState && visualState.overridesMap) ? visualState.overridesMap : null;
+        if (ovMap && ovMap[sk]) {
+            const st = cleanStr(ovMap[sk].status).toUpperCase();
+            if (st === 'ARCHIVADO' || st === 'ELIMINADO') return true;
+        }
+        return false;
+    }
+
     function renderSkuCategoryFilterRow() {
         const wrap = document.getElementById('skuCategoryFilterRow');
         if (!wrap) return;
@@ -26,6 +38,7 @@
             const p = state.products[i];
             if (mode === 'NO_PHOTO' && p.photoUrl) continue;
             if (mode === 'HAS_PHOTO' && !p.photoUrl) continue;
+            if (mode === 'ARCHIVED' && !isSkuArchivedInFotos(p)) continue;
             if (mode === 'IN_INV' && !p.inInv) continue;
             if (!matchesLocationFilter(p, locKey)) continue;
             const fid = p.destFolderId || CATEGORIAS_DEST_FOLDERS[9].id;
@@ -80,6 +93,7 @@
             const p = state.products[i];
             if (mode === 'NO_PHOTO' && p.photoUrl) continue;
             if (mode === 'HAS_PHOTO' && !p.photoUrl) continue;
+            if (mode === 'ARCHIVED' && !isSkuArchivedInFotos(p)) continue;
             if (mode === 'IN_INV' && !p.inInv) continue;
             if (requiredFolderId && p.destFolderId !== requiredFolderId) continue;
 
@@ -175,6 +189,9 @@
         renderSkuCategoryFilterRow();
         renderSkuLocationFilterRow();
         applySkuFiltersAndRender();
+        if (state.skuFilterMode === 'ARCHIVED' && typeof window.setGalleryMode === 'function') {
+            window.setGalleryMode('ARCHIVED');
+        }
         saveFotosUiCheckpointNow();
         if (state.skuFilterMode !== 'ALL') {
             syncFotosBackNav('sku_filter');
@@ -200,6 +217,7 @@
             const p = products[i];
             if (mode === 'NO_PHOTO' && p.photoUrl) continue;
             if (mode === 'HAS_PHOTO' && !p.photoUrl) continue;
+            if (mode === 'ARCHIVED' && !isSkuArchivedInFotos(p)) continue;
             if (mode === 'IN_INV' && !p.inInv) continue;
             if (requiredFolderId && p.destFolderId !== requiredFolderId) continue;
             if (!matchesLocationFilter(p, locKey)) continue;
@@ -1252,9 +1270,9 @@
                 const thumb = item.localDataUrl || buildPhotoThumbUrl(item.id || item.viewUrl, 240);
                 const cardKey = 'L::' + (item.sku || '') + '::' + item.id;
                 const primaryTitle = item.fileName || item.name || item.sku;
-                const isVisualItem = /^V(?:COV|FAB|WOD):/i.test(item.sku || '');
+                const isVisualItem = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(item.sku || '');
                 const hasTargetLink = Boolean(item.sku && !item.unlinkedInDrive);
-                const displaySkuTag = isVisualItem ? (item.name || item.sku.replace(/^V(?:COV|FAB|WOD):/i, '')) : (item.sku || 'Libre en Drive');
+                const displaySkuTag = isVisualItem ? (item.name || item.sku.replace(/^V(?:COV|FAB|WOD|MAT|TMD):/i, '')) : (item.sku || 'Libre en Drive');
                 const subText = [displaySkuTag, item.shortFolder].filter(Boolean).join(' · ');
                 const titleTooltip = item.fileName
                     ? (item.fileName + (displaySkuTag ? (' · ' + displaySkuTag) : '') + (item.name && item.name !== item.fileName && item.name !== displaySkuTag ? (' · ' + item.name) : ''))
@@ -1635,7 +1653,7 @@
     window.deleteLoadedPhotoBySku = async function (skuRaw, fileIdRaw, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         const sku = cleanStr(skuRaw).toUpperCase();
-        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const isVisualKey = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(sku);
         const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
         const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
         const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)
@@ -1811,7 +1829,7 @@
         const o = opts || {};
         const op = cleanStr(o.op).toLowerCase();
         const sku = cleanStr(o.sku).toUpperCase();
-        const isVisualKey = /^V(?:COV|FAB|WOD):/i.test(sku);
+        const isVisualKey = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(sku);
         const prod = (!isVisualKey && sku) ? state.productBySku.get(sku) : null;
         const saved = (!isVisualKey && sku) ? state.sessionSavedBySku.get(sku) : null;
         const visOvCur = (isVisualKey && typeof visualState !== 'undefined' && visualState && visualState.overridesMap)

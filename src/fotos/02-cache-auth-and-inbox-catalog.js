@@ -1394,7 +1394,7 @@
         const ovKeys = Object.keys(ovMap);
         for (let i = 0; i < ovKeys.length; i++) {
             const ovKey = cleanStr(ovKeys[i]).toUpperCase();
-            if (ovKey.indexOf('VCOV:') !== 0 && ovKey.indexOf('VFAB:') !== 0 && ovKey.indexOf('VWOD:') !== 0) continue;
+            if (!/^V(?:COV|FAB|WOD|MAT|TMD):/i.test(ovKey)) continue;
             const ov = ovMap[ovKeys[i]];
             const ovStatus = ov ? cleanStr(ov.status).toUpperCase() : '';
             if (!ov || ovStatus === 'DELETED' || ovStatus === 'ELIMINADO' || ovStatus === 'ARCHIVADO') continue;
@@ -1403,8 +1403,21 @@
             const isDataUri = rawUrl.indexOf('data:image/') === 0;
             const fid = isDataUri ? cleanStr(ov.localFileId) : extractDriveFileId(rawUrl);
             if (!fid) continue;
-            const kind = ovKey.indexOf('VFAB:') === 0 ? 'TELA' : (ovKey.indexOf('VWOD:') === 0 ? 'MADERA' : 'PORTADA');
-            const label = cleanStr(ov.name) || ovKey.replace(/^V(?:COV|FAB|WOD):/, '');
+            const kind = ovKey.indexOf('VFAB:') === 0
+                ? 'TELA'
+                : (ovKey.indexOf('VWOD:') === 0
+                    ? 'MADERA'
+                    : (ovKey.indexOf('VMAT:') === 0
+                        ? 'MATERIAL'
+                        : (ovKey.indexOf('VTMD:') === 0 ? 'TELA_MADERA' : 'PORTADA')));
+            const label = cleanStr(ov.name) || ovKey.replace(/^V(?:COV|FAB|WOD|MAT|TMD):/, '');
+            const destLabel = kind === 'TELA'
+                ? '4. TELAS'
+                : (kind === 'MADERA'
+                    ? '5. MADERAS'
+                    : (kind === 'MATERIAL'
+                        ? '6. MATERIALES'
+                        : (kind === 'TELA_MADERA' ? '3. TELA - MADERA' : '1.2 PORTADAS')));
             pushCandidate({
                 id: fid,
                 targetKey: ovKey,
@@ -1413,7 +1426,7 @@
                 fileName: cleanStr(fileNameMap[fid] || ''),
                 viewUrl: isDataUri ? '' : ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
                 localDataUrl: isDataUri ? rawUrl : '',
-                destFolderName: kind === 'TELA' ? 'Tela' : (kind === 'MADERA' ? 'Madera' : 'Portada'),
+                destFolderName: destLabel,
                 ts: parseMxDateTimestamp(ov.updatedAt) || 0
             });
         }
@@ -1524,7 +1537,7 @@
             const visualKeys = new Set(Object.keys(visMap).concat(Object.keys(defWoods)));
             visualKeys.forEach((rk) => {
                 const uk = cleanStr(rk).toUpperCase();
-                if (!/^V(?:COV|FAB|WOD):/i.test(uk)) return;
+                if (!/^V(?:COV|FAB|WOD|MAT|TMD):/i.test(uk)) return;
                 const ov = Object.prototype.hasOwnProperty.call(visMap, uk) ? visMap[uk] : (defWoods[uk] || null);
                 if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
                 const vUrl = cleanStr(ov.note);
@@ -1536,7 +1549,13 @@
                 seenKey.add(key);
                 const isFab = uk.indexOf('VFAB:') === 0;
                 const isWood = uk.indexOf('VWOD:') === 0;
-                const kindLabel = isFab ? '🧵 Tela' : (isWood ? '🪵 Madera' : '🖼️ Portada');
+                const isMat = uk.indexOf('VMAT:') === 0;
+                const isFabWood = uk.indexOf('VTMD:') === 0;
+                const kindLabel = isFab
+                    ? '🧵 Tela'
+                    : (isWood
+                        ? '🪵 Madera'
+                        : (isMat ? '🪨 Material' : (isFabWood ? '🎨 Tela-Madera' : '🖼️ Portada')));
                 const rawName = cleanStr(ov.name || uk.slice(5));
                 const dispName = (isWood && typeof splitWoodNameAndProvidersFotos === 'function')
                     ? (splitWoodNameAndProvidersFotos(rawName).displayName || rawName)
@@ -1551,7 +1570,7 @@
                     localDataUrl: '',
                     destFolderName: kindLabel,
                     shortFolder: kindLabel,
-                    targetKind: isFab ? 'TELA' : (isWood ? 'MADERA' : 'PORTADA'),
+                    targetKind: isFab ? 'TELA' : (isWood ? 'MADERA' : (isMat ? 'MATERIAL' : (isFabWood ? 'TELA_MADERA' : 'PORTADA'))),
                     rowNumber: null,
                     fromLoaded: true,
                     _searchNorm: normalizeSearchText(uk + ' ' + dispName + ' ' + fileName + ' ' + kindLabel)
@@ -1615,10 +1634,10 @@
                 _sizeText: (typeof formatBytesShort === 'function' && af.sizeBytes) ? formatBytesShort(af.sizeBytes) : '',
                 viewUrl: af.viewUrl || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
                 thumbUrl: af.thumbUrl || '',
-                folderName: cleanStr(af.folderName || 'FOTOS ARCHIVADAS'),
+                folderName: cleanStr(af.folderName || '1.1 Archivadas'),
                 fromLoaded: true,
                 fromArchived: true,
-                _searchNorm: normalizeSearchText(name + ' archivada fotos archivadas')
+                _searchNorm: normalizeSearchText(name + ' archivada 1.1 archivadas fotos archivadas')
             });
         }
         return out;

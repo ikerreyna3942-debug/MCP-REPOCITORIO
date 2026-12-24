@@ -426,6 +426,14 @@
         return compactVisualOverrideKey('VWOD:', woodKey);
     }
 
+    function buildMaterialSwatchOverrideKey(matKey) {
+        return compactVisualOverrideKey('VMAT:', matKey);
+    }
+
+    function buildFabricWoodSwatchOverrideKey(tmdKey) {
+        return compactVisualOverrideKey('VTMD:', tmdKey);
+    }
+
     const DEFAULT_WOOD_SWATCHES_CATALOG = (function buildDefaultWoodSwatchesCatalog() {
         const pairs = [
             ['BELLOTA ARTEX', '1jmUL8QeEN7ZneS0Od9zd2O89yn1HJeNV'],
@@ -539,6 +547,9 @@
         }
         if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_CATALOG[k]) {
             return sanitizeVisualOverrideUrl(cleanStr(DEFAULT_WOOD_SWATCHES_CATALOG[k].note));
+        }
+        if (typeof mcpTaxonomyPhotoByOverrideKey !== 'undefined' && mcpTaxonomyPhotoByOverrideKey && mcpTaxonomyPhotoByOverrideKey.has(k)) {
+            return sanitizeVisualOverrideUrl(cleanStr(mcpTaxonomyPhotoByOverrideKey.get(k)));
         }
         return '';
     }
