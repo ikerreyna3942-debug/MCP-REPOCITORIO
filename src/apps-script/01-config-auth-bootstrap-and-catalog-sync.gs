@@ -57,8 +57,33 @@ function onOpen() {
       .addItem('10. Crear / Verificar Hoja INVITADOS (Solo Ver · Máx. 2 Lugares)', 'crearVerificarHojaInvitados')
       .addItem('11. Reparar Permisos Públicos de Fotos (Drive)', 'hacerPublicasFotosInventario')
       .addItem('12. Reubicar y Reparar Fotos según Sheets (Drive)', 'reubicarFotosSegunSheets')
+      .addSeparator()
+      .addItem('13. Configurar Llave MCP de Fotos (Nube)', 'configurarLlaveMcpFotosMenu')
       .addToUi();
   } catch (e) {}
+}
+
+function configurarLlaveMcpFotosMenu() {
+  const ui = SpreadsheetApp.getUi();
+  const res = ui.prompt(
+    'Configurar MCP de Fotos (Cloudflare)',
+    'Pega tu FOTOS_MCP_API_KEY (se guardará en Propiedades de Script junto con https://fotos-anipa.kevin-reyna.workers.dev y la carpeta Cotizacipón):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (res.getSelectedButton() !== ui.Button.OK) return;
+  const apiKey = String(res.getResponseText() || '').trim();
+  if (!apiKey) {
+    ui.alert('No se ingresó ninguna llave. No se realizaron cambios.');
+    return;
+  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperties({
+    FOTOS_MCP_URL: 'https://fotos-anipa.kevin-reyna.workers.dev',
+    FOTOS_MCP_BASE_URL: 'https://fotos-anipa.kevin-reyna.workers.dev',
+    FOTOS_MCP_API_KEY: apiKey,
+    MCP_FOTOS_DEST_FOLDER_ID: '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg'
+  }, false);
+  ui.alert('✅ Guardado correctamente.\n\nFOTOS_MCP_BASE_URL = https://fotos-anipa.kevin-reyna.workers.dev\nMCP_FOTOS_DEST_FOLDER_ID = 1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg\nFOTOS_MCP_API_KEY = configurada.');
 }
 
 function getProp_(key) {
