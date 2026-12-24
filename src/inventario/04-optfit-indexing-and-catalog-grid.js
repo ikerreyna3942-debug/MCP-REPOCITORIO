@@ -2695,16 +2695,81 @@
         applyFilter(inp ? inp.value : '');
     };
 
+    const CATEGORY_ALIASES = {
+        'RECAMARAS': 'RECÁMARAS',
+        'TEXTILES': 'TEXTILES Y TAPETES',
+        'TAPETES Y TEXTILES': 'TEXTILES Y TAPETES',
+        'COJINES Y TEXTILES': 'TEXTILES Y TAPETES',
+        'DECORACION': 'ESPEJOS Y ACCESORIOS',
+        'ACCESORIOS': 'ESPEJOS Y ACCESORIOS',
+        'ILUMINACION': 'ESPEJOS Y ACCESORIOS',
+        'ALFOMBRAS': 'TAPETES',
+        'TAPETE': 'TAPETES',
+        'COJINES': 'COJINES & TEXTILES',
+        'FUNDAS': 'COJINES & TEXTILES',
+        'FLOREROS': 'FLOREROS Y JARRONES',
+        'JARRONES': 'FLOREROS Y JARRONES',
+        'PLANTAS': 'PLANTAS Y MACETAS',
+        'MACETAS': 'PLANTAS Y MACETAS',
+        'LAMPARAS': 'LÁMPARAS'
+    };
+
+    function normalizeSavedCategoryFilter(rawMain, rawSub) {
+        const normKey = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+        let mainOut = cleanStr(rawMain) || 'ALL';
+        let subOut = cleanStr(rawSub) || 'ALL';
+        const specialMains = new Set(['ALL', 'STOCK', 'LPPT', 'LPPT_STOCK']);
+        const validMains = new Set(MAIN_CATEGORY_ORDER);
+
+        if (!specialMains.has(mainOut) && !validMains.has(mainOut)) {
+            const mk = normKey(mainOut);
+            if (CATEGORY_ALIASES[mk] && validMains.has(CATEGORY_ALIASES[mk])) {
+                mainOut = CATEGORY_ALIASES[mk];
+            } else if (CATEGORY_ALIASES[mk] && MAIN_OF_SUB[CATEGORY_ALIASES[mk]]) {
+                if (subOut === 'ALL') subOut = CATEGORY_ALIASES[mk];
+                mainOut = MAIN_OF_SUB[CATEGORY_ALIASES[mk]];
+            } else if (MAIN_OF_SUB[mainOut]) {
+                if (subOut === 'ALL') subOut = mainOut;
+                mainOut = MAIN_OF_SUB[mainOut];
+            } else {
+                mainOut = 'ALL';
+            }
+        }
+
+        if (subOut !== 'ALL') {
+            if (mainOut === 'STOCK') {
+                if (!validMains.has(subOut)) {
+                    const sk = normKey(subOut);
+                    subOut = (CATEGORY_ALIASES[sk] && validMains.has(CATEGORY_ALIASES[sk])) ? CATEGORY_ALIASES[sk] : 'ALL';
+                }
+            } else if (mainOut !== 'LPPT') {
+                const sk = normKey(subOut);
+                if (!MAIN_OF_SUB[subOut] && subOut !== 'OTROS') {
+                    const aliasedSub = CATEGORY_ALIASES[sk] || (typeof resolveManualSubcategoryOverride === 'function' ? resolveManualSubcategoryOverride(subOut) : '');
+                    subOut = (aliasedSub && (MAIN_OF_SUB[aliasedSub] || aliasedSub === 'OTROS')) ? aliasedSub : 'ALL';
+                }
+                if (subOut !== 'ALL' && MAIN_OF_SUB[subOut] && validMains.has(mainOut) && MAIN_OF_SUB[subOut] !== mainOut) {
+                    mainOut = MAIN_OF_SUB[subOut];
+                }
+            }
+        }
+        return { category: mainOut, subCategory: subOut };
+    }
+    window.__creataNormalizeSavedCategoryFilter = normalizeSavedCategoryFilter;
+
     window.setCatalogAdvCategory = function (cat) {
-        activeCategory = cat || 'ALL';
-        activeSubCategory = 'ALL';
+        const norm = normalizeSavedCategoryFilter(cat || 'ALL', 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeCategory !== 'ALL') notifyInvBackStatePush('inv_category');
     };
 
     window.setCatalogAdvSubCategory = function (sub) {
-        activeSubCategory = sub || 'ALL';
+        const norm = normalizeSavedCategoryFilter(activeCategory, sub || 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeSubCategory !== 'ALL') notifyInvBackStatePush('inv_subcategory');
@@ -3568,16 +3633,18 @@
     }
 
     window.setInvCategory = function (cat) {
-        const next = cat || 'ALL';
-        activeSubCategory = 'ALL';
-        activeCategory = next;
+        const norm = normalizeSavedCategoryFilter(cat || 'ALL', 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeCategory !== 'ALL') notifyInvBackStatePush('inv_category');
     };
 
     window.setInvSubCategory = function (sub) {
-        activeSubCategory = sub || 'ALL';
+        const norm = normalizeSavedCategoryFilter(activeCategory, sub || 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeSubCategory !== 'ALL') notifyInvBackStatePush('inv_subcategory');

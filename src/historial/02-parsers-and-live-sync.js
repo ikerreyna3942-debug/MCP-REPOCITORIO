@@ -166,9 +166,22 @@
     return APP_HISTORIAL_CATEGORIES.has(cat);
   }
 
+  // Corte oficial de cotizaciones creadas en la App (primera cotización: Juan Carlos · DTC35051 · 23/12/2026)
+  const HIST_APP_QUOTES_CUTOFF_TS = Date.UTC(2026, 11, 23, 5, 0, 0); // 2026-12-23 00:00:00 Cancún (UTC-5)
+  const HIST_APP_QUOTES_ANCHOR_FOLIOS = new Set(['DTC35051']);
+
   function isAppCreatedQuoteOrigin(rawOrigin) {
     const o = cleanStr(rawOrigin).toUpperCase();
     return /^APP(?:\b|_|\s|-|$)/.test(o);
+  }
+
+  function isEligibleAppQuote(q) {
+    if (!q || typeof q !== 'object') return false;
+    if (!isAppCreatedQuoteOrigin(q.origenCreacion)) return false;
+    const folio = cleanStr(q.folioErp).toUpperCase();
+    if (HIST_APP_QUOTES_ANCHOR_FOLIOS.has(folio)) return true;
+    const ts = Number(q.ts) || parseMxDateTime(q.fechaHora);
+    return ts >= HIST_APP_QUOTES_CUTOFF_TS;
   }
 
   function findHeaderColIndex(headerRow, regex, fallbackIdx) {
@@ -226,6 +239,12 @@
         ? 'Registrada'
         : rawEstadoErp.replace(/EN VIVO (?:EN|A) S\s*MUEBLER[IÍ]A/gi, 'Registrada');
       const notas = cleanStr(r[23]);
+      const quoteTs = parseMxDateTime(fechaHora);
+      const resolvedOrigen = origenCreacion
+        ? origenCreacion
+        : ((HIST_APP_QUOTES_ANCHOR_FOLIOS.has(folioErp) || quoteTs >= HIST_APP_QUOTES_CUTOFF_TS)
+          ? 'APP_COTIZACION'
+          : 'DESCONOCIDO');
 
       out.push({
         idx: i + 1,
@@ -233,7 +252,7 @@
         folioErp,
         idErp,
         fechaHora,
-        ts: parseMxDateTime(fechaHora),
+        ts: quoteTs,
         modalidadOrigen: modalidadOrigen.toUpperCase(),
         hojaUbicacion,
         tiendaErp,
@@ -254,7 +273,7 @@
         totalNum,
         estadoErp,
         notas,
-        origenCreacion: origenCreacion || 'APP_COTIZACION',
+        origenCreacion: resolvedOrigen,
         segStatus: 'ABIERTA',
         segMotivo: '',
         segComentarios: '',
@@ -303,8 +322,9 @@
         continue;
       }
 
-      // Historial SOLO muestra cotizaciones creadas en la App (excluye sincronizadas del ERP de escritorio)
-      const origenRow = cleanStr(r[origenIdx]).toUpperCase();
+      // Historial SOLO muestra cotizaciones creadas en la App (excluye sincronizadas del ERP de escritorio y origen vacío)
+      const rawOrigenRow = cleanStr(r[origenIdx]).toUpperCase();
+      const origenRow = rawOrigenRow || (HIST_APP_QUOTES_ANCHOR_FOLIOS.has(folio) ? 'APP_COTIZACION' : 'DESCONOCIDO');
       if (!isAppCreatedQuoteOrigin(origenRow)) continue;
 
       const fecha = cleanStr(r[2]);
@@ -386,6 +406,21 @@
     const closuresByFolio = Object.assign({}, readJsonStorage(SEG_CLOSURES_CACHE_KEY, {}));
     const lastContactByFolio = {};
     const timeline = [];
+    const SEG_ALLOWED_TYPES = new Set(['CIERRE', 'WHATSAPP', 'EMAIL', 'TELEFONO']);
+    const isAutoErpClosureText = (motivo, comentarios) => {
+      const txt = (cleanStr(motivo) + ' ' + cleanStr(comentarios));
+      return /Archivado autom[aá]ticamente|Venta concretada en S\s*Muebler[ií]a|Cancelada en S\s*Muebler[ií]a|<b:[A-Za-z_]/i.test(txt);
+    };
+    const isNonSeguimientoAppOrigin = (rawTextOrPayload) => {
+      let txt = '';
+      if (rawTextOrPayload && typeof rawTextOrPayload === 'object') {
+        try { txt = JSON.stringify(rawTextOrPayload); } catch (e) { txt = String(rawTextOrPayload); }
+      } else {
+        txt = cleanStr(rawTextOrPayload);
+      }
+      if (!txt) return false;
+      return /COTIZADOR_MODAL_ENVIAR|AppsScript\s*Cloud|Sistema\s+Autom[aá]tico|Sincronizador\s+Autom[aá]tico|\bSYNC(?:_ERP|_AUTO)?\b|\bERP_AUTO\b|\bERP_SMUEBLERIA\b|Archivado autom[aá]ticamente|Venta concretada en S\s*Muebler[ií]a|Cancelada en S\s*Muebler[ií]a|<b:[A-Za-z_]/i.test(txt);
+    };
 
     // 1) CIERRES_COTIZACIONES (1_XBm...) — solo cierres reales hechos por asesores en la App de Seguimiento
     for (let i = 1; i < (cierresRows || []).length; i++) {
@@ -413,8 +448,13 @@
         Comentarios: comentarios
       };
 
-      // Excluir cierres automáticos del bot ERP para que Seguimiento muestre SOLO lo hecho en la App de Seguimiento
-      if (isAutoErpSeguimientoClosure(motivo, comentarios)) continue;
+      // Excluir cierres automáticos del bot ERP y orígenes ajenos a la App de Seguimiento
+      if (
+        isAutoErpClosureText(motivo, comentarios) ||
+        isNonSeguimientoAppOrigin([asesor, correo, estatus, motivo, comentarios, cleanStr(r[11])].join(' '))
+      ) {
+        continue;
+      }
 
       timeline.push({
         id: `cie_${i}`,
@@ -433,19 +473,24 @@
       });
     }
 
-    // 2) HISTORIAL_MOVIMIENTOS (1_XBm...)
+    // 2) HISTORIAL_MOVIMIENTOS (1_XBm...) — únicamente acciones humanas hechas dentro de la App de Seguimiento
     for (let i = 1; i < (histMovRows || []).length; i++) {
       const r = histMovRows[i] || [];
       if (!r[0]) continue;
       const tipo = cleanStr(r[1]).toUpperCase();
-      if (!['WHATSAPP', 'EMAIL', 'TELEFONO', 'CIERRE'].includes(tipo)) continue;
+      if (!SEG_ALLOWED_TYPES.has(tipo)) continue;
       const fecha = cleanStr(r[0]);
       const usuario = cleanStr(r[2]);
-      if (/ERP|AppsScript\s*Cloud/i.test(usuario)) continue;
       const correo = normalizeEmail(r[3]);
       const sucursal = cleanStr(r[4]);
       const accion = cleanStr(r[5]);
       const detalle = cleanStr(r[6]);
+      if (
+        /\bERP\b|AppsScript\s*Cloud|Sistema\s+Autom[aá]tico/i.test(usuario) ||
+        isNonSeguimientoAppOrigin([tipo, usuario, correo, sucursal, accion, detalle].join(' '))
+      ) {
+        continue;
+      }
       const mFol = (accion + ' ' + detalle).match(/Folio\s+([A-Z0-9\-]+)/i);
       const folio = mFol ? mFol[1].toUpperCase() : '';
       if (tipo === 'WHATSAPP' && folio) {
@@ -478,6 +523,12 @@
       try {
         if (cleanStr(h.detalle).startsWith('{')) payload = JSON.parse(h.detalle);
       } catch (e) {}
+      if (
+        isNonSeguimientoAppOrigin(payload || '') ||
+        isNonSeguimientoAppOrigin([h.usuario, h.evento, h.detalle].join(' '))
+      ) {
+        continue;
+      }
       const folio = cleanStr((payload && payload.folio) || h.referencia).toUpperCase();
       const sucursal = cleanStr((payload && payload.sucursal) || h.sucursal);
       const asesor = cleanStr((payload && (payload.asesor || payload.usuario)) || h.usuario);
@@ -538,13 +589,19 @@
       }
     }
 
-    // 4) Merge localStorage seg closures & audit cache
+    // 4) Merge localStorage seg closures & audit cache (solo acciones de la App de Seguimiento)
     const localAudits = readJsonStorage(SEG_AUDIT_CACHE_KEY, []);
     if (Array.isArray(localAudits)) {
       localAudits.forEach((la, idx) => {
         if (!la) return;
         const tipo = cleanStr(la.tipo).toUpperCase();
-        if (!['WHATSAPP', 'EMAIL', 'TELEFONO', 'CIERRE'].includes(tipo)) return;
+        if (!SEG_ALLOWED_TYPES.has(tipo)) return;
+        if (
+          isNonSeguimientoAppOrigin(la) ||
+          isNonSeguimientoAppOrigin([la.usuario, la.accion, la.detalle].join(' '))
+        ) {
+          return;
+        }
         const mFol = (cleanStr(la.accion) + ' ' + cleanStr(la.detalle)).match(/([A-Z]{2,5}-\d+|\bFolio\s+([A-Z0-9\-]+))/i);
         const folio = mFol ? cleanStr(mFol[2] || mFol[1]).toUpperCase() : '';
         timeline.push({
@@ -1341,8 +1398,16 @@
       const cached = readJsonStorage(key, null);
       if (!cached || typeof cached !== 'object' || !cached.savedAt) return false;
       if ((Date.now() - Number(cached.savedAt)) > HIST_FAST_CACHE_TTL_MS) return false;
-      if (Array.isArray(cached.quoteRows)) state.quoteRows = cached.quoteRows;
-      if (Array.isArray(cached.seguimientoEntries)) state.seguimientoEntries = cached.seguimientoEntries;
+      if (Array.isArray(cached.quoteRows)) state.quoteRows = cached.quoteRows.filter(isEligibleAppQuote);
+      if (Array.isArray(cached.seguimientoEntries)) {
+        state.seguimientoEntries = cached.seguimientoEntries.filter((e) => {
+          if (!e) return false;
+          const k = cleanStr(e.kind).toUpperCase();
+          if (!['CIERRE', 'WHATSAPP', 'EMAIL', 'TELEFONO'].includes(k)) return false;
+          const txt = [e.asesor, e.accion, e.detalle].join(' ');
+          return !/COTIZADOR_MODAL_ENVIAR|AppsScript\s*Cloud|Sistema\s+Autom[aá]tico|\bSYNC(?:_ERP|_AUTO)?\b|Archivado autom[aá]ticamente|Venta concretada en S\s*Muebler[ií]a|Cancelada en S\s*Muebler[ií]a/i.test(txt);
+        });
+      }
       if (Array.isArray(cached.historialRows)) state.historialRows = cached.historialRows.filter(isCommercialHistorialEntry);
       if (Array.isArray(cached.bodegaChanges)) state.bodegaChanges = cached.bodegaChanges;
       if (Array.isArray(cached.initialQuestionRows)) state.initialQuestionRows = cached.initialQuestionRows;
@@ -1414,8 +1479,8 @@
     const allQuotes = mergeCotizacionesCreataRows(withCreataQuotes, o.cotArchivadasRaw);
     const allTimeline = buildUnifiedSeguimientoData(allQuotes, o.cierresRaw, o.histMovRaw, parsedHist);
 
-    // Enforce strict role scoping (Admin = all, Manager = branch, Advisor = own)
-    state.quoteRows = allQuotes.filter(isRecordInRoleScope);
+    // Enforce strict app-only quote cutoff (>= 23/12/2026 / anchor DTC35051) + role scoping
+    state.quoteRows = allQuotes.filter(q => isEligibleAppQuote(q) && isRecordInRoleScope(q));
     state.seguimientoEntries = allTimeline.filter(isRecordInRoleScope);
     // Bitácora principal filtrada estrictamente a los 4 módulos creados dentro de la app
     // (Cotizaciones, Seguimientos, Catálogos y Cuestionarios), excluyendo ruido ERP/sistema/sesiones/fotos

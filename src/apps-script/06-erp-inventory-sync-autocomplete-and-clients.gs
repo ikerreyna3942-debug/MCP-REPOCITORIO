@@ -3569,12 +3569,24 @@ function handleInvUploadProductPhoto_(body) {
         resolvedDestMeta = destMeta;
         if (destMeta && destMeta.id && destMeta.id !== usedFolderId) {
           const catFolder = DriveApp.getFolderById(destMeta.id);
-          ensurePublicSharingItem_(catFolder);
-          const catCopy = uploaded.makeCopy(fileName, catFolder);
-          ensurePublicSharingItem_(catCopy);
-          catCopyFile = catCopy;
-          categoryFolderId = destMeta.id;
-          categoryFolderName = destMeta.name;
+          let catTrashed = !!(catFolder && typeof catFolder.isTrashed === 'function' && catFolder.isTrashed());
+          if (!catTrashed && catFolder && typeof catFolder.getParents === 'function') {
+            try {
+              const pIt = catFolder.getParents();
+              if (pIt && pIt.hasNext()) {
+                const pFld = pIt.next();
+                if (pFld && typeof pFld.isTrashed === 'function' && pFld.isTrashed()) catTrashed = true;
+              }
+            } catch (eCatParent) {}
+          }
+          if (catFolder && !catTrashed) {
+            ensurePublicSharingItem_(catFolder);
+            const catCopy = uploaded.makeCopy(fileName, catFolder);
+            ensurePublicSharingItem_(catCopy);
+            catCopyFile = catCopy;
+            categoryFolderId = destMeta.id;
+            categoryFolderName = destMeta.name;
+          }
         }
       } catch (eCatCopy) {}
     }

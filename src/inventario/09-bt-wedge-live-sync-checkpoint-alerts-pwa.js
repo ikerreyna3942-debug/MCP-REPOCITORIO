@@ -2191,12 +2191,17 @@
 
             invWorkspaceRestoring = true;
             try {
-                if (cp.category && typeof cp.category === 'string') {
-                    activeCategory = cp.category;
-                }
-                if (cp.subCategory && typeof cp.subCategory === 'string') {
-                    activeSubCategory = cp.subCategory;
-                }
+                const restoredCat = (typeof normalizeSavedCategoryFilter === 'function')
+                    ? normalizeSavedCategoryFilter(
+                        (cp.category && typeof cp.category === 'string') ? cp.category : activeCategory,
+                        (cp.subCategory && typeof cp.subCategory === 'string') ? cp.subCategory : activeSubCategory
+                    )
+                    : {
+                        category: (cp.category && typeof cp.category === 'string') ? cp.category : activeCategory,
+                        subCategory: (cp.subCategory && typeof cp.subCategory === 'string') ? cp.subCategory : activeSubCategory
+                    };
+                activeCategory = restoredCat.category;
+                activeSubCategory = restoredCat.subCategory;
                 const searchInp = document.getElementById('invSearchInput');
                 const qStr = typeof cp.searchQuery === 'string' ? cp.searchQuery : '';
                 if (searchInp && qStr) {

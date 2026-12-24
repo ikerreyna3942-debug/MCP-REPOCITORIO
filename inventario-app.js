@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-24.7'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.8'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -2765,6 +2765,7 @@
         'COMEDORES',
         'RECÁMARAS',
         'COMPLEMENTOS',
+        'TEXTILES Y TAPETES',
         'ESPEJOS Y ACCESORIOS'
     ];
 
@@ -2801,11 +2802,16 @@
             'ESCRITORIOS',
             'EXTERIOR'
         ],
+        'TEXTILES Y TAPETES': [
+            'COJINES & TEXTILES',
+            'TAPETES'
+        ],
         'ESPEJOS Y ACCESORIOS': [
             'ESPEJOS',
             'CUADROS',
             'LÁMPARAS',
-            'COJINES & TEXTILES',
+            'FLOREROS Y JARRONES',
+            'PLANTAS Y MACETAS',
             'ACCESORIOS DECORATIVOS'
         ]
     };
@@ -4430,6 +4436,23 @@
             'COJINES': 'COJINES & TEXTILES',
             'TEXTILES': 'COJINES & TEXTILES',
             'COJINES Y TEXTILES': 'COJINES & TEXTILES',
+            'FUNDAS': 'COJINES & TEXTILES',
+            'TAPETE': 'TAPETES',
+            'TAPETES': 'TAPETES',
+            'ALFOMBRA': 'TAPETES',
+            'ALFOMBRAS': 'TAPETES',
+            'FLORERO': 'FLOREROS Y JARRONES',
+            'FLOREROS': 'FLOREROS Y JARRONES',
+            'JARRON': 'FLOREROS Y JARRONES',
+            'JARRONES': 'FLOREROS Y JARRONES',
+            'FLOREROS Y JARRONES': 'FLOREROS Y JARRONES',
+            'PLANTA': 'PLANTAS Y MACETAS',
+            'PLANTAS': 'PLANTAS Y MACETAS',
+            'MACETA': 'PLANTAS Y MACETAS',
+            'MACETAS': 'PLANTAS Y MACETAS',
+            'MACETERO': 'PLANTAS Y MACETAS',
+            'MACETEROS': 'PLANTAS Y MACETAS',
+            'PLANTAS Y MACETAS': 'PLANTAS Y MACETAS',
             'ACCESORIO': 'ACCESORIOS DECORATIVOS',
             'ACCESORIOS': 'ACCESORIOS DECORATIVOS'
         };
@@ -4539,9 +4562,12 @@
         const isFurniturePiece = /\b(SALAS?|SOFAS?|LOVE\s*SEATS?|LOVESEATS?|LOVE\s+CON\s+BRAZO|SILLON(?:ES)?|BUTACAS?|CHAISE|ESQUINEROS?|FUTTON(?:ES)?|FUTON(?:ES)?|OTTOMAN|OTOMAN|POUF|PUFF?|MESAS?\s+(?:DE\s+)?(?:COMEDOR|CENTRO|CENTRAL|LATERAL|AUXILIAR|BAR|TV)|ANTECOMEDOR(?:ES)?|COMEDOR(?:ES)?|SILLAS?|BANCOS?|BANCAS?|TABURETES?|BUFETERAS?|CREDENZAS?|CONSOLAS?|CAVAS?|LIBREROS?|ESCRITORIOS?|CAMAS?|CABECERAS?|BASES?\s+(?:DE\s+)?CAMA|BUROS?|COMODAS?|TOCADOR(?:ES)?|CAJONERAS?|LITERAS?|CUNAS?|COLCHON(?:ES)?|PIE\s+DE\s+CAMA|CAMASTROS?|COLUMPIOS?)\b/.test(tp + ' ' + nom) ||
             /^(?:SALA|SOFA|LOVE\s*SEAT|LOVESEAT|SILLON|MESA\s+(?:DE\s+)?(?:COMEDOR|CENTRO|CENTRAL|LATERAL|AUXILIAR)|COMEDOR|SILLA|BANCO|BANCA|BUFETERA|CREDENZA|CAMA|BASE\s+(?:DE\s+)?CAMA|CABECERA|BURO|COMODA|COLCHON)\b/.test(nom);
 
+        if (!isFurniturePiece && /\b(TAPETES?|ALFOMBRAS?)\b/.test(prodTxt)) {
+            return 'TAPETES';
+        }
         if (
             !isFurniturePiece && (
-                /\b(COJIN(?:ES)?|FUNDA(?:\s+DECORATIVA|\s+RINONERA)?|DUVET|FRAZADA|BLANCOS|ALMOHADA|TAPETE|RELLENO|DRACON|COLCHA|EDREDON|SABANA|CUBRECAMA|TOALLA|CAMINO\s+(?:DE\s+)?MESA|MANTEL|PORTAVASO|SERVILLETERO)\b/.test(prodTxt) ||
+                /\b(COJIN(?:ES)?|FUNDA(?:\s+DECORATIVA|\s+RINONERA)?|DUVET|FRAZADA|COBIJAS?|CORTINAS?|BLANCOS|ALMOHADA|RELLENO|DRACON|COLCHA|EDREDON|SABANA|CUBRECAMA|TOALLA|CAMINO\s+(?:DE\s+)?MESA|MANTEL|PORTAVASO|SERVILLETERO)\b/.test(prodTxt) ||
                 /^INDIVIDUAL(?:ES)?$/.test(tp) ||
                 /^(?:SET\s+(?:DE\s+)?(?:\d+\s+)?)?INDIVIDUAL(?:ES)?\b/.test(nom) ||
                 /^(?:T\.\s+|TELA\s+|TEL-ARTELL\b|TEL-?FOR\b|TELART\b)/.test(nom) ||
@@ -4564,10 +4590,24 @@
         }
         // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO)
         const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ))\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
+        if (!isFurniturePiece && !isMislabelledSalaModule) {
+            if (/^(?:MACETAS?|MACETEROS?|PLANTAS?(?:\s+DECORATIVAS?)?|FOLLAJES?|ARBOL(?:ES)?|PALMAS?|PLUMAS?|FLOR)$/.test(tp)) {
+                return 'PLANTAS Y MACETAS';
+            }
+            if (/^(?:FLOREROS?|JARRON(?:ES)?)$/.test(tp)) {
+                return 'FLOREROS Y JARRONES';
+            }
+            if (/\b(PLANTAS?(?:\s+DECORATIVAS?)?|MACETAS?|MACETEROS?|FOLLAJES?|ARBOL(?:ES)?|PALMAS?|PLUMA\s+DECORATIVA|FLORES?\s+ARTIFICIAL(?:ES)?)\b/.test(prodTxt) || /^FLOR\s+/.test(nom)) {
+                return 'PLANTAS Y MACETAS';
+            }
+            if (/\b(FLOREROS?|JARRON(?:ES)?)\b/.test(prodTxt)) {
+                return 'FLOREROS Y JARRONES';
+            }
+        }
         if (
             !isMislabelledSalaModule && (
-                /^(?:ACCESORIOS?(?:\s+DECORATIVOS?)?|ACCECORIO|FLORERO|JARRON|ESCULTURA|CHAROLA|BANDEJA|FRUTERO|ENSALADERA|CANDELABRO|PORTAVELAS?|PORTARRETRATO|MACETA|PLANTA(?:\s+DECORATIVA)?|FOLLAJE|VELAS?|LIBRO(?:\s+DECORATIVO)?|BOTELLA|BOTELLON|PLATO(?:\s+HONDO)?(?:\s+DECORATIVO)?|PLATON|SET\s+PLATO|TAZON|BATEA|BOLSA|CANAST[OA]|CESTA|LINTERNA|FAROL|CORAL|CONCHA|BOWL|CORDON\s+DECORATIVO|DECORATIVO\s+NAVIDAD|PERCHERO|MAMPARA|BIOMBO|PAPEL\s+TAPIZ|LAMBRIN(?:\s+DECORATIVO)?|LAMINA\s+DE\s+PVC|PISOS?\s+MODULARES?|ARCHIVERO|PEDESTAL|GARANTIA|MAQFOR|PRODUCTO\s+ESPECIAL|BAUL)$/.test(tp) ||
-                /\b(CENTRO\s+DE\s+MESA|RELOJ\s+DE\s+MESA|ADORNO\s+DE\s+MESA|LIBRO\s+DECORATIVO|PLANTA\s+DECORATIVA)\b/.test(prodTxt) ||
+                /^(?:ACCESORIOS?(?:\s+DECORATIVOS?)?|ACCECORIO|ESCULTURA|CHAROLA|BANDEJA|FRUTERO|ENSALADERA|CANDELABRO|PORTAVELAS?|PORTARRETRATO|VELAS?|LIBRO(?:\s+DECORATIVO)?|BOTELLA|BOTELLON|PLATO(?:\s+HONDO)?(?:\s+DECORATIVO)?|PLATON|SET\s+PLATO|TAZON|BATEA|BOLSA|CANAST[OA]|CESTA|LINTERNA|FAROL|CORAL|CONCHA|BOWL|CORDON\s+DECORATIVO|DECORATIVO\s+NAVIDAD|PERCHERO|MAMPARA|BIOMBO|PAPEL\s+TAPIZ|LAMBRIN(?:\s+DECORATIVO)?|LAMINA\s+DE\s+PVC|PISOS?\s+MODULARES?|ARCHIVERO|PEDESTAL|GARANTIA|MAQFOR|PRODUCTO\s+ESPECIAL|BAUL)$/.test(tp) ||
+                /\b(CENTRO\s+DE\s+MESA|RELOJ\s+DE\s+MESA|ADORNO\s+DE\s+MESA|LIBRO\s+DECORATIVO)\b/.test(prodTxt) ||
                 (tp === 'ESCUADRA' && /\b(PATA|CARPINTERIA)\b/.test(allTxt))
             )
         ) {
@@ -7430,16 +7470,81 @@
         applyFilter(inp ? inp.value : '');
     };
 
+    const CATEGORY_ALIASES = {
+        'RECAMARAS': 'RECÁMARAS',
+        'TEXTILES': 'TEXTILES Y TAPETES',
+        'TAPETES Y TEXTILES': 'TEXTILES Y TAPETES',
+        'COJINES Y TEXTILES': 'TEXTILES Y TAPETES',
+        'DECORACION': 'ESPEJOS Y ACCESORIOS',
+        'ACCESORIOS': 'ESPEJOS Y ACCESORIOS',
+        'ILUMINACION': 'ESPEJOS Y ACCESORIOS',
+        'ALFOMBRAS': 'TAPETES',
+        'TAPETE': 'TAPETES',
+        'COJINES': 'COJINES & TEXTILES',
+        'FUNDAS': 'COJINES & TEXTILES',
+        'FLOREROS': 'FLOREROS Y JARRONES',
+        'JARRONES': 'FLOREROS Y JARRONES',
+        'PLANTAS': 'PLANTAS Y MACETAS',
+        'MACETAS': 'PLANTAS Y MACETAS',
+        'LAMPARAS': 'LÁMPARAS'
+    };
+
+    function normalizeSavedCategoryFilter(rawMain, rawSub) {
+        const normKey = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+        let mainOut = cleanStr(rawMain) || 'ALL';
+        let subOut = cleanStr(rawSub) || 'ALL';
+        const specialMains = new Set(['ALL', 'STOCK', 'LPPT', 'LPPT_STOCK']);
+        const validMains = new Set(MAIN_CATEGORY_ORDER);
+
+        if (!specialMains.has(mainOut) && !validMains.has(mainOut)) {
+            const mk = normKey(mainOut);
+            if (CATEGORY_ALIASES[mk] && validMains.has(CATEGORY_ALIASES[mk])) {
+                mainOut = CATEGORY_ALIASES[mk];
+            } else if (CATEGORY_ALIASES[mk] && MAIN_OF_SUB[CATEGORY_ALIASES[mk]]) {
+                if (subOut === 'ALL') subOut = CATEGORY_ALIASES[mk];
+                mainOut = MAIN_OF_SUB[CATEGORY_ALIASES[mk]];
+            } else if (MAIN_OF_SUB[mainOut]) {
+                if (subOut === 'ALL') subOut = mainOut;
+                mainOut = MAIN_OF_SUB[mainOut];
+            } else {
+                mainOut = 'ALL';
+            }
+        }
+
+        if (subOut !== 'ALL') {
+            if (mainOut === 'STOCK') {
+                if (!validMains.has(subOut)) {
+                    const sk = normKey(subOut);
+                    subOut = (CATEGORY_ALIASES[sk] && validMains.has(CATEGORY_ALIASES[sk])) ? CATEGORY_ALIASES[sk] : 'ALL';
+                }
+            } else if (mainOut !== 'LPPT') {
+                const sk = normKey(subOut);
+                if (!MAIN_OF_SUB[subOut] && subOut !== 'OTROS') {
+                    const aliasedSub = CATEGORY_ALIASES[sk] || (typeof resolveManualSubcategoryOverride === 'function' ? resolveManualSubcategoryOverride(subOut) : '');
+                    subOut = (aliasedSub && (MAIN_OF_SUB[aliasedSub] || aliasedSub === 'OTROS')) ? aliasedSub : 'ALL';
+                }
+                if (subOut !== 'ALL' && MAIN_OF_SUB[subOut] && validMains.has(mainOut) && MAIN_OF_SUB[subOut] !== mainOut) {
+                    mainOut = MAIN_OF_SUB[subOut];
+                }
+            }
+        }
+        return { category: mainOut, subCategory: subOut };
+    }
+    window.__creataNormalizeSavedCategoryFilter = normalizeSavedCategoryFilter;
+
     window.setCatalogAdvCategory = function (cat) {
-        activeCategory = cat || 'ALL';
-        activeSubCategory = 'ALL';
+        const norm = normalizeSavedCategoryFilter(cat || 'ALL', 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeCategory !== 'ALL') notifyInvBackStatePush('inv_category');
     };
 
     window.setCatalogAdvSubCategory = function (sub) {
-        activeSubCategory = sub || 'ALL';
+        const norm = normalizeSavedCategoryFilter(activeCategory, sub || 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeSubCategory !== 'ALL') notifyInvBackStatePush('inv_subcategory');
@@ -8303,16 +8408,18 @@
     }
 
     window.setInvCategory = function (cat) {
-        const next = cat || 'ALL';
-        activeSubCategory = 'ALL';
-        activeCategory = next;
+        const norm = normalizeSavedCategoryFilter(cat || 'ALL', 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeCategory !== 'ALL') notifyInvBackStatePush('inv_category');
     };
 
     window.setInvSubCategory = function (sub) {
-        activeSubCategory = sub || 'ALL';
+        const norm = normalizeSavedCategoryFilter(activeCategory, sub || 'ALL');
+        activeCategory = norm.category;
+        activeSubCategory = norm.subCategory;
         const inp = document.getElementById('invSearchInput');
         applyFilter(inp ? inp.value : '');
         if (activeSubCategory !== 'ALL') notifyInvBackStatePush('inv_subcategory');
@@ -8935,6 +9042,38 @@
         getLastResult: function () { return btLastResultObj; }
     };
 
+    function resolveSwatchDisplaySet(it, grpRef, opts) {
+        const o = (opts && typeof opts === 'object') ? opts : {};
+        if (!it) return { combo: null, fabric: null, wood: null, material: null };
+        const rawFab = (typeof findMatchingFabricSwatchForItem === 'function')
+            ? findMatchingFabricSwatchForItem(it, grpRef)
+            : null;
+        const wood = (typeof findMatchingWoodSwatchForItem === 'function')
+            ? findMatchingWoodSwatchForItem(it, grpRef)
+            : null;
+        const combo = (typeof findMatchingFabricWoodComboForItem === 'function')
+            ? findMatchingFabricWoodComboForItem(it, rawFab, wood)
+            : null;
+        if (combo && combo.url) {
+            return { combo: combo, fabric: null, wood: null, material: null };
+        }
+        const fabricOut = (!o.suppressFabricPill && rawFab && rawFab.url) ? rawFab : null;
+        const woodOut = (wood && wood.url) ? wood : null;
+        if (fabricOut || woodOut) {
+            return { combo: null, fabric: fabricOut, wood: woodOut, material: null };
+        }
+        const mat = (typeof findMatchingMaterialSwatchForItem === 'function')
+            ? findMatchingMaterialSwatchForItem(it)
+            : null;
+        return {
+            combo: null,
+            fabric: null,
+            wood: null,
+            material: (mat && mat.url) ? mat : null
+        };
+    }
+    window.__creataResolveSwatchDisplaySet = resolveSwatchDisplaySet;
+
     // ------------------------------------------------------------------------
     // PASO 1: MODAL DE VARIANTES DISPONIBLES DEL MODELO (ej. SILLON APIENZO)
     // ------------------------------------------------------------------------
@@ -9045,44 +9184,46 @@
             const varLabel = entry.varLabel;
             const isAboveFoldVariant = variantCardRenderSeq < variantEagerCount;
             variantCardRenderSeq++;
-            const matchedFab = (!currentGroupFabricKey) ? findMatchingFabricSwatchForItem(it, grp) : null;
-            const matchedWood = findMatchingWoodSwatchForItem(it, grp);
-            const matchedCombo = (typeof findMatchingFabricWoodComboForItem === 'function')
-                ? findMatchingFabricWoodComboForItem(it, matchedFab, matchedWood)
-                : null;
-            const matchedMat = (!matchedCombo && !matchedFab && !matchedWood && typeof findMatchingMaterialSwatchForItem === 'function')
-                ? findMatchingMaterialSwatchForItem(it)
-                : null;
+            const swatchSet = resolveSwatchDisplaySet(it, grp, { suppressFabricPill: !!currentGroupFabricKey });
+            const pills = [];
+            if (swatchSet.combo && swatchSet.combo.url) {
+                pills.push({ url: swatchSet.combo.url, label: swatchSet.combo.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela - Madera · ', title: 'Ver tela y madera', prefix: '🎨 ' });
+            } else {
+                if (swatchSet.fabric && swatchSet.fabric.url) {
+                    pills.push({ url: swatchSet.fabric.url, label: swatchSet.fabric.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela · ', title: 'Ver tela', prefix: '' });
+                }
+                if (swatchSet.wood && swatchSet.wood.url) {
+                    pills.push({ url: swatchSet.wood.url, label: swatchSet.wood.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Madera · ', title: 'Ver madera', prefix: '🪵 ' });
+                }
+                if (!pills.length && swatchSet.material && swatchSet.material.url) {
+                    pills.push({ url: swatchSet.material.url, label: swatchSet.material.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Material · ', title: 'Ver material', prefix: '🪨 ' });
+                }
+            }
             let fabricPillHtml = '';
-            const primaryPill = (matchedCombo && matchedCombo.url)
-                ? { url: matchedCombo.url, label: matchedCombo.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela - Madera · ', title: 'Ver tela y madera', prefix: '🎨 ' }
-                : ((matchedFab && matchedFab.url)
-                    ? { url: matchedFab.url, label: matchedFab.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela · ', title: 'Ver tela', prefix: '' }
-                    : ((matchedWood && matchedWood.url)
-                        ? { url: matchedWood.url, label: matchedWood.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Madera · ', title: 'Ver madera', prefix: '🪵 ' }
-                        : ((matchedMat && matchedMat.url)
-                            ? { url: matchedMat.url, label: matchedMat.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Material · ', title: 'Ver material', prefix: '🪨 ' }
-                            : null)));
-            if (primaryPill && primaryPill.cls === 'inv-var-fabric-pill') {
-                const pillThumb = resolveVisualImgSrc(primaryPill.url, 120);
-                const pillFid = extractDriveFileId(primaryPill.url);
-                fabricPillHtml =
-                    '<div class="inv-var-fabric-pill" data-fabric-zoom-url="' + escapeHtml(primaryPill.url) + '" data-fabric-zoom-label="' + escapeHtml(primaryPill.zoomPrefix + primaryPill.label) + '" title="' + escapeHtml(primaryPill.title) + '">' +
-                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(pillThumb) + '" alt="' + escapeHtml(primaryPill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
-                        (pillFid ? (' data-fid="' + escapeHtml(pillFid) + '"') : '') +
-                        ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
-                        '<span class="inv-var-fabric-lbl">' + escapeHtml(primaryPill.prefix + primaryPill.label) + '</span>' +
-                    '</div>';
-            } else if (primaryPill) {
-                const woodThumb = resolveVisualImgSrc(primaryPill.url, 120);
-                const woodFid = extractDriveFileId(primaryPill.url);
-                fabricPillHtml =
-                    '<div class="inv-var-fabric-pill is-wood" data-fabric-zoom-url="' + escapeHtml(primaryPill.url) + '" data-fabric-zoom-label="' + escapeHtml(primaryPill.zoomPrefix + primaryPill.label) + '" title="' + escapeHtml(primaryPill.title) + '">' +
-                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(woodThumb) + '" alt="' + escapeHtml(primaryPill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
+            if (pills.length) {
+                const pillsHtml = pills.map(function (pill) {
+                    if (pill.cls === 'inv-var-fabric-pill') {
+                        const pillThumb = resolveVisualImgSrc(pill.url, 120);
+                        const pillFid = extractDriveFileId(pill.url);
+                        return '<div class="inv-var-fabric-pill" data-fabric-zoom-url="' + escapeHtml(pill.url) + '" data-fabric-zoom-label="' + escapeHtml(pill.zoomPrefix + pill.label) + '" title="' + escapeHtml(pill.title) + '">' +
+                            '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(pillThumb) + '" alt="' + escapeHtml(pill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
+                            (pillFid ? (' data-fid="' + escapeHtml(pillFid) + '"') : '') +
+                            ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
+                            '<span class="inv-var-fabric-lbl">' + escapeHtml(pill.prefix + pill.label) + '</span>' +
+                        '</div>';
+                    }
+                    const woodThumb = resolveVisualImgSrc(pill.url, 120);
+                    const woodFid = extractDriveFileId(pill.url);
+                    return '<div class="inv-var-fabric-pill is-wood" data-fabric-zoom-url="' + escapeHtml(pill.url) + '" data-fabric-zoom-label="' + escapeHtml(pill.zoomPrefix + pill.label) + '" title="' + escapeHtml(pill.title) + '">' +
+                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(woodThumb) + '" alt="' + escapeHtml(pill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
                         (woodFid ? (' data-fid="' + escapeHtml(woodFid) + '"') : '') +
                         ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
-                        '<span class="inv-var-fabric-lbl">' + escapeHtml(primaryPill.prefix + primaryPill.label) + '</span>' +
+                        '<span class="inv-var-fabric-lbl">' + escapeHtml(pill.prefix + pill.label) + '</span>' +
                     '</div>';
+                }).join('');
+                fabricPillHtml = pills.length > 1
+                    ? ('<div class="inv-var-swatches-row" style="display:flex;flex-wrap:wrap;gap:4px;">' + pillsHtml + '</div>')
+                    : pillsHtml;
             }
             return '<div class="inv-row inv-variant-card" data-var-sku="' + escapeHtml(skuKey) + '">' +
                 '<div class="inv-card-top-right">' +
@@ -10287,18 +10428,15 @@
         document.getElementById('detTotalStock').textContent = String(totalBodegaPiso);
         document.getElementById('detWarehousesGrid').innerHTML = whHtml.join('');
 
-        // Ficha de información limpia + muestras automáticas de Tela-Madera (VTMD:), Tela (VFAB:), Madera (VWOD:) y Material (VMAT:)
+        // Ficha de información limpia + muestras automáticas exclusivas: Tela-Madera (VTMD:) o Tela+Madera (VFAB:/VWOD:) o Material (VMAT:)
         const specsWrap = document.getElementById('detSpecsWrap');
         const specsGrid = document.getElementById('detSpecsGrid');
         const specRows = buildCleanProductSpecRows(it);
-        const matchedDetailFabric = findMatchingFabricSwatchForItem(it, currentGroup);
-        const matchedDetailWood = findMatchingWoodSwatchForItem(it, currentGroup);
-        const matchedDetailCombo = (typeof findMatchingFabricWoodComboForItem === 'function')
-            ? findMatchingFabricWoodComboForItem(it, matchedDetailFabric, matchedDetailWood)
-            : null;
-        const matchedDetailMaterial = (typeof findMatchingMaterialSwatchForItem === 'function')
-            ? findMatchingMaterialSwatchForItem(it)
-            : null;
+        const detailSwatches = resolveSwatchDisplaySet(it, currentGroup, { suppressFabricPill: false });
+        const matchedDetailCombo = detailSwatches.combo;
+        const matchedDetailFabric = detailSwatches.fabric;
+        const matchedDetailWood = detailSwatches.wood;
+        const matchedDetailMaterial = detailSwatches.material;
         if (specsGrid) {
             const detSwatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
             const buildDetailSwatchBtn = (matchObj, isWoodStyle, tagTxt, zoomPrefix, titleTxt) => {
@@ -10334,15 +10472,16 @@
             let swatchCardsHtml = '';
             if (matchedDetailCombo && matchedDetailCombo.url) {
                 swatchCardsHtml += buildDetailSwatchBtn(matchedDetailCombo, false, '🎨 Tela - Madera', 'Tela - Madera · ', 'Toca para ampliar tela y madera');
-            }
-            if (matchedDetailFabric && matchedDetailFabric.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailFabric, false, '🧵 Tela', 'Tela · ', 'Toca para ampliar la tela');
-            }
-            if (matchedDetailWood && matchedDetailWood.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailWood, true, '🪵 Madera', 'Madera · ', 'Toca para ampliar la madera');
-            }
-            if (matchedDetailMaterial && matchedDetailMaterial.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailMaterial, true, '🪨 Material', 'Material · ', 'Toca para ampliar el material');
+            } else {
+                if (matchedDetailFabric && matchedDetailFabric.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailFabric, false, '🧵 Tela', 'Tela · ', 'Toca para ampliar la tela');
+                }
+                if (matchedDetailWood && matchedDetailWood.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailWood, true, '🪵 Madera', 'Madera · ', 'Toca para ampliar la madera');
+                }
+                if (!swatchCardsHtml && matchedDetailMaterial && matchedDetailMaterial.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailMaterial, true, '🪨 Material', 'Material · ', 'Toca para ampliar el material');
+                }
             }
             specsGrid.innerHTML = swatchCardsHtml + specRows.map(r =>
                 '<div class="inv-det-info-btn" style="border-color:#E8E4DE; background:#FAF9F6; color:#252C32;">' +
@@ -12033,9 +12172,7 @@
                     sku: targetSku,
                     productName: targetName,
                     driveFileId: driveFid,
-                    shortcutId: cleanStr(pickedDriveMeta && pickedDriveMeta.shortcutId),
-                    targetFolderId: chosenCatFolderMeta.id,
-                    forceTargetFolderId: true
+                    shortcutId: cleanStr(pickedDriveMeta && pickedDriveMeta.shortcutId)
                 }, 35000);
 
                 if (assignRes && assignRes.authRequired) {
@@ -12085,7 +12222,7 @@
         }
         if (progWrap) progWrap.classList.remove('hidden');
         if (progBar) progBar.style.width = '5%';
-        setUploadPhotoModalStatus('Subiendo 0 de ' + total + ' a ' + chosenCatFolderMeta.name + '...', 'warn');
+        setUploadPhotoModalStatus('Subiendo 0 de ' + total + ' a SUBIDA DE FOTOS...', 'warn');
 
         let completed = 0;
         let okCount = 0;
@@ -12094,7 +12231,6 @@
         let lastErrMsg = '';
         let cursor = 0;
         const filesSnap = uploadPhotoPendingFiles.slice();
-        const ownerModeAssign = isFotosAppOwner();
 
         let preparedToken = recoverStoredInvAuthToken(activeAdvisorSession);
         if (!preparedToken) {
@@ -12105,34 +12241,8 @@
             try {
                 const dataUrl = await normalizePhotoToSquare1x1DataUrl(file, CANONICAL_SQUARE_UPLOAD_PX, 0.86);
 
-                // Para el titular (Kevin), subir por SUBIR PREN -> Categoría y registrar en Hoja '1'!D la foto principal
-                if (ownerModeAssign && idx === 0) {
-                    const upInb = await callOwnerFotosEndpointFromCotizador('fotos_subir_upload_inbox', {
-                        fileName: file.name || (targetSku + '.jpg'),
-                        dataUrl: dataUrl,
-                        skipListReturn: true
-                    }, 35000);
-                    const upFid = cleanStr(upInb && upInb.ok && upInb.file && upInb.file.id);
-                    if (upFid) {
-                        const assignRes = await callOwnerFotosEndpointFromCotizador('fotos_subir_assign', {
-                            sku: targetSku,
-                            productName: targetName,
-                            driveFileId: upFid,
-                            shortcutId: cleanStr(upInb && upInb.file && upInb.file.shortcutId),
-                            targetFolderId: chosenCatFolderMeta.id,
-                            forceTargetFolderId: true
-                        }, 35000);
-                        if (assignRes && assignRes.ok) {
-                            const finalFid = cleanStr(assignRes.fileId) || upFid;
-                            const finalUrl = cleanStr(assignRes.newUrl || assignRes.photoUrl) || ('https://drive.google.com/file/d/' + finalFid + '/view?usp=sharing');
-                            applyRealtimePhotoUpdateInCotizador(targetSku, finalUrl, finalFid);
-                            persistFotosSavedOverrideFromCotizador(targetSku, finalUrl, finalFid, targetName, chosenCatFolderMeta.name);
-                            okCount++;
-                            return;
-                        }
-                    }
-                }
-
+                // Todas las fotos subidas desde "Cargar foto" en Cotizador (todos los usuarios, incluido Kevin)
+                // se guardan en Drive SUBIDA DE FOTOS (1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ) sin tocar carpetas legacy eliminadas.
                 const buildInvUploadPayload = function (tok) {
                     const cleanSkuPart = String(targetSku || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
                     const cleanNameRaw = String(targetName || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -12150,11 +12260,13 @@
                         fileName: canonicalName,
                         sku: targetSku,
                         productName: targetName,
+                        proveedor: (exactItem && exactItem.p) ? String(exactItem.p) : '',
+                        modelo: (exactItem && exactItem.mo) ? String(exactItem.mo) : '',
                         categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
                         tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
                         targetFolderId: SUBIDA_DE_FOTOS_FOLDER_ID,
-                        targetCategoryFolderId: chosenCatFolderMeta.id,
                         targetCategoryFolderName: chosenCatFolderMeta.name,
+                        skipCategoryCopy: true,
                         driveOnly: true,
                         skipSheetWrite: true,
                         dataUrl: dataUrl
@@ -12176,11 +12288,6 @@
                     return;
                 }
                 if (res && res.ok) {
-                    if (ownerModeAssign && idx === 0 && cleanStr(res.driveUrl || res.fileId)) {
-                        const fbFid = cleanStr(res.fileId) || extractDriveFileId(res.driveUrl);
-                        const fbUrl = cleanStr(res.driveUrl) || ('https://drive.google.com/file/d/' + fbFid + '/view?usp=sharing');
-                        applyRealtimePhotoUpdateInCotizador(targetSku, fbUrl, fbFid);
-                    }
                     okCount++;
                 } else {
                     failCount++;
@@ -12208,7 +12315,7 @@
         }
 
         try {
-            const concurrency = ownerModeAssign ? 1 : Math.min(2, filesSnap.length);
+            const concurrency = Math.min(2, filesSnap.length);
             const workers = [];
             for (let w = 0; w < concurrency; w++) workers.push(worker());
             await Promise.all(workers);
@@ -14099,14 +14206,22 @@
                     const imgUrl = typeof photoUrlForItem === 'function' ? (photoUrlForItem(it) || '') : '';
                     if (!imgUrl || /^data:image\/svg\+xml/i.test(imgUrl)) continue;
                     let swatchUrl = '';
+                    let swatchWoodUrl = '';
                     try {
-                        if (typeof findMatchingFabricSwatchForItem === 'function') {
-                            const fSw = findMatchingFabricSwatchForItem(it, null);
-                            if (fSw && fSw.url) swatchUrl = fSw.url;
-                        }
-                        if (!swatchUrl && typeof findMatchingWoodSwatchForItem === 'function') {
-                            const wSw = findMatchingWoodSwatchForItem(it, null);
-                            if (wSw && wSw.url) swatchUrl = wSw.url;
+                        const swSet = (typeof resolveSwatchDisplaySet === 'function')
+                            ? resolveSwatchDisplaySet(it, null, { suppressFabricPill: false })
+                            : null;
+                        if (swSet) {
+                            if (swSet.combo && swSet.combo.url) {
+                                swatchUrl = swSet.combo.url;
+                            } else if (swSet.fabric || swSet.wood) {
+                                swatchUrl = (swSet.fabric && swSet.fabric.url) || (swSet.wood && swSet.wood.url) || '';
+                                if (swSet.fabric && swSet.fabric.url && swSet.wood && swSet.wood.url) {
+                                    swatchWoodUrl = swSet.wood.url;
+                                }
+                            } else if (swSet.material && swSet.material.url) {
+                                swatchUrl = swSet.material.url;
+                            }
                         }
                     } catch (eSw) {}
 
@@ -14148,7 +14263,8 @@
                         qty: totalQty,
                         stockChips: chips,
                         image: imgUrl,
-                        swatchImage: swatchUrl || imgUrl
+                        swatchImage: swatchUrl || imgUrl,
+                        swatchWoodImage: swatchWoodUrl || ''
                     });
                 }
                 return list;
@@ -24666,12 +24782,17 @@
 
             invWorkspaceRestoring = true;
             try {
-                if (cp.category && typeof cp.category === 'string') {
-                    activeCategory = cp.category;
-                }
-                if (cp.subCategory && typeof cp.subCategory === 'string') {
-                    activeSubCategory = cp.subCategory;
-                }
+                const restoredCat = (typeof normalizeSavedCategoryFilter === 'function')
+                    ? normalizeSavedCategoryFilter(
+                        (cp.category && typeof cp.category === 'string') ? cp.category : activeCategory,
+                        (cp.subCategory && typeof cp.subCategory === 'string') ? cp.subCategory : activeSubCategory
+                    )
+                    : {
+                        category: (cp.category && typeof cp.category === 'string') ? cp.category : activeCategory,
+                        subCategory: (cp.subCategory && typeof cp.subCategory === 'string') ? cp.subCategory : activeSubCategory
+                    };
+                activeCategory = restoredCat.category;
+                activeSubCategory = restoredCat.subCategory;
                 const searchInp = document.getElementById('invSearchInput');
                 const qStr = typeof cp.searchQuery === 'string' ? cp.searchQuery : '';
                 if (searchInp && qStr) {

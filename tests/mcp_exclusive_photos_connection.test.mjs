@@ -5,6 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import vm from 'node:vm';
 import { createMockGasEnvironment } from './gas_mock_env.mjs';
+import { BUNDLES } from '../scripts/build-bundles.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const CREATA_GS = path.join(REPO_ROOT, 'AppsScript_Creata_Drive_Sheets.gs');
@@ -930,4 +931,363 @@ test('MCP-08: All-versions resilience (24h photos cache & GViz non-wipe, authReq
   assert.equal(taxChanged, true);
   assert.ok(dispatchedEvents.some((e) => e && e.type === 'creata-mcp-assets-updated' && e.detail && e.detail.kind === 'photos'));
   assert.ok(dispatchedEvents.some((e) => e && e.type === 'creata-mcp-assets-updated' && e.detail && e.detail.kind === 'taxonomy'));
+});
+
+test('MCP-09: Task 1 (Tela-Madera exclusivity vs Tela+Madera fallback + Opus suppressFabricPill fix) & Task 5 (ALL Cotizador uploads route to SUBIDA DE FOTOS 1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ)', async () => {
+  // Assemble live src/inventario modules in memory (works before AND after build-bundles.mjs)
+  const invBundleDef = BUNDLES.find((b) => b.id === 'inventario');
+  assert.ok(invBundleDef, 'Expected inventario bundle definition');
+  const liveInvSrc = invBundleDef.header +
+    invBundleDef.modules.map((m) => fs.readFileSync(path.join(REPO_ROOT, invBundleDef.srcDir, m), 'utf8')).join(invBundleDef.separator) +
+    invBundleDef.footer;
+
+  // Static check: 06-photo-upload-and-related-items.js must NEVER send legacy trashed forceTargetFolderId or targetCategoryFolderId
+  const uploadModSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/inventario/06-photo-upload-and-related-items.js'), 'utf8');
+  assert.doesNotMatch(uploadModSrc, /forceTargetFolderId\s*:\s*true/, '06 must NOT send legacy forceTargetFolderId: true');
+  assert.doesNotMatch(uploadModSrc, /targetCategoryFolderId\s*:/, '06 must omit legacy targetCategoryFolderId');
+  assert.match(uploadModSrc, /targetFolderId:\s*SUBIDA_DE_FOTOS_FOLDER_ID/);
+  assert.match(uploadModSrc, /skipCategoryCopy:\s*true/);
+
+  // Build minimal DOM element registry to inspect rendered variant cards & detail modal specsGrid
+  const domById = new Map();
+  function makeEl(id) {
+    const cls = new Set();
+    return {
+      id,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      src: '',
+      disabled: false,
+      style: { removeProperty() {}, setProperty() {} },
+      dataset: {},
+      classList: {
+        add(...xs) { xs.forEach((x) => cls.add(x)); },
+        remove(...xs) { xs.forEach((x) => cls.delete(x)); },
+        toggle(x, force) { if (force === undefined) { if (cls.has(x)) cls.delete(x); else cls.add(x); } else if (force) cls.add(x); else cls.delete(x); },
+        contains(x) { return cls.has(x); }
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      setAttribute() {},
+      removeAttribute() {},
+      getAttribute: () => '',
+      appendChild() {},
+      focus() {},
+      addEventListener() {}
+    };
+  }
+  for (const id of [
+    'detGroupCrumb', 'detSku', 'detName', 'detPriceWrap', 'detPrice', 'detHeaderActionsRow',
+    'detAddPillWrap', 'detAddCartBtn', 'detSubCartBtn', 'detRemoveAllCartBtn', 'detOutOfStockRequestBtn',
+    'detVariantsStep', 'detSingleStep', 'detVariantsList', 'detGroupCoverBar', 'detCatalogPickBtn',
+    'detPhotoWrap', 'detPhotoImg', 'detPhotoEmpty', 'detTotalStock', 'detWarehousesGrid',
+    'detSpecsWrap', 'detSpecsGrid', 'detLeadTimeBadge', 'detDeliveryBadge', 'detProviderBadge',
+    'detMainCatBadge', 'detSubCatBadge', 'detCartQtyBadge', 'detPhotoGalleryBar', 'detPhotoStage',
+    'uploadPhotoModelInput', 'uploadPhotoSelectedSku', 'uploadPhotoCategorySelect', 'uploadPhotoProgressWrap',
+    'uploadPhotoProgressBar', 'uploadPhotoSubmitBtn', 'uploadPhotoStatus', 'detUploadPhotoStatus'
+  ]) {
+    domById.set(id, makeEl(id));
+  }
+
+  const storage = new Map();
+  storage.set('creata_inv_advisor_session_v1', JSON.stringify({
+    correo: 'kevin.reyna@grupoanipa.com',
+    nombre: 'Kevin Reyna',
+    isAdmin: true,
+    branchKey: 'ADMIN',
+    sheetTab: 'CUENTAS ADMINISTRATIVAS',
+    authToken: 'KEVIN_TOK_TEST'
+  }));
+  storage.set('creata_inv_product_overrides_v1', JSON.stringify({
+    'VTMD:ALANIS BEIGE - PAROTA SKANOR': {
+      sku: 'VTMD:ALANIS BEIGE - PAROTA SKANOR', status: 'VISIBLE', name: 'ALANIS BEIGE - PAROTA SKANOR', category: 'FABRIC_WOOD_SWATCH',
+      note: 'https://drive.google.com/file/d/1ComboAlanisParota01/view?usp=sharing'
+    },
+    'VFAB:ALANIS BEIGE': {
+      sku: 'VFAB:ALANIS BEIGE', status: 'VISIBLE', name: 'ALANIS BEIGE', category: 'FABRIC_SWATCH',
+      note: 'https://drive.google.com/file/d/1FabAlanisBeige0001/view?usp=sharing'
+    },
+    'VFAB:KLEIN SILVER': {
+      sku: 'VFAB:KLEIN SILVER', status: 'VISIBLE', name: 'KLEIN SILVER', category: 'FABRIC_SWATCH',
+      note: 'https://drive.google.com/file/d/1FabKleinSilver0001/view?usp=sharing'
+    },
+    'VWOD:PAROTA SKANOR': {
+      sku: 'VWOD:PAROTA SKANOR', status: 'VISIBLE', name: 'PAROTA SKANOR', category: 'WOOD_SWATCH',
+      note: 'https://drive.google.com/file/d/1WoodParotaSkanor01/view?usp=sharing'
+    },
+    'VMAT:MARMOL TRAVERTINO': {
+      sku: 'VMAT:MARMOL TRAVERTINO', status: 'VISIBLE', name: 'MARMOL TRAVERTINO', category: 'MATERIAL_SWATCH',
+      note: 'https://drive.google.com/file/d/1MatTravertino00001/view?usp=sharing'
+    }
+  }));
+
+  const postCalls = [];
+  const sb = {
+    document: {
+      getElementById: (id) => domById.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => makeEl('dyn'),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} },
+      cookie: ''
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    fetch: async (_url, opts = {}) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      postCalls.push(body);
+      if (body.action === 'fotos_subir_upload_inbox') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, file: { id: '1InboxUploadedFile01' } }) };
+      }
+      if (body.action === 'fotos_subir_assign') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, fileId: '1AssignedMainProd01', destFolderName: 'SKANOR', newUrl: 'https://drive.google.com/file/d/1AssignedMainProd01/view?usp=sharing' }) };
+      }
+      if (body.action === 'fotos_product_views') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, fileId: '1ExtraViewProd00002' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout: (fn, ms) => (Number(ms) > 100 ? 1 : globalThis.setTimeout(fn, 0)),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.CREATA_INV_DATA = [
+    {
+      s: 'COMBO-01', tp: 'SILLA', mo: 'TULUM', n: 'SILLA TULUM ALANIS BEIGE PAROTA SKANOR MARMOL TRAVERTINO',
+      vr: 'ALANIS BEIGE / PAROTA', tl: 'ALANIS BEIGE', ct: 'BEIGE', md: 'PAROTA SKANOR', mt: 'MARMOL TRAVERTINO',
+      f: '', c: 'COMEDORES', p: 'SKANOR', pr: '$8,500.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      s: 'BOTH-02', tp: 'SILLA', mo: 'TULUM', n: 'SILLA TULUM KLEIN SILVER PAROTA SKANOR MARMOL TRAVERTINO',
+      vr: 'KLEIN SILVER / PAROTA', tl: 'KLEIN SILVER', ct: 'SILVER', md: 'PAROTA SKANOR', mt: 'MARMOL TRAVERTINO',
+      f: '', c: 'COMEDORES', p: 'SKANOR', pr: '$8,500.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      s: 'MAT-03', tp: 'MESA DE CENTRO', mo: 'ROMA', n: 'MESA DE CENTRO ROMA MARMOL TRAVERTINO',
+      vr: 'TRAVERTINO', tl: '', ct: '', md: '', mt: 'MARMOL TRAVERTINO',
+      f: '', c: 'COMPLEMENTOS', p: 'SKANOR', pr: '$14,000.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = liveInvSrc
+    .replace(
+      'function normalizePhotoToSquare1x1DataUrl(',
+      'function normalizePhotoToSquare1x1DataUrl() { return Promise.resolve("data:image/jpeg;base64,AAAA"); } function __origNormalizePhotoToSquare1x1DataUrl('
+    )
+    .replace(
+      'window.__CREATA_INV_AUDIT__ = {',
+      'window.__MCP09__ = { resolveSwatchDisplaySet, renderDetailModal, renderGroupVariantsStep, indexItemsAndGroups, setPendingFiles: (arr) => { uploadPhotoPendingFiles = arr; }, setActiveSession: (s) => { activeAdvisorSession = s; }, bySkuMap, allGroups: () => allGroups }; window.__CREATA_INV_AUDIT__ = {'
+    );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-src-assembled.js' });
+
+  const h = sb.window.__MCP09__;
+  h.indexItemsAndGroups();
+  const itemCombo = h.bySkuMap.get('COMBO-01');
+  const itemBoth = h.bySkuMap.get('BOTH-02');
+  const itemMat = h.bySkuMap.get('MAT-03');
+  const tulumGrp = h.allGroups().find((g) => g.items.some((x) => x.s === 'COMBO-01'));
+  assert.ok(tulumGrp, 'Expected TULUM group containing COMBO-01 and BOTH-02');
+
+  // 1) Task 1: Combo exists -> ONLY Combo returned (even when suppressFabricPill: true — Opus fix!)
+  const swCombo = h.resolveSwatchDisplaySet(itemCombo, tulumGrp, { suppressFabricPill: false });
+  assert.ok(swCombo.combo && swCombo.combo.url.includes('1ComboAlanisParota01'), 'Must match Tela-Madera combo');
+  assert.equal(swCombo.fabric, null, 'Must hide separate fabric when combo exists');
+  assert.equal(swCombo.wood, null, 'Must hide separate wood when combo exists');
+  assert.equal(swCombo.material, null, 'Must hide material when combo exists');
+
+  const swComboSuppressed = h.resolveSwatchDisplaySet(itemCombo, tulumGrp, { suppressFabricPill: true });
+  assert.ok(swComboSuppressed.combo && swComboSuppressed.combo.url.includes('1ComboAlanisParota01'), 'Opus fix: suppressFabricPill: true must still compute & return Tela-Madera combo');
+
+  // Detail modal with Combo -> ONLY 🎨 Tela - Madera
+  h.renderDetailModal(itemCombo, false);
+  const comboDetHtml = domById.get('detSpecsGrid').innerHTML;
+  assert.match(comboDetHtml, /🎨 Tela - Madera/);
+  assert.doesNotMatch(comboDetHtml, /🧵 Tela/);
+  assert.doesNotMatch(comboDetHtml, /🪵 Madera/);
+  assert.doesNotMatch(comboDetHtml, /🪨 Material/);
+
+  // 2) Task 1: No Combo, BOTH Fabric & Wood exist -> return BOTH (and hide Material)
+  const swBoth = h.resolveSwatchDisplaySet(itemBoth, tulumGrp, { suppressFabricPill: false });
+  assert.equal(swBoth.combo, null);
+  assert.ok(swBoth.fabric && swBoth.fabric.url.includes('1FabKleinSilver0001'));
+  assert.ok(swBoth.wood && swBoth.wood.url.includes('1WoodParotaSkanor01'));
+  assert.equal(swBoth.material, null);
+
+  // Detail modal with Fabric+Wood -> renders BOTH 🧵 Tela AND 🪵 Madera (NOT Material)
+  h.renderDetailModal(itemBoth, false);
+  const bothDetHtml = domById.get('detSpecsGrid').innerHTML;
+  assert.match(bothDetHtml, /🧵 Tela/);
+  assert.match(bothDetHtml, /🪵 Madera/);
+  assert.doesNotMatch(bothDetHtml, /🎨 Tela - Madera/);
+  assert.doesNotMatch(bothDetHtml, /🪨 Material/);
+
+  // Variant cards -> COMBO-01 renders ONLY combo; BOTH-02 renders BOTH fabric + wood pills in flex-wrap row
+  h.renderGroupVariantsStep(tulumGrp, '', '');
+  const varHtml = domById.get('detVariantsList').innerHTML;
+  assert.match(varHtml, /inv-var-swatches-row/, 'Variant card with both Fabric & Wood must wrap both pills in .inv-var-swatches-row');
+  assert.match(varHtml, /1ComboAlanisParota01/);
+  assert.match(varHtml, /1FabKleinSilver0001/);
+  assert.match(varHtml, /1WoodParotaSkanor01/);
+  // Ensure COMBO-01 card itself does NOT include 1FabAlanisBeige0001
+  assert.doesNotMatch(varHtml, /1FabAlanisBeige0001/, 'COMBO-01 variant card must NOT render separate ALANIS BEIGE fabric pill');
+
+  // 3) Task 1: Neither Combo, Fabric, nor Wood -> Material fallback renders
+  const swMat = h.resolveSwatchDisplaySet(itemMat, null, { suppressFabricPill: false });
+  assert.equal(swMat.combo, null);
+  assert.equal(swMat.fabric, null);
+  assert.equal(swMat.wood, null);
+  assert.ok(swMat.material && swMat.material.url.includes('1MatTravertino00001'));
+  h.renderDetailModal(itemMat, false);
+  assert.match(domById.get('detSpecsGrid').innerHTML, /🪨 Material/);
+
+  // 4) Task 5 (#89): Kevin multi-file upload from Cotizador routes ALL files via inv_upload_product_photo -> SUBIDA DE FOTOS (1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ) with zero trashed category folder IDs
+  domById.get('uploadPhotoSelectedSku').value = 'COMBO-01';
+  domById.get('uploadPhotoModelInput').value = 'COMBO-01';
+  h.setPendingFiles([{ name: 'main.jpg' }, { name: 'angle2.jpg' }]);
+  await sb.window.submitMultiProductPhotos();
+
+  const kevinInvCalls = postCalls.filter((c) => c.action === 'inv_upload_product_photo');
+  assert.equal(kevinInvCalls.length, 2, 'Both Kevin files from Cotizador must route via inv_upload_product_photo -> SUBIDA DE FOTOS');
+  for (const call of kevinInvCalls) {
+    assert.equal(call.targetFolderId, '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ', 'targetFolderId must be SUBIDA DE FOTOS');
+    assert.equal(call.targetCategoryFolderId, undefined, 'targetCategoryFolderId must be omitted (never trashed 1KZh-Az...)');
+    assert.equal(call.skipCategoryCopy, true, 'skipCategoryCopy must be true so backend never copies into trashed category folders');
+    assert.equal(call.sku, 'COMBO-01');
+    assert.equal(call.proveedor, 'SKANOR');
+  }
+  assert.equal(postCalls.some((c) => c.action === 'fotos_subir_assign' || c.action === 'fotos_product_views'), false, 'Cotizador PC/camera upload must NOT bypass SUBIDA DE FOTOS into fotos_subir_assign');
+
+  // 5) Non-Kevin advisor upload ALSO routes cleanly through inv_upload_product_photo -> SUBIDA DE FOTOS
+  postCalls.length = 0;
+  h.setActiveSession({
+    correo: 'asesor.demo@grupoanipa.com',
+    nombre: 'Asesor Demo',
+    isAdmin: false,
+    branchKey: 'PLAYA',
+    sheetTab: 'PLAYA',
+    authToken: 'ADV_TOK_TEST'
+  });
+  h.setPendingFiles([{ name: 'advisor_photo.jpg' }]);
+  await sb.window.submitMultiProductPhotos();
+  const advCalls = postCalls.filter((c) => c.action === 'inv_upload_product_photo');
+  assert.equal(advCalls.length, 1, 'Non-Kevin advisor must route through inv_upload_product_photo');
+  assert.equal(advCalls[0].targetFolderId, '1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ');
+  assert.equal(advCalls[0].targetCategoryFolderId, undefined);
+  assert.equal(advCalls[0].skipCategoryCopy, true);
+
+  // 6) Backend P0 guard (#91/#93): handleInvUploadProductPhoto_ in src/apps-script/06 & Parche V2 skips trashed category folders AND honors skipCategoryCopy:true
+  const gs06Src = fs.readFileSync(path.join(REPO_ROOT, 'src/apps-script/06-erp-inventory-sync-autocomplete-and-clients.gs'), 'utf8');
+  const parcheSrc = fs.readFileSync(PARCHE_GS, 'utf8');
+  assert.match(gs06Src, /catFolder\.isTrashed\(\)/, 'src/apps-script/06 must guard against trashed legacy category folders');
+  assert.match(parcheSrc, /catFolder\.isTrashed\(\)/, 'AppsScript_Parche_Fotos_V2.gs must keep parity on trashed folder guard');
+});
+
+test('MCP-10: Task 8 — 6 commercial main categories (TEXTILES Y TAPETES, FLOREROS Y JARRONES, PLANTAS Y MACETAS) & CATEGORY_ALIASES saved-filter migration', () => {
+  const invSrc = fs.readFileSync(INV_JS, 'utf8');
+  const sb = {
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+      addEventListener: () => {},
+      body: { appendChild() {}, classList: { add() {}, remove() {} } },
+      head: { appendChild() {} }
+    },
+    navigator: { userAgent: 'node-test', onLine: true },
+    location: { href: 'http://localhost/inventario.html', search: '', hostname: 'localhost' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    URL,
+    URLSearchParams,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.CREATA_INV_DATA = [
+    { s: 'TAP001', tp: 'TAPETE', mo: 'ALBA', n: 'TAPETE ALBA BEIGE 200X300', f: '', c: '', p: 'FIB', pr: '$6,500.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'FUN001', tp: 'FUNDA', mo: 'NORDIC', n: 'FUNDA DECORATIVA NORDIC BEIGE 45X45', f: '', c: '', p: 'FIB', pr: '$850.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'FLO001', tp: 'FLORERO', mo: 'ORION', n: 'FLORERO CERAMICA ORION BLANCO', f: '', c: '', p: 'FIB', pr: '$1,200.00', st: [0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'JAR001', tp: 'JARRON', mo: 'SOL', n: 'JARRON SOL TERRACOTA', f: '', c: '', p: 'FIB', pr: '$1,450.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'PLA001', tp: 'PLANTA', mo: 'OLIVO', n: 'PLANTA OLIVO ARTIFICIAL 180 CM', f: '', c: '', p: 'FIB', pr: '$3,900.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'MAC001', tp: 'MACETA', mo: 'TRENTO', n: 'MACETA JARRON TRENTO CH COLOR BEIGE', f: '', c: 'ACCESORIOS DECORATIVOS', p: 'FIB', pr: '$2,100.00', st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { s: 'ESC001', tp: 'ESCULTURA', mo: 'AURA', n: 'ESCULTURA AURA RESINA NEGRA', f: '', c: '', p: 'FIB', pr: '$1,800.00', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__MCP10__ = { MAIN_CATEGORY_ORDER, SUBCATEGORIES_BY_MAIN, indexItemsAndGroups, bySkuMap, normalizeSavedCategoryFilter }; window.__CREATA_INV_AUDIT__ = {'
+  );
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+
+  const t = sb.window.__MCP10__;
+  assert.deepEqual(Array.from(t.MAIN_CATEGORY_ORDER), [
+    'SALAS',
+    'COMEDORES',
+    'RECÁMARAS',
+    'COMPLEMENTOS',
+    'TEXTILES Y TAPETES',
+    'ESPEJOS Y ACCESORIOS'
+  ]);
+  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['TEXTILES Y TAPETES']), ['COJINES & TEXTILES', 'TAPETES']);
+  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['ESPEJOS Y ACCESORIOS']), [
+    'ESPEJOS',
+    'CUADROS',
+    'LÁMPARAS',
+    'FLOREROS Y JARRONES',
+    'PLANTAS Y MACETAS',
+    'ACCESORIOS DECORATIVOS'
+  ]);
+
+  t.indexItemsAndGroups();
+  assert.equal(t.bySkuMap.get('TAP001')._cat, 'TAPETES');
+  assert.equal(t.bySkuMap.get('TAP001')._main, 'TEXTILES Y TAPETES');
+  assert.equal(t.bySkuMap.get('FUN001')._cat, 'COJINES & TEXTILES');
+  assert.equal(t.bySkuMap.get('FUN001')._main, 'TEXTILES Y TAPETES');
+  assert.equal(t.bySkuMap.get('FLO001')._cat, 'FLOREROS Y JARRONES');
+  assert.equal(t.bySkuMap.get('FLO001')._main, 'ESPEJOS Y ACCESORIOS');
+  assert.equal(t.bySkuMap.get('JAR001')._cat, 'FLOREROS Y JARRONES');
+  assert.equal(t.bySkuMap.get('PLA001')._cat, 'PLANTAS Y MACETAS');
+  assert.equal(t.bySkuMap.get('PLA001')._main, 'ESPEJOS Y ACCESORIOS');
+  assert.equal(t.bySkuMap.get('MAC001')._cat, 'PLANTAS Y MACETAS');
+  assert.equal(t.bySkuMap.get('ESC001')._cat, 'ACCESORIOS DECORATIVOS');
+  assert.equal(t.bySkuMap.get('ESC001')._main, 'ESPEJOS Y ACCESORIOS');
+
+  // Legacy saved filters remap cleanly without landing on empty states
+  assert.deepEqual(
+    Object.assign({}, t.normalizeSavedCategoryFilter('ESPEJOS Y ACCESORIOS', 'COJINES & TEXTILES')),
+    { category: 'TEXTILES Y TAPETES', subCategory: 'COJINES & TEXTILES' }
+  );
+  assert.deepEqual(
+    Object.assign({}, t.normalizeSavedCategoryFilter('TEXTILES', 'ALFOMBRAS')),
+    { category: 'TEXTILES Y TAPETES', subCategory: 'TAPETES' }
+  );
+  assert.deepEqual(
+    Object.assign({}, t.normalizeSavedCategoryFilter('ESPEJOS Y ACCESORIOS', 'FLOREROS')),
+    { category: 'ESPEJOS Y ACCESORIOS', subCategory: 'FLOREROS Y JARRONES' }
+  );
 });

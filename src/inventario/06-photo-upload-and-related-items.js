@@ -1455,9 +1455,7 @@
                     sku: targetSku,
                     productName: targetName,
                     driveFileId: driveFid,
-                    shortcutId: cleanStr(pickedDriveMeta && pickedDriveMeta.shortcutId),
-                    targetFolderId: chosenCatFolderMeta.id,
-                    forceTargetFolderId: true
+                    shortcutId: cleanStr(pickedDriveMeta && pickedDriveMeta.shortcutId)
                 }, 35000);
 
                 if (assignRes && assignRes.authRequired) {
@@ -1507,7 +1505,7 @@
         }
         if (progWrap) progWrap.classList.remove('hidden');
         if (progBar) progBar.style.width = '5%';
-        setUploadPhotoModalStatus('Subiendo 0 de ' + total + ' a ' + chosenCatFolderMeta.name + '...', 'warn');
+        setUploadPhotoModalStatus('Subiendo 0 de ' + total + ' a SUBIDA DE FOTOS...', 'warn');
 
         let completed = 0;
         let okCount = 0;
@@ -1516,7 +1514,6 @@
         let lastErrMsg = '';
         let cursor = 0;
         const filesSnap = uploadPhotoPendingFiles.slice();
-        const ownerModeAssign = isFotosAppOwner();
 
         let preparedToken = recoverStoredInvAuthToken(activeAdvisorSession);
         if (!preparedToken) {
@@ -1527,34 +1524,8 @@
             try {
                 const dataUrl = await normalizePhotoToSquare1x1DataUrl(file, CANONICAL_SQUARE_UPLOAD_PX, 0.86);
 
-                // Para el titular (Kevin), subir por SUBIR PREN -> Categoría y registrar en Hoja '1'!D la foto principal
-                if (ownerModeAssign && idx === 0) {
-                    const upInb = await callOwnerFotosEndpointFromCotizador('fotos_subir_upload_inbox', {
-                        fileName: file.name || (targetSku + '.jpg'),
-                        dataUrl: dataUrl,
-                        skipListReturn: true
-                    }, 35000);
-                    const upFid = cleanStr(upInb && upInb.ok && upInb.file && upInb.file.id);
-                    if (upFid) {
-                        const assignRes = await callOwnerFotosEndpointFromCotizador('fotos_subir_assign', {
-                            sku: targetSku,
-                            productName: targetName,
-                            driveFileId: upFid,
-                            shortcutId: cleanStr(upInb && upInb.file && upInb.file.shortcutId),
-                            targetFolderId: chosenCatFolderMeta.id,
-                            forceTargetFolderId: true
-                        }, 35000);
-                        if (assignRes && assignRes.ok) {
-                            const finalFid = cleanStr(assignRes.fileId) || upFid;
-                            const finalUrl = cleanStr(assignRes.newUrl || assignRes.photoUrl) || ('https://drive.google.com/file/d/' + finalFid + '/view?usp=sharing');
-                            applyRealtimePhotoUpdateInCotizador(targetSku, finalUrl, finalFid);
-                            persistFotosSavedOverrideFromCotizador(targetSku, finalUrl, finalFid, targetName, chosenCatFolderMeta.name);
-                            okCount++;
-                            return;
-                        }
-                    }
-                }
-
+                // Todas las fotos subidas desde "Cargar foto" en Cotizador (todos los usuarios, incluido Kevin)
+                // se guardan en Drive SUBIDA DE FOTOS (1rwRk-bZtb8m4Hso9pCJE1A0_QiS-rqUQ) sin tocar carpetas legacy eliminadas.
                 const buildInvUploadPayload = function (tok) {
                     const cleanSkuPart = String(targetSku || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
                     const cleanNameRaw = String(targetName || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1572,11 +1543,13 @@
                         fileName: canonicalName,
                         sku: targetSku,
                         productName: targetName,
+                        proveedor: (exactItem && exactItem.p) ? String(exactItem.p) : '',
+                        modelo: (exactItem && exactItem.mo) ? String(exactItem.mo) : '',
                         categoria: (exactItem && (exactItem.c || exactItem._cat)) ? String(exactItem.c || exactItem._cat) : chosenCatFolderMeta.name,
                         tipo: (exactItem && exactItem.tp) ? String(exactItem.tp) : '',
                         targetFolderId: SUBIDA_DE_FOTOS_FOLDER_ID,
-                        targetCategoryFolderId: chosenCatFolderMeta.id,
                         targetCategoryFolderName: chosenCatFolderMeta.name,
+                        skipCategoryCopy: true,
                         driveOnly: true,
                         skipSheetWrite: true,
                         dataUrl: dataUrl
@@ -1598,11 +1571,6 @@
                     return;
                 }
                 if (res && res.ok) {
-                    if (ownerModeAssign && idx === 0 && cleanStr(res.driveUrl || res.fileId)) {
-                        const fbFid = cleanStr(res.fileId) || extractDriveFileId(res.driveUrl);
-                        const fbUrl = cleanStr(res.driveUrl) || ('https://drive.google.com/file/d/' + fbFid + '/view?usp=sharing');
-                        applyRealtimePhotoUpdateInCotizador(targetSku, fbUrl, fbFid);
-                    }
                     okCount++;
                 } else {
                     failCount++;
@@ -1630,7 +1598,7 @@
         }
 
         try {
-            const concurrency = ownerModeAssign ? 1 : Math.min(2, filesSnap.length);
+            const concurrency = Math.min(2, filesSnap.length);
             const workers = [];
             for (let w = 0; w < concurrency; w++) workers.push(worker());
             await Promise.all(workers);

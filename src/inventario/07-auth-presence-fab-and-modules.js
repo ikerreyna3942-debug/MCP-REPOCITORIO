@@ -1637,14 +1637,22 @@
                     const imgUrl = typeof photoUrlForItem === 'function' ? (photoUrlForItem(it) || '') : '';
                     if (!imgUrl || /^data:image\/svg\+xml/i.test(imgUrl)) continue;
                     let swatchUrl = '';
+                    let swatchWoodUrl = '';
                     try {
-                        if (typeof findMatchingFabricSwatchForItem === 'function') {
-                            const fSw = findMatchingFabricSwatchForItem(it, null);
-                            if (fSw && fSw.url) swatchUrl = fSw.url;
-                        }
-                        if (!swatchUrl && typeof findMatchingWoodSwatchForItem === 'function') {
-                            const wSw = findMatchingWoodSwatchForItem(it, null);
-                            if (wSw && wSw.url) swatchUrl = wSw.url;
+                        const swSet = (typeof resolveSwatchDisplaySet === 'function')
+                            ? resolveSwatchDisplaySet(it, null, { suppressFabricPill: false })
+                            : null;
+                        if (swSet) {
+                            if (swSet.combo && swSet.combo.url) {
+                                swatchUrl = swSet.combo.url;
+                            } else if (swSet.fabric || swSet.wood) {
+                                swatchUrl = (swSet.fabric && swSet.fabric.url) || (swSet.wood && swSet.wood.url) || '';
+                                if (swSet.fabric && swSet.fabric.url && swSet.wood && swSet.wood.url) {
+                                    swatchWoodUrl = swSet.wood.url;
+                                }
+                            } else if (swSet.material && swSet.material.url) {
+                                swatchUrl = swSet.material.url;
+                            }
                         }
                     } catch (eSw) {}
 
@@ -1686,7 +1694,8 @@
                         qty: totalQty,
                         stockChips: chips,
                         image: imgUrl,
-                        swatchImage: swatchUrl || imgUrl
+                        swatchImage: swatchUrl || imgUrl,
+                        swatchWoodImage: swatchWoodUrl || ''
                     });
                 }
                 return list;

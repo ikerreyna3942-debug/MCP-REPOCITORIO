@@ -419,6 +419,38 @@
         getLastResult: function () { return btLastResultObj; }
     };
 
+    function resolveSwatchDisplaySet(it, grpRef, opts) {
+        const o = (opts && typeof opts === 'object') ? opts : {};
+        if (!it) return { combo: null, fabric: null, wood: null, material: null };
+        const rawFab = (typeof findMatchingFabricSwatchForItem === 'function')
+            ? findMatchingFabricSwatchForItem(it, grpRef)
+            : null;
+        const wood = (typeof findMatchingWoodSwatchForItem === 'function')
+            ? findMatchingWoodSwatchForItem(it, grpRef)
+            : null;
+        const combo = (typeof findMatchingFabricWoodComboForItem === 'function')
+            ? findMatchingFabricWoodComboForItem(it, rawFab, wood)
+            : null;
+        if (combo && combo.url) {
+            return { combo: combo, fabric: null, wood: null, material: null };
+        }
+        const fabricOut = (!o.suppressFabricPill && rawFab && rawFab.url) ? rawFab : null;
+        const woodOut = (wood && wood.url) ? wood : null;
+        if (fabricOut || woodOut) {
+            return { combo: null, fabric: fabricOut, wood: woodOut, material: null };
+        }
+        const mat = (typeof findMatchingMaterialSwatchForItem === 'function')
+            ? findMatchingMaterialSwatchForItem(it)
+            : null;
+        return {
+            combo: null,
+            fabric: null,
+            wood: null,
+            material: (mat && mat.url) ? mat : null
+        };
+    }
+    window.__creataResolveSwatchDisplaySet = resolveSwatchDisplaySet;
+
     // ------------------------------------------------------------------------
     // PASO 1: MODAL DE VARIANTES DISPONIBLES DEL MODELO (ej. SILLON APIENZO)
     // ------------------------------------------------------------------------
@@ -529,44 +561,46 @@
             const varLabel = entry.varLabel;
             const isAboveFoldVariant = variantCardRenderSeq < variantEagerCount;
             variantCardRenderSeq++;
-            const matchedFab = (!currentGroupFabricKey) ? findMatchingFabricSwatchForItem(it, grp) : null;
-            const matchedWood = findMatchingWoodSwatchForItem(it, grp);
-            const matchedCombo = (typeof findMatchingFabricWoodComboForItem === 'function')
-                ? findMatchingFabricWoodComboForItem(it, matchedFab, matchedWood)
-                : null;
-            const matchedMat = (!matchedCombo && !matchedFab && !matchedWood && typeof findMatchingMaterialSwatchForItem === 'function')
-                ? findMatchingMaterialSwatchForItem(it)
-                : null;
+            const swatchSet = resolveSwatchDisplaySet(it, grp, { suppressFabricPill: !!currentGroupFabricKey });
+            const pills = [];
+            if (swatchSet.combo && swatchSet.combo.url) {
+                pills.push({ url: swatchSet.combo.url, label: swatchSet.combo.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela - Madera · ', title: 'Ver tela y madera', prefix: '🎨 ' });
+            } else {
+                if (swatchSet.fabric && swatchSet.fabric.url) {
+                    pills.push({ url: swatchSet.fabric.url, label: swatchSet.fabric.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela · ', title: 'Ver tela', prefix: '' });
+                }
+                if (swatchSet.wood && swatchSet.wood.url) {
+                    pills.push({ url: swatchSet.wood.url, label: swatchSet.wood.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Madera · ', title: 'Ver madera', prefix: '🪵 ' });
+                }
+                if (!pills.length && swatchSet.material && swatchSet.material.url) {
+                    pills.push({ url: swatchSet.material.url, label: swatchSet.material.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Material · ', title: 'Ver material', prefix: '🪨 ' });
+                }
+            }
             let fabricPillHtml = '';
-            const primaryPill = (matchedCombo && matchedCombo.url)
-                ? { url: matchedCombo.url, label: matchedCombo.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela - Madera · ', title: 'Ver tela y madera', prefix: '🎨 ' }
-                : ((matchedFab && matchedFab.url)
-                    ? { url: matchedFab.url, label: matchedFab.label, cls: 'inv-var-fabric-pill', zoomPrefix: 'Tela · ', title: 'Ver tela', prefix: '' }
-                    : ((matchedWood && matchedWood.url)
-                        ? { url: matchedWood.url, label: matchedWood.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Madera · ', title: 'Ver madera', prefix: '🪵 ' }
-                        : ((matchedMat && matchedMat.url)
-                            ? { url: matchedMat.url, label: matchedMat.label, cls: 'inv-var-fabric-pill is-wood', zoomPrefix: 'Material · ', title: 'Ver material', prefix: '🪨 ' }
-                            : null)));
-            if (primaryPill && primaryPill.cls === 'inv-var-fabric-pill') {
-                const pillThumb = resolveVisualImgSrc(primaryPill.url, 120);
-                const pillFid = extractDriveFileId(primaryPill.url);
-                fabricPillHtml =
-                    '<div class="inv-var-fabric-pill" data-fabric-zoom-url="' + escapeHtml(primaryPill.url) + '" data-fabric-zoom-label="' + escapeHtml(primaryPill.zoomPrefix + primaryPill.label) + '" title="' + escapeHtml(primaryPill.title) + '">' +
-                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(pillThumb) + '" alt="' + escapeHtml(primaryPill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
-                        (pillFid ? (' data-fid="' + escapeHtml(pillFid) + '"') : '') +
-                        ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
-                        '<span class="inv-var-fabric-lbl">' + escapeHtml(primaryPill.prefix + primaryPill.label) + '</span>' +
-                    '</div>';
-            } else if (primaryPill) {
-                const woodThumb = resolveVisualImgSrc(primaryPill.url, 120);
-                const woodFid = extractDriveFileId(primaryPill.url);
-                fabricPillHtml =
-                    '<div class="inv-var-fabric-pill is-wood" data-fabric-zoom-url="' + escapeHtml(primaryPill.url) + '" data-fabric-zoom-label="' + escapeHtml(primaryPill.zoomPrefix + primaryPill.label) + '" title="' + escapeHtml(primaryPill.title) + '">' +
-                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(woodThumb) + '" alt="' + escapeHtml(primaryPill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
+            if (pills.length) {
+                const pillsHtml = pills.map(function (pill) {
+                    if (pill.cls === 'inv-var-fabric-pill') {
+                        const pillThumb = resolveVisualImgSrc(pill.url, 120);
+                        const pillFid = extractDriveFileId(pill.url);
+                        return '<div class="inv-var-fabric-pill" data-fabric-zoom-url="' + escapeHtml(pill.url) + '" data-fabric-zoom-label="' + escapeHtml(pill.zoomPrefix + pill.label) + '" title="' + escapeHtml(pill.title) + '">' +
+                            '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(pillThumb) + '" alt="' + escapeHtml(pill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
+                            (pillFid ? (' data-fid="' + escapeHtml(pillFid) + '"') : '') +
+                            ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
+                            '<span class="inv-var-fabric-lbl">' + escapeHtml(pill.prefix + pill.label) + '</span>' +
+                        '</div>';
+                    }
+                    const woodThumb = resolveVisualImgSrc(pill.url, 120);
+                    const woodFid = extractDriveFileId(pill.url);
+                    return '<div class="inv-var-fabric-pill is-wood" data-fabric-zoom-url="' + escapeHtml(pill.url) + '" data-fabric-zoom-label="' + escapeHtml(pill.zoomPrefix + pill.label) + '" title="' + escapeHtml(pill.title) + '">' +
+                        '<img class="inv-var-fabric-thumb" width="22" height="22" src="' + escapeHtml(woodThumb) + '" alt="' + escapeHtml(pill.label) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer"' +
                         (woodFid ? (' data-fid="' + escapeHtml(woodFid) + '"') : '') +
                         ' onerror="window.__invHandleSwatchImgError&&window.__invHandleSwatchImgError(this)">' +
-                        '<span class="inv-var-fabric-lbl">' + escapeHtml(primaryPill.prefix + primaryPill.label) + '</span>' +
+                        '<span class="inv-var-fabric-lbl">' + escapeHtml(pill.prefix + pill.label) + '</span>' +
                     '</div>';
+                }).join('');
+                fabricPillHtml = pills.length > 1
+                    ? ('<div class="inv-var-swatches-row" style="display:flex;flex-wrap:wrap;gap:4px;">' + pillsHtml + '</div>')
+                    : pillsHtml;
             }
             return '<div class="inv-row inv-variant-card" data-var-sku="' + escapeHtml(skuKey) + '">' +
                 '<div class="inv-card-top-right">' +
@@ -1771,18 +1805,15 @@
         document.getElementById('detTotalStock').textContent = String(totalBodegaPiso);
         document.getElementById('detWarehousesGrid').innerHTML = whHtml.join('');
 
-        // Ficha de información limpia + muestras automáticas de Tela-Madera (VTMD:), Tela (VFAB:), Madera (VWOD:) y Material (VMAT:)
+        // Ficha de información limpia + muestras automáticas exclusivas: Tela-Madera (VTMD:) o Tela+Madera (VFAB:/VWOD:) o Material (VMAT:)
         const specsWrap = document.getElementById('detSpecsWrap');
         const specsGrid = document.getElementById('detSpecsGrid');
         const specRows = buildCleanProductSpecRows(it);
-        const matchedDetailFabric = findMatchingFabricSwatchForItem(it, currentGroup);
-        const matchedDetailWood = findMatchingWoodSwatchForItem(it, currentGroup);
-        const matchedDetailCombo = (typeof findMatchingFabricWoodComboForItem === 'function')
-            ? findMatchingFabricWoodComboForItem(it, matchedDetailFabric, matchedDetailWood)
-            : null;
-        const matchedDetailMaterial = (typeof findMatchingMaterialSwatchForItem === 'function')
-            ? findMatchingMaterialSwatchForItem(it)
-            : null;
+        const detailSwatches = resolveSwatchDisplaySet(it, currentGroup, { suppressFabricPill: false });
+        const matchedDetailCombo = detailSwatches.combo;
+        const matchedDetailFabric = detailSwatches.fabric;
+        const matchedDetailWood = detailSwatches.wood;
+        const matchedDetailMaterial = detailSwatches.material;
         if (specsGrid) {
             const detSwatchHdW = (typeof getCardHdThumbWidth === 'function') ? getCardHdThumbWidth(true) : 240;
             const buildDetailSwatchBtn = (matchObj, isWoodStyle, tagTxt, zoomPrefix, titleTxt) => {
@@ -1818,15 +1849,16 @@
             let swatchCardsHtml = '';
             if (matchedDetailCombo && matchedDetailCombo.url) {
                 swatchCardsHtml += buildDetailSwatchBtn(matchedDetailCombo, false, '🎨 Tela - Madera', 'Tela - Madera · ', 'Toca para ampliar tela y madera');
-            }
-            if (matchedDetailFabric && matchedDetailFabric.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailFabric, false, '🧵 Tela', 'Tela · ', 'Toca para ampliar la tela');
-            }
-            if (matchedDetailWood && matchedDetailWood.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailWood, true, '🪵 Madera', 'Madera · ', 'Toca para ampliar la madera');
-            }
-            if (matchedDetailMaterial && matchedDetailMaterial.url) {
-                swatchCardsHtml += buildDetailSwatchBtn(matchedDetailMaterial, true, '🪨 Material', 'Material · ', 'Toca para ampliar el material');
+            } else {
+                if (matchedDetailFabric && matchedDetailFabric.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailFabric, false, '🧵 Tela', 'Tela · ', 'Toca para ampliar la tela');
+                }
+                if (matchedDetailWood && matchedDetailWood.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailWood, true, '🪵 Madera', 'Madera · ', 'Toca para ampliar la madera');
+                }
+                if (!swatchCardsHtml && matchedDetailMaterial && matchedDetailMaterial.url) {
+                    swatchCardsHtml += buildDetailSwatchBtn(matchedDetailMaterial, true, '🪨 Material', 'Material · ', 'Toca para ampliar el material');
+                }
             }
             specsGrid.innerHTML = swatchCardsHtml + specRows.map(r =>
                 '<div class="inv-det-info-btn" style="border-color:#E8E4DE; background:#FAF9F6; color:#252C32;">' +
