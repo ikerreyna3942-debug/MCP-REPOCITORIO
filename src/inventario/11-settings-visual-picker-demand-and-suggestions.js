@@ -1387,7 +1387,8 @@
                     'creata_app4_code_hash_v1',
                     'creata_app4_release_tag_v1',
                     'creata_inv_app_release_v1',
-                    'creata_app4_code_check_ts'
+                    'creata_app4_code_check_ts',
+                    'creata_inv_live_cache_v5'
                 ];
                 staleUpdateKeys.forEach(k => {
                     try { localStorage.removeItem(k); } catch (eLk) {}
