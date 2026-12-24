@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const FOTOS_APP_VERSION = 'fotos-2026-12-15.10';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-24.1';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -24,7 +24,7 @@
     const FOTOS_OFFLINE_IDB_STORE = 'pending_photos';
     const FOTOS_INBOX_SYNC_STORAGE = 'creata_fotos_inbox_sync_v1';
     const RECENT_UPLOADS_STORAGE = 'creata_fotos_recent_uploads_v1';
-    const MCP_FOTOS_CLOUD_BASE_URL = 'https://web-production-16e99775.up.railway.app';
+    const MCP_FOTOS_CLOUD_BASE_URL = 'https://fotos-anipa.kevin-reyna.workers.dev';
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     const LIVE_INBOX_POLL_MS = 4000;
     const LIVE_INBOX_IDLE_POLL_MS = 18000;

@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-15.18'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -104,7 +104,7 @@
     }
     const PAGE_SIZE = getAdaptivePageSize();
     const CANONICAL_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwWdasvfk3W5FJVZvbEylibYXFxGAr0W4zVb3dq-ws0BqStyiSYQ8oZWLqOPagQBrxv/exec';
-    const MCP_FOTOS_CLOUD_DEFAULT_URL = 'https://web-production-16e99775.up.railway.app';
+    const MCP_FOTOS_CLOUD_DEFAULT_URL = 'https://fotos-anipa.kevin-reyna.workers.dev';
     const CART_KEY = 'creata_inv_open_cart_v1';
     const DEFAULT_MIN_STOCK = 2;
 
@@ -8083,8 +8083,24 @@
             window.CreataGuard.protectImages(frag);
         }
 
+        const prevRenderedStart = renderedCount;
         container.appendChild(frag);
         renderedCount = nextEnd;
+
+        if (typeof scheduleHydrateVisibleMcpPhotos === 'function') {
+            try {
+                const missingSkus = [];
+                for (let m = prevRenderedStart; m < nextEnd; m++) {
+                    const g = filteredGroups[m];
+                    if (!g || !Array.isArray(g.items) || !g.items.length) continue;
+                    const rep = firstPhotoItem(g.items) || g.items[0];
+                    if (rep && rep.s && !cleanStr(rep.f)) {
+                        missingSkus.push(String(rep.s).trim().toUpperCase());
+                    }
+                }
+                if (missingSkus.length) scheduleHydrateVisibleMcpPhotos(missingSkus);
+            } catch (eHydrateSlice) {}
+        }
 
         if (moreWrap) {
             if (renderedCount < maxAllowed) moreWrap.classList.remove('hidden');
@@ -23168,39 +23184,59 @@
                 }
             }
 
-            mcpCatalogPhotosBySku.clear();
-            nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
-            mcpCatalogAuthoritativeLoaded = true;
+            if (nextMap.size > 0) {
+                mcpCatalogPhotosBySku.clear();
+                nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
+                mcpCatalogAuthoritativeLoaded = true;
 
-            let changed = false;
-            for (let i = 0; i < allItems.length; i++) {
-                const it = allItems[i];
-                if (!it || !it.s) continue;
-                const sk = cleanStr(it.s).toUpperCase();
-                const mcpLink = nextMap.get(sk) || '';
-                const mcpFid = extractDriveFileId(mcpLink);
-                const curFid = extractDriveFileId(it.f);
-                const curClean = cleanStr(it.f);
-                if (mcpLink) {
-                    if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
-                        it.f = mcpLink;
-                        if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                let changed = false;
+                for (let i = 0; i < allItems.length; i++) {
+                    const it = allItems[i];
+                    if (!it || !it.s) continue;
+                    const sk = cleanStr(it.s).toUpperCase();
+                    const mcpLink = nextMap.get(sk) || '';
+                    const mcpFid = extractDriveFileId(mcpLink);
+                    const curFid = extractDriveFileId(it.f);
+                    const curClean = cleanStr(it.f);
+                    if (mcpLink) {
+                        if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
+                            it.f = mcpLink;
+                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                            changed = true;
+                        }
+                    } else if (curClean) {
+                        it.f = '';
                         changed = true;
                     }
-                } else if (curClean) {
-                    it.f = '';
-                    changed = true;
+                }
+                if (changed) {
+                    indexItemsAndGroups();
+                    if (typeof scheduleSaveLiveInventoryCache === 'function') {
+                        scheduleSaveLiveInventoryCache(allItems);
+                    }
+                    const inp = document.getElementById('invSearchInput');
+                    if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+                }
+                return changed;
+            }
+
+            // Modo híbrido Cloudflare Workers (sheet-feed.csv vacío -> Drive por SKU): hidratar las tarjetas visibles en pantalla
+            if (typeof filteredGroups !== 'undefined' && Array.isArray(filteredGroups) && filteredGroups.length > 0) {
+                const visibleLimit = Math.max(24, Number(typeof renderedCount === 'number' ? renderedCount : 32));
+                const visSkus = [];
+                for (let v = 0; v < Math.min(filteredGroups.length, visibleLimit); v++) {
+                    const g = filteredGroups[v];
+                    if (!g || !Array.isArray(g.items) || !g.items.length) continue;
+                    const rep = (typeof firstPhotoItem === 'function' ? firstPhotoItem(g.items) : null) || g.items[0];
+                    if (rep && rep.s && !cleanStr(rep.f)) {
+                        visSkus.push(cleanStr(rep.s).toUpperCase());
+                    }
+                }
+                if (visSkus.length) {
+                    scheduleHydrateVisibleMcpPhotos(visSkus);
                 }
             }
-            if (changed) {
-                indexItemsAndGroups();
-                if (typeof scheduleSaveLiveInventoryCache === 'function') {
-                    scheduleSaveLiveInventoryCache(allItems);
-                }
-                const inp = document.getElementById('invSearchInput');
-                if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
-            }
-            return changed;
+            return false;
         } catch (eMcpSync) {
             return false;
         } finally {
@@ -23208,6 +23244,97 @@
         }
     }
     window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
+
+    const mcpVisibleHydrateAttempted = new Set();
+    const mcpVisibleHydrateQueue = new Set();
+    let mcpVisibleHydrateTimer = null;
+    let mcpVisibleHydrateInFlight = false;
+
+    function scheduleHydrateVisibleMcpPhotos(skus) {
+        if (!Array.isArray(skus) || !skus.length) return;
+        let added = false;
+        for (let i = 0; i < skus.length; i++) {
+            const sk = cleanStr(skus[i]).toUpperCase();
+            if (!sk || mcpVisibleHydrateAttempted.has(sk) || mcpVisibleHydrateQueue.has(sk)) continue;
+            mcpVisibleHydrateQueue.add(sk);
+            added = true;
+        }
+        if (!added) return;
+        if (mcpVisibleHydrateTimer) return;
+        mcpVisibleHydrateTimer = setTimeout(function () {
+            mcpVisibleHydrateTimer = null;
+            flushHydrateVisibleMcpPhotos();
+        }, 180);
+    }
+
+    async function flushHydrateVisibleMcpPhotos() {
+        if (mcpVisibleHydrateInFlight || mcpVisibleHydrateQueue.size === 0) return;
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!tok) return;
+        const batch = [];
+        mcpVisibleHydrateQueue.forEach(function (sk) {
+            if (batch.length < 30) batch.push(sk);
+        });
+        batch.forEach(function (sk) {
+            mcpVisibleHydrateQueue.delete(sk);
+            mcpVisibleHydrateAttempted.add(sk);
+        });
+        if (!batch.length) return;
+        mcpVisibleHydrateInFlight = true;
+        try {
+            const res = await callInvWebAppPost('mcp_catalog_batch', {
+                authToken: tok,
+                skus: batch,
+                thumbWidth: 1000,
+                checkStatus: false
+            }, 18000, true);
+            if (res && res.ok && res.mcpConnected !== false) {
+                const mapObj = (res.bySku && typeof res.bySku === 'object') ? res.bySku : ((res.by_sku && typeof res.by_sku === 'object') ? res.by_sku : {});
+                let changed = false;
+                for (let i = 0; i < batch.length; i++) {
+                    const sk = batch[i];
+                    const entry = mapObj[sk];
+                    let link = '';
+                    if (typeof entry === 'string') {
+                        link = cleanStr(entry);
+                    } else if (entry && typeof entry === 'object') {
+                        const est = cleanStr(entry.estado).toLowerCase();
+                        if (!est || est === 'disponible') {
+                            link = cleanStr(entry.drive_view_url || entry.driveUrl || entry.thumbnail_url || entry.thumbUrl);
+                        }
+                    }
+                    if (!link || !/^https?:\/\//i.test(link)) continue;
+                    mcpCatalogPhotosBySku.set(sk, link);
+                    const fid = extractDriveFileId(link);
+                    if (fid) failedDrivePhotoIds.delete(fid);
+                    const targetItem = bySkuMap.get(sk);
+                    if (targetItem && cleanStr(targetItem.f) !== link) {
+                        targetItem.f = link;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    if (typeof scheduleSaveLiveInventoryCache === 'function') {
+                        scheduleSaveLiveInventoryCache(allItems);
+                    }
+                    const inp = document.getElementById('invSearchInput');
+                    if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+                }
+            }
+        } catch (eHydrate) {
+            // Re-permitir reintento en caso de error de red temporal
+            batch.forEach(function (sk) { mcpVisibleHydrateAttempted.delete(sk); });
+        } finally {
+            mcpVisibleHydrateInFlight = false;
+            if (mcpVisibleHydrateQueue.size > 0) {
+                mcpVisibleHydrateTimer = setTimeout(function () {
+                    mcpVisibleHydrateTimer = null;
+                    flushHydrateVisibleMcpPhotos();
+                }, 220);
+            }
+        }
+    }
+    window.scheduleHydrateVisibleMcpPhotos = scheduleHydrateVisibleMcpPhotos;
 
     // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
     // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo
@@ -26932,6 +27059,7 @@
             let pubBackBuild = '';
             let pubShellVer = '';
             let pubFotosVer = '';
+            let pubForceUpdate = false;
 
             // Ruta primaria ligera (~250 bytes): evita descargar 1.42 MB de inventario-app.js en cada verificación
             try {
@@ -26945,6 +27073,7 @@
                         pubBackBuild = String(verObj.backNavBuild || '').trim();
                         pubShellVer = String(verObj.shellVersion || '').trim();
                         pubFotosVer = String(verObj.fotosVersion || '').trim();
+                        pubForceUpdate = verObj.forceUpdate === true;
                     }
                 }
             } catch (eVerJson) {}
@@ -27008,6 +27137,38 @@
                 staleParts: staleParts,
                 pubMinApkCode: pubMinApkCode
             });
+
+            if (pubForceUpdate && (staleParts.length > 0 || getAndroidApkUpdateMode(pubMinApkCode) === 'inapp_apk_update') && (typeof window === 'undefined' || window.__CREATA_TEST_MODE__ !== true)) {
+                try {
+                    const hostDoc = (topWin && topWin.document && topWin.document.body) ? topWin.document : document;
+                    if (hostDoc && hostDoc.body && !hostDoc.getElementById('creataMandatoryUpdateOverlay')) {
+                        const ov = hostDoc.createElement('div');
+                        ov.id = 'creataMandatoryUpdateOverlay';
+                        ov.setAttribute('role', 'dialog');
+                        ov.setAttribute('aria-modal', 'true');
+                        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(20,24,28,0.86);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;';
+                        ov.innerHTML =
+                            '<div style="width:100%;max-width:360px;background:#FFFFFF;color:#252C32;border-radius:16px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);text-align:center;font-family:inherit;">' +
+                                '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Actualización obligatoria</div>' +
+                                '<div style="font-size:13px;color:#555E67;line-height:1.45;margin-bottom:16px;">Hay una nueva versión publicada (' + String(pubInv || '') + ') con las fotos y funciones nuevas. Actualiza para continuar.</div>' +
+                                '<button id="creataMandatoryUpdateBtn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#A38251;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer;">Actualizar ahora</button>' +
+                            '</div>';
+                        hostDoc.body.appendChild(ov);
+                        const mBtn = hostDoc.getElementById('creataMandatoryUpdateBtn');
+                        if (mBtn) {
+                            mBtn.addEventListener('click', function () {
+                                mBtn.disabled = true;
+                                mBtn.textContent = 'Actualizando…';
+                                if (typeof window.applyInventarioUpdate === 'function') {
+                                    window.applyInventarioUpdate();
+                                } else {
+                                    window.location.reload();
+                                }
+                            });
+                        }
+                    }
+                } catch (eInvForceOv) {}
+            }
         } catch (e) {
             if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
             paintInvUpdateBox('unknown', '');

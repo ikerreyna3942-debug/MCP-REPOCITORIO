@@ -510,6 +510,7 @@ export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
     fotosVersion: fotosVersion || undefined,
     backNavBuild: mBack[1],
     minApkCode: mMinApk ? Number(mMinApk[1]) : 0,
+    forceUpdate: true,
     assets: Array.from(assetSet),
   };
   const content = JSON.stringify(manifestObj, null, 2) + '\n';

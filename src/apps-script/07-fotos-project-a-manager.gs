@@ -4987,10 +4987,15 @@ function handleFotosPhotoAction_(body) {
 }
 
 function getMcpFotosCloudConfig_() {
-  const rawBase = String(getProp_('FOTOS_MCP_BASE_URL') || getProp_('MCP_FOTOS_BASE_URL') || 'https://web-production-16e99775.up.railway.app').trim().replace(/\/+$/, '');
-  const safeBase = /^https:\/\//i.test(rawBase) ? rawBase : 'https://web-production-16e99775.up.railway.app';
+  const rawBase = String(
+    getProp_('FOTOS_MCP_URL') ||
+    getProp_('FOTOS_MCP_BASE_URL') ||
+    getProp_('MCP_FOTOS_BASE_URL') ||
+    'https://fotos-anipa.kevin-reyna.workers.dev'
+  ).trim().replace(/\/+$/, '');
+  const safeBase = /^https:\/\//i.test(rawBase) ? rawBase : 'https://fotos-anipa.kevin-reyna.workers.dev';
   const apiKey = String(getProp_('FOTOS_MCP_API_KEY') || getProp_('MCP_API_KEY') || '').trim();
-  const destFolderId = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || '').trim();
+  const destFolderId = String(getProp_('MCP_FOTOS_DEST_FOLDER_ID') || COTIZACION_ROOT_FOLDER_ID_).trim();
   const visualDestFolderId = String(getProp_('MCP_FOTOS_VISUAL_DEST_FOLDER_ID') || '').trim();
   // Estructura nube: <PROVEEDOR>/ activa por defecto cuando MCP_FOTOS_DEST_FOLDER_ID está configurado (kill-switch: MCP_FOTOS_BY_PROVIDER = '0').
   const organizeByProvider = String(getProp_('MCP_FOTOS_BY_PROVIDER') || '').trim() !== '0';
@@ -5369,14 +5374,94 @@ function handleMcpCatalogBatch_(body) {
       };
     }
     const parsed = JSON.parse(String(batchResp.getContentText() || '{}'));
+    const bySkuOut = (parsed && parsed.by_sku && typeof parsed.by_sku === 'object') ? parsed.by_sku : {};
+    let itemsOut = Array.isArray(parsed.items) ? parsed.items : [];
+    let foundCount = Number(parsed.found_with_photo || 0);
+    let sourceOut = parsed.source || 'mcp';
+
+    // Respaldo inteligente para Workers CF en modo híbrido: si /batch solo leyó la hoja desconectada (0 fotos),
+    // resolver en paralelo los SKUs solicitados vía /api/v1/catalog/sku/{sku} (que consulta Google Drive Cotizacipón) con caché de 10 min.
+    if (foundCount === 0 && cleanSkus.length > 0 && cleanSkus.length <= 40 && typeof UrlFetchApp.fetchAll === 'function') {
+      const cache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+        ? CacheService.getScriptCache()
+        : null;
+      const toFetch = [];
+      const cacheKeys = cleanSkus.map(function (sk) { return 'MCP_SKU_V1_' + sk; });
+      const cachedMap = (cache && typeof cache.getAll === 'function') ? (cache.getAll(cacheKeys) || {}) : {};
+      for (let i = 0; i < cleanSkus.length; i++) {
+        const sk = cleanSkus[i];
+        const rawCached = cachedMap['MCP_SKU_V1_' + sk];
+        if (rawCached) {
+          try {
+            const cObj = JSON.parse(rawCached);
+            if (cObj && cObj.estado === 'disponible' && (cObj.drive_view_url || cObj.thumbnail_url)) {
+              bySkuOut[sk] = cObj;
+              foundCount++;
+            }
+          } catch (eC) {}
+        } else {
+          toFetch.push(sk);
+        }
+      }
+      if (toFetch.length > 0) {
+        const reqs = toFetch.map(function (sk) {
+          return {
+            url: cfg.baseUrl + '/api/v1/catalog/sku/' + encodeURIComponent(sk) + '?check_status=false',
+            method: 'get',
+            headers: { 'X-API-Key': cfg.apiKey, Accept: 'application/json' },
+            muteHttpExceptions: true
+          };
+        });
+        try {
+          const resps = UrlFetchApp.fetchAll(reqs);
+          const toPutCache = {};
+          for (let j = 0; j < resps.length; j++) {
+            const sk = toFetch[j];
+            const rr = resps[j];
+            if (!rr || rr.getResponseCode() < 200 || rr.getResponseCode() >= 300) continue;
+            try {
+              const d = JSON.parse(String(rr.getContentText() || '{}'));
+              const prim = (d && d.primary_photo && typeof d.primary_photo === 'object') ? d.primary_photo : null;
+              if (prim && (prim.file_id || prim.drive_view_url || prim.thumbnail_url)) {
+                const entry = {
+                  sku: sk,
+                  nombre: String(d.nombre || ''),
+                  file_id: String(prim.file_id || ''),
+                  thumbnail_url: String(prim.thumbnail_url || ''),
+                  drive_view_url: String(prim.drive_view_url || ''),
+                  content_path: String(prim.content_path || ''),
+                  estado: String(prim.estado || d.estado_foto_principal || 'disponible'),
+                  source: String(prim.source || prim.tier || 'drive_cotizacion')
+                };
+                bySkuOut[sk] = entry;
+                foundCount++;
+                toPutCache['MCP_SKU_V1_' + sk] = JSON.stringify(entry);
+              } else {
+                toPutCache['MCP_SKU_V1_' + sk] = JSON.stringify({ sku: sk, estado: 'sin_foto' });
+              }
+            } catch (eItemParse) {}
+          }
+          if (cache && Object.keys(toPutCache).length > 0 && typeof cache.putAll === 'function') {
+            try { cache.putAll(toPutCache, 600); } catch (ePutAll) {}
+          }
+        } catch (eFetchAll) {}
+      }
+      if (foundCount > 0) {
+        sourceOut = 'hybrid_drive_sku_parallel';
+        itemsOut = cleanSkus.map(function (sk) {
+          return bySkuOut[sk] || { sku: sk, estado: 'sin_foto' };
+        });
+      }
+    }
+
     return {
       ok: true,
       mcpConnected: true,
       baseUrl: cfg.baseUrl,
-      source: parsed.source || 'mcp',
-      foundWithPhoto: parsed.found_with_photo || 0,
-      bySku: parsed.by_sku || {},
-      items: Array.isArray(parsed.items) ? parsed.items : []
+      source: sourceOut,
+      foundWithPhoto: foundCount,
+      bySku: bySkuOut,
+      items: itemsOut
     };
   } catch (errMcpBatch) {
     return {

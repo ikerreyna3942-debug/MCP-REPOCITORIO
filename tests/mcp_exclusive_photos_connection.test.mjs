@@ -47,7 +47,7 @@ test('MCP-02: Frontend bundles connect exclusively to Cloud MCP and purge legacy
   const invSrc = fs.readFileSync(INV_JS, 'utf8');
   const fotosSrc = fs.readFileSync(FOTOS_JS, 'utf8');
 
-  assert.match(invSrc, /https:\/\/web-production-16e99775\.up\.railway\.app/);
+  assert.match(invSrc, /https:\/\/fotos-anipa\.kevin-reyna\.workers\.dev/);
   assert.match(invSrc, /async function syncMcpCatalogPhotosLive\(/);
   assert.match(invSrc, /mcpOnly:\s*true/);
   assert.match(invSrc, /if \(!isMcpAuthoritativeCache\) it\.f = '';/);
@@ -56,7 +56,7 @@ test('MCP-02: Frontend bundles connect exclusively to Cloud MCP and purge legacy
 
   assert.match(fotosSrc, /window\.configureMcpFotosConnection\s*=/);
   assert.match(fotosSrc, /window\.fetchMcpCatalogBatchInFotos\s*=/);
-  assert.match(fotosSrc, /https:\/\/web-production-16e99775\.up\.railway\.app/);
+  assert.match(fotosSrc, /https:\/\/fotos-anipa\.kevin-reyna\.workers\.dev/);
 });
 
 test('MCP-03: Cotizador VM populates and unlinks item photos exclusively from MCP catalog feed', async () => {

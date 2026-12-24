@@ -1166,39 +1166,59 @@
                 }
             }
 
-            mcpCatalogPhotosBySku.clear();
-            nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
-            mcpCatalogAuthoritativeLoaded = true;
+            if (nextMap.size > 0) {
+                mcpCatalogPhotosBySku.clear();
+                nextMap.forEach((v, k) => mcpCatalogPhotosBySku.set(k, v));
+                mcpCatalogAuthoritativeLoaded = true;
 
-            let changed = false;
-            for (let i = 0; i < allItems.length; i++) {
-                const it = allItems[i];
-                if (!it || !it.s) continue;
-                const sk = cleanStr(it.s).toUpperCase();
-                const mcpLink = nextMap.get(sk) || '';
-                const mcpFid = extractDriveFileId(mcpLink);
-                const curFid = extractDriveFileId(it.f);
-                const curClean = cleanStr(it.f);
-                if (mcpLink) {
-                    if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
-                        it.f = mcpLink;
-                        if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                let changed = false;
+                for (let i = 0; i < allItems.length; i++) {
+                    const it = allItems[i];
+                    if (!it || !it.s) continue;
+                    const sk = cleanStr(it.s).toUpperCase();
+                    const mcpLink = nextMap.get(sk) || '';
+                    const mcpFid = extractDriveFileId(mcpLink);
+                    const curFid = extractDriveFileId(it.f);
+                    const curClean = cleanStr(it.f);
+                    if (mcpLink) {
+                        if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
+                            it.f = mcpLink;
+                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                            changed = true;
+                        }
+                    } else if (curClean) {
+                        it.f = '';
                         changed = true;
                     }
-                } else if (curClean) {
-                    it.f = '';
-                    changed = true;
+                }
+                if (changed) {
+                    indexItemsAndGroups();
+                    if (typeof scheduleSaveLiveInventoryCache === 'function') {
+                        scheduleSaveLiveInventoryCache(allItems);
+                    }
+                    const inp = document.getElementById('invSearchInput');
+                    if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+                }
+                return changed;
+            }
+
+            // Modo híbrido Cloudflare Workers (sheet-feed.csv vacío -> Drive por SKU): hidratar las tarjetas visibles en pantalla
+            if (typeof filteredGroups !== 'undefined' && Array.isArray(filteredGroups) && filteredGroups.length > 0) {
+                const visibleLimit = Math.max(24, Number(typeof renderedCount === 'number' ? renderedCount : 32));
+                const visSkus = [];
+                for (let v = 0; v < Math.min(filteredGroups.length, visibleLimit); v++) {
+                    const g = filteredGroups[v];
+                    if (!g || !Array.isArray(g.items) || !g.items.length) continue;
+                    const rep = (typeof firstPhotoItem === 'function' ? firstPhotoItem(g.items) : null) || g.items[0];
+                    if (rep && rep.s && !cleanStr(rep.f)) {
+                        visSkus.push(cleanStr(rep.s).toUpperCase());
+                    }
+                }
+                if (visSkus.length) {
+                    scheduleHydrateVisibleMcpPhotos(visSkus);
                 }
             }
-            if (changed) {
-                indexItemsAndGroups();
-                if (typeof scheduleSaveLiveInventoryCache === 'function') {
-                    scheduleSaveLiveInventoryCache(allItems);
-                }
-                const inp = document.getElementById('invSearchInput');
-                if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
-            }
-            return changed;
+            return false;
         } catch (eMcpSync) {
             return false;
         } finally {
@@ -1206,6 +1226,97 @@
         }
     }
     window.syncMcpCatalogPhotosLive = syncMcpCatalogPhotosLive;
+
+    const mcpVisibleHydrateAttempted = new Set();
+    const mcpVisibleHydrateQueue = new Set();
+    let mcpVisibleHydrateTimer = null;
+    let mcpVisibleHydrateInFlight = false;
+
+    function scheduleHydrateVisibleMcpPhotos(skus) {
+        if (!Array.isArray(skus) || !skus.length) return;
+        let added = false;
+        for (let i = 0; i < skus.length; i++) {
+            const sk = cleanStr(skus[i]).toUpperCase();
+            if (!sk || mcpVisibleHydrateAttempted.has(sk) || mcpVisibleHydrateQueue.has(sk)) continue;
+            mcpVisibleHydrateQueue.add(sk);
+            added = true;
+        }
+        if (!added) return;
+        if (mcpVisibleHydrateTimer) return;
+        mcpVisibleHydrateTimer = setTimeout(function () {
+            mcpVisibleHydrateTimer = null;
+            flushHydrateVisibleMcpPhotos();
+        }, 180);
+    }
+
+    async function flushHydrateVisibleMcpPhotos() {
+        if (mcpVisibleHydrateInFlight || mcpVisibleHydrateQueue.size === 0) return;
+        const tok = cleanStr(activeAdvisorSession && activeAdvisorSession.authToken);
+        if (!tok) return;
+        const batch = [];
+        mcpVisibleHydrateQueue.forEach(function (sk) {
+            if (batch.length < 30) batch.push(sk);
+        });
+        batch.forEach(function (sk) {
+            mcpVisibleHydrateQueue.delete(sk);
+            mcpVisibleHydrateAttempted.add(sk);
+        });
+        if (!batch.length) return;
+        mcpVisibleHydrateInFlight = true;
+        try {
+            const res = await callInvWebAppPost('mcp_catalog_batch', {
+                authToken: tok,
+                skus: batch,
+                thumbWidth: 1000,
+                checkStatus: false
+            }, 18000, true);
+            if (res && res.ok && res.mcpConnected !== false) {
+                const mapObj = (res.bySku && typeof res.bySku === 'object') ? res.bySku : ((res.by_sku && typeof res.by_sku === 'object') ? res.by_sku : {});
+                let changed = false;
+                for (let i = 0; i < batch.length; i++) {
+                    const sk = batch[i];
+                    const entry = mapObj[sk];
+                    let link = '';
+                    if (typeof entry === 'string') {
+                        link = cleanStr(entry);
+                    } else if (entry && typeof entry === 'object') {
+                        const est = cleanStr(entry.estado).toLowerCase();
+                        if (!est || est === 'disponible') {
+                            link = cleanStr(entry.drive_view_url || entry.driveUrl || entry.thumbnail_url || entry.thumbUrl);
+                        }
+                    }
+                    if (!link || !/^https?:\/\//i.test(link)) continue;
+                    mcpCatalogPhotosBySku.set(sk, link);
+                    const fid = extractDriveFileId(link);
+                    if (fid) failedDrivePhotoIds.delete(fid);
+                    const targetItem = bySkuMap.get(sk);
+                    if (targetItem && cleanStr(targetItem.f) !== link) {
+                        targetItem.f = link;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    if (typeof scheduleSaveLiveInventoryCache === 'function') {
+                        scheduleSaveLiveInventoryCache(allItems);
+                    }
+                    const inp = document.getElementById('invSearchInput');
+                    if (typeof applyFilter === 'function') applyFilter(inp ? inp.value : '', true);
+                }
+            }
+        } catch (eHydrate) {
+            // Re-permitir reintento en caso de error de red temporal
+            batch.forEach(function (sk) { mcpVisibleHydrateAttempted.delete(sk); });
+        } finally {
+            mcpVisibleHydrateInFlight = false;
+            if (mcpVisibleHydrateQueue.size > 0) {
+                mcpVisibleHydrateTimer = setTimeout(function () {
+                    mcpVisibleHydrateTimer = null;
+                    flushHydrateVisibleMcpPhotos();
+                }, 220);
+            }
+        }
+    }
+    window.scheduleHydrateVisibleMcpPhotos = scheduleHydrateVisibleMcpPhotos;
 
     // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
     // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo

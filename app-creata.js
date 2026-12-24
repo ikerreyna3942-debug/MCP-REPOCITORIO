@@ -169,7 +169,7 @@
     }
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'shell-2026-12-15.18';
+    const CREATA_APP_VERSION = 'shell-2026-12-24.1';
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1494,7 +1494,11 @@
                 );
                 if (needsUpdate) {
                     const targetSig = pubShell + '|' + pubInv + '|' + pubBack + '|' + pubFotos;
-                    return notifyCotizadorAndDeviceOfUpdate(targetSig, pubInv, runningInvVer);
+                    const emitted = notifyCotizadorAndDeviceOfUpdate(targetSig, pubInv, runningInvVer);
+                    if (vObj.forceUpdate === true && (typeof window === 'undefined' || window.__CREATA_TEST_MODE__ !== true)) {
+                        showMandatoryShellUpdateOverlay(pubInv || pubShell);
+                    }
+                    return emitted;
                 }
                 return false;
             } catch (e) {
@@ -1502,6 +1506,38 @@
             } finally {
                 busy = false;
             }
+        }
+        function showMandatoryShellUpdateOverlay(targetVer) {
+            try {
+                if (typeof document === 'undefined' || !document.body) return;
+                let ov = document.getElementById('creataMandatoryUpdateOverlay');
+                if (!ov) {
+                    ov = document.createElement('div');
+                    ov.id = 'creataMandatoryUpdateOverlay';
+                    ov.setAttribute('role', 'dialog');
+                    ov.setAttribute('aria-modal', 'true');
+                    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(20,24,28,0.86);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;';
+                    ov.innerHTML =
+                        '<div style="width:100%;max-width:360px;background:#FFFFFF;color:#252C32;border-radius:16px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);text-align:center;font-family:inherit;">' +
+                            '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Actualización obligatoria</div>' +
+                            '<div id="creataMandatoryUpdateMsg" style="font-size:13px;color:#555E67;line-height:1.45;margin-bottom:16px;">Hay una nueva versión publicada (' + String(targetVer || '') + ') con las fotos y funciones nuevas. Actualiza para continuar.</div>' +
+                            '<button id="creataMandatoryUpdateBtn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#A38251;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer;">Actualizar ahora</button>' +
+                        '</div>';
+                    document.body.appendChild(ov);
+                    const btn = document.getElementById('creataMandatoryUpdateBtn');
+                    if (btn) {
+                        btn.addEventListener('click', function () {
+                            btn.disabled = true;
+                            btn.textContent = 'Actualizando…';
+                            if (typeof window.forceRefreshCreataApp === 'function') {
+                                window.forceRefreshCreataApp({ skipConfirm: true, fromSettings: true });
+                            } else {
+                                window.location.reload();
+                            }
+                        });
+                    }
+                }
+            } catch (eMandOv) {}
         }
         _shellAutoUpdateCheckFn = check;
         if (typeof window !== 'undefined' && window.__CREATA_TEST_MODE__ === true) {

@@ -3739,8 +3739,24 @@
             window.CreataGuard.protectImages(frag);
         }
 
+        const prevRenderedStart = renderedCount;
         container.appendChild(frag);
         renderedCount = nextEnd;
+
+        if (typeof scheduleHydrateVisibleMcpPhotos === 'function') {
+            try {
+                const missingSkus = [];
+                for (let m = prevRenderedStart; m < nextEnd; m++) {
+                    const g = filteredGroups[m];
+                    if (!g || !Array.isArray(g.items) || !g.items.length) continue;
+                    const rep = firstPhotoItem(g.items) || g.items[0];
+                    if (rep && rep.s && !cleanStr(rep.f)) {
+                        missingSkus.push(String(rep.s).trim().toUpperCase());
+                    }
+                }
+                if (missingSkus.length) scheduleHydrateVisibleMcpPhotos(missingSkus);
+            } catch (eHydrateSlice) {}
+        }
 
         if (moreWrap) {
             if (renderedCount < maxAllowed) moreWrap.classList.remove('hidden');

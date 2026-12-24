@@ -1188,6 +1188,7 @@
             let pubBackBuild = '';
             let pubShellVer = '';
             let pubFotosVer = '';
+            let pubForceUpdate = false;
 
             // Ruta primaria ligera (~250 bytes): evita descargar 1.42 MB de inventario-app.js en cada verificación
             try {
@@ -1201,6 +1202,7 @@
                         pubBackBuild = String(verObj.backNavBuild || '').trim();
                         pubShellVer = String(verObj.shellVersion || '').trim();
                         pubFotosVer = String(verObj.fotosVersion || '').trim();
+                        pubForceUpdate = verObj.forceUpdate === true;
                     }
                 }
             } catch (eVerJson) {}
@@ -1264,6 +1266,38 @@
                 staleParts: staleParts,
                 pubMinApkCode: pubMinApkCode
             });
+
+            if (pubForceUpdate && (staleParts.length > 0 || getAndroidApkUpdateMode(pubMinApkCode) === 'inapp_apk_update') && (typeof window === 'undefined' || window.__CREATA_TEST_MODE__ !== true)) {
+                try {
+                    const hostDoc = (topWin && topWin.document && topWin.document.body) ? topWin.document : document;
+                    if (hostDoc && hostDoc.body && !hostDoc.getElementById('creataMandatoryUpdateOverlay')) {
+                        const ov = hostDoc.createElement('div');
+                        ov.id = 'creataMandatoryUpdateOverlay';
+                        ov.setAttribute('role', 'dialog');
+                        ov.setAttribute('aria-modal', 'true');
+                        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(20,24,28,0.86);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;';
+                        ov.innerHTML =
+                            '<div style="width:100%;max-width:360px;background:#FFFFFF;color:#252C32;border-radius:16px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);text-align:center;font-family:inherit;">' +
+                                '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Actualización obligatoria</div>' +
+                                '<div style="font-size:13px;color:#555E67;line-height:1.45;margin-bottom:16px;">Hay una nueva versión publicada (' + String(pubInv || '') + ') con las fotos y funciones nuevas. Actualiza para continuar.</div>' +
+                                '<button id="creataMandatoryUpdateBtn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#A38251;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer;">Actualizar ahora</button>' +
+                            '</div>';
+                        hostDoc.body.appendChild(ov);
+                        const mBtn = hostDoc.getElementById('creataMandatoryUpdateBtn');
+                        if (mBtn) {
+                            mBtn.addEventListener('click', function () {
+                                mBtn.disabled = true;
+                                mBtn.textContent = 'Actualizando…';
+                                if (typeof window.applyInventarioUpdate === 'function') {
+                                    window.applyInventarioUpdate();
+                                } else {
+                                    window.location.reload();
+                                }
+                            });
+                        }
+                    }
+                } catch (eInvForceOv) {}
+            }
         } catch (e) {
             if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
             paintInvUpdateBox('unknown', '');
