@@ -1087,10 +1087,9 @@
 
     let mcpPhotoSyncInFlight = false;
     async function syncMcpCatalogPhotosLive(forceRefresh) {
-        if (!Array.isArray(allItems) || !allItems.length) return false;
         if (mcpPhotoSyncInFlight) return false;
         const nowMs = Date.now();
-        if (forceRefresh !== true && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
+        if (forceRefresh !== true && mcpCatalogPhotosBySku.size > 0 && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
             return false;
         }
         mcpPhotoSyncInFlight = true;
@@ -1129,9 +1128,9 @@
                 resPayload = await callInvWebAppPost('mcp_catalog_batch', {
                     authToken: tok,
                     allWithPhotos: true,
-                    forceRefresh: forceRefresh === true,
+                    forceRefresh: forceRefresh === true && mcpCatalogPhotosBySku.size > 0,
                     thumbWidth: 900
-                }, 20000, true);
+                }, 45000, true);
             }
 
             if (!resPayload || !resPayload.ok) return false;
@@ -1172,23 +1171,25 @@
                 mcpCatalogAuthoritativeLoaded = true;
 
                 let changed = false;
-                for (let i = 0; i < allItems.length; i++) {
-                    const it = allItems[i];
-                    if (!it || !it.s) continue;
-                    const sk = cleanStr(it.s).toUpperCase();
-                    const mcpLink = nextMap.get(sk) || '';
-                    const mcpFid = extractDriveFileId(mcpLink);
-                    const curFid = extractDriveFileId(it.f);
-                    const curClean = cleanStr(it.f);
-                    if (mcpLink) {
-                        if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
-                            it.f = mcpLink;
-                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                if (Array.isArray(allItems) && allItems.length > 0) {
+                    for (let i = 0; i < allItems.length; i++) {
+                        const it = allItems[i];
+                        if (!it || !it.s) continue;
+                        const sk = cleanStr(it.s).toUpperCase();
+                        const mcpLink = nextMap.get(sk) || '';
+                        const mcpFid = extractDriveFileId(mcpLink);
+                        const curFid = extractDriveFileId(it.f);
+                        const curClean = cleanStr(it.f);
+                        if (mcpLink) {
+                            if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
+                                it.f = mcpLink;
+                                if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                                changed = true;
+                            }
+                        } else if (curClean) {
+                            it.f = '';
                             changed = true;
                         }
-                    } else if (curClean) {
-                        it.f = '';
-                        changed = true;
                     }
                 }
                 if (changed) {
@@ -1502,6 +1503,7 @@
             if (isGuestSession()) {
                 verifyActiveGuestSessionLive().catch(() => {});
             }
+            syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
             if (forceNow === true || (Date.now() - lastOverridesSyncMs) > 45000) {
                 lastOverridesSyncMs = Date.now();
                 syncProductOverridesFromCloud(true, { silent: forceNow !== true }).catch(() => {});

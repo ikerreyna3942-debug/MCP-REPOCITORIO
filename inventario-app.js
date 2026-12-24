@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-24.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-24.3'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -12650,6 +12650,14 @@
                 localStorage.removeItem(AUTH_SESSION_KEY);
             }
             if (activeAdvisorSession) pushInvToDesktopVault();
+            if (activeAdvisorSession && cleanStr(activeAdvisorSession.authToken) && !activeAdvisorSession.mustChangeKey) {
+                if (typeof window.syncMcpCatalogPhotosLive === 'function') {
+                    window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
+                }
+                if (typeof window.syncDatosGeneralReadonlyLive === 'function') {
+                    window.syncDatosGeneralReadonlyLive(false).catch(function () { return false; });
+                }
+            }
         } catch (e) {}
     }
 
@@ -12679,6 +12687,9 @@
                 }
                 if (typeof refreshGuestReadOnlyUIState === 'function') {
                     try { refreshGuestReadOnlyUIState(); } catch (eGst) {}
+                }
+                if (cleanStr(freshSess.authToken) && typeof window.syncMcpCatalogPhotosLive === 'function') {
+                    window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
                 }
             }
         });
@@ -23105,10 +23116,9 @@
 
     let mcpPhotoSyncInFlight = false;
     async function syncMcpCatalogPhotosLive(forceRefresh) {
-        if (!Array.isArray(allItems) || !allItems.length) return false;
         if (mcpPhotoSyncInFlight) return false;
         const nowMs = Date.now();
-        if (forceRefresh !== true && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
+        if (forceRefresh !== true && mcpCatalogPhotosBySku.size > 0 && lastMcpPhotoSyncMs > 0 && (nowMs - lastMcpPhotoSyncMs) < 25000) {
             return false;
         }
         mcpPhotoSyncInFlight = true;
@@ -23147,9 +23157,9 @@
                 resPayload = await callInvWebAppPost('mcp_catalog_batch', {
                     authToken: tok,
                     allWithPhotos: true,
-                    forceRefresh: forceRefresh === true,
+                    forceRefresh: forceRefresh === true && mcpCatalogPhotosBySku.size > 0,
                     thumbWidth: 900
-                }, 20000, true);
+                }, 45000, true);
             }
 
             if (!resPayload || !resPayload.ok) return false;
@@ -23190,23 +23200,25 @@
                 mcpCatalogAuthoritativeLoaded = true;
 
                 let changed = false;
-                for (let i = 0; i < allItems.length; i++) {
-                    const it = allItems[i];
-                    if (!it || !it.s) continue;
-                    const sk = cleanStr(it.s).toUpperCase();
-                    const mcpLink = nextMap.get(sk) || '';
-                    const mcpFid = extractDriveFileId(mcpLink);
-                    const curFid = extractDriveFileId(it.f);
-                    const curClean = cleanStr(it.f);
-                    if (mcpLink) {
-                        if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
-                            it.f = mcpLink;
-                            if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                if (Array.isArray(allItems) && allItems.length > 0) {
+                    for (let i = 0; i < allItems.length; i++) {
+                        const it = allItems[i];
+                        if (!it || !it.s) continue;
+                        const sk = cleanStr(it.s).toUpperCase();
+                        const mcpLink = nextMap.get(sk) || '';
+                        const mcpFid = extractDriveFileId(mcpLink);
+                        const curFid = extractDriveFileId(it.f);
+                        const curClean = cleanStr(it.f);
+                        if (mcpLink) {
+                            if (!curClean || (mcpFid && curFid !== mcpFid) || (!mcpFid && curClean !== mcpLink)) {
+                                it.f = mcpLink;
+                                if (mcpFid) failedDrivePhotoIds.delete(mcpFid);
+                                changed = true;
+                            }
+                        } else if (curClean) {
+                            it.f = '';
                             changed = true;
                         }
-                    } else if (curClean) {
-                        it.f = '';
-                        changed = true;
                     }
                 }
                 if (changed) {
@@ -23520,6 +23532,7 @@
             if (isGuestSession()) {
                 verifyActiveGuestSessionLive().catch(() => {});
             }
+            syncMcpCatalogPhotosLive(Boolean(forceNow)).catch(() => {});
             if (forceNow === true || (Date.now() - lastOverridesSyncMs) > 45000) {
                 lastOverridesSyncMs = Date.now();
                 syncProductOverridesFromCloud(true, { silent: forceNow !== true }).catch(() => {});

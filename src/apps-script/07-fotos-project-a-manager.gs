@@ -5284,21 +5284,50 @@ function handleMcpCatalogBatch_(body) {
     const allWithPhotos = Boolean(b.allWithPhotos) || rawSkus.length === 0;
 
     if (allWithPhotos) {
-      const cacheKey = 'MCP_CATALOG_FEED_V1';
-      if (!b.forceRefresh) {
+      const cacheMetaKey = 'MCP_CATALOG_FEED_V2_META';
+      const cacheChunkPrefix = 'MCP_CATALOG_FEED_V2_C_';
+      const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+        ? CacheService.getScriptCache()
+        : null;
+      if (!b.forceRefresh && scache) {
         try {
-          const cachedStr = CacheService.getScriptCache().get(cacheKey);
-          if (cachedStr) {
-            const cachedMap = JSON.parse(cachedStr);
-            if (cachedMap && typeof cachedMap === 'object') {
-              return {
-                ok: true,
-                mcpConnected: true,
-                cached: true,
-                baseUrl: cfg.baseUrl,
-                count: Object.keys(cachedMap).length,
-                bySku: cachedMap
-              };
+          const metaRaw = scache.get(cacheMetaKey);
+          if (metaRaw) {
+            const metaObj = JSON.parse(metaRaw);
+            const nChunks = Number(metaObj && metaObj.chunks || 0);
+            if (nChunks > 0 && nChunks <= 12) {
+              const keys = [];
+              for (let ci = 0; ci < nChunks; ci++) keys.push(cacheChunkPrefix + ci);
+              const got = (typeof scache.getAll === 'function') ? (scache.getAll(keys) || {}) : {};
+              let joined = '';
+              let okAll = true;
+              for (let ci = 0; ci < nChunks; ci++) {
+                const part = got[cacheChunkPrefix + ci] || (typeof scache.get === 'function' ? scache.get(cacheChunkPrefix + ci) : null);
+                if (!part) { okAll = false; break; }
+                joined += part;
+              }
+              if (okAll && joined) {
+                const cachedCompact = JSON.parse(joined);
+                if (cachedCompact && typeof cachedCompact === 'object') {
+                  const expanded = {};
+                  const ks = Object.keys(cachedCompact);
+                  for (let k = 0; k < ks.length; k++) {
+                    const sk = ks[k];
+                    const v = String(cachedCompact[sk] || '');
+                    expanded[sk] = /^https?:\/\//i.test(v)
+                      ? v
+                      : ('https://drive.google.com/file/d/' + v + '/view?usp=sharing');
+                  }
+                  return {
+                    ok: true,
+                    mcpConnected: true,
+                    cached: true,
+                    baseUrl: cfg.baseUrl,
+                    count: ks.length,
+                    bySku: expanded
+                  };
+                }
+              }
             }
           }
         } catch (eReadCache) {}
@@ -5323,19 +5352,39 @@ function handleMcpCatalogBatch_(body) {
       }
       const csvText = String(feedResp.getContentText() || '');
       const bySku = parseSimpleCsvLinesForMcp_(csvText);
-      try {
-        const serialized = JSON.stringify(bySku);
-        const bytesLen = (typeof utf8ByteLength_ === 'function') ? utf8ByteLength_(serialized) : serialized.length;
-        if (bytesLen < 92000) {
-          CacheService.getScriptCache().put(cacheKey, serialized, 90);
-        }
-      } catch (ePutCache) {}
+      const skuKeys = Object.keys(bySku);
+      if (scache && skuKeys.length > 0) {
+        try {
+          const compact = {};
+          for (let k = 0; k < skuKeys.length; k++) {
+            const sk = skuKeys[k];
+            const u = String(bySku[sk] || '');
+            const mId = u.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]{15,})/);
+            compact[sk] = (mId && mId[1]) ? mId[1] : u;
+          }
+          const serialized = JSON.stringify(compact);
+          const CHUNK_SIZE = 75000;
+          const nChunks = Math.ceil(serialized.length / CHUNK_SIZE);
+          if (nChunks > 0 && nChunks <= 12) {
+            const putObj = {};
+            for (let ci = 0; ci < nChunks; ci++) {
+              putObj[cacheChunkPrefix + ci] = serialized.slice(ci * CHUNK_SIZE, (ci + 1) * CHUNK_SIZE);
+            }
+            putObj[cacheMetaKey] = JSON.stringify({ chunks: nChunks, count: skuKeys.length, ts: Date.now() });
+            if (typeof scache.putAll === 'function') {
+              scache.putAll(putObj, 300);
+            } else {
+              Object.keys(putObj).forEach(function (pk) { scache.put(pk, putObj[pk], 300); });
+            }
+          }
+        } catch (ePutCache) {}
+      }
       return {
         ok: true,
         mcpConnected: true,
         cached: false,
         baseUrl: cfg.baseUrl,
-        count: Object.keys(bySku).length,
+        count: skuKeys.length,
         bySku: bySku
       };
     }

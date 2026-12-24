@@ -19,6 +19,27 @@ function doGet(e) {
     }
   }
 
+  if (action === 'mcp_health') {
+    if (!checkRateLimitSilent_('get_mcp_health', 30, 60)) {
+      return jsonResponse_({ ok: false, rateLimited: true });
+    }
+    try {
+      const r = handleMcpCatalogBatch_({ allWithPhotos: true, thumbWidth: 900 });
+      return jsonResponse_({
+        ok: Boolean(r && r.ok),
+        mcpConnected: Boolean(r && r.mcpConnected),
+        apiKeyRequired: Boolean(r && r.apiKeyRequired),
+        cached: Boolean(r && r.cached),
+        status: (r && r.status) || (r && r.ok ? 200 : 0),
+        baseUrl: (r && r.baseUrl) || '',
+        count: Number((r && r.count) || (r && r.bySku ? Object.keys(r.bySku).length : 0)),
+        error: (r && r.error) || ''
+      });
+    } catch (errMcpH) {
+      return jsonResponse_({ ok: false, error: (errMcpH && errMcpH.message) ? errMcpH.message : String(errMcpH) });
+    }
+  }
+
   if (action === 'init_now') {
     const gate = authorizePrivateTokenOrPin_(e, null, { allowGuest: false, requireAdmin: true, allowAdminPin: true, rateBucket: 'get_maint', maxHits: 20, windowSec: 60 });
     if (!gate.ok) return jsonResponse_({ ok: false });

@@ -1857,10 +1857,14 @@
 
         state.sheetsPromise = (async () => {
             try {
-                const [rows1, rowsInv, lpptMap] = await Promise.all([
+                const mcpFeedPromise = (typeof window !== 'undefined' && typeof window.fetchMcpCatalogBatchInFotos === 'function')
+                    ? window.fetchMcpCatalogBatchInFotos([], 900).catch(() => null)
+                    : Promise.resolve(null);
+                const [rows1, rowsInv, lpptMap, mcpFeedRes] = await Promise.all([
                     fetchSheetRows('1', 'A1:D9500'),
                     fetchSheetRows('INVENTARIO_EN_VIVO', 'A:AX'),
-                    fetchLiveLpptSummaryReadOnly()
+                    fetchLiveLpptSummaryReadOnly(),
+                    mcpFeedPromise
                 ]);
 
                 if ((!rows1 || !rows1.length) && (!rowsInv || !rowsInv.length) && state.products.length > 0) {
@@ -2138,6 +2142,31 @@
                         searchNorm: ''
                     });
                 });
+
+                const mcpBySkuRaw = (mcpFeedRes && mcpFeedRes.ok && mcpFeedRes.mcpConnected !== false && mcpFeedRes.bySku && typeof mcpFeedRes.bySku === 'object')
+                    ? mcpFeedRes.bySku
+                    : null;
+                if (mcpBySkuRaw) {
+                    mergedMap.forEach((item, sku) => {
+                        if (!item || delSkus[sku]) return;
+                        const rawVal = mcpBySkuRaw[sku];
+                        let link = '';
+                        if (typeof rawVal === 'string') {
+                            link = cleanStr(rawVal);
+                        } else if (rawVal && typeof rawVal === 'object') {
+                            const est = cleanStr(rawVal.estado).toLowerCase();
+                            if (!est || est === 'disponible') {
+                                link = cleanStr(rawVal.drive_view_url || rawVal.driveUrl || rawVal.thumbnail_url || rawVal.thumbUrl);
+                            }
+                        }
+                        if (!link || !/^https?:\/\//i.test(link)) return;
+                        const fid = extractDriveFileId(link);
+                        if (fid && delFiles[fid]) return;
+                        item.photoUrl = link;
+                        item.photoFileId = fid;
+                        item.inSheet1 = true;
+                    });
+                }
 
                 let overridesPruned = false;
                 const pendingOutboxSkus = new Set(

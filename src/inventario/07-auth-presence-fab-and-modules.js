@@ -608,6 +608,14 @@
                 localStorage.removeItem(AUTH_SESSION_KEY);
             }
             if (activeAdvisorSession) pushInvToDesktopVault();
+            if (activeAdvisorSession && cleanStr(activeAdvisorSession.authToken) && !activeAdvisorSession.mustChangeKey) {
+                if (typeof window.syncMcpCatalogPhotosLive === 'function') {
+                    window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
+                }
+                if (typeof window.syncDatosGeneralReadonlyLive === 'function') {
+                    window.syncDatosGeneralReadonlyLive(false).catch(function () { return false; });
+                }
+            }
         } catch (e) {}
     }
 
@@ -637,6 +645,9 @@
                 }
                 if (typeof refreshGuestReadOnlyUIState === 'function') {
                     try { refreshGuestReadOnlyUIState(); } catch (eGst) {}
+                }
+                if (cleanStr(freshSess.authToken) && typeof window.syncMcpCatalogPhotosLive === 'function') {
+                    window.syncMcpCatalogPhotosLive(true).catch(function () { return false; });
                 }
             }
         });
