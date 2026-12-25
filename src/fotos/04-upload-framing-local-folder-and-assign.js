@@ -2138,11 +2138,12 @@
         box.classList.remove('hidden');
         state.lightboxOpen = true;
         state.lightboxUrl = clean.indexOf('data:') === 0 ? '' : clean;
-        // Carga progresiva a resolución original completa (=s0, respaldo =w2400) para zoom nítido
+        // Carga progresiva optimizada (=w1280 móvil / =w1600 escritorio) sin descargar originales de 14+ MB (=s0)
         if (safeDriveId && typeof Image === 'function') {
             const revQ = rev ? ('?v=' + encodeURIComponent(rev)) : '';
-            const hdOrigUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + '=s0' + revQ;
-            const hdAltUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + '=w2400' + revQ;
+            const isSmallViewport = typeof window !== 'undefined' && Number(window.innerWidth || 0) > 0 && Number(window.innerWidth) <= 768;
+            const hdUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + (isSmallViewport ? '=w1280' : '=w1600') + revQ;
+            const hdAltUrl = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(safeDriveId) + '=w1000' + revQ;
             const tryUpgradeHd = function (targetUrl, fallbackUrl) {
                 const loader = new Image();
                 loader.referrerPolicy = 'no-referrer';
@@ -2158,7 +2159,7 @@
                 };
                 loader.src = targetUrl;
             };
-            tryUpgradeHd(hdOrigUrl, hdAltUrl);
+            tryUpgradeHd(hdUrl, hdAltUrl);
         }
         saveFotosUiCheckpointNow();
         syncFotosBackNav('lightbox');

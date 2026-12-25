@@ -119,6 +119,8 @@
             .replace(/^V(?:COV|FAB|WOD|MAT|TMD)(?:TYPE)?[_:\-\s]+/i, '')
             .replace(/__MO_/gi, ' ')
             .replace(/(?:\s*[_-]\s*\d{10,14})+$/g, '')
+            .replace(/\s*-\s*PORTADA\b.*$/i, '')
+            .replace(/\bSALAMODULAR\b/gi, 'SALA MODULAR')
             .replace(/[_]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
@@ -1028,7 +1030,7 @@
             if (ovr && (ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO')) return;
             addWoodEntry(dk, (ovr && cleanStr(ovr.note)) ? ovr : DEFAULT_WOOD_SWATCHES_FOTOS[dk], !ovr);
         });
-        entries.sort((a, b) => (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (b.tokens.length - a.tokens.length) || a.label.localeCompare(b.label));
+        entries.sort((a, b) => (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (b.tokens.length - a.tokens.length) || compareEsStrings(a.label, b.label));
         const byKey = new Map();
         const byNorm = new Map();
         const bySorted = new Map();
@@ -1039,7 +1041,7 @@
             if (!byNorm.has(e.normName)) byNorm.set(e.normName, e);
             if (!bySorted.has(e.sortedSig)) bySorted.set(e.sortedSig, e);
         }
-        _compiledWoodCache = { sig: sig, entries: entries, byKey: byKey, byNorm: byNorm, bySorted: bySorted };
+        _compiledWoodCache = { sig: sig, entries: entries, byKey: byKey, byNorm: byNorm, bySorted: bySorted, candCache: new Map() };
         return _compiledWoodCache;
     }
 
@@ -1126,27 +1128,33 @@
         if (pm.woodSkip) return null;
 
         const provAliases = pm.woodProvAliases;
+        const provAliasSet = pm.woodProvAliasSet || (pm.woodProvAliasSet = new Set(provAliases));
         const provNorm = pm.woodProvNorm;
+        const candCache = compiled && compiled.candCache;
 
         const matchCandidate = (rawCand) => {
             const cleanRaw = cleanStr(rawCand);
-            if (!cleanRaw || NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(plainVisToken(cleanRaw))) return null;
+            if (!cleanRaw) return null;
+            const cacheKey = candCache ? (cleanRaw + '|' + provNorm) : '';
+            if (candCache && candCache.has(cacheKey)) return candCache.get(cacheKey);
+            const saveCand = (res) => { if (candCache) candCache.set(cacheKey, res); return res; };
+            if (NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(plainVisToken(cleanRaw))) return saveCand(null);
             const normCand = normalizeWoodCanonicalTextFotos(cleanRaw);
-            if (!normCand || normCand === 'ESTANDAR' || normCand === 'MADERA' || normCand === 'NATURAL' || normCand === 'TONO NATURAL') return null;
+            if (!normCand || normCand === 'ESTANDAR' || normCand === 'MADERA' || normCand === 'NATURAL' || normCand === 'TONO NATURAL') return saveCand(null);
 
             const directTries = [];
             if (provNorm && normCand.indexOf(provNorm) === -1) directTries.push(normCand + ' ' + provNorm);
             directTries.push(cleanRaw, normCand);
             for (let d = 0; d < directTries.length; d++) {
                 const exact = compiled.byKey.get(compactVisualOverrideKeyFotos('VWOD:', directTries[d]));
-                if (exact) return exact;
+                if (exact) return saveCand(exact);
             }
 
             const candTokens = normCand.split(/\s+/).filter((t) => t.length >= 2);
             const coreCandTokens = candTokens.filter((t) => !WOOD_FILLER_TOKENS_FOTOS.has(t));
-            if (!coreCandTokens.length) return null;
-            const nonProvCore = coreCandTokens.filter((t) => !provAliases.includes(t) && !WOOD_PROVIDER_RE_FOTOS.test(t));
-            if (!nonProvCore.length || nonProvCore.every((t) => WOOD_MODIFIER_ONLY_TOKENS_FOTOS.has(t))) return null;
+            if (!coreCandTokens.length) return saveCand(null);
+            const nonProvCore = coreCandTokens.filter((t) => !provAliasSet.has(t) && !WOOD_PROVIDER_RE_FOTOS.test(t));
+            if (!nonProvCore.length || nonProvCore.every((t) => WOOD_MODIFIER_ONLY_TOKENS_FOTOS.has(t))) return saveCand(null);
 
             const candSet = new Set(candTokens);
             const candSortedSig = candTokens.slice().sort().join(' ');
@@ -1154,9 +1162,9 @@
 
             const hitNorm = compiled.byNorm.get(normCand);
             const hitSort = compiled.bySorted.get(candSortedSig);
-            if (hitNorm && hitSort) return hitNorm._idx <= hitSort._idx ? hitNorm : hitSort;
-            if (hitNorm) return hitNorm;
-            if (hitSort) return hitSort;
+            if (hitNorm && hitSort) return saveCand(hitNorm._idx <= hitSort._idx ? hitNorm : hitSort);
+            if (hitNorm) return saveCand(hitNorm);
+            if (hitSort) return saveCand(hitSort);
 
             const pLen = provAliases.length;
             const eLen = woodEntries.length;
@@ -1185,7 +1193,7 @@
                     bestSubToks = et.length;
                 }
             }
-            if (bestSub) return bestSub;
+            if (bestSub) return saveCand(bestSub);
 
             // Single-pass best matchingEntries (coreCandTokens subset of e.tokenSet)
             let bestM = null;
@@ -1221,15 +1229,15 @@
                     bestMToks = eToks;
                 }
             }
-            if (bestM) return bestM;
+            if (bestM) return saveCand(bestM);
 
             if (coreCandTokens.length >= 2) {
-                const speciesOnly = coreCandTokens.filter((t) => !provAliases.includes(t) && !WOOD_PROVIDER_RE_FOTOS.test(t));
+                const speciesOnly = coreCandTokens.filter((t) => !provAliasSet.has(t) && !WOOD_PROVIDER_RE_FOTOS.test(t));
                 if (speciesOnly.length > 0 && speciesOnly.length < coreCandTokens.length) {
-                    return matchCandidate(speciesOnly.join(' '));
+                    return saveCand(matchCandidate(speciesOnly.join(' ')));
                 }
             }
-            return null;
+            return saveCand(null);
         };
 
         const cands = pm.woodCands;
@@ -1674,15 +1682,6 @@
         return out;
     }
 
-    function getExplicitSwatchKeyForSkuInFotos(skuRaw, fieldKey) {
-        const skuKey = cleanStr(skuRaw).toUpperCase();
-        if (!skuKey) return '';
-        const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[skuKey]) || null;
-        if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') return '';
-        const info = parseProductInfoOverrideNoteFotos(ovr.note);
-        if (!info || !info[fieldKey]) return '';
-        return cleanStr(info[fieldKey]).toUpperCase();
-    }
 
     function computeFallbackNoPhotoSwatchKeyFotos(prod, mode) {
         if (!prod) return '';
@@ -1778,6 +1777,10 @@
         const prods = Array.isArray(state.products) ? state.products : [];
         const seen = new Set();
         let prodIdx = 0;
+        const taxCat = mode === 'FABRIC' ? 'telas' : 'maderas';
+        const isTaxLoadedForMode = Boolean(
+            visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[taxCat]
+        );
         for (let i = 0; i < prods.length; i++) {
             const p = prods[i];
             if (!p || !p.sku) continue;
@@ -1794,11 +1797,13 @@
                 if (!list) { list = []; autoHitByKey.set(hitKey, list); }
                 list.push({ sk: sk, idx: idx });
             }
-            const fbKey = computeFallbackNoPhotoSwatchKeyFotos(p, mode);
-            if (fbKey && fbKey !== hitKey) {
-                let fbList = fallbackByKey.get(fbKey);
-                if (!fbList) { fbList = []; fallbackByKey.set(fbKey, fbList); }
-                fbList.push({ sk: sk, idx: idx });
+            if (!isTaxLoadedForMode) {
+                const fbKey = computeFallbackNoPhotoSwatchKeyFotos(p, mode);
+                if (fbKey && fbKey !== hitKey) {
+                    let fbList = fallbackByKey.get(fbKey);
+                    if (!fbList) { fbList = []; fallbackByKey.set(fbKey, fbList); }
+                    fbList.push({ sk: sk, idx: idx });
+                }
             }
         }
         const built = {
@@ -1881,6 +1886,7 @@
 
     function rebuildVisualTargetsCatalog(forceOpt) {
         const isForce = Boolean(forceOpt === true || (forceOpt && forceOpt.force === true));
+        const skipRender = Boolean(forceOpt && forceOpt.skipRender === true);
         if (visualState.workMode === 'SKU' && !isForce) {
             _visualTargetsDirty = true;
             return;
@@ -2110,12 +2116,14 @@
         const portadaAssets = getTaxonomyAssetsForCategoryFotos('portadas');
         const hasPortadaPhotoSource = portadaAssets.length > 0 || Boolean(visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt['portadas']);
         const covGenericSet = new Set([
-            'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+            'SALA', 'SALAS', 'SAA', 'SOLA', 'SALAMODULAR', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
             'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
             'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'PORTADA',
             'FOTO', 'RENDER', 'DER', 'IZQ', 'DERECHO', 'IZQUIERDO', 'OTTOMAN', 'OTOMAN',
-            'CHAISE', 'LONGUE', 'BRAZO', 'BRAZOS', 'REMATE', 'INV', 'IND', 'PIEZA', 'PIEZAS'
+            'CHAISE', 'LONGUE', 'BRAZO', 'BRAZOS', 'REMATE', 'INV', 'IND', 'PIEZA', 'PIEZAS',
+            'FUTON', 'FUTONES', 'FUTTON', 'RECLINABLE', 'LOUNGE', 'CAMASTRO'
         ]);
+        const COVER_MODEL_TYPO_MAP = { SHLEBY: 'SHELBY', PONZETA: 'PONZETTA' };
         const covColorSet = new Set([
             'BLANCO', 'BLANCA', 'WHITE', 'NEGRO', 'NEGRA', 'BLACK', 'GRIS', 'GREY', 'GRAY',
             'BEIGE', 'ARENA', 'NATURAL', 'CAFE', 'CHOCOLATE', 'AZUL', 'VERDE', 'ROSA',
@@ -2129,7 +2137,14 @@
             if (moMatch && moMatch[1]) {
                 return plainVisToken(moMatch[1]).replace(/\s+/g, ' ').trim();
             }
-            const rawToks = plainVisToken(rawTxt).replace(/\bSALAS\b/g, 'SALA').split(/\s+/).filter((t) => t.length >= 2 && !covGenericSet.has(t));
+            const rawToks = Array.from(new Set(
+                plainVisToken(rawTxt)
+                    .replace(/\bSALAS\b/g, 'SALA')
+                    .replace(/\bSALAMODULAR\b/g, 'SALA MODULAR')
+                    .split(/\s+/)
+                    .map((t) => COVER_MODEL_TYPO_MAP[t] || t)
+                    .filter((t) => t.length >= 2 && !covGenericSet.has(t))
+            ));
             if (!rawToks.length) return '';
             const strippedColors = rawToks.slice();
             while (strippedColors.length > 1 && covColorSet.has(strippedColors[strippedColors.length - 1])) {
@@ -2137,6 +2152,15 @@
             }
             return strippedColors.join(' ').trim();
         };
+        const deletedCoverModels = new Set();
+        Object.keys(ovMapAll).forEach((rk) => {
+            const ku = String(rk || '').trim().toUpperCase();
+            if (ku.indexOf('VCOV:') !== 0) return;
+            const ov = ovMapAll[rk];
+            if (!ov || (ov.status !== 'ELIMINADO' && ov.status !== 'ARCHIVADO')) return;
+            const dmKey = extractCoverModelGroupKeyFotos(ov.name || ku.slice(5), ku.slice(5));
+            if (dmKey) deletedCoverModels.add(dmKey);
+        });
         const hasRealOverridePhotoUrl = (ovKey) => {
             const ov = ovMapAll[ovKey];
             if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return false;
@@ -2200,6 +2224,7 @@
             const ov = ovMapAll[k];
             if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
             const paModelKey = extractCoverModelGroupKeyFotos(stem, '');
+            if (paModelKey && deletedCoverModels.has(paModelKey)) continue;
             const matchedList = [];
             const directCov = covByKey.get(k);
             if (directCov) matchedList.push(directCov);
@@ -2338,7 +2363,7 @@
         _visualTargetsDirty = false;
         _lastVisualTargetsRebuildSig = rebuildSig;
 
-        if (visualState.workMode !== 'SKU') {
+        if (visualState.workMode !== 'SKU' && !skipRender) {
             renderVisualTargetsList();
             renderVisualTargetStage();
         }
@@ -2451,16 +2476,22 @@
             renderSelectedProductStage();
         } else {
             if (rowBadge) rowBadge.textContent = modeMeta.badge;
-            loadVisualOverridesFromLocalStorage();
-            rebuildVisualTargetsCatalog();
+            visualState.listRenderLimit = 80;
+            visualState.piecesRenderLimit = 60;
+            rebuildVisualTargetsCatalog({ skipRender: true });
             // Seguridad: nunca pre-seleccionar automáticamente el primer elemento
             visualState.selectedOverrideKey = '';
             renderVisualTargetsList();
-            renderVisualTargetStage();
+            renderVisualTargetStage(true);
             syncFotosBackNav('visual_work_mode');
             hydrateVisualTargetsFromMcpCategoryInFotos(nextMode, false);
         }
         updateAssignButtonState();
+    };
+
+    window.expandVisualTargetsListLimit = function () {
+        visualState.listRenderLimit = (Number(visualState.listRenderLimit) || 80) + 120;
+        renderVisualTargetsList();
     };
 
     window.selectNextMissingPhotoTarget = function () {
@@ -2500,6 +2531,7 @@
 
     window.setVisualTargetFilter = function (filterMode) {
         visualState.filterMode = (filterMode === 'NO_PHOTO' || filterMode === 'HAS_PHOTO') ? filterMode : 'ALL';
+        visualState.listRenderLimit = 80;
         document.querySelectorAll('#visualTargetsFinderWrap [data-visual-filter]').forEach((btn) => {
             btn.classList.toggle('active', btn.getAttribute('data-visual-filter') === visualState.filterMode);
         });
@@ -2508,6 +2540,7 @@
 
     window.clearVisualTargetSearch = function () {
         visualState.searchQuery = '';
+        visualState.listRenderLimit = 80;
         const inp = document.getElementById('visualTargetSearchInput');
         const clr = document.getElementById('visualTargetSearchClearBtn');
         if (inp) inp.value = '';
@@ -2542,6 +2575,26 @@
         if (!item) return '';
         const raw = getVisualTargetRawNameInFotos(item, true);
         return splitWoodNameAndProvidersFotos(raw).providersText || '';
+    }
+
+    function updateVisualTargetSelectionInDom(prevKey, nextKey) {
+        const listEl = document.getElementById('visualTargetsList');
+        if (!listEl || !listEl.querySelectorAll) return false;
+        const nodes = listEl.querySelectorAll('.visual-target-item');
+        if (!nodes || !nodes.length) return false;
+        const prevUp = String(prevKey || '').trim().toUpperCase();
+        const nextUp = String(nextKey || '').trim().toUpperCase();
+        let foundNext = !nextUp;
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            const k = String(el.getAttribute('data-visual-key') || '').trim().toUpperCase();
+            if (k === prevUp && k !== nextUp) el.classList.remove('active');
+            if (k === nextUp) {
+                el.classList.add('active');
+                foundNext = true;
+            }
+        }
+        return foundNext;
     }
 
     function renderVisualTargetsList() {
@@ -2594,7 +2647,10 @@
 
         const prevScrollTop = Number(listEl.scrollTop) || 0;
         const selKey = String(visualState.selectedOverrideKey || '').toUpperCase();
-        listEl.innerHTML = filtered.slice(0, 220).map((item) => {
+        const limit = Number(visualState.listRenderLimit) || 80;
+        const slice = filtered.slice(0, limit);
+        const remaining = filtered.length - slice.length;
+        const itemsHtml = slice.map((item) => {
             const ovKey = String(item.overrideKey || '').toUpperCase();
             const active = ovKey === selKey;
             const photoUrl = photoUrlByKey.get(ovKey) || '';
@@ -2624,6 +2680,10 @@
                 '</div>'
             );
         }).join('');
+        const moreBtnHtml = remaining > 0
+            ? ('<button type="button" class="hdr-btn" style="width:100%;margin-top:6px;" data-fotos-act="expand-visual-list">Mostrar más (+' + remaining + ')</button>')
+            : '';
+        listEl.innerHTML = itemsHtml + moreBtnHtml;
         if (prevScrollTop > 0) listEl.scrollTop = prevScrollTop;
     }
 
@@ -2774,6 +2834,12 @@
         if (!skipGallerySync) syncVisualStageSelectedGalleryPreview();
     }
 
+    window.expandVisualCoverPiecesLimit = function () {
+        visualState.piecesRenderLimit = (Number(visualState.piecesRenderLimit) || 60) + 120;
+        const target = getSelectedVisualTargetObj();
+        if (target) renderVisualCoverPiecesSection(target);
+    };
+
     function renderVisualCoverPiecesSection(visualTarget, effSkusOpt) {
         const sec = document.getElementById('visualCoverPiecesSection');
         const badge = document.getElementById('visualCoverPiecesCountBadge');
@@ -2797,7 +2863,10 @@
             if (!skus.length) {
                 listEl.innerHTML = '<div class="empty-list-msg" style="padding:4px 0;font-size:10.5px;">Sin piezas asignadas a esta ' + kindWord + '. Busca un SKU arriba para agregar.</div>';
             } else {
-                listEl.innerHTML = skus.map((sk) => {
+                const limit = Number(visualState.piecesRenderLimit) || 60;
+                const slice = skus.slice(0, limit);
+                const remaining = skus.length - slice.length;
+                const chipsHtml = slice.map((sk) => {
                     const p = state.productBySku && state.productBySku.get(sk);
                     const pName = p ? (p.displayName || p.colBName || '') : '';
                     const lbl = pName ? (sk + ' · ' + pName) : sk;
@@ -2806,6 +2875,10 @@
                         '<button type="button" class="visual-cover-piece-rm" title="Quitar pieza de esta ' + kindWord + '" aria-label="Quitar ' + escapeHtml(sk) + '" data-fotos-act="cover-rem-sku" data-sku="' + escapeHtml(sk) + '">✕</button>' +
                     '</span>';
                 }).join('');
+                const moreHtml = remaining > 0
+                    ? ('<button type="button" class="hdr-btn is-compact-btn" style="margin-top:4px;" data-fotos-act="expand-visual-pieces">Mostrar más (+' + remaining + ')</button>')
+                    : '';
+                listEl.innerHTML = chipsHtml + moreHtml;
             }
         }
         if (inp && cleanStr(inp.value)) {
@@ -3050,15 +3123,17 @@
         }
     };
 
-    window.assignSkuToSelectedVisualTarget = window.assignSkuToSelectedVisualCover;
-    window.removeSkuFromSelectedVisualTarget = window.removeSkuFromSelectedVisualCover;
-
     window.selectVisualTarget = function (overrideKey) {
-        visualState.selectedOverrideKey = String(overrideKey || '').trim().toUpperCase();
+        const prevKey = String(visualState.selectedOverrideKey || '').trim().toUpperCase();
+        const nextKey = String(overrideKey || '').trim().toUpperCase();
+        visualState.selectedOverrideKey = nextKey;
+        visualState.piecesRenderLimit = 60;
         showVisualStageFeedback('', true);
         const pInp = document.getElementById('visualCoverPieceSearchInput');
         if (pInp) pInp.value = '';
-        renderVisualTargetsList();
+        if (!updateVisualTargetSelectionInDom(prevKey, nextKey)) {
+            renderVisualTargetsList();
+        }
         renderVisualTargetStage();
     };
 

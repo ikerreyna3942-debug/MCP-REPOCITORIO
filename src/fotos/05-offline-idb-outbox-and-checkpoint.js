@@ -293,9 +293,7 @@
         } catch (e) {}
     }
 
-    window.flushFotosOfflineOutboxNow = function () {
-        return flushFotosOfflineOutbox();
-    };
+
 
     async function flushFotosOfflineOutbox() {
         updateOfflineSyncBanner();

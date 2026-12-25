@@ -374,38 +374,8 @@ input,
     color: var(--ink-primary);
 }
 
-.header-meta-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-size: 11px;
-    color: var(--ink-on-dark-muted);
-    margin-top: 2px;
-}
 
-.owner-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: rgba(204, 166, 107, 0.24);
-    border: 1px solid rgba(239, 232, 216, 0.38);
-    color: var(--brand-sand);
-    font-size: 10px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
 
-.sync-dot {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #10B981;
-    margin-right: 4px;
-}
 
 .header-actions {
     display: flex;
@@ -433,7 +403,7 @@ input,
     gap: 5px;
     cursor: pointer;
     white-space: nowrap;
-    transition: all 0.16s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .hdr-btn:hover {
@@ -637,7 +607,7 @@ input,
     text-transform: uppercase;
     letter-spacing: 0.03em;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .filter-pill:hover {
@@ -652,14 +622,6 @@ input,
 }
 
 /* PRODUCT LIST */
-.sku-results-meta {
-    margin: 10px 0 8px;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--ink-muted);
-    display: flex;
-    justify-content: space-between;
-}
 
 .sku-list {
     display: flex;
@@ -1084,7 +1046,7 @@ input,
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    transition: all 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .gallery-tab-btn:hover {
@@ -1330,7 +1292,7 @@ input,
     align-items: center;
     gap: 5px;
     flex-shrink: 0;
-    transition: all 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .cat-filter-pill:hover {
     border-color: var(--brand-gold);
@@ -2247,7 +2209,7 @@ body.is-suite-embed .header-actions .hdr-btn {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .fotos-work-mode-btn:hover {
@@ -3090,10 +3052,6 @@ body.is-suite-embed .header-actions .hdr-btn {
         gap: 6px;
     }
 
-    .location-pill-card {
-        padding: 6px 8px;
-        font-size: 11px;
-    }
 
     /* Galería SUBIR PREN / Cargadas */
     .gallery-mode-tabs {
@@ -5298,133 +5256,25 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
 /* =========================================================
    EDITOR DE INFORMACIÓN INFORMATIVA
    ========================================================= */
-.info-edit-box {
-    margin-top: 10px;
-    padding: 10px;
-    border-radius: 12px;
-    border: 1px solid rgba(163, 130, 81, 0.35);
-    background: rgba(163, 130, 81, 0.06);
-}
 
-.info-edit-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    margin-bottom: 8px;
-    font-size: 11px;
-    font-weight: 800;
-    color: inherit;
-}
 
-.info-edit-lock-note {
-    font-size: 10px;
-    font-weight: 700;
-    opacity: 0.78;
-}
 
-.info-edit-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-}
 
-.info-edit-field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    font-size: 10px;
-    font-weight: 700;
-    min-width: 0;
-}
 
-.info-edit-field > span {
-    opacity: 0.82;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
 
-.info-edit-span-full {
-    grid-column: 1 / -1;
-}
 
-.info-edit-input {
-    width: 100%;
-    height: 32px;
-    padding: 0 9px;
-    border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.45);
-    background: rgba(255, 255, 255, 0.94);
-    color: #1E293B;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    outline: none;
-}
 
-.info-edit-input:focus {
-    border-color: #A38251;
-    box-shadow: 0 0 0 2px rgba(163, 130, 81, 0.18);
-}
 
-.info-edit-foot {
-    margin-top: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
 
-.info-edit-status {
-    font-size: 11px;
-    font-weight: 700;
-    min-width: 0;
-}
 
-.info-edit-status.is-ok {
-    color: #15803D;
-}
 
-.info-edit-status.is-err {
-    color: #B91C1C;
-}
 
-.info-edit-save-btn {
-    height: 32px !important;
-    padding: 0 14px !important;
-    font-size: 11px !important;
-    flex-shrink: 0;
-}
 
 @media (max-width: 520px) {
-    .info-edit-grid {
-        grid-template-columns: 1fr;
-    }
 }
 
-.info-swatch-picker-row {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-}
 
-.info-swatch-thumb {
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
-    object-fit: cover;
-    border: 1px solid rgba(163, 130, 81, 0.55);
-    flex-shrink: 0;
-    cursor: pointer;
-    background: #FFFFFF;
-}
 
-.info-swatch-select {
-    flex: 1 1 auto;
-    min-width: 0;
-}
 
 .visual-add-swatch-row {
     display: flex;
@@ -5561,6 +5411,7 @@ body.fotos-studio-v2 .inbox-doc-badge.is-doc {
 }
 
 .visual-cover-piece-chip {
+    contain: layout style;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -5643,11 +5494,6 @@ label {
     body.fotos-studio-v2 .search-input,
     body.fotos-studio-v2 .inbox-search-input,
     .dest-select,
-    .info-edit-input,
-    .visual-url-row .search-input,
-    .visual-rename-row .search-input {
-        font-size: 11px !important;
-    }
 }
 
 /* =========================================================
@@ -5969,7 +5815,6 @@ label {
 
 #photoLightboxImg {
     transform-origin: center center;
-    will-change: transform;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -5978,3 +5823,5 @@ label {
 
 
 
+
+#photoLightbox:not(.hidden) #photoLightboxImg { will-change: transform; }

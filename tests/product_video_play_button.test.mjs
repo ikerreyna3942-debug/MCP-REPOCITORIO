@@ -271,7 +271,7 @@ test('Frontend wiring: 30% smaller detail-only Play button, muted screen-fit pla
   assert.match(fotosJs, /window\.removeSelectedSkuVideo\s*=/);
   assert.match(fotosJs, /window\.openProductVideoModalInFotos\s*=/);
   assert.match(fotosJs, /CreataImg\.createFreeZoomController|function getFotosLightboxZoomController\(/);
-  assert.match(fotosJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(safeDriveId\) \+ '=s0'/);
+  assert.match(fotosJs, /lh3\.googleusercontent\.com\/d\/' \+ encodeURIComponent\(safeDriveId\) \+ \(isSmallViewport \? '=w1280' : '=w1600'\)/);
   assert.match(fotosJs, /CreataImg\.mountSilentVideoInStage|mountSilentVideoInStage\(/);
   assert.doesNotMatch(fotosJs, /fotos-video-modal-video[^>]*\bcontrols\b/, 'Fotos video player must NOT show play/controls bar');
   assert.doesNotMatch(fotosJs, /fotos-video-modal-iframe/, 'Google Drive /preview iframe must be removed from Fotos video modal');

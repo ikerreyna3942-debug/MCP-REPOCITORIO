@@ -517,3 +517,49 @@ test('Portadas unen todas las variantes/colores de un modelo solo si tienen foto
   assert.equal(vs.fabrics.some((f) => f.overrideKey === 'VFAB:BOUCLE SIN FOTO'), false, 'TELAS no debe mostrar entradas sin foto cuando la carpeta ya cargó');
   assert.equal(vs.fabrics.some((f) => f.label === 'NOGAL AMERICANO'), false, 'TELAS no debe mezclar archivos de MADERAS');
 });
+
+test('Portadas reales de 1.2 PORTADAS con errores de nombre (SAA, SOLA, SHLEBY, PONZETA, VCOVTYPE_SALAMODULAR__MO_*) se agrupan y respetan ELIMINADO', () => {
+  const { win } = createFotosVisualHarness();
+  const api = win.__CREATA_FOTOS_VISUAL_TEST__;
+  const vs = api.getVisualState();
+
+  api.setProductsForTest([
+    { sku: 'TRE-1', displayName: 'TRENTO ESQUINERO', colBName: 'TRENTO ESQUINERO', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'TRENTO', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'TRE-2', displayName: 'TRENTO SILLON', colBName: 'TRENTO SILLON', categoria: 'SALAS & SOFÁS', tipo: 'SILLON', modelo: 'TRENTO', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'ORI-1', displayName: 'ORIA SOFA', colBName: 'ORIA SOFA', categoria: 'SALAS & SOFÁS', tipo: 'SOFA', modelo: 'ORIA', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'ORI-2', displayName: 'ORIA LOVE SEAT', colBName: 'ORIA LOVE SEAT', categoria: 'SALAS & SOFÁS', tipo: 'LOVE SEAT', modelo: 'ORIA', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'SHL-1', displayName: 'SHELBY ESQUINERO', colBName: 'SHELBY ESQUINERO', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'SHELBY', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'PON-1', displayName: 'PONZETTA ESQUINERO', colBName: 'PONZETTA ESQUINERO', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'PONZETTA', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'ASP-1', displayName: 'ASPEN CHAISE', colBName: 'ASPEN CHAISE', categoria: 'SALAS & SOFÁS', tipo: 'CHAISE LONGUE', modelo: 'ASPEN', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'GAL-1', displayName: 'GALARDI ESQUINERO', colBName: 'GALARDI ESQUINERO', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'GALARDI', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'MON-1', displayName: 'MONACO ESQUINERO', colBName: 'MONACO ESQUINERO', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'MONACO', tl: '', ct: '', md: '', cm: '' },
+  ]);
+
+  vs.overridesMap = {
+    'VCOV:TYPE_SALA MODULAR__MO_MONACO': { sku: 'VCOV:TYPE_SALA MODULAR__MO_MONACO', status: 'ELIMINADO', name: 'SALA MODULAR MONACO', category: 'VISUAL_COVER', note: '' },
+  };
+  vs.mcpTaxonomyLoadedAt = { portadas: Date.now() };
+  vs.mcpTaxonomyAssetsByCategory = {
+    portadas: [
+      { file_id: '1CovTrento00001', display_name: 'SAA TRENTO.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovTrento00001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovOria0000001', display_name: 'SOLA LOVE SEAT Y SOFA ORIA.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovOria0000001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovShelby00001', display_name: 'SALA MODULAR SHLEBY.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovShelby00001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovPonzetta001', display_name: 'SALA MODULAR PONZETA.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovPonzetta001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovAspen000001', display_name: 'VCOVTYPE_SALAMODULAR__MO_ASPEN - PORTADA SALA MODULAR ASPEN - 1795194356666.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovAspen000001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovGalardi0001', display_name: 'VCOVTYPE_SALAMODULAR__MO_GALARDI - PORTADA SALA MODULAR GALARDI - 1795211426158.jpg', drive_view_url: 'https://drive.google.com/file/d/1CovGalardi0001/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1CovMonaco00001', display_name: 'SALA MODULAR MONACO.PNG', drive_view_url: 'https://drive.google.com/file/d/1CovMonaco00001/view', folder_path: '1.2 PORTADAS' },
+    ],
+  };
+
+  api.rebuildVisualTargetsCatalog(true);
+
+  const bySku = (sku) => vs.covers.find((c) => Array.from(c.autoSkus || []).includes(sku));
+  assert.ok(bySku('TRE-1') && bySku('TRE-2'), 'SAA TRENTO.jpg debe unir SKUs de TRENTO');
+  assert.ok(bySku('ORI-1') && bySku('ORI-2'), 'SOLA LOVE SEAT Y SOFA ORIA.jpg debe unir SKUs de ORIA');
+  assert.ok(bySku('SHL-1'), 'SALA MODULAR SHLEBY.jpg debe emparejar SHELBY');
+  assert.ok(bySku('PON-1'), 'SALA MODULAR PONZETA.jpg debe emparejar PONZETTA');
+  assert.ok(bySku('ASP-1'), 'VCOVTYPE_SALAMODULAR__MO_ASPEN debe emparejar ASPEN');
+  assert.ok(bySku('GAL-1'), 'VCOVTYPE_SALAMODULAR__MO_GALARDI debe emparejar GALARDI');
+  assert.equal(vs.covers.some((c) => /MONACO/.test(String(c.title || ''))), false, 'MONACO ELIMINADO no debe resucitar desde Drive');
+});
+

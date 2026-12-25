@@ -1607,15 +1607,6 @@
         }
     };
 
-    window.takeCurrentProductPhoto = function () {
-        if (!state.selectedSku) return;
-        const prod = state.productBySku.get(state.selectedSku);
-        const saved = state.sessionSavedBySku.get(state.selectedSku);
-        const url = (prod && prod.photoUrl) || (saved && saved.newUrl) || '';
-        const fid = (prod && prod.photoFileId) || extractDriveFileId(url) || (saved && saved.fileId) || '';
-        if (!fid) return;
-        window.takeLoadedPhotoForAssign(state.selectedSku, fid);
-    };
 
     window.takePhotoFromSkuRow = function (skuRaw, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -2098,16 +2089,6 @@
         notifyFotosInboxChanged('photo_op_' + op);
     };
 
-    window.archivePhotoByContext = function (sku, fileId, source, shortcutId, ev) {
-        return window.runFotosLifecycleAction({ op: 'archive', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
-    };
-    window.unlinkPhotoFromProduct = function (sku, fileId, ev) {
-        return window.runFotosLifecycleAction({ op: 'unlink_sku', sku: sku, fileId: fileId, source: 'LOADED' }, ev);
-    };
-    window.returnPhotoToInboxOrigin = function (sku, fileId, source, shortcutId, ev) {
-        return window.runFotosLifecycleAction({ op: 'return_to_inbox', sku: sku, fileId: fileId, source: source, shortcutId: shortcutId }, ev);
-    };
-
     window.returnCurrentProductPhotoToInbox = function () {
         if (!state.selectedSku) return;
         const prod = state.productBySku.get(state.selectedSku);
@@ -2132,24 +2113,6 @@
         const prod = state.productBySku.get(state.selectedSku);
         const fid = prod ? (prod.photoFileId || extractDriveFileId(prod.photoUrl)) : '';
         window.deleteLoadedPhotoBySku(state.selectedSku, fid);
-    };
-
-    window.deleteSelectedStagePhoto = function () {
-        const sel = getActiveSelectedPhotoObject();
-        if (sel) {
-            if (sel.fromLoaded) {
-                window.deleteLoadedPhotoBySku(sel.skuOrigin || '', sel.id);
-            } else {
-                window.deleteInboxPhotoById(sel.id);
-            }
-            return;
-        }
-        if (state.selectedSku) {
-            const saved = state.sessionSavedBySku.get(state.selectedSku);
-            if (saved) {
-                window.deleteLoadedPhotoBySku(state.selectedSku, saved.fileId || extractDriveFileId(saved.newUrl));
-            }
-        }
     };
 
     window.applySuggestedSkuFromInbox = function (fileId, sku, ev) {

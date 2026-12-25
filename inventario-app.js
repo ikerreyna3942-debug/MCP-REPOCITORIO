@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-25.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-25.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -3307,6 +3307,8 @@
             .replace(/^V(?:COV|FAB|WOD|MAT|TMD)(?:TYPE)?[_:\-\s]+/i, '')
             .replace(/__MO_/gi, ' ')
             .replace(/(?:\s*[_-]\s*\d{10,14})+$/g, '')
+            .replace(/\s*-\s*PORTADA\b.*$/i, '')
+            .replace(/\bSALAMODULAR\b/gi, 'SALA MODULAR')
             .replace(/[_]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
@@ -3347,7 +3349,7 @@
     }
 
     const COVER_GENERIC_TYPE_TOKENS = new Set([
-        'SALA', 'SALAS', 'SAA', 'SOLA', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+        'SALA', 'SALAS', 'SAA', 'SOLA', 'SALAMODULAR', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
         'LOVESEAT', 'LOVESEATS', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'FUTON', 'FUTONES',
         'CHAISE', 'OTOMAN', 'OTTOMAN', 'RECLINABLE', 'LOUNGE', 'CAMASTRO',
         'EN', 'DE', 'DEL', 'LA', 'EL', 'LOS', 'LAS', 'AL', 'POR', 'PARA', 'Y', 'E', 'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR',
@@ -3397,6 +3399,9 @@
 
     function normalizeCoverMatchTokens(rawText) {
         const clean = plainModelToken(cleanMcpTaxonomyAssetLabel(rawText).replace(/[_-]+/g, ' '))
+            .replace(/\bSALAMODULAR\b/g, 'SALA MODULAR')
+            .replace(/\bSHLEBY\b/g, 'SHELBY')
+            .replace(/\bPONZETA\b/g, 'PONZETTA')
             .replace(/\bSALAS\b/g, 'SALA')
             .replace(/\bSOFAS\b/g, 'SOFA')
             .replace(/\bCAMAS\b/g, 'CAMA')
@@ -3427,7 +3432,7 @@
             .trim();
         if (!clean) return { full: '', allTokens: [], modelTokens: [] };
         const allTokens = clean.split(/\s+/).filter(t => t.length >= 2 || t === 'L');
-        const modelTokens = allTokens.filter(t => t.length >= 2 && !COVER_GENERIC_TYPE_TOKENS.has(t));
+        const modelTokens = Array.from(new Set(allTokens.filter(t => t.length >= 2 && !COVER_GENERIC_TYPE_TOKENS.has(t))));
         return { full: clean, allTokens: allTokens, modelTokens: modelTokens };
     }
 
@@ -3515,6 +3520,11 @@
             const rawName = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '');
             const url = sanitizeVisualOverrideUrl(cleanStr(it.drive_view_url || it.url_drive || it.thumbnail_url || (it.file_id ? ('https://drive.google.com/file/d/' + cleanStr(it.file_id) + '/view?usp=sharing') : '')));
             if (!rawName || !url) continue;
+            const stemOvKey = compactVisualOverrideKey('VCOV:', cleanMcpTaxonomyAssetLabel(rawName).toUpperCase());
+            if (stemOvKey && invProductOverridesMap && typeof invProductOverridesMap === 'object' && Object.prototype.hasOwnProperty.call(invProductOverridesMap, stemOvKey)) {
+                const stemOv = invProductOverridesMap[stemOvKey];
+                if (stemOv && (stemOv.status === 'ELIMINADO' || stemOv.status === 'ARCHIVADO')) continue;
+            }
 
             const assetInfo = normalizeCoverMatchTokens(rawName);
             if (!assetInfo.allTokens.length) continue;

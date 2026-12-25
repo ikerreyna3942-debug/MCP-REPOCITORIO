@@ -292,6 +292,12 @@
         } else if (act === 'cover-rem-sku') {
             ev.stopPropagation();
             if (typeof window.removeSkuFromSelectedVisualCover === 'function') window.removeSkuFromSelectedVisualCover(el.getAttribute('data-sku') || '');
+        } else if (act === 'expand-visual-list') {
+            ev.stopPropagation();
+            if (typeof window.expandVisualTargetsListLimit === 'function') window.expandVisualTargetsListLimit();
+        } else if (act === 'expand-visual-pieces') {
+            ev.stopPropagation();
+            if (typeof window.expandVisualCoverPiecesLimit === 'function') window.expandVisualCoverPiecesLimit();
         }
     }
 
@@ -331,7 +337,6 @@
                     document.addEventListener('visibilitychange', () => {
                         if (document.visibilityState === 'visible') triggerFotosSwUpdate();
                     });
-                    window.addEventListener('online', triggerFotosSwUpdate);
                 }).catch(() => {});
             }
         } catch (eSw) {}
@@ -663,11 +668,17 @@
 
         const visInp = document.getElementById('visualTargetSearchInput');
         const visClr = document.getElementById('visualTargetSearchClearBtn');
+        let visSearchTimer = null;
         if (visInp) {
             visInp.addEventListener('input', () => {
-                visualState.searchQuery = visInp.value || '';
-                if (visClr) visClr.classList.toggle('hidden', !visualState.searchQuery.trim());
-                renderVisualTargetsList();
+                const val = visInp.value || '';
+                visualState.searchQuery = val;
+                if (visClr) visClr.classList.toggle('hidden', !val.trim());
+                if (visSearchTimer) clearTimeout(visSearchTimer);
+                visSearchTimer = setTimeout(() => {
+                    visSearchTimer = null;
+                    renderVisualTargetsList();
+                }, 75);
             });
         }
         loadVisualOverridesFromLocalStorage();
