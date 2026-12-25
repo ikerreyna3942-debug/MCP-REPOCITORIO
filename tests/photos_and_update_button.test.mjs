@@ -256,9 +256,9 @@ test('F3 Runtime: __invHandleCardImgError preserves .inv-bed-size-pill and __inv
 test('F5 & F6: Fotos App preserves ?v=<rev> in buildPhotoThumbUrl and catalogo-cliente.html implements progressive Drive fallback with referrerpolicy', () => {
   const fotosStage = readRepoFile('src', 'fotos', '03-sku-list-stage-and-gallery-ui.js');
   assert.match(fotosStage, /buildPhotoThumbUrl\(p\.photoUrl \|\| safeDriveFid,\s*160\)/);
-  assert.match(fotosStage, /buildPhotoThumbUrl\(leftUrl \|\| fid,\s*900\)/);
-  assert.match(fotosStage, /buildPhotoThumbUrl\(selPhoto\.viewUrl \|\| safeSelFid,\s*900\)/);
-  assert.match(fotosStage, /buildPhotoThumbUrl\(savedSession\.newUrl \|\| safeSavedFid,\s*900\)/);
+  assert.match(fotosStage, /buildPhotoThumbUrl\(leftUrl \|\| fid,\s*600\)/);
+  assert.match(fotosStage, /buildPhotoThumbUrl\(selPhoto\.viewUrl \|\| safeSelFid,\s*600\)/);
+  assert.match(fotosStage, /buildPhotoThumbUrl\(savedSession\.newUrl \|\| safeSavedFid,\s*600\)/);
 
   const ccHtml = readRepoFile('catalogo-cliente.html');
   assert.match(ccHtml, /window\.__ccHandleImgError\s*=\s*function/);

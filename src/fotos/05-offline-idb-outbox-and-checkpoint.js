@@ -1073,8 +1073,28 @@
         }
     }
 
+    function loadScriptSequentialFotos(src) {
+        return new Promise((resolve) => {
+            if (typeof document === 'undefined' || !document.createElement) return resolve();
+            const sc = document.createElement('script');
+            sc.src = src;
+            sc.async = true;
+            sc.onload = () => resolve();
+            sc.onerror = () => resolve();
+            (document.head || document.body || document.documentElement).appendChild(sc);
+        });
+    }
+
     async function hydrateFromLocalCompressedBundleIfEmpty() {
         if (state.products.length > 0) return;
+        if (!window.CREATA_INV_GZ && typeof window !== 'undefined' && typeof document !== 'undefined') {
+            await loadScriptSequentialFotos('./inventario-data-1.js?v=8dcaa51e');
+            if (state.products.length > 0) return;
+            await loadScriptSequentialFotos('./inventario-data-2.js?v=ca7738a1');
+            if (state.products.length > 0) return;
+            await loadScriptSequentialFotos('./inventario-data-3.js?v=6680f9c9');
+            if (state.products.length > 0) return;
+        }
         const b64 = window.CREATA_INV_GZ;
         if (!b64 || typeof DecompressionStream === 'undefined' || typeof atob !== 'function') return;
         try {

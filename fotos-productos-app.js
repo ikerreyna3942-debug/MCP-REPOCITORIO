@@ -1494,9 +1494,24 @@
     }
 
     let saveCacheTimer = null;
+    let saveCacheIdleId = null;
     function scheduleSaveFastCache() {
         if (saveCacheTimer) clearTimeout(saveCacheTimer);
-        saveCacheTimer = setTimeout(saveFastCacheNow, 250);
+        if (saveCacheIdleId && typeof cancelIdleCallback === 'function') {
+            try { cancelIdleCallback(saveCacheIdleId); } catch (e) {}
+            saveCacheIdleId = null;
+        }
+        saveCacheTimer = setTimeout(function () {
+            saveCacheTimer = null;
+            if (typeof requestIdleCallback === 'function') {
+                saveCacheIdleId = requestIdleCallback(function () {
+                    saveCacheIdleId = null;
+                    saveFastCacheNow();
+                }, { timeout: 2000 });
+            } else {
+                saveFastCacheNow();
+            }
+        }, 1200);
     }
 
     function buildProductGroupKey(p) {
@@ -1694,6 +1709,9 @@
             state.products = list;
             state.productBySku = bySku;
             state.productByNormName = byNormName;
+            if (list.length > 0 && Number(parsed.ts || 0) > 0) {
+                _lastCatalogLoadedAtMs = Number(parsed.ts);
+            }
             if (parsed.lfn && typeof parsed.lfn === 'object' && !Array.isArray(parsed.lfn)) {
                 state.loadedFileNamesById = Object.assign({}, parsed.lfn, state.loadedFileNamesById || {});
             }
@@ -4431,7 +4449,10 @@
             const fid = extractDriveFileId(leftUrl);
             const previewSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
                 ? savedSession.localDataUrl
-                : buildPhotoThumbUrl(leftUrl || fid, 900);
+                : buildPhotoThumbUrl(leftUrl || fid, 600);
+            const lightboxSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
+                ? savedSession.localDataUrl
+                : buildPhotoThumbUrl(leftUrl || fid, 1000);
             if (curOpenLink) {
                 curOpenLink.href = leftUrl;
                 curOpenLink.classList.remove('hidden');
@@ -4445,7 +4466,7 @@
                 curCanvas.innerHTML =
                     '<img width="360" height="270" src="' + escapeHtml(previewSrc) + '" alt="' + escapeHtml(prod.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                     'data-drive-id="' + escapeHtml(fid) + '" ' +
-                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(previewSrc) + '" ' +
+                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(lightboxSrc) + '" ' +
                     'onerror="handlePhotoImgError(this)">' +
                     videoPlayOverlayHtml;
             }
@@ -4500,11 +4521,12 @@
             if (clearBtn) clearBtn.classList.remove('hidden');
             if (delBtn) delBtn.classList.remove('hidden');
             const safeSelFid = isLocalTempPhotoId(selPhoto.id) ? '' : cleanStr(selPhoto.id);
-            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 900);
+            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 600);
+            const lightboxUrl = selPhoto.localDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 1000);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(previewUrl) + '" alt="' + escapeHtml(selPhoto.name) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSelFid) + '" ' +
-                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(previewUrl) + '" ' +
+                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(lightboxUrl) + '" ' +
                 'onerror="handlePhotoImgError(this)">';
             if (footWrap) footWrap.classList.remove('hidden');
             if (footText) footText.textContent = selPhoto.name;
@@ -4518,11 +4540,12 @@
             if (delBtn) delBtn.classList.remove('hidden');
             const rawSavedFid = cleanStr(savedSession.fileId);
             const safeSavedFid = isLocalTempPhotoId(rawSavedFid) ? '' : (rawSavedFid || extractDriveFileId(savedSession.newUrl));
-            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 900);
+            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 600);
+            const savedLightbox = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 1000);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(savedPreview) + '" alt="' + escapeHtml(savedSession.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSavedFid) + '" ' +
-                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(savedPreview) + '" ' +
+                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(savedLightbox) + '" ' +
                 'onerror="handlePhotoImgError(this)">';
             if (footWrap) footWrap.classList.remove('hidden');
             if (footText) {
@@ -7079,13 +7102,20 @@
 
             invalidateLoadedPhotosCache();
             scheduleSaveFastCache();
-            renderSkuCategoryFilterRow();
-            renderSkuLocationFilterRow();
             applySkuFiltersAndRender();
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
             saveFotosUiCheckpointNow();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () {
+                    renderSkuCategoryFilterRow();
+                    renderSkuLocationFilterRow();
+                });
+            } else {
+                renderSkuCategoryFilterRow();
+                renderSkuLocationFilterRow();
+            }
 
             notifySplitPeerOfPhotoUpdate(prod.sku, dataUrl, localId, targetDestMeta.name);
             showAssignFeedback(
@@ -7895,12 +7925,16 @@
         if (btnRef) { btnRef.disabled = true; btnRef.textContent = '↻...'; }
         try {
             await flushFotosOfflineOutbox();
+            const cacheAgeMs = _lastCatalogLoadedAtMs > 0 ? (Date.now() - _lastCatalogLoadedAtMs) : Infinity;
+            const catalogIsWarm = Boolean(!manualRefresh && state.products.length > 0 && cacheAgeMs < 5 * 60 * 1000);
             const tasks = [
-                loadSheetsCatalog(),
                 window.refreshInboxOnly(false)
             ];
+            if (!catalogIsWarm) {
+                tasks.unshift(loadSheetsCatalog());
+            }
             if (typeof syncVisualOverridesFromCloudInFotos === 'function') {
-                tasks.push(syncVisualOverridesFromCloudInFotos());
+                tasks.push(syncVisualOverridesFromCloudInFotos(manualRefresh ? undefined : { silent: true }));
             }
             await Promise.all(tasks);
             if (manualRefresh) {
@@ -9177,8 +9211,28 @@
         }
     }
 
+    function loadScriptSequentialFotos(src) {
+        return new Promise((resolve) => {
+            if (typeof document === 'undefined' || !document.createElement) return resolve();
+            const sc = document.createElement('script');
+            sc.src = src;
+            sc.async = true;
+            sc.onload = () => resolve();
+            sc.onerror = () => resolve();
+            (document.head || document.body || document.documentElement).appendChild(sc);
+        });
+    }
+
     async function hydrateFromLocalCompressedBundleIfEmpty() {
         if (state.products.length > 0) return;
+        if (!window.CREATA_INV_GZ && typeof window !== 'undefined' && typeof document !== 'undefined') {
+            await loadScriptSequentialFotos('./inventario-data-1.js?v=8dcaa51e');
+            if (state.products.length > 0) return;
+            await loadScriptSequentialFotos('./inventario-data-2.js?v=ca7738a1');
+            if (state.products.length > 0) return;
+            await loadScriptSequentialFotos('./inventario-data-3.js?v=6680f9c9');
+            if (state.products.length > 0) return;
+        }
         const b64 = window.CREATA_INV_GZ;
         if (!b64 || typeof DecompressionStream === 'undefined' || typeof atob !== 'function') return;
         try {
@@ -10016,7 +10070,10 @@
     // ========================================================================
     const VISUAL_OVERRIDES_STORAGE_KEY = 'creata_inv_product_overrides_v1';
     const VISUAL_TARGETS_INDEX_STORAGE_KEY = 'creata_visual_targets_index_v1';
+    const VISUAL_TAXONOMY_CACHE_STORAGE_KEY = 'creata_fotos_mcp_taxonomy_v1';
     const VISUAL_UPLOAD_DRIVE_FOLDER_ID = '1rPFbjvovC5fSDPHS29yYpbLwM90c-5L9';
+
+    let _visualTaxonomyCacheHydrated = false;
 
     const visualState = {
         workMode: 'SKU', // 'SKU' | 'COVER' | 'FABRIC_WOOD' | 'FABRIC' | 'WOOD' | 'MATERIAL'
@@ -10182,7 +10239,7 @@
         const now = Date.now();
         const existingItems = visualState.mcpTaxonomyAssetsByCategory && visualState.mcpTaxonomyAssetsByCategory[cat];
         const lastAt = Number((visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[cat]) || 0);
-        if (!effectiveForce && Array.isArray(existingItems) && existingItems.length > 0 && lastAt && (now - lastAt) < 120000) {
+        if (!effectiveForce && Array.isArray(existingItems) && existingItems.length > 0 && lastAt && (now - lastAt) < 600000) {
             return false;
         }
         if (_mcpTaxonomyInFlightByCat[cat]) {
@@ -10223,6 +10280,7 @@
                 if (merged.length > 0 && !(failedMidPagination && Array.isArray(existingItems) && existingItems.length > merged.length)) {
                     visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
                     visualState.mcpTaxonomyAssetsByCategory[cat] = merged;
+                    saveVisualTaxonomyCacheToLocalStorage();
                     _visualTargetsDirty = true;
                     rebuildVisualTargetsCatalog(true);
                     return true;
@@ -10396,7 +10454,68 @@
         return s.replace(/\s+/g, ' ').trim();
     }
 
+    function loadVisualTaxonomyCacheFromLocalStorage() {
+        if (_visualTaxonomyCacheHydrated) return;
+        _visualTaxonomyCacheHydrated = true;
+        try {
+            const raw = localStorage.getItem(VISUAL_TAXONOMY_CACHE_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object') return;
+            const cats = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
+            const byCat = (parsed.items && typeof parsed.items === 'object') ? parsed.items : {};
+            const loadedAt = (parsed.loadedAt && typeof parsed.loadedAt === 'object') ? parsed.loadedAt : {};
+            let anyLoaded = false;
+            for (let i = 0; i < cats.length; i++) {
+                const c = cats[i];
+                if (Array.isArray(visualState.mcpTaxonomyAssetsByCategory[c]) && visualState.mcpTaxonomyAssetsByCategory[c].length > 0) continue;
+                const arr = byCat[c];
+                if (!Array.isArray(arr) || !arr.length) continue;
+                visualState.mcpTaxonomyAssetsByCategory[c] = arr;
+                visualState.mcpTaxonomyLoadedAt[c] = Number(loadedAt[c] || parsed.ts || 0);
+                anyLoaded = true;
+            }
+            if (anyLoaded) _visualTargetsDirty = true;
+        } catch (e) {}
+    }
+
+    function saveVisualTaxonomyCacheToLocalStorage() {
+        try {
+            const cats = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
+            const slimItems = {};
+            const loadedAtOut = {};
+            const srcItems = visualState.mcpTaxonomyAssetsByCategory || {};
+            const srcAt = visualState.mcpTaxonomyLoadedAt || {};
+            for (let i = 0; i < cats.length; i++) {
+                const c = cats[i];
+                const arr = srcItems[c];
+                if (!Array.isArray(arr) || !arr.length) continue;
+                const compact = [];
+                for (let j = 0; j < arr.length; j++) {
+                    const it = arr[j];
+                    if (!it || !it.file_id) continue;
+                    compact.push({
+                        file_id: cleanStr(it.file_id),
+                        display_name: cleanStr(it.display_name || it.label || it.file_name || it.raw_name || ''),
+                        drive_view_url: cleanStr(it.drive_view_url || it.url_drive || ''),
+                        folder_path: cleanStr(it.folder_path || it.folder_name || '')
+                    });
+                }
+                if (compact.length) {
+                    slimItems[c] = compact;
+                    loadedAtOut[c] = Number(srcAt[c] || Date.now());
+                }
+            }
+            localStorage.setItem(VISUAL_TAXONOMY_CACHE_STORAGE_KEY, JSON.stringify({
+                ts: Date.now(),
+                items: slimItems,
+                loadedAt: loadedAtOut
+            }));
+        } catch (e) {}
+    }
+
     function loadVisualOverridesFromLocalStorage() {
+        loadVisualTaxonomyCacheFromLocalStorage();
         try {
             const raw = localStorage.getItem(VISUAL_OVERRIDES_STORAGE_KEY);
             if (raw) {
@@ -11926,8 +12045,99 @@
             return true;
         });
 
-        // Construir catálogos de 3. TELA - MADERA (VTMD:) y 6. MATERIALES (VMAT:) + fusionar archivos en vivo de las 6 carpetas Drive
+        // Construir catálogos de 3. TELA - MADERA (VTMD:), 4. TELAS (VFAB:), 5. MADERAS (VWOD:) y 6. MATERIALES (VMAT:)
+        // Cuando la carpeta de Drive/MCP del botón está cargada, mostrar ÚNICAMENTE fotos únicas de esa carpeta (sin mezclar textos ni defaults).
         const buildSwatchListForTaxonomy = function (prefix, kind, categoryTag, mcpCat, baseArr) {
+            const taxAssets = getTaxonomyAssetsForCategoryFotos(mcpCat);
+            const isTaxLoaded = Boolean(
+                (visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[mcpCat]) ||
+                taxAssets.length > 0
+            );
+            if (isTaxLoaded) {
+                const metaByKey = new Map();
+                if (Array.isArray(baseArr)) {
+                    for (let bi = 0; bi < baseArr.length; bi++) {
+                        const bItem = baseArr[bi];
+                        if (bItem && bItem.overrideKey) {
+                            metaByKey.set(String(bItem.overrideKey).toUpperCase(), bItem);
+                        }
+                    }
+                }
+                const out = [];
+                const byKey = new Map();
+                const seenFileIds = new Set();
+                for (let ti = 0; ti < taxAssets.length; ti++) {
+                    const ta = taxAssets[ti];
+                    const fid = cleanStr(ta && (ta.fileId || extractDriveFileId(ta.viewUrl || '')));
+                    if (!fid || seenFileIds.has(fid)) continue;
+                    const stem = stripImageExtensionFotos(ta.name).toUpperCase();
+                    if (!stem) continue;
+                    const k = compactVisualOverrideKeyFotos(prefix, stem);
+                    if (!k) continue;
+                    const ov = ovMapAll[k];
+                    if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
+                    if (byKey.has(k)) continue;
+                    seenFileIds.add(fid);
+                    const meta = metaByKey.get(k) || null;
+                    const rec = {
+                        kind: kind,
+                        overrideKey: k,
+                        targetKey: stem,
+                        fabricKey: kind === 'fabric' ? stem : '',
+                        woodKey: kind === 'wood' ? stem : '',
+                        label: stem,
+                        category: categoryTag,
+                        driveFileId: fid,
+                        drivePhotoUrl: ta.viewUrl,
+                        colorHint: (meta && meta.colorHint) || ta.folderName || '',
+                        modelCount: (meta && Number(meta.modelCount)) || 0,
+                        moduleCount: (meta && Number(meta.moduleCount)) || 0,
+                        sampleModels: (meta && Array.isArray(meta.sampleModels)) ? meta.sampleModels.slice() : [],
+                        fromDriveTaxonomy: true,
+                        searchText: plainVisToken(stem + ' ' + ta.name + ' ' + k),
+                        searchBlob: plainVisToken(stem + ' ' + ta.name + ' ' + k)
+                    };
+                    out.push(rec);
+                    byKey.set(k, rec);
+                }
+                // Conservar únicamente overrides recién subidos con foto real cuyo fileId aún no venga en la lista de Drive
+                Object.keys(ovMapAll).forEach((rk) => {
+                    const k = String(rk || '').trim().toUpperCase();
+                    if (k.indexOf(prefix) !== 0 || byKey.has(k)) return;
+                    const ov = ovMapAll[rk];
+                    if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return;
+                    const rawNote = cleanStr(ov.note);
+                    if (!(/^https?:\/\//i.test(rawNote) || /^data:image\//i.test(rawNote))) return;
+                    const ovFid = extractDriveFileId(rawNote);
+                    if (ovFid && seenFileIds.has(ovFid)) return;
+                    if (ovFid) seenFileIds.add(ovFid);
+                    const lbl = cleanStr(ov.name || k.slice(prefix.length)).toUpperCase();
+                    const meta = metaByKey.get(k) || null;
+                    const rec = {
+                        kind: kind,
+                        overrideKey: k,
+                        targetKey: lbl,
+                        fabricKey: kind === 'fabric' ? lbl : '',
+                        woodKey: kind === 'wood' ? lbl : '',
+                        label: lbl,
+                        category: categoryTag,
+                        driveFileId: ovFid || '',
+                        drivePhotoUrl: rawNote,
+                        colorHint: (meta && meta.colorHint) || '',
+                        modelCount: (meta && Number(meta.modelCount)) || 0,
+                        moduleCount: (meta && Number(meta.moduleCount)) || 0,
+                        sampleModels: (meta && Array.isArray(meta.sampleModels)) ? meta.sampleModels.slice() : [],
+                        isCustom: true,
+                        searchText: plainVisToken(lbl + ' ' + k),
+                        searchBlob: plainVisToken(lbl + ' ' + k)
+                    };
+                    out.push(rec);
+                    byKey.set(k, rec);
+                });
+                return out;
+            }
+
+            // Respaldo offline / arranque frío / tests sin Drive mock
             const out = Array.isArray(baseArr) ? baseArr.slice() : [];
             const byKey = new Map();
             out.forEach((item) => {
@@ -11959,93 +12169,218 @@
                     byKey.set(k, rec);
                 }
             });
-            const taxAssets = getTaxonomyAssetsForCategoryFotos(mcpCat);
-            for (let ti = 0; ti < taxAssets.length; ti++) {
-                const ta = taxAssets[ti];
-                const stem = stripImageExtensionFotos(ta.name).toUpperCase();
-                if (!stem) continue;
-                const k = compactVisualOverrideKeyFotos(prefix, stem);
-                if (!k) continue;
-                const ov = ovMapAll[k];
-                if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
-                if (byKey.has(k)) {
-                    const ex = byKey.get(k);
-                    if (!ex.drivePhotoUrl) ex.drivePhotoUrl = ta.viewUrl;
-                } else {
-                    const rec = {
-                        kind: kind,
-                        overrideKey: k,
-                        targetKey: stem,
-                        fabricKey: kind === 'fabric' ? stem : '',
-                        woodKey: kind === 'wood' ? stem : '',
-                        label: stem,
-                        category: categoryTag,
-                        drivePhotoUrl: ta.viewUrl,
-                        colorHint: ta.folderName || '',
-                        modelCount: 0,
-                        moduleCount: 0,
-                        sampleModels: [],
-                        fromDriveTaxonomy: true,
-                        searchText: plainVisToken(stem + ' ' + ta.name + ' ' + k),
-                        searchBlob: plainVisToken(stem + ' ' + ta.name + ' ' + k)
-                    };
-                    out.push(rec);
-                    byKey.set(k, rec);
-                }
-            }
             return out;
         };
 
-        // Fusionar archivos en vivo de 1.2 PORTADAS (emparejando también con portadas del catálogo por tokens de modelo)
+        // Fusionar archivos en vivo de 1.2 PORTADAS y unir TODAS las variantes/colores de cada modelo en una sola portada con foto
         const portadaAssets = getTaxonomyAssetsForCategoryFotos('portadas');
-        const covGenericSet = new Set(['SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS', 'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL', 'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'PORTADA']);
-        const covModelTokens = (txt) => plainVisToken(txt).replace(/\bSALAS\b/g, 'SALA').split(/\s+/).filter((t) => t.length >= 2 && !covGenericSet.has(t));
+        const hasPortadaPhotoSource = portadaAssets.length > 0 || Boolean(visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt['portadas']);
+        const covGenericSet = new Set([
+            'SALA', 'SALAS', 'MODULAR', 'MODULARES', 'SOFA', 'SOFAS', 'CAMA', 'CAMAS',
+            'LOVESEAT', 'LOVE', 'SEAT', 'SILLON', 'SILLONES', 'EN', 'DE', 'DEL', 'LA', 'EL',
+            'CON', 'SIN', 'ESQUINERO', 'ESCUADRA', 'EXTERIOR', 'COMEDOR', 'MESA', 'PORTADA',
+            'FOTO', 'RENDER', 'DER', 'IZQ', 'DERECHO', 'IZQUIERDO', 'OTTOMAN', 'OTOMAN',
+            'CHAISE', 'LONGUE', 'BRAZO', 'BRAZOS', 'REMATE', 'INV', 'IND', 'PIEZA', 'PIEZAS'
+        ]);
+        const covColorSet = new Set([
+            'BLANCO', 'BLANCA', 'WHITE', 'NEGRO', 'NEGRA', 'BLACK', 'GRIS', 'GREY', 'GRAY',
+            'BEIGE', 'ARENA', 'NATURAL', 'CAFE', 'CHOCOLATE', 'AZUL', 'VERDE', 'ROSA',
+            'TERRACOTA', 'CAMEL', 'TAUPE', 'IVORY', 'CREMA', 'OFF', 'OLIVE', 'OLIVO',
+            'MOSTAZA', 'OXFORD', 'HUESO', 'PIEDRA', 'PERLA', 'VINO', 'MARINO',
+            'ANCORA', 'HIGH', 'LIVING'
+        ]);
+        const extractCoverModelGroupKeyFotos = (rawTxt, groupKeyOpt) => {
+            const gk = cleanStr(groupKeyOpt);
+            const moMatch = gk.match(/__mo_(.+)$/i);
+            if (moMatch && moMatch[1]) {
+                return plainVisToken(moMatch[1]).replace(/\s+/g, ' ').trim();
+            }
+            const rawToks = plainVisToken(rawTxt).replace(/\bSALAS\b/g, 'SALA').split(/\s+/).filter((t) => t.length >= 2 && !covGenericSet.has(t));
+            if (!rawToks.length) return '';
+            const strippedColors = rawToks.slice();
+            while (strippedColors.length > 1 && covColorSet.has(strippedColors[strippedColors.length - 1])) {
+                strippedColors.pop();
+            }
+            return strippedColors.join(' ').trim();
+        };
+        const hasRealOverridePhotoUrl = (ovKey) => {
+            const ov = ovMapAll[ovKey];
+            if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') return false;
+            const rawNote = cleanStr(ov.note);
+            return Boolean(rawNote && (/^https?:\/\//i.test(rawNote) || /^data:image\//i.test(rawNote)));
+        };
+
+        // Mapear productos por modelo exacto para unir todos los colores/variantes de cada modelo (ej. todas las MILÁN)
+        const prodSalaSkusByModel = new Map();
+        const prodAllSkusByModel = new Map();
+        const prodListNow = Array.isArray(state.products) ? state.products : [];
+        for (let i = 0; i < prodListNow.length; i++) {
+            const p = prodListNow[i];
+            if (!p || !p.sku) continue;
+            const moKey = plainVisToken(p.modelo || '').replace(/\s+/g, ' ').trim();
+            if (!moKey || moKey.length < 2) continue;
+            const skuUp = cleanStr(p.sku).toUpperCase();
+            if (!skuUp) continue;
+            let allArr = prodAllSkusByModel.get(moKey);
+            if (!allArr) { allArr = []; prodAllSkusByModel.set(moKey, allArr); }
+            allArr.push(skuUp);
+            const fullProdTok = plainVisToken((p.categoria || '') + ' ' + (p.tipo || '') + ' ' + (p.displayName || ''));
+            if (/\b(SALA|SALAS|SOFA|LOVE\s*SEAT|LOVESEAT|ESQUINERO|CHAISE|MODULAR|FUTON|FUTTON|SILLON|OTTOMAN|OTOMAN|EXTERIOR)\b/.test(fullProdTok)) {
+                let salaArr = prodSalaSkusByModel.get(moKey);
+                if (!salaArr) { salaArr = []; prodSalaSkusByModel.set(moKey, salaArr); }
+                salaArr.push(skuUp);
+            }
+        }
+
+        const mergeCoverAutoSkus = (dst, srcList) => {
+            if (!dst || !Array.isArray(srcList) || !srcList.length) return;
+            if (!Array.isArray(dst.autoSkus)) dst.autoSkus = [];
+            const seen = new Set(dst.autoSkus.map((s) => cleanStr(s).toUpperCase()).filter(Boolean));
+            for (let si = 0; si < srcList.length; si++) {
+                const su = cleanStr(srcList[si]).toUpperCase();
+                if (!su || seen.has(su)) continue;
+                seen.add(su);
+                dst.autoSkus.push(su);
+            }
+        };
+
+        // Agrupar portadas del catálogo por modelo (no por color ni tipo)
+        const coversByModelKey = new Map();
+        for (let ci = 0; ci < covers.length; ci++) {
+            const c = covers[ci];
+            if (!c || !c.overrideKey) continue;
+            const mKey = extractCoverModelGroupKeyFotos(c.title || c.groupKey || '', c.groupKey || '');
+            if (!mKey) continue;
+            let arr = coversByModelKey.get(mKey);
+            if (!arr) { arr = []; coversByModelKey.set(mKey, arr); }
+            arr.push(c);
+        }
+
         for (let pi = 0; pi < portadaAssets.length; pi++) {
             const pa = portadaAssets[pi];
+            const paFid = cleanStr(pa && (pa.fileId || extractDriveFileId(pa.viewUrl || '')));
             const stem = stripImageExtensionFotos(pa.name).toUpperCase();
             if (!stem) continue;
             const k = compactVisualOverrideKeyFotos('VCOV:', stem);
             if (!k) continue;
             const ov = ovMapAll[k];
             if (ov && (ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO')) continue;
-            const paModToks = covModelTokens(stem);
-            let matchedExisting = covByKey.get(k) || null;
-            if (!matchedExisting && paModToks.length > 0) {
-                const paSet = new Set(plainVisToken(stem).split(/\s+/).filter((t) => t.length >= 2));
-                for (let ci = 0; ci < covers.length; ci++) {
-                    const c = covers[ci];
-                    if (!c || c.fromDriveTaxonomy) continue;
-                    const cModToks = covModelTokens(c.title || c.groupKey || '');
-                    if (!cModToks.length) continue;
-                    const cSet = new Set(plainVisToken(c.title || c.groupKey || '').split(/\s+/).filter((t) => t.length >= 2));
-                    if (cModToks.every((t) => paSet.has(t)) && paModToks.every((t) => cSet.has(t))) {
-                        matchedExisting = c;
-                        break;
+            const paModelKey = extractCoverModelGroupKeyFotos(stem, '');
+            const matchedList = [];
+            const directCov = covByKey.get(k);
+            if (directCov) matchedList.push(directCov);
+            if (paModelKey && coversByModelKey.has(paModelKey)) {
+                const modelMatches = coversByModelKey.get(paModelKey);
+                for (let mi = 0; mi < modelMatches.length; mi++) {
+                    if (matchedList.indexOf(modelMatches[mi]) === -1) {
+                        matchedList.push(modelMatches[mi]);
                     }
                 }
             }
-            if (matchedExisting) {
-                if (!matchedExisting.drivePhotoUrl) matchedExisting.drivePhotoUrl = pa.viewUrl;
-                if (!matchedExisting.samplePhoto) matchedExisting.samplePhoto = pa.viewUrl;
+            if (matchedList.length > 0) {
+                // Elegir la mejor portada base (la que ya tenga override con foto o la de más piezas) y unir TODAS las variantes del modelo
+                let primary = matchedList[0];
+                for (let mi = 1; mi < matchedList.length; mi++) {
+                    const cand = matchedList[mi];
+                    const candHasOv = hasRealOverridePhotoUrl(String(cand.overrideKey || '').toUpperCase());
+                    const primHasOv = hasRealOverridePhotoUrl(String(primary.overrideKey || '').toUpperCase());
+                    if ((candHasOv && !primHasOv) || (candHasOv === primHasOv && (cand.autoSkus ? cand.autoSkus.length : 0) > (primary.autoSkus ? primary.autoSkus.length : 0))) {
+                        primary = cand;
+                    }
+                }
+                for (let mi = 0; mi < matchedList.length; mi++) {
+                    const m = matchedList[mi];
+                    if (!m.drivePhotoUrl) m.drivePhotoUrl = pa.viewUrl;
+                    if (!m.driveFileId && paFid) m.driveFileId = paFid;
+                    if (!m.samplePhoto) m.samplePhoto = pa.viewUrl;
+                    if (m !== primary) {
+                        mergeCoverAutoSkus(primary, m.autoSkus);
+                    }
+                }
+                if (paModelKey) {
+                    const extraModelSkus = prodSalaSkusByModel.get(paModelKey) || prodAllSkusByModel.get(paModelKey);
+                    if (extraModelSkus && extraModelSkus.length) {
+                        mergeCoverAutoSkus(primary, extraModelSkus);
+                    }
+                }
             } else {
+                const extraModelSkus = paModelKey
+                    ? (prodSalaSkusByModel.get(paModelKey) || prodAllSkusByModel.get(paModelKey) || [])
+                    : [];
                 const driveCov = {
-                    groupKey: stem.toLowerCase(),
+                    groupKey: (paModelKey || stem).toLowerCase(),
                     overrideKey: k,
                     title: stem,
                     subCat: '1.2 PORTADAS',
                     mainCat: 'PORTADAS',
-                    isModular: 0,
-                    itemCount: 0,
+                    isModular: extraModelSkus.length > 0 ? 1 : 0,
+                    itemCount: extraModelSkus.length,
                     fabricCount: 0,
                     samplePhoto: pa.viewUrl,
                     drivePhotoUrl: pa.viewUrl,
-                    autoSkus: [],
+                    driveFileId: paFid,
+                    autoSkus: extraModelSkus.slice(),
                     fromDriveTaxonomy: true
                 };
                 covers.push(driveCov);
                 covByKey.set(k, driveCov);
+                if (paModelKey) {
+                    let arr = coversByModelKey.get(paModelKey);
+                    if (!arr) { arr = []; coversByModelKey.set(paModelKey, arr); }
+                    arr.push(driveCov);
+                }
             }
         }
+
+        // Unificar portadas repetidas por modelo y por fileId de Drive; si 1.2 PORTADAS está cargada, mostrar SOLO portadas con foto
+        const unifiedCovers = [];
+        const unifiedByModel = new Map();
+        const seenCoverFileIds = new Set();
+        const coversSortedForMerge = covers.slice().sort((a, b) => {
+            const aPhoto = (a.drivePhotoUrl || hasRealOverridePhotoUrl(String(a.overrideKey || '').toUpperCase())) ? 1 : 0;
+            const bPhoto = (b.drivePhotoUrl || hasRealOverridePhotoUrl(String(b.overrideKey || '').toUpperCase())) ? 1 : 0;
+            if (aPhoto !== bPhoto) return bPhoto - aPhoto;
+            const aOv = hasRealOverridePhotoUrl(String(a.overrideKey || '').toUpperCase()) ? 1 : 0;
+            const bOv = hasRealOverridePhotoUrl(String(b.overrideKey || '').toUpperCase()) ? 1 : 0;
+            if (aOv !== bOv) return bOv - aOv;
+            return ((b.autoSkus ? b.autoSkus.length : 0) - (a.autoSkus ? a.autoSkus.length : 0));
+        });
+        for (let ci = 0; ci < coversSortedForMerge.length; ci++) {
+            const c = coversSortedForMerge[ci];
+            if (!c || !c.overrideKey) continue;
+            const ovKeyUp = String(c.overrideKey).trim().toUpperCase();
+            const hasPhoto = Boolean(c.drivePhotoUrl || hasRealOverridePhotoUrl(ovKeyUp));
+            if (hasPortadaPhotoSource && !hasPhoto) continue;
+            const fid = cleanStr(c.driveFileId || extractDriveFileId(c.drivePhotoUrl || (ovMapAll[ovKeyUp] && ovMapAll[ovKeyUp].note) || ''));
+            const mKey = extractCoverModelGroupKeyFotos(c.title || c.groupKey || '', c.groupKey || '');
+            const mergeKey = mKey || ovKeyUp;
+            if (unifiedByModel.has(mergeKey)) {
+                const targetCov = unifiedByModel.get(mergeKey);
+                mergeCoverAutoSkus(targetCov, c.autoSkus);
+                const mergedSpec = getCoverPiecesSpecInFotos(ovKeyUp);
+                if (mergedSpec.add && mergedSpec.add.length) mergeCoverAutoSkus(targetCov, mergedSpec.add);
+                if (!targetCov.drivePhotoUrl && c.drivePhotoUrl) targetCov.drivePhotoUrl = c.drivePhotoUrl;
+                if (!targetCov.samplePhoto && c.samplePhoto) targetCov.samplePhoto = c.samplePhoto;
+                const effCount = getEffectiveCoverSkusInFotos(targetCov).length;
+                if (effCount > 0) targetCov.itemCount = effCount;
+                continue;
+            }
+            if (fid && seenCoverFileIds.has(fid)) continue;
+            if (fid) seenCoverFileIds.add(fid);
+            if (mKey && hasPhoto) {
+                const extraModelSkus = prodSalaSkusByModel.get(mKey) || prodAllSkusByModel.get(mKey);
+                if (extraModelSkus && extraModelSkus.length) {
+                    mergeCoverAutoSkus(c, extraModelSkus);
+                }
+            }
+            const effCount = getEffectiveCoverSkusInFotos(c).length;
+            if (effCount > 0 || c.isCustom || (Array.isArray(c.autoSkus) && c.autoSkus.length > 0)) {
+                c.itemCount = effCount;
+            }
+            unifiedByModel.set(mergeKey, c);
+            unifiedCovers.push(c);
+        }
+        covers = unifiedCovers;
 
         // Priorizar Portadas personalizadas nuevas y Salas Modulares, Salas en L, Sofá Camas y Exterior
         covers.sort((a, b) =>
@@ -12374,7 +12709,7 @@
         }
 
         if (canAssignGallery && curCanvas) {
-            const previewSrc = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.id || selPhoto.viewUrl, 700);
+            const previewSrc = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.id || selPhoto.viewUrl, 600);
             const fid = extractDriveFileId(selPhoto.id || selPhoto.viewUrl || '');
             if (badgeEl) badgeEl.textContent = 'Lista';
             curCanvas.onclick = null;
@@ -12436,7 +12771,8 @@
         const label = getVisualTargetDisplayNameInFotos(target, isSwatch);
         const provTxt = isWood ? getVisualWoodProvidersTextInFotos(target) : '';
         const curUrl = getVisualOverridePhotoUrlInFotos(target.overrideKey);
-        const curThumb = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 700) : '';
+        const curThumb = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 600) : '';
+        const curLightbox = curUrl ? resolveVisualThumbSrcInFotos(curUrl, 1000) : '';
         const curFid = extractDriveFileId(curUrl);
         const effTargetSkus = getEffectiveVisualTargetSkusInFotos(target, visualState.workMode);
         if (isCover && (effTargetSkus.length > 0 || target.isCustom || (Array.isArray(target.autoSkus) && target.autoSkus.length > 0))) {
@@ -12487,7 +12823,7 @@
                     '<img width="360" height="270" decoding="async" fetchpriority="high" src="' + escapeHtml(curThumb) + '" alt="' + escapeHtml(label) + '" referrerpolicy="no-referrer" ' +
                     'data-drive-id="' + escapeHtml(curFid) + '" onerror="handlePhotoImgError(this)" ' +
                     'style="' + (isSwatch ? 'width:100%;height:100%;object-fit:cover;' : 'width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;') + '" ' +
-                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(curThumb) + '">';
+                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(curLightbox || curThumb) + '">';
             } else {
                 if (badgeEl) badgeEl.textContent = 'Sin foto';
                 curCanvas.innerHTML = '<div class="photo-empty-placeholder">Toca o arrastra</div>';

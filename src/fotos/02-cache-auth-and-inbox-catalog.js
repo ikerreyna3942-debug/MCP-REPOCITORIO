@@ -267,9 +267,24 @@
     }
 
     let saveCacheTimer = null;
+    let saveCacheIdleId = null;
     function scheduleSaveFastCache() {
         if (saveCacheTimer) clearTimeout(saveCacheTimer);
-        saveCacheTimer = setTimeout(saveFastCacheNow, 250);
+        if (saveCacheIdleId && typeof cancelIdleCallback === 'function') {
+            try { cancelIdleCallback(saveCacheIdleId); } catch (e) {}
+            saveCacheIdleId = null;
+        }
+        saveCacheTimer = setTimeout(function () {
+            saveCacheTimer = null;
+            if (typeof requestIdleCallback === 'function') {
+                saveCacheIdleId = requestIdleCallback(function () {
+                    saveCacheIdleId = null;
+                    saveFastCacheNow();
+                }, { timeout: 2000 });
+            } else {
+                saveFastCacheNow();
+            }
+        }, 1200);
     }
 
     function buildProductGroupKey(p) {
@@ -467,6 +482,9 @@
             state.products = list;
             state.productBySku = bySku;
             state.productByNormName = byNormName;
+            if (list.length > 0 && Number(parsed.ts || 0) > 0) {
+                _lastCatalogLoadedAtMs = Number(parsed.ts);
+            }
             if (parsed.lfn && typeof parsed.lfn === 'object' && !Array.isArray(parsed.lfn)) {
                 state.loadedFileNamesById = Object.assign({}, parsed.lfn, state.loadedFileNamesById || {});
             }

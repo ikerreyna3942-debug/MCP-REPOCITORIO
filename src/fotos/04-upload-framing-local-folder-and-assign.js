@@ -1156,13 +1156,20 @@
 
             invalidateLoadedPhotosCache();
             scheduleSaveFastCache();
-            renderSkuCategoryFilterRow();
-            renderSkuLocationFilterRow();
             applySkuFiltersAndRender();
             renderInboxGallery();
             renderSelectedProductStage();
             updateAssignButtonState();
             saveFotosUiCheckpointNow();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () {
+                    renderSkuCategoryFilterRow();
+                    renderSkuLocationFilterRow();
+                });
+            } else {
+                renderSkuCategoryFilterRow();
+                renderSkuLocationFilterRow();
+            }
 
             notifySplitPeerOfPhotoUpdate(prod.sku, dataUrl, localId, targetDestMeta.name);
             showAssignFeedback(
@@ -1972,12 +1979,16 @@
         if (btnRef) { btnRef.disabled = true; btnRef.textContent = '↻...'; }
         try {
             await flushFotosOfflineOutbox();
+            const cacheAgeMs = _lastCatalogLoadedAtMs > 0 ? (Date.now() - _lastCatalogLoadedAtMs) : Infinity;
+            const catalogIsWarm = Boolean(!manualRefresh && state.products.length > 0 && cacheAgeMs < 5 * 60 * 1000);
             const tasks = [
-                loadSheetsCatalog(),
                 window.refreshInboxOnly(false)
             ];
+            if (!catalogIsWarm) {
+                tasks.unshift(loadSheetsCatalog());
+            }
             if (typeof syncVisualOverridesFromCloudInFotos === 'function') {
-                tasks.push(syncVisualOverridesFromCloudInFotos());
+                tasks.push(syncVisualOverridesFromCloudInFotos(manualRefresh ? undefined : { silent: true }));
             }
             await Promise.all(tasks);
             if (manualRefresh) {

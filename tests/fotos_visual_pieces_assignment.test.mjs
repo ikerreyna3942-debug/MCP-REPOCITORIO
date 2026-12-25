@@ -452,3 +452,68 @@ test('Cotizador (inventario-app.js): tarjetas agrupadas con portada VCOV y 1 sol
   );
 });
 
+test('Portadas unen todas las variantes/colores de un modelo solo si tienen foto y cada botón visual muestra únicamente fotos únicas de su carpeta', () => {
+  const { win } = createFotosVisualHarness();
+  const api = win.__CREATA_FOTOS_VISUAL_TEST__;
+  const vs = api.getVisualState();
+
+  // Simular catálogo con varias MILÁN de distintos colores/tipos + MACETA MILAN + LAMPARA MILANO + portada ROMA sin foto
+  api.setProductsForTest([
+    { sku: 'ARMILESQANWH', displayName: 'MILAN ESQUINERO ANCORA WHITE', colBName: 'MILAN ESQUINERO ANCORA WHITE', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'MILAN', variante: 'ANCORA WHITE', tl: 'ANCORA WHITE', ct: 'BLANCO', md: '', cm: '' },
+    { sku: 'ARMMILESQOHNT', displayName: 'MILAN ESQUINERO HIGH LIVING NATURAL', colBName: 'MILAN ESQUINERO HIGH LIVING NATURAL', categoria: 'SALAS & SOFÁS', tipo: 'ESQUINERO', modelo: 'MILAN', variante: 'HIGH LIVING NATURAL', tl: 'HIGH LIVING NATURAL', ct: 'NATURAL', md: '', cm: '' },
+    { sku: 'ARMILOTTOANWH', displayName: 'MILAN OTTOMAN ANCORA WHITE', colBName: 'MILAN OTTOMAN ANCORA WHITE', categoria: 'SALAS & SOFÁS', tipo: 'OTTOMAN', modelo: 'MILAN', variante: 'ANCORA WHITE', tl: 'ANCORA WHITE', ct: 'BLANCO', md: '', cm: '' },
+    { sku: 'ARMMILOTTHLW', displayName: 'MILAN OTTOMAN HIGH LIVING WHITE', colBName: 'MILAN OTTOMAN HIGH LIVING WHITE', categoria: 'SALAS & SOFÁS', tipo: 'OTTOMAN', modelo: 'MILAN', variante: 'HIGH LIVING WHITE', tl: 'HIGH LIVING WHITE', ct: 'BLANCO', md: '', cm: '' },
+    { sku: 'ARMILBDERANWH', displayName: 'MILAN SILLON CON BRAZO DERECHO ANCORA WHITE', colBName: 'MILAN SILLON CON BRAZO DERECHO ANCORA WHITE', categoria: 'SALAS & SOFÁS', tipo: 'SILLON', modelo: 'MILAN', variante: 'ANCORA WHITE', tl: 'ANCORA WHITE', ct: 'BLANCO', md: '', cm: '' },
+    { sku: 'GAFFH050L', displayName: 'MACETA MILAN GRANDE', colBName: 'MACETA MILAN GRANDE', categoria: 'ACCESORIOS DECORATIVOS', tipo: 'MACETA', modelo: 'MILAN', variante: 'GRANDE', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'FUSLPMILVIDHUM', displayName: 'LAMPARA DE PISO MILANO VIDRIO COLOR HUMO', colBName: 'LAMPARA DE PISO MILANO VIDRIO COLOR HUMO', categoria: 'ILUMINACIÓN', tipo: 'LAMPARA DE PISO', modelo: 'MILANO', variante: 'VIDRIO COLOR HUMO', tl: '', ct: '', md: '', cm: '' },
+    { sku: 'SALA-SIN-FOTO-1', displayName: 'SALA MODULAR KRONOS GRIS', colBName: 'SALA MODULAR KRONOS GRIS', categoria: 'SALAS & SOFÁS', tipo: 'SALA MODULAR', modelo: 'KRONOS', variante: 'GRIS', tl: 'GRIS', ct: 'GRIS', md: '', cm: '' },
+    { sku: 'SALA-SIN-FOTO-2', displayName: 'SALA MODULAR KRONOS BEIGE', colBName: 'SALA MODULAR KRONOS BEIGE', categoria: 'SALAS & SOFÁS', tipo: 'SALA MODULAR', modelo: 'KRONOS', variante: 'BEIGE', tl: 'BEIGE', ct: 'BEIGE', md: '', cm: '' },
+  ]);
+
+  // Cargar taxonomías reales de carpetas Drive (con duplicados intencionales por file_id)
+  vs.mcpTaxonomyLoadedAt = {
+    portadas: Date.now(),
+    telas: Date.now(),
+    maderas: Date.now(),
+    tela_madera: Date.now(),
+    materiales: Date.now(),
+  };
+  vs.mcpTaxonomyAssetsByCategory = {
+    portadas: [
+      { file_id: '1PortadaMilanFileId01', display_name: 'SALA MILAN.jpg', drive_view_url: 'https://drive.google.com/file/d/1PortadaMilanFileId01/view', folder_path: '1.2 PORTADAS' },
+      { file_id: '1PortadaMilanFileId01', display_name: 'SALA MILAN DUPLICADA.jpg', drive_view_url: 'https://drive.google.com/file/d/1PortadaMilanFileId01/view', folder_path: '1.2 PORTADAS' },
+    ],
+    maderas: [
+      { file_id: '1WoodOnlyFileId0001', display_name: 'NOGAL AMERICANO.jpg', drive_view_url: 'https://drive.google.com/file/d/1WoodOnlyFileId0001/view', folder_path: '5. MADERAS' },
+      { file_id: '1WoodOnlyFileId0001', display_name: 'NOGAL AMERICANO COPY.jpg', drive_view_url: 'https://drive.google.com/file/d/1WoodOnlyFileId0001/view', folder_path: '5. MADERAS' },
+    ],
+    telas: [
+      { file_id: '1TelaOnlyFileId0001', display_name: 'BOUCLE CREMA.jpg', drive_view_url: 'https://drive.google.com/file/d/1TelaOnlyFileId0001/view', folder_path: '4. TELAS' },
+    ],
+    tela_madera: [],
+    materiales: [],
+  };
+
+  api.rebuildVisualTargetsCatalog(true);
+
+  // 1) PORTADAS: MILÁN unida en 1 sola entrada con los 5 SKUs de sala (sin MACETA ni MILANO) y KRONOS excluida por no tener foto
+  const milanCovers = vs.covers.filter((c) => /MILAN/.test(String(c.title || '')));
+  assert.equal(milanCovers.length, 1, 'Todas las variantes/colores de MILÁN deben unirse en 1 sola portada');
+  assert.deepEqual(
+    Array.from(milanCovers[0].autoSkus).sort(),
+    ['ARMILBDERANWH', 'ARMILESQANWH', 'ARMILOTTOANWH', 'ARMMILESQOHNT', 'ARMMILOTTHLW']
+  );
+  assert.equal(vs.covers.some((c) => /KRONOS/.test(String(c.title || ''))), false, 'No deben aparecer portadas sin foto');
+
+  // 2) MADERA: solo fotos únicas de 5. MADERAS (+ overrides con foto real no duplicados); sin defaults/textos sin foto
+  const woodFids = vs.woods.map((w) => w.driveFileId || '');
+  assert.ok(vs.woods.some((w) => w.label === 'NOGAL AMERICANO'), 'Debe incluir NOGAL AMERICANO de 5. MADERAS');
+  assert.equal(woodFids.filter((id) => id === '1WoodOnlyFileId0001').length, 1, 'No debe duplicar fileId en MADERAS');
+  assert.equal(vs.woods.some((w) => w.label === 'BOUCLE CREMA'), false, 'MADERAS no debe mezclar archivos de TELAS');
+  assert.equal(vs.woods.some((w) => !w.drivePhotoUrl), false, 'MADERAS no debe incluir registros sin foto cuando la carpeta ya cargó');
+
+  // 3) TELAS: solo fotos únicas de 4. TELAS (+ overrides con foto real); excluye BOUCLE SIN FOTO y archivos de MADERAS
+  assert.ok(vs.fabrics.some((f) => f.label === 'BOUCLE CREMA'), 'Debe incluir BOUCLE CREMA de 4. TELAS');
+  assert.equal(vs.fabrics.some((f) => f.overrideKey === 'VFAB:BOUCLE SIN FOTO'), false, 'TELAS no debe mostrar entradas sin foto cuando la carpeta ya cargó');
+  assert.equal(vs.fabrics.some((f) => f.label === 'NOGAL AMERICANO'), false, 'TELAS no debe mezclar archivos de MADERAS');
+});

@@ -717,7 +717,10 @@
             const fid = extractDriveFileId(leftUrl);
             const previewSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
                 ? savedSession.localDataUrl
-                : buildPhotoThumbUrl(leftUrl || fid, 900);
+                : buildPhotoThumbUrl(leftUrl || fid, 600);
+            const lightboxSrc = (!showBeforeVsLoaded && savedSession && savedSession.localDataUrl)
+                ? savedSession.localDataUrl
+                : buildPhotoThumbUrl(leftUrl || fid, 1000);
             if (curOpenLink) {
                 curOpenLink.href = leftUrl;
                 curOpenLink.classList.remove('hidden');
@@ -731,7 +734,7 @@
                 curCanvas.innerHTML =
                     '<img width="360" height="270" src="' + escapeHtml(previewSrc) + '" alt="' + escapeHtml(prod.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                     'data-drive-id="' + escapeHtml(fid) + '" ' +
-                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(previewSrc) + '" ' +
+                    'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(lightboxSrc) + '" ' +
                     'onerror="handlePhotoImgError(this)">' +
                     videoPlayOverlayHtml;
             }
@@ -786,11 +789,12 @@
             if (clearBtn) clearBtn.classList.remove('hidden');
             if (delBtn) delBtn.classList.remove('hidden');
             const safeSelFid = isLocalTempPhotoId(selPhoto.id) ? '' : cleanStr(selPhoto.id);
-            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 900);
+            const previewUrl = selPhoto.localDataUrl || selPhoto.thumbDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 600);
+            const lightboxUrl = selPhoto.localDataUrl || buildPhotoThumbUrl(selPhoto.viewUrl || safeSelFid, 1000);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(previewUrl) + '" alt="' + escapeHtml(selPhoto.name) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSelFid) + '" ' +
-                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(previewUrl) + '" ' +
+                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(lightboxUrl) + '" ' +
                 'onerror="handlePhotoImgError(this)">';
             if (footWrap) footWrap.classList.remove('hidden');
             if (footText) footText.textContent = selPhoto.name;
@@ -804,11 +808,12 @@
             if (delBtn) delBtn.classList.remove('hidden');
             const rawSavedFid = cleanStr(savedSession.fileId);
             const safeSavedFid = isLocalTempPhotoId(rawSavedFid) ? '' : (rawSavedFid || extractDriveFileId(savedSession.newUrl));
-            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 900);
+            const savedPreview = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 600);
+            const savedLightbox = savedSession.localDataUrl || buildPhotoThumbUrl(savedSession.newUrl || safeSavedFid, 1000);
             canvas.innerHTML =
                 '<img width="360" height="270" src="' + escapeHtml(savedPreview) + '" alt="' + escapeHtml(savedSession.sku) + '" decoding="async" fetchpriority="high" style="width:auto;height:auto;" referrerpolicy="no-referrer" ' +
                 'data-drive-id="' + escapeHtml(safeSavedFid) + '" ' +
-                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(savedPreview) + '" ' +
+                'data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(savedLightbox) + '" ' +
                 'onerror="handlePhotoImgError(this)">';
             if (footWrap) footWrap.classList.remove('hidden');
             if (footText) {
