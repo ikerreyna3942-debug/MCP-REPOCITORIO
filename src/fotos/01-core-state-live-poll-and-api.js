@@ -1126,7 +1126,8 @@
     }
 
     async function callWebAppPost(action, payloadObj, timeoutMs) {
-        if (isRetryablePhotoWriteAction(action)) {
+        // fotos_subir_upload_inbox no muta Sheets; permitir paralelismo real (CONCURRENCY = 3) conservando reintentos
+        if (isRetryablePhotoWriteAction(action) && action !== 'fotos_subir_upload_inbox') {
             return enqueueFotosWriteTask(() => executeCallWebAppPost(action, payloadObj, timeoutMs));
         }
         return executeCallWebAppPost(action, payloadObj, timeoutMs);

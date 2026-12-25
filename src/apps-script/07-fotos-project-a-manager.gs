@@ -1583,7 +1583,8 @@ function invalidateFotosInboxSnapshotCache_(revToClear) {
   } catch (eInv) {}
 }
 
-function bumpFotosInboxRev_() {
+function bumpFotosInboxRev_(opts) {
+  const skipRemoteMcpRefresh = Boolean(opts && opts.skipRemoteMcpRefresh === true);
   const KEY = 'FOTOS_INBOX_REV_V1';
   const prevRev = getFotosInboxRev_();
   const prevSeq = parseInt(String(prevRev || '1').split('-')[0], 10) || 1;
@@ -1597,7 +1598,7 @@ function bumpFotosInboxRev_() {
   if (typeof bumpMcpFeedCacheGen_ === 'function') {
     try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
   }
-  if (typeof notifyMcpCatalogRefresh_ === 'function') {
+  if (!skipRemoteMcpRefresh && typeof notifyMcpCatalogRefresh_ === 'function') {
     try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpBump) {}
   }
   return nextRev;
@@ -2585,8 +2586,21 @@ function handleFotosSubirUploadInbox_(body) {
     const parsed = parseUploadFileDataUrl_(body && body.dataUrl, body && body.fileName, 'archivo-' + Date.now());
     if (!parsed.ok) return parsed;
 
+    // Subir binario a Drive FUERA del ScriptLock para habilitar paralelismo real (CONCURRENCY = 3)
+    ensureProjectAPublicFolders_(false);
+    const resolved = resolveSubirInboxFolders_();
+    const inbox = resolved.primaryFolder || DriveApp.getFolderById(SUBIR_INBOX_FOLDER_ID_);
+    ensurePublicSharingItem_(inbox);
+    const created = inbox.createFile(parsed.blob);
+    ensurePublicSharingItem_(created);
+    const fid = created.getId();
+    const createdName = String(created.getName() || parsed.fileName).trim();
+    const sizeBytes = Number(created.getSize() || parsed.sizeBytes || 0) || 0;
+    const updatedIso = new Date().toISOString();
+
     const lockState = acquireScriptLockSafe_(15000);
     if (!lockState.ok) {
+      try { created.setTrashed(true); } catch (eRbInb) {}
       return {
         ok: false,
         retryable: true,
@@ -2594,24 +2608,10 @@ function handleFotosSubirUploadInbox_(body) {
       };
     }
     const lock = lockState.lock;
-    let fid = '';
-    let createdName = '';
-    let sizeBytes = 0;
-    let updatedIso = '';
     let nextRev = '';
     let recentUploads = [];
     try {
-      ensureProjectAPublicFolders_(false);
-      const resolved = resolveSubirInboxFolders_();
-      const inbox = resolved.primaryFolder || DriveApp.getFolderById(SUBIR_INBOX_FOLDER_ID_);
-      ensurePublicSharingItem_(inbox);
-      const created = inbox.createFile(parsed.blob);
-      ensurePublicSharingItem_(created);
-      fid = created.getId();
-      createdName = String(created.getName() || parsed.fileName).trim();
-      sizeBytes = Number(created.getSize() || parsed.sizeBytes || 0) || 0;
-      updatedIso = new Date().toISOString();
-      nextRev = bumpFotosInboxRev_();
+      nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true });
       recentUploads = recordFotosRecentUpload_({
         id: fid,
         fileId: fid,
@@ -2630,6 +2630,10 @@ function handleFotosSubirUploadInbox_(body) {
       });
     } finally {
       try { lock.releaseLock(); } catch (eRel) {}
+    }
+
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpInb) {}
     }
 
     try {
@@ -3013,9 +3017,27 @@ function handleFotosDirectUploadAssign_(body) {
     const effectiveDestName = modelDest.name || destMeta.name;
     const effectiveDestId = modelDest.id || destMeta.id;
 
-    // Adquirir ScriptLock ANTES de crear archivo en Drive para que ningún reintento genere duplicados en Drive
+    // P1-01: subir binario a Drive FUERA del ScriptLock global para evitar contención;
+    // si el candado de Sheets está ocupado o falla el guardado, se revierte a papelera sin dejar duplicados.
+    const createdFile = destFolder.createFile(parsed.blob);
+    ensurePublicSharingItem_(createdFile);
+    try {
+      createdFile.setDescription(
+        'SKU: ' + skuUpper +
+        ' | Producto: ' + invMeta.nombre +
+        ' | Categoría Drive: ' + effectiveDestName +
+        ' | Subido directo por: ' + actorEmail +
+        ' | Fecha: ' + formatCancunNow_()
+      );
+    } catch (eDesc) {}
+    const finalFileId = createdFile.getId();
+    const finalFileName = String(createdFile.getName() || parsed.fileName).trim();
+    const driveViewUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
+
+    // Adquirir ScriptLock únicamente para actualizar la hoja "1" y la revisión de bandeja
     const lockState = acquireScriptLockSafe_(15000);
     if (!lockState.ok) {
+      try { createdFile.setTrashed(true); } catch (eRbLock) {}
       return {
         ok: false,
         retryable: true,
@@ -3023,33 +3045,12 @@ function handleFotosDirectUploadAssign_(body) {
       };
     }
     const lock = lockState.lock;
-    let createdFile = null;
-    let finalFileId = '';
-    let finalFileName = '';
-    let driveViewUrl = '';
     let previousUrl = '';
     let primaryRowNumber = 0;
     let wasAppended = false;
     let nextRev = '';
     let recentUploads = [];
     try {
-      const created = destFolder.createFile(parsed.blob);
-      createdFile = created;
-      ensurePublicSharingItem_(created);
-      try {
-        created.setDescription(
-          'SKU: ' + skuUpper +
-          ' | Producto: ' + invMeta.nombre +
-          ' | Categoría Drive: ' + effectiveDestName +
-          ' | Subido directo por: ' + actorEmail +
-          ' | Fecha: ' + formatCancunNow_()
-        );
-      } catch (eDesc) {}
-
-      finalFileId = created.getId();
-      finalFileName = String(created.getName() || parsed.fileName).trim();
-      driveViewUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
-
       const matchedRows = [];
       const lastRow1 = Math.max(2, sh1.getLastRow());
       const colARng = lastRow1 >= 3 ? sh1.getRange(3, 1, lastRow1 - 2, 1) : null;
@@ -3100,7 +3101,7 @@ function handleFotosDirectUploadAssign_(body) {
 
       SpreadsheetApp.flush();
       invalidateLoadedFileNamesCache_();
-      nextRev = bumpFotosInboxRev_();
+      nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true });
       recentUploads = recordFotosRecentUpload_({
         id: finalFileId,
         fileId: finalFileId,
@@ -3116,8 +3117,15 @@ function handleFotosDirectUploadAssign_(body) {
         actorEmail: actorEmail,
         ts: Date.now()
       });
+    } catch (errSheetDirect) {
+      try { createdFile.setTrashed(true); } catch (eRbSheet) {}
+      throw errSheetDirect;
     } finally {
       try { lock.releaseLock(); } catch (e) {}
+    }
+
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpDir) {}
     }
 
     // Espejo aditivo no destructivo (makeCopy) fuera de ScriptLock hacia Proyecto B (FOTOS MUEBLES / ACESSORIOS / TELAS / MADERAS)
@@ -3354,7 +3362,7 @@ function handleFotosUploadVisualOverride_(body) {
             error: (saveRes && saveRes.error) || 'Foto subida, pero falló guardar el vínculo.'
           };
         } else {
-          nextRev = bumpFotosInboxRev_();
+          nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true });
           recentUploads = recordFotosRecentUpload_({
             id: finalFileId,
             fileId: finalFileId,
@@ -3377,6 +3385,10 @@ function handleFotosUploadVisualOverride_(body) {
     }
 
     if (earlyReturn) return earlyReturn;
+
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpVis) {}
+    }
 
     // Espejo aditivo no destructivo (makeCopy) fuera de ScriptLock:
     // fabric (VFAB:) -> TELAS, wood (VWOD:) -> MADERAS, cover (VCOV:) -> omitido limpiamente
@@ -4239,7 +4251,7 @@ function handleFotosProductViews_(body) {
         if (saveRes.override) savedOverrides[entry.ovKey] = saveRes.override;
       }
       invalidateLoadedFileNamesCache_();
-      nextRev = bumpFotosInboxRev_();
+      nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true });
       recentUploads = recordFotosRecentUpload_({
         id: finalFileId,
         fileId: finalFileId,
@@ -4257,6 +4269,10 @@ function handleFotosProductViews_(body) {
       });
     } finally {
       try { lock.releaseLock(); } catch (eRelAdd) {}
+    }
+
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpViews) {}
     }
 
     const projectBMirror = mirrorFileToProjectBOdoo_(fileForMirror, {
