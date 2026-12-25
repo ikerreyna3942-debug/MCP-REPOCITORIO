@@ -1380,6 +1380,18 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
           if (ccDown.get('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1')) logErpDown = false;
           else ccDown.put('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1', '1', 1800);
         } catch (eDownThr) {}
+      } else {
+        try {
+          const errStr = String(erpError || '');
+          const httpMatch = errStr.match(/HTTP\s*(\d{3})\b/i);
+          const failSig = (httpMatch ? ('HTTP_' + httpMatch[1]) : 'ERR') + '|' + errStr.replace(/\s+/g, ' ').trim().slice(0, 140);
+          const ccFail = CacheService.getScriptCache();
+          if (ccFail.get('CREATA_ERP_SYNC_FAIL_LOGGED_V1') === failSig) {
+            logErpDown = false;
+          } else {
+            ccFail.put('CREATA_ERP_SYNC_FAIL_LOGGED_V1', failSig, 1800);
+          }
+        } catch (eFailThr) {}
       }
       if (logErpDown) {
         registrarEventoHistorial_(ss, {
@@ -1425,6 +1437,15 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
     }
 
     if (erpOk) {
+      try {
+        const ccReset = CacheService.getScriptCache();
+        if (typeof ccReset.removeAll === 'function') {
+          ccReset.removeAll(['CREATA_ERP_ORIGIN_DOWN_LOGGED_V1', 'CREATA_ERP_SYNC_FAIL_LOGGED_V1']);
+        } else if (typeof ccReset.remove === 'function') {
+          ccReset.remove('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1');
+          ccReset.remove('CREATA_ERP_SYNC_FAIL_LOGGED_V1');
+        }
+      } catch (eThrReset) {}
       try { bumpSegInvVersion_(ahoraStr); } catch (eBumpInv) {}
       try {
         if (!opts || opts.skipSeguimientoQuotesSync !== true) {

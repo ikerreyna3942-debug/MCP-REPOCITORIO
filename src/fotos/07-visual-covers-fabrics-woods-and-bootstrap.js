@@ -182,7 +182,9 @@
             return _mcpTaxonomyInFlightByCat[cat];
         }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-        if (typeof callWebAppPost !== 'function') return false;
+        const canUseWorker = !effectiveForce && typeof fetchMcpPublicAssetsFromWorker === 'function';
+        const canUseGas = typeof callWebAppPost === 'function';
+        if (!canUseWorker && !canUseGas) return false;
         const reqPromise = (async () => {
             try {
                 const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
@@ -191,13 +193,24 @@
                 const MAX_PAGES = 5;
                 let lastHasMore = false;
                 let failedMidPagination = false;
+                let workerDisabled = !canUseWorker;
                 for (let page = 1; page <= MAX_PAGES; page++) {
-                    const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
-                        category: cat,
-                        page: page,
-                        pageSize: 200,
-                        forceRefresh: effectiveForce
-                    }, auth), 15000);
+                    let res = null;
+                    if (!workerDisabled) {
+                        res = await fetchMcpPublicAssetsFromWorker(cat, page, 200, 900, 3500);
+                        if (!res || !res.ok || !Array.isArray(res.items)) {
+                            workerDisabled = true;
+                            res = null;
+                        }
+                    }
+                    if (!res && canUseGas) {
+                        res = await callWebAppPost('mcp_catalog_assets', Object.assign({
+                            category: cat,
+                            page: page,
+                            pageSize: 200,
+                            forceRefresh: effectiveForce
+                        }, auth), 15000);
+                    }
                     if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
                         if (page > 1 && lastHasMore) failedMidPagination = true;
                         break;

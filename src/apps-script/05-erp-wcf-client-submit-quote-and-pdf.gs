@@ -588,6 +588,45 @@ function buildSmuebleriaSoapEnvelope_(wcfUrl, soapAction, method, innerRendered)
   '</s:Envelope>';
 }
 
+function extractWcfFaultDetail_(respText, secretsToRedact) {
+  let raw = String(respText || '');
+  if (!raw.trim()) return '';
+
+  // Remove any sensitive XML element contents before parsing or stripping tags.
+  raw = raw.replace(/<(?:[a-zA-Z0-9_]+:)?(ClaveServicio|Contrasena|Password|Token)(?:\s[^>]*)?>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?\1>/gi, '');
+
+  let extracted = '';
+  const reasonTextMatch = raw.match(
+    /<(?:[a-zA-Z0-9_]+:)?Reason(?:\s[^>]*)?>[\s\S]*?<(?:[a-zA-Z0-9_]+:)?Text(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_]+:)?Text>/i
+  );
+  if (reasonTextMatch && reasonTextMatch[1]) {
+    extracted = decodeXmlEntities_(reasonTextMatch[1]);
+  }
+  if (!extracted) {
+    extracted = extractXmlTag_(raw, 'faultstring');
+  }
+  if (!extracted) {
+    extracted = extractXmlTag_(raw, 'Message') || extractXmlTag_(raw, 'ExceptionMessage');
+  }
+  if (!extracted) {
+    extracted = raw.replace(/<[^>]+>/g, ' ');
+  }
+
+  let clean = decodeXmlEntities_(extracted).replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [REDACTED]');
+  clean = clean.replace(/ASP\.NET_SessionId=[^;\s]+/gi, 'ASP.NET_SessionId=[REDACTED]');
+
+  if (Array.isArray(secretsToRedact)) {
+    for (let i = 0; i < secretsToRedact.length; i++) {
+      const sec = String(secretsToRedact[i] || '').trim();
+      if (sec.length >= 6 && clean.indexOf(sec) !== -1) {
+        clean = clean.split(sec).join('[REDACTED]');
+      }
+    }
+  }
+  return clean;
+}
+
 function callSmuebleriaWcf_(method, innerXml) {
   const cfg = getErpRuntimeConfig_();
   let sess = getValidErpSession_(false, cfg);
@@ -619,12 +658,13 @@ function callSmuebleriaWcf_(method, innerXml) {
       continue;
     }
     if (code !== 200) {
+      const faultSummary = extractWcfFaultDetail_(respText, [sess.token, cfg.pass]);
       if (code === 524 || code === 522 || code === 520 || code === 502 || code === 503 || code === 504) {
         throw new Error(
-          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 200)
+          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + (faultSummary ? (' - ' + faultSummary.slice(0, 200)) : '')
         );
       }
-      throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 300));
+      throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + (faultSummary ? (' - ' + faultSummary.slice(0, 300)) : ''));
     }
     return respText;
   }

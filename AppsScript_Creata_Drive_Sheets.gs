@@ -6453,6 +6453,45 @@ function buildSmuebleriaSoapEnvelope_(wcfUrl, soapAction, method, innerRendered)
   '</s:Envelope>';
 }
 
+function extractWcfFaultDetail_(respText, secretsToRedact) {
+  let raw = String(respText || '');
+  if (!raw.trim()) return '';
+
+  // Remove any sensitive XML element contents before parsing or stripping tags.
+  raw = raw.replace(/<(?:[a-zA-Z0-9_]+:)?(ClaveServicio|Contrasena|Password|Token)(?:\s[^>]*)?>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?\1>/gi, '');
+
+  let extracted = '';
+  const reasonTextMatch = raw.match(
+    /<(?:[a-zA-Z0-9_]+:)?Reason(?:\s[^>]*)?>[\s\S]*?<(?:[a-zA-Z0-9_]+:)?Text(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_]+:)?Text>/i
+  );
+  if (reasonTextMatch && reasonTextMatch[1]) {
+    extracted = decodeXmlEntities_(reasonTextMatch[1]);
+  }
+  if (!extracted) {
+    extracted = extractXmlTag_(raw, 'faultstring');
+  }
+  if (!extracted) {
+    extracted = extractXmlTag_(raw, 'Message') || extractXmlTag_(raw, 'ExceptionMessage');
+  }
+  if (!extracted) {
+    extracted = raw.replace(/<[^>]+>/g, ' ');
+  }
+
+  let clean = decodeXmlEntities_(extracted).replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [REDACTED]');
+  clean = clean.replace(/ASP\.NET_SessionId=[^;\s]+/gi, 'ASP.NET_SessionId=[REDACTED]');
+
+  if (Array.isArray(secretsToRedact)) {
+    for (let i = 0; i < secretsToRedact.length; i++) {
+      const sec = String(secretsToRedact[i] || '').trim();
+      if (sec.length >= 6 && clean.indexOf(sec) !== -1) {
+        clean = clean.split(sec).join('[REDACTED]');
+      }
+    }
+  }
+  return clean;
+}
+
 function callSmuebleriaWcf_(method, innerXml) {
   const cfg = getErpRuntimeConfig_();
   let sess = getValidErpSession_(false, cfg);
@@ -6484,12 +6523,13 @@ function callSmuebleriaWcf_(method, innerXml) {
       continue;
     }
     if (code !== 200) {
+      const faultSummary = extractWcfFaultDetail_(respText, [sess.token, cfg.pass]);
       if (code === 524 || code === 522 || code === 520 || code === 502 || code === 503 || code === 504) {
         throw new Error(
-          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 200)
+          'Tiempo de espera agotado o indisponibilidad temporal en el servidor externo S Mueblería (' + method + '): HTTP ' + code + (faultSummary ? (' - ' + faultSummary.slice(0, 200)) : '')
         );
       }
-      throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + ' - ' + respText.slice(0, 300));
+      throw new Error('Error WCF S Mueblería (' + method + '): HTTP ' + code + (faultSummary ? (' - ' + faultSummary.slice(0, 300)) : ''));
     }
     return respText;
   }
@@ -10274,6 +10314,18 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
           if (ccDown.get('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1')) logErpDown = false;
           else ccDown.put('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1', '1', 1800);
         } catch (eDownThr) {}
+      } else {
+        try {
+          const errStr = String(erpError || '');
+          const httpMatch = errStr.match(/HTTP\s*(\d{3})\b/i);
+          const failSig = (httpMatch ? ('HTTP_' + httpMatch[1]) : 'ERR') + '|' + errStr.replace(/\s+/g, ' ').trim().slice(0, 140);
+          const ccFail = CacheService.getScriptCache();
+          if (ccFail.get('CREATA_ERP_SYNC_FAIL_LOGGED_V1') === failSig) {
+            logErpDown = false;
+          } else {
+            ccFail.put('CREATA_ERP_SYNC_FAIL_LOGGED_V1', failSig, 1800);
+          }
+        } catch (eFailThr) {}
       }
       if (logErpDown) {
         registrarEventoHistorial_(ss, {
@@ -10319,6 +10371,15 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
     }
 
     if (erpOk) {
+      try {
+        const ccReset = CacheService.getScriptCache();
+        if (typeof ccReset.removeAll === 'function') {
+          ccReset.removeAll(['CREATA_ERP_ORIGIN_DOWN_LOGGED_V1', 'CREATA_ERP_SYNC_FAIL_LOGGED_V1']);
+        } else if (typeof ccReset.remove === 'function') {
+          ccReset.remove('CREATA_ERP_ORIGIN_DOWN_LOGGED_V1');
+          ccReset.remove('CREATA_ERP_SYNC_FAIL_LOGGED_V1');
+        }
+      } catch (eThrReset) {}
       try { bumpSegInvVersion_(ahoraStr); } catch (eBumpInv) {}
       try {
         if (!opts || opts.skipSeguimientoQuotesSync !== true) {
@@ -18953,7 +19014,7 @@ function analizarCausaFalloCodigo_(errOrMsg, modulo, evento) {
   if (/TOKEN|JWT|401|UNAUTHORIZED|CLAVESERVICIO|SESION|LOGIN\.ASPX/.test(up)) {
     return 'Token JWT o cookie de sesión ERP S Mueblería expirada en .erp_session_cache.json; se activa respaldo de renovación o cola en plantilla!K5.';
   }
-  if (/FAULT|SOAP|SMUEBLERIASERVICE|INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD/.test(up)) {
+  if (/FAULT|SOAP|\bWCF\b|SMUEBLERIASERVICE|INSERTARCOTIZACION|INSERTARCLIENTE|INSERTARLEAD/.test(up)) {
     return 'Excepción WCF SOAP 1.2 devuelta por sistema.smuebleria.com en ' + (modulo || 'servicio ERP') + '; revisar formato XML de parámetros o disponibilidad del servidor ERP.';
   }
   if (/SKU.*NO EXISTE|IDPRODUCTO|BUSCARPRODUCTO/.test(up)) {
