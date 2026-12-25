@@ -4028,8 +4028,19 @@
     try {
       const queue = readJsonStorage(SEG_OFFLINE_OUTBOX_KEY, []);
       const arr = Array.isArray(queue) ? queue : [];
-      arr.push(item);
+      const entry = Object.assign({
+        id: (item && item.id) || ('seg_out_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8))
+      }, item || {});
+      arr.push(entry);
       writeJsonStorage(SEG_OFFLINE_OUTBOX_KEY, arr.slice(-250));
+    } catch (e) {}
+  }
+
+  function removeSegOutboxById(entryId) {
+    try {
+      const cur = readJsonStorage(SEG_OFFLINE_OUTBOX_KEY, []);
+      const arr = Array.isArray(cur) ? cur : [];
+      writeJsonStorage(SEG_OFFLINE_OUTBOX_KEY, arr.filter((it) => it && it.id !== entryId));
     } catch (e) {}
   }
 
@@ -4052,9 +4063,17 @@
     const queue = readJsonStorage(SEG_OFFLINE_OUTBOX_KEY, []);
     if (!Array.isArray(queue) || queue.length === 0) return;
 
+    let normalizedIds = false;
+    for (let k = 0; k < queue.length; k++) {
+      if (queue[k] && !queue[k].id) {
+        queue[k].id = 'seg_leg_' + Date.now() + '_' + k + '_' + Math.random().toString(36).slice(2, 6);
+        normalizedIds = true;
+      }
+    }
+    if (normalizedIds) writeJsonStorage(SEG_OFFLINE_OUTBOX_KEY, queue);
+
     _segFlushingOutbox = true;
     try {
-      const remaining = [];
       for (let i = 0; i < queue.length; i++) {
         const entry = queue[i];
         if (!entry) continue;
@@ -4065,31 +4084,35 @@
             folio: entry.refFolio,
             payload: entry.payload
           }, 8000);
-          if (r1 && r1.ok) continue;
-          if (r1 && r1.forbidden === true) continue;
-          if (r1 && r1.retryable === true) {
-            remaining.push(...queue.slice(i));
+          if (r1 && (r1.ok || r1.forbidden === true)) {
+            removeSegOutboxById(entry.id);
+            continue;
+          }
+          if (!r1 || r1.unavailable === true || r1.rateLimited === true || r1.retryable === true) {
             break;
           }
-
-          const r2 = await callWebAppPost({
-            action: 'inv_log_event',
-            classification: 'MOVIMIENTO',
-            module: 'SEGUIMIENTO_COTIZACIONES',
-            event: entry.eventCode,
-            status: 'OK',
-            user: (entry.payload && entry.payload.usuario) || (APP_STATE.user && APP_STATE.user.nombre) || 'Usuario',
-            branch: (entry.payload && entry.payload.sucursal) || (APP_STATE.user && APP_STATE.user.sucursal) || 'TODAS',
-            ref: entry.refFolio || 'SEGUIMIENTO',
-            detail: JSON.stringify(entry.payload || {})
-          }, 8000);
-          if (!r2 || !r2.ok) {
-            remaining.push(...queue.slice(i));
-            break;
+          if (/Acci[óo]n no reconocida/i.test(cleanStr(r1.error))) {
+            const r2 = await callWebAppPost({
+              action: 'inv_log_event',
+              classification: 'MOVIMIENTO',
+              module: 'SEGUIMIENTO_COTIZACIONES',
+              event: entry.eventCode,
+              status: 'OK',
+              user: (entry.payload && entry.payload.usuario) || (APP_STATE.user && APP_STATE.user.nombre) || 'Usuario',
+              branch: (entry.payload && entry.payload.sucursal) || (APP_STATE.user && APP_STATE.user.sucursal) || 'TODAS',
+              ref: entry.refFolio || 'SEGUIMIENTO',
+              detail: JSON.stringify(entry.payload || {})
+            }, 8000);
+            if (r2 && (r2.ok || r2.forbidden === true)) {
+              removeSegOutboxById(entry.id);
+              continue;
+            }
           }
+          break;
+        } else if (entry.id) {
+          removeSegOutboxById(entry.id);
         }
       }
-      writeJsonStorage(SEG_OFFLINE_OUTBOX_KEY, remaining);
     } catch (e) {
     } finally {
       _segFlushingOutbox = false;
@@ -4131,7 +4154,11 @@
       return;
     }
     if (res && res.forbidden === true) return;
-    if (res && res.retryable === true) {
+    if (!res || res.unavailable === true || res.rateLimited === true || res.retryable === true) {
+      enqueueSegOfflineOutbox({ type: 'seg_event', eventCode, refFolio, payload, queuedAt: Date.now() });
+      return;
+    }
+    if (!/Acci[óo]n no reconocida/i.test(cleanStr(res.error))) {
       enqueueSegOfflineOutbox({ type: 'seg_event', eventCode, refFolio, payload, queuedAt: Date.now() });
       return;
     }

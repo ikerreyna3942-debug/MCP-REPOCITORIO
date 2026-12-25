@@ -864,19 +864,6 @@
         }
     };
 
-    function buildFotosAppHref(sku) {
-        let inEmbed = false;
-        try {
-            const sp = new URLSearchParams((window.location && window.location.search) || '');
-            inEmbed = sp.get('embed') === '1' || (typeof window !== 'undefined' && window.parent && window.parent !== window);
-        } catch (e) {}
-        const cleanSku = String(sku || '').trim();
-        const params = [];
-        if (inEmbed) params.push('embed=1');
-        if (cleanSku) params.push('sku=' + encodeURIComponent(cleanSku));
-        return params.length ? ('./fotos-productos.html?' + params.join('&')) : './fotos-productos.html';
-    }
-
     window.selectUploadPhotoModelOption = function (skuVal) {
         const sku = String(skuVal || '').trim().toUpperCase();
         const it = bySkuMap.get(sku);

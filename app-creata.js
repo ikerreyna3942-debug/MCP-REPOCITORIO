@@ -397,14 +397,6 @@
         return false;
     }
 
-    function hasWorkBlockingReload() {
-        const keys = Object.keys(framesByModule);
-        for (let i = 0; i < keys.length; i++) {
-            if (frameHasActiveWork(framesByModule[keys[i]], { forEviction: false })) return true;
-        }
-        return false;
-    }
-
     function frameHasWorkBlockingEviction(fr) {
         return frameHasActiveWork(fr, { forEviction: true });
     }
@@ -951,19 +943,35 @@
             localStorage.removeItem(HIST_SESSION_KEY);
             localStorage.removeItem(FOTOS_SECRET_SESSION_KEY);
             localStorage.removeItem(INV_SESSION_KEY);
+            localStorage.removeItem(REMEMBER_CREDS_KEY);
         } catch (e) {}
+        try {
+            if (typeof navigator !== 'undefined' && navigator.credentials && typeof navigator.credentials.preventSilentAccess === 'function') {
+                navigator.credentials.preventSilentAccess().catch(() => {});
+            }
+        } catch (eCredOut) {}
 
         const gate = document.getElementById('appGateBackdrop');
         const shell = document.getElementById('appMainShell');
         const loginForm = document.getElementById('appLoginForm');
         const branchStep = document.getElementById('appBranchStep');
         const newKeyForm = document.getElementById('appNewKeyForm');
+        const pwdEl = document.getElementById('appLoginPassword');
+        const toggleBtn = document.getElementById('btnToggleAppPwd');
+        const nkEl = document.getElementById('appNewKeyInput');
+        const ckEl = document.getElementById('appConfirmKeyInput');
+        if (pwdEl) {
+            pwdEl.value = '';
+            pwdEl.type = 'password';
+        }
+        if (toggleBtn) toggleBtn.textContent = 'Ver';
+        if (nkEl) nkEl.value = '';
+        if (ckEl) ckEl.value = '';
         if (shell) shell.classList.add('hidden');
         if (gate) gate.classList.remove('hidden');
         if (branchStep) branchStep.classList.add('hidden');
         if (newKeyForm) newKeyForm.classList.add('hidden');
         if (loginForm) loginForm.classList.remove('hidden');
-        fillRememberedCredentials();
         setAlert('');
     };
 

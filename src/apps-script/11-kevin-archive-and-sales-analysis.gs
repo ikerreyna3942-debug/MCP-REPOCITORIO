@@ -1632,15 +1632,22 @@ function handleHistAdminUserSave_(body) {
     const descRaw = String(u.descuento !== undefined ? u.descuento : '30%').trim();
     const descVal = descRaw ? (/%$/.test(descRaw) ? descRaw : (descRaw + '%')) : '0%';
 
+    const prevRowCorreo = !isNew ? String(sh.getRange(targetRow, 5).getDisplayValue() || '').trim().toLowerCase().replace(/,/g, '.') : '';
     const prevClaveTemp = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 6).getDisplayValue()) : '';
     const prevClaveDef = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 7).getDisplayValue()) : '';
+    const hashEnabled = (typeof isUserPasswordHashEnabled_ === 'function')
+      ? isUserPasswordHashEnabled_()
+      : (getProp_('HASH_USER_PASSWORDS') === '1' || getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH');
+    const claveDefToStore = (hashEnabled && claveDefVal && !isHashedPassword_(claveDefVal))
+      ? hashUserPassword_(claveDefVal)
+      : claveDefVal;
 
     if (isNew) {
       sh.getRange(targetRow, 1).setValue(targetRow - hdrRow);
     }
     sh.getRange(targetRow, 2, 1, 4).setValues([[areaVal, nombreVal, puestoVal, correo]]);
     sh.getRange(targetRow, 6).setNumberFormat('@').setValue(claveTempVal);
-    sh.getRange(targetRow, 7).setNumberFormat('@').setValue(claveDefVal);
+    sh.getRange(targetRow, 7).setNumberFormat('@').setValue(claveDefToStore);
     sh.getRange(targetRow, 8).setValue(asesorErpVal);
     sh.getRange(targetRow, 9).setValue(descVal);
 
@@ -1670,11 +1677,18 @@ function handleHistAdminUserSave_(body) {
       }
     }
 
-    const pwChanged = (claveTempVal !== prevClaveTemp) || (claveDefVal !== prevClaveDef);
+    const pwChanged = (claveTempVal !== prevClaveTemp) || (claveDefToStore !== prevClaveDef);
     if (correo !== KEVIN_EXCLUSIVE_EMAIL_ || pwChanged) {
       bumpKeyEpochForEmail_(correo);
     }
+    if (origCorreo && origCorreo !== correo) {
+      bumpKeyEpochForEmail_(origCorreo);
+    }
+    if (prevRowCorreo && prevRowCorreo !== correo && prevRowCorreo !== origCorreo) {
+      bumpKeyEpochForEmail_(prevRowCorreo);
+    }
     SpreadsheetApp.flush();
+    invalidateBranchUsersCache_();
 
     try {
       const activePermsList = [];
@@ -1693,7 +1707,7 @@ function handleHistAdminUserSave_(body) {
       }
       const keyFlags = [];
       if (claveTempVal !== prevClaveTemp) keyFlags.push('clave temporal actualizada');
-      if (claveDefVal !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
+      if (claveDefToStore !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
       const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
       registrarEventoHistorial_(check.ss, {
         clasificacion: 'MOVIMIENTO',
@@ -1757,6 +1771,7 @@ function handleHistAdminUserDelete_(body) {
     sh.deleteRow(targetRow);
     bumpKeyEpochForEmail_(correo);
     SpreadsheetApp.flush();
+    invalidateBranchUsersCache_();
     try {
       const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
       registrarEventoHistorial_(check.ss, {

@@ -1761,49 +1761,6 @@
     `;
   }
 
-  async function toggleAdminUserFlag(userIdx, fieldType, keyName, explicitVal) {
-    const u = state.adminUsers[userIdx];
-    if (!u || !keyName) return;
-    const prevSnapshot = JSON.parse(JSON.stringify(u));
-    const clone = JSON.parse(JSON.stringify(u));
-    let nextBool = false;
-    if (fieldType === 'perm') {
-      clone.perms = clone.perms || {};
-      nextBool = (explicitVal !== undefined) ? Boolean(explicitVal) : !clone.perms[keyName];
-      clone.perms[keyName] = nextBool;
-    } else {
-      clone.stores = clone.stores || {};
-      nextBool = (explicitVal !== undefined) ? Boolean(explicitVal) : !clone.stores[keyName];
-      clone.stores[keyName] = nextBool;
-    }
-    // Actualización optimista inmediata para respuesta instantánea al seleccionar SI/NO
-    state.adminUsers[userIdx] = clone;
-    renderAdminUsersTab();
-    showToast(`⏳ Guardando ${clone.nombre}: ${keyName} → ${nextBool ? 'SI' : 'NO'}...`);
-    const res = await callKevinAdminPost('hist_admin_user_save', { user: clone });
-    if (!res || !res.ok) {
-      state.adminUsers[userIdx] = prevSnapshot;
-      renderAdminUsersTab();
-      showToast((res && res.error) || 'No se pudo guardar el cambio en Google Sheets.');
-      return;
-    }
-    // Verificación real contra la hoja: si el servidor respondió ok pero el valor no quedó, se avisa y se muestra el valor real
-    try {
-      const chk = await callKevinAdminPost('hist_admin_users_list', {}, 25000);
-      if (chk && chk.ok && Array.isArray(chk.users)) {
-        const srv = chk.users.find(function (x) { return x.correo === clone.correo; });
-        const bucket = fieldType === 'perm' ? 'perms' : 'stores';
-        if (srv && srv[bucket] && Boolean(srv[bucket][keyName]) !== nextBool) {
-          state.adminUsers = chk.users;
-          renderAdminUsersTab();
-          showToast('⚠️ El servidor no guardó el cambio en la hoja. Actualiza el Apps Script (nueva versión) e inténtalo de nuevo.');
-          return;
-        }
-      }
-    } catch (eChk) {}
-    showToast(`✅ ${clone.nombre}: ${keyName} → ${nextBool ? 'SI' : 'NO'} guardado en Google Sheets`);
-  }
-
   async function saveInlineTempPassword(userIdx) {
     const u = state.adminUsers[userIdx];
     if (!u) return;

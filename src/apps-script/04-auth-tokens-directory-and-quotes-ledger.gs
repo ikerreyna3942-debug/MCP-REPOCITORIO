@@ -77,11 +77,17 @@ function makeShortCacheKey_(prefix, rawKey) {
 function checkRateLimitSilent_(bucketKey, maxHits, windowSec) {
   try {
     const cache = CacheService.getScriptCache();
-    const key = makeShortCacheKey_('rl_', bucketKey);
+    const safeWindowSec = Math.max(10, Number(windowSec) || 60);
+    const limit = Number(maxHits) || 30;
+    const windowBucket = Math.floor(Date.now() / (safeWindowSec * 1000));
+    const key = makeShortCacheKey_('rl_', String(bucketKey || 'anon') + ':' + windowBucket);
     const cur = parseInt(cache.get(key) || '0', 10) || 0;
+    if (cur >= limit) {
+      return false;
+    }
     const next = cur + 1;
-    cache.put(key, String(next), Math.max(10, Number(windowSec) || 60));
-    return next <= (Number(maxHits) || 30);
+    cache.put(key, String(next), safeWindowSec + 5);
+    return next <= limit;
   } catch (e) {
     return true;
   }
@@ -160,19 +166,6 @@ function lookupTokenUserStatus_(tokenInfo) {
   } catch (eLookup) {
     return { exists: true, isGuest: /^INVITADOS?$/.test(tabNorm) };
   }
-}
-
-function isTokenUserReadOnlyGuest_(tokenInfo) {
-  if (!tokenInfo || !tokenInfo.email) return true;
-  const cleanEmail = String(tokenInfo.email || '').trim().toLowerCase();
-  if (!cleanEmail) return true;
-  if (ADMIN_MASTER_EMAILS_ && ADMIN_MASTER_EMAILS_[cleanEmail]) return false;
-  const tabNorm = String(tokenInfo.sheetTab || '').trim().toUpperCase();
-  if (/^INVITADOS?$/.test(tabNorm)) return true;
-
-  const status = lookupTokenUserStatus_(tokenInfo);
-  if (!status.exists) return true;
-  return !!status.isGuest;
 }
 
 function authorizePrivateTokenOrPin_(e, body, opts) {
@@ -390,7 +383,7 @@ function readAllBranchUsers_(ss, erpAdvisors, opts) {
     if (numRows <= 0) continue;
 
     const isUnifiedTab = (cfg.tab === TAB_CUENTAS_ADMIN_);
-    const maxReadCols = isUnifiedTab ? 28 : 10;
+    const maxReadCols = isUnifiedTab ? USER_SHEET_TOTAL_COLS_ : 10;
     const colsToRead = Math.min(sh.getMaxColumns(), maxReadCols);
     const hdrVals = (isUnifiedTab && hdrRow >= 1)
       ? (sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [])
@@ -1081,7 +1074,9 @@ function handleInvUpdateKey_(body) {
   }
   clearLoginFailures_(email);
 
-  const hashEnabled = getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH';
+  const hashEnabled = (typeof isUserPasswordHashEnabled_ === 'function')
+    ? isUserPasswordHashEnabled_()
+    : (getProp_('HASH_USER_PASSWORDS') === '1' || getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH');
   const storedKeyVal = hashEnabled ? hashUserPassword_(newKey) : newKey;
   bumpKeyEpochForEmail_(email);
 
@@ -1306,13 +1301,6 @@ function isAdvisorPromo30Active_() {
   return ymd <= ADVISOR_PROMO_END_YMD_;
 }
 
-function getMaxDiscountPctForPuesto_(puesto) {
-  const p = String(puesto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-  if (/INVITAD|SOLO\s*VER|SOLO\s*LECTURA/.test(p)) return 0;
-  if (/ADMINISTRADOR|GERENTE|\bSUB/.test(p)) return 100;
-  return isAdvisorPromo30Active_() ? 30 : 24;
-}
-
 function getMaxDiscountPctForUser_(u) {
   const promoActive = isAdvisorPromo30Active_();
   const defaultAdvPct = promoActive ? 30 : 24;
@@ -1326,12 +1314,6 @@ function getMaxDiscountPctForUser_(u) {
     return Math.max(0, Math.min(100, Number(u.maxDiscountPct)));
   }
   return isMgr ? 100 : defaultAdvPct;
-}
-
-function invalidateErpFoliosCache_() {
-  try {
-    CacheService.getScriptCache().remove('inv_erp_folios_v1');
-  } catch (e) {}
 }
 
 function observeFolioString_(rawFolio, maxByPrefix) {

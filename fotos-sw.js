@@ -131,7 +131,11 @@ self.addEventListener('fetch', (event) => {
             }).catch(() => null);
 
             if (cached) {
-                networkFetch.catch(() => {});
+                if (typeof event.waitUntil === 'function') {
+                    event.waitUntil(networkFetch.catch(() => {}));
+                } else {
+                    networkFetch.catch(() => {});
+                }
                 return cached;
             }
             const netRes = await networkFetch;
@@ -213,7 +217,11 @@ self.addEventListener('fetch', (event) => {
         }).catch(() => null);
 
         if (cached) {
-            networkPromise.catch(() => {});
+            if (typeof event.waitUntil === 'function') {
+                event.waitUntil(networkPromise.catch(() => {}));
+            } else {
+                networkPromise.catch(() => {});
+            }
             return cached;
         }
         const netRes = await networkPromise;

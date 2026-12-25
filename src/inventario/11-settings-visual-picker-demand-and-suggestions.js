@@ -972,16 +972,6 @@
             return false;
         }
     }
-    function isOldAndroidApkWithoutNativeBack() {
-        try {
-            const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));
-            if (!isApk) return false;
-            const br = getAndroidNativeBridge();
-            return !(br && typeof br.hasNativeBackNav === 'function' && br.hasNativeBackNav() === true && canInstallApkInApp());
-        } catch (eApk) {
-            return false;
-        }
-    }
     function getAndroidApkUpdateMode(pubMinApkCode) {
         try {
             const isApk = creataDetectPlatform() === 'app_movil' && /android/i.test(String((navigator && navigator.userAgent) || ''));

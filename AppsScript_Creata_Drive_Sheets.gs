@@ -134,6 +134,11 @@ function isHashedPassword_(val) {
     /^sha256\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/i.test(s);
 }
 
+function isUserPasswordHashEnabled_() {
+  const flag = String(getProp_('HASH_USER_PASSWORDS') || '').trim().toUpperCase();
+  return flag === '1' || flag === 'TRUE' || flag === 'FORCE_HASH';
+}
+
 function hashUserPassword_(plainKey, saltOpt, itersOpt) {
   const clean = String(plainKey || '').trim();
   if (!clean) return '';
@@ -4133,11 +4138,17 @@ function makeShortCacheKey_(prefix, rawKey) {
 function checkRateLimitSilent_(bucketKey, maxHits, windowSec) {
   try {
     const cache = CacheService.getScriptCache();
-    const key = makeShortCacheKey_('rl_', bucketKey);
+    const safeWindowSec = Math.max(10, Number(windowSec) || 60);
+    const limit = Number(maxHits) || 30;
+    const windowBucket = Math.floor(Date.now() / (safeWindowSec * 1000));
+    const key = makeShortCacheKey_('rl_', String(bucketKey || 'anon') + ':' + windowBucket);
     const cur = parseInt(cache.get(key) || '0', 10) || 0;
+    if (cur >= limit) {
+      return false;
+    }
     const next = cur + 1;
-    cache.put(key, String(next), Math.max(10, Number(windowSec) || 60));
-    return next <= (Number(maxHits) || 30);
+    cache.put(key, String(next), safeWindowSec + 5);
+    return next <= limit;
   } catch (e) {
     return true;
   }
@@ -4216,19 +4227,6 @@ function lookupTokenUserStatus_(tokenInfo) {
   } catch (eLookup) {
     return { exists: true, isGuest: /^INVITADOS?$/.test(tabNorm) };
   }
-}
-
-function isTokenUserReadOnlyGuest_(tokenInfo) {
-  if (!tokenInfo || !tokenInfo.email) return true;
-  const cleanEmail = String(tokenInfo.email || '').trim().toLowerCase();
-  if (!cleanEmail) return true;
-  if (ADMIN_MASTER_EMAILS_ && ADMIN_MASTER_EMAILS_[cleanEmail]) return false;
-  const tabNorm = String(tokenInfo.sheetTab || '').trim().toUpperCase();
-  if (/^INVITADOS?$/.test(tabNorm)) return true;
-
-  const status = lookupTokenUserStatus_(tokenInfo);
-  if (!status.exists) return true;
-  return !!status.isGuest;
 }
 
 function authorizePrivateTokenOrPin_(e, body, opts) {
@@ -4446,7 +4444,7 @@ function readAllBranchUsers_(ss, erpAdvisors, opts) {
     if (numRows <= 0) continue;
 
     const isUnifiedTab = (cfg.tab === TAB_CUENTAS_ADMIN_);
-    const maxReadCols = isUnifiedTab ? 28 : 10;
+    const maxReadCols = isUnifiedTab ? USER_SHEET_TOTAL_COLS_ : 10;
     const colsToRead = Math.min(sh.getMaxColumns(), maxReadCols);
     const hdrVals = (isUnifiedTab && hdrRow >= 1)
       ? (sh.getRange(hdrRow, 1, 1, colsToRead).getDisplayValues()[0] || [])
@@ -5137,7 +5135,9 @@ function handleInvUpdateKey_(body) {
   }
   clearLoginFailures_(email);
 
-  const hashEnabled = getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH';
+  const hashEnabled = (typeof isUserPasswordHashEnabled_ === 'function')
+    ? isUserPasswordHashEnabled_()
+    : (getProp_('HASH_USER_PASSWORDS') === '1' || getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH');
   const storedKeyVal = hashEnabled ? hashUserPassword_(newKey) : newKey;
   bumpKeyEpochForEmail_(email);
 
@@ -5362,13 +5362,6 @@ function isAdvisorPromo30Active_() {
   return ymd <= ADVISOR_PROMO_END_YMD_;
 }
 
-function getMaxDiscountPctForPuesto_(puesto) {
-  const p = String(puesto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-  if (/INVITAD|SOLO\s*VER|SOLO\s*LECTURA/.test(p)) return 0;
-  if (/ADMINISTRADOR|GERENTE|\bSUB/.test(p)) return 100;
-  return isAdvisorPromo30Active_() ? 30 : 24;
-}
-
 function getMaxDiscountPctForUser_(u) {
   const promoActive = isAdvisorPromo30Active_();
   const defaultAdvPct = promoActive ? 30 : 24;
@@ -5382,12 +5375,6 @@ function getMaxDiscountPctForUser_(u) {
     return Math.max(0, Math.min(100, Number(u.maxDiscountPct)));
   }
   return isMgr ? 100 : defaultAdvPct;
-}
-
-function invalidateErpFoliosCache_() {
-  try {
-    CacheService.getScriptCache().remove('inv_erp_folios_v1');
-  } catch (e) {}
 }
 
 function observeFolioString_(rawFolio, maxByPrefix) {
@@ -13765,6 +13752,15 @@ const FOTOS_MAX_EXTRA_VIEWS_ = 8;
 const PROJECT_A_MODEL_SUBFOLDER_CACHE_PREFIX_ = 'PROJ_A_MODEL_SUBFLD_V1:';
 const FOTOS_GENERIC_MODEL_FOLDER_RE_ = /^(?:ESTANDAR|STANDARD|PRODUCTO|ACCESORIO|ACCESORIOS|SIN|SIN MODELO|VARIOS|OTRO|OTROS|GENERICO|GENERAL|MUEBLE|MUEBLES|N\s*\/?\s*A|-+)$/i;
 
+function normalizeTextSimple_(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
 function normalizeDriveModelFolderName_(rawModel) {
   let s = String(rawModel || '')
     .replace(/[\r\n\t]+/g, ' ')
@@ -17086,6 +17082,32 @@ function handleFotosReorganizeFromSheets_(body) {
   });
 }
 
+function clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmailOpt) {
+  const key = String(skuUpper || '').trim().toUpperCase();
+  if (!ss || !key || !/^V(?:COV|FAB|WOD|MAT|TMD):/i.test(key)) return false;
+  const shOv = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
+  let clearedVisual = false;
+  if (shOv && shOv.getLastRow() >= 2) {
+    const valsOv = shOv.getRange(2, 1, shOv.getLastRow() - 1, 8).getValues();
+    const emailVal = String(actorEmailOpt || OWNER_FOTOS_EMAIL_ || '').trim();
+    for (let vi = 0; vi < valsOv.length; vi++) {
+      const rowKey = String(valsOv[vi][0] || '').trim().toUpperCase();
+      if (rowKey === key) {
+        shOv.getRange(vi + 2, 6).setValue('');
+        shOv.getRange(vi + 2, 7).setValue(emailVal);
+        shOv.getRange(vi + 2, 8).setValue(formatCancunNow_());
+        clearedVisual = true;
+        break;
+      }
+    }
+    if (clearedVisual) {
+      SpreadsheetApp.flush();
+      try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eCInv) {}
+    }
+  }
+  return clearedVisual;
+}
+
 function handleFotosDelete_(body) {
   let deleteResult = null;
   try {
@@ -17111,13 +17133,27 @@ function handleFotosDelete_(body) {
     let previousUrl = '';
     let usedByOtherSku = false;
     let usedByVisualOverride = false;
+    const isVisualKeyDelete = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
+
+    if (isVisualKeyDelete && skuUpper && !driveFileId) {
+      try {
+        const ovMapSelf = readProductOverridesMap_(ss);
+        const curVisRec = ovMapSelf[skuUpper];
+        const curVisNote = curVisRec ? String(curVisRec.note || '').trim() : '';
+        if (curVisNote) {
+          const mVis = curVisNote.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || curVisNote.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+          if (mVis && mVis[1]) driveFileId = mVis[1];
+          if (!previousUrl) previousUrl = curVisNote;
+        }
+      } catch (eVisSelf) {}
+    }
 
     // Lectura preliminar fuera de ScriptLock para resolver driveFileId y protecciones
     if (sh1 && sh1.getLastRow() >= 3) {
       const maxScanRows = Math.max(sh1.getLastRow(), 3);
       const vals1 = sh1.getRange(1, 1, maxScanRows, 4).getDisplayValues();
 
-      if (skuUpper) {
+      if (skuUpper && !isVisualKeyDelete) {
         for (let i = 2; i < vals1.length; i++) {
           const rowNum = i + 1;
           const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
@@ -17146,7 +17182,6 @@ function handleFotosDelete_(body) {
     }
 
     // Proteger archivos que también están referenciados por Portadas (VCOV:) o Muestras (VFAB:/VWOD:/VMAT:/VTMD:) activas en _INV_PRODUCT_OVERRIDES
-    const isVisualKeyDelete = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
     if (driveFileId) {
       try {
         const ovMap = readProductOverridesMap_(ss);
@@ -17231,7 +17266,7 @@ function handleFotosDelete_(body) {
       }
       const lockVis = lockStateVis.lock;
       try {
-        if (clearVisualOverridePhotoIfNeeded_(ss, skuUpper)) {
+        if (clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmail)) {
           clearedRows.push('OVERRIDE:' + skuUpper);
         }
       } finally {
@@ -17361,7 +17396,7 @@ function handleFotosPhotoAction_(body) {
     let driveFileId = String(b.driveFileId || '').trim();
     const shortcutId = String(b.shortcutId || '').trim();
 
-    const clearVisualOverridePhotoIfNeeded_ = function () {
+    const clearVisualOverridePhotoLocked_ = function () {
       if (!isVisualKey || !skuUpper) return { ok: true, clearedVisual: false };
       const lockState = acquireScriptLockSafe_(15000);
       if (!lockState.ok) {
@@ -17369,25 +17404,7 @@ function handleFotosPhotoAction_(body) {
       }
       const lock = lockState.lock;
       try {
-        const shOv = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
-        let clearedVisual = false;
-        if (shOv && shOv.getLastRow() >= 2) {
-          const valsOv = shOv.getRange(2, 1, shOv.getLastRow() - 1, 8).getValues();
-          for (let vi = 0; vi < valsOv.length; vi++) {
-            const rowKey = String(valsOv[vi][0] || '').trim().toUpperCase();
-            if (rowKey === skuUpper) {
-              shOv.getRange(vi + 2, 6).setValue('');
-              shOv.getRange(vi + 2, 7).setValue(actorEmail);
-              shOv.getRange(vi + 2, 8).setValue(formatCancunNow_());
-              clearedVisual = true;
-              break;
-            }
-          }
-          if (clearedVisual) {
-            SpreadsheetApp.flush();
-            try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eCInv) {}
-          }
-        }
+        const clearedVisual = clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmail);
         return { ok: true, clearedVisual: clearedVisual };
       } finally {
         try { lock.releaseLock(); } catch (eRelVis) {}
@@ -17423,7 +17440,7 @@ function handleFotosPhotoAction_(body) {
         if (driveFileId && isForbiddenProjectBFolderId_(driveFileId)) {
           return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: carpeta no permitida.' };
         }
-        const clrVis = clearVisualOverridePhotoIfNeeded_();
+        const clrVis = clearVisualOverridePhotoLocked_();
         if (!clrVis.ok) return clrVis;
         invalidateLoadedFileNamesCache_();
         const nextRevVis = bumpFotosInboxRev_();
@@ -17626,7 +17643,7 @@ function handleFotosPhotoAction_(body) {
 
     const clearSkuLinkIfNeeded = function () {
       if (isVisualKey) {
-        return clearVisualOverridePhotoIfNeeded_();
+        return clearVisualOverridePhotoLocked_();
       }
       if (!sh1 || !skuUpper || !rowsToClear.length) return { ok: true };
       const lockState = acquireScriptLockSafe_(15000);
@@ -17809,8 +17826,8 @@ function handleFotosPhotoAction_(body) {
 
 function getMcpFotosCloudConfig_() {
   const rawBase = String(
-    getProp_('FOTOS_MCP_URL') ||
     getProp_('FOTOS_MCP_BASE_URL') ||
+    getProp_('FOTOS_MCP_URL') ||
     getProp_('MCP_FOTOS_BASE_URL') ||
     'https://fotos-anipa.kevin-reyna.workers.dev'
   ).trim().replace(/\/+$/, '');
@@ -18562,8 +18579,10 @@ function handleMcpConfigureConnection_(body) {
           return { ok: false, error: 'La URL del servidor MCP debe iniciar con https://' };
         }
         props.setProperty('FOTOS_MCP_BASE_URL', cleanBase);
+        props.setProperty('FOTOS_MCP_URL', cleanBase);
       } else {
         props.deleteProperty('FOTOS_MCP_BASE_URL');
+        props.deleteProperty('FOTOS_MCP_URL');
       }
       mutated = true;
     }
@@ -18586,11 +18605,10 @@ function handleMcpConfigureConnection_(body) {
     if (Object.prototype.hasOwnProperty.call(b, 'enableProjectBMirror') && op !== 'STATUS') {
       props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', b.enableProjectBMirror ? 'true' : 'false');
       mutated = true;
-    } else if (mutated && op !== 'STATUS' && !props.getProperty('ENABLE_PROJECT_B_MIRROR_V1')) {
-      props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', 'false');
     }
 
     let resolvedDestName = '';
+    let requestedDestId = '';
     if (Object.prototype.hasOwnProperty.call(b, 'destFolderId') && op !== 'STATUS') {
       const rawDest = String(b.destFolderId || '').trim();
       if (!rawDest) {
@@ -18622,11 +18640,9 @@ function handleMcpConfigureConnection_(body) {
           };
         }
         ensurePublicSharingItem_(destFld);
+        requestedDestId = cleanDestId;
         resolvedDestName = String(destFld.getName() || '').trim();
         props.setProperty('MCP_FOTOS_DEST_FOLDER_ID', cleanDestId);
-        if (!Object.prototype.hasOwnProperty.call(b, 'enableProjectBMirror')) {
-          props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', 'false');
-        }
         mutated = true;
       }
     }
@@ -18651,7 +18667,7 @@ function handleMcpConfigureConnection_(body) {
     }
 
     const cfgAfter = getMcpFotosCloudConfig_();
-    if (!resolvedDestName && cfgAfter.destFolderId) {
+    if (cfgAfter.destFolderId && (!resolvedDestName || (requestedDestId && requestedDestId !== cfgAfter.destFolderId))) {
       try {
         const curFld = DriveApp.getFolderById(cfgAfter.destFolderId);
         if (curFld) resolvedDestName = String(curFld.getName() || '').trim();
@@ -19657,20 +19673,24 @@ function handleSegAction_(body) {
     }
   }
 
-  // Siempre respaldar también en HISTORIAL de 1xew para sincronización cruzada inmediata
-  registrarEventoHistorial_(ssInv, {
-    clasificacion: 'MOVIMIENTO',
-    modulo: 'SEGUIMIENTO_COTIZACIONES',
-    evento: sub || 'SEG_ACTION',
-    estado: '✅ OK',
-    usuario: actorName,
-    sucursal: actorBranch || 'TODAS',
-    referencia: histRefFolio,
-    detalle: JSON.stringify(payload),
-    analisis: 'Evento sincronizado en vivo desde Seguimiento de Cotizaciones.'
-  });
+  const logSegHistorialOk_ = function () {
+    registrarEventoHistorial_(ssInv, {
+      clasificacion: 'MOVIMIENTO',
+      modulo: 'SEGUIMIENTO_COTIZACIONES',
+      evento: sub || 'SEG_ACTION',
+      estado: '✅ OK',
+      usuario: actorName,
+      sucursal: actorBranch || 'TODAS',
+      referencia: histRefFolio,
+      detalle: JSON.stringify(payload),
+      analisis: 'Evento sincronizado en vivo desde Seguimiento de Cotizaciones.'
+    });
+  };
 
-  if (!ssSeg) return { ok: true, fallbackOnly: true };
+  if (!ssSeg) {
+    logSegHistorialOk_();
+    return { ok: true, fallbackOnly: true };
+  }
 
   const lock = LockService.getScriptLock();
   let gotLock = false;
@@ -19856,6 +19876,11 @@ function handleSegAction_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
   }
+
+  // Registrar en HISTORIAL solo después de confirmar persistencia exitosa en COTIZACIONES BASE DE DATOS
+  try {
+    logSegHistorialOk_();
+  } catch (eHistOk) {}
 
   const deltaSt = readSegDeltaState_();
   return { ok: true, version: deltaSt.version };
@@ -23259,6 +23284,13 @@ function handleInvRegisterInitialQuestion_(body) {
     };
   }
   const advisor = auth.advisor;
+  if (!userHasEffectivePerm_(advisor, 'preguntaInicial')) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Tu usuario no tiene permiso para registrar la Pregunta Inicial (VER_PREGUNTA_INICIAL).'
+    };
+  }
 
   const optionKey = sanitizeOverrideTextCell_(String(b.optionKey || b.opcionClave || '').trim(), 80);
   const optionLabel = sanitizeOverrideTextCell_(String(b.optionLabel || b.comoSeEntero || '').trim(), 240);
@@ -23478,33 +23510,40 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'reply') {
     const catId = String(b.catalogId || '').trim();
     if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
-    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
-    if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
-    const rowNum = findInvCatalogRowById_(sh, catId);
-    if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
     const clientName = sanitizeOverrideTextCell_(String(b.clientName || '').trim(), 80);
     const detail = sanitizeOverrideTextCell_(String(b.detail || '').trim(), 1500);
-    sh.getRange(rowNum, 11, 1, 3).setValues([[
-      'RESPONDIÓ',
-      formatCancunNow_(),
-      escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
-    ]]);
-    invalidateInvCatalogCache_(catId);
+    const lockState = acquireScriptLockSafe_(15000);
+    if (!lockState.ok) return { ok: false, retryable: true, error: 'Servidor ocupado; intenta en unos segundos.' };
     try {
-      if (typeof registrarEventoHistorial_ === 'function') {
-        registrarEventoHistorial_(ss, {
-          clasificacion: 'MOVIMIENTO',
-          modulo: 'CREAR_CATALOGO',
-          evento: 'CATALOGO_RESPUESTA_CLIENTE',
-          estado: 'RESPONDIÓ',
-          usuario: clientName || 'Cliente',
-          sucursal: '',
-          referencia: catId,
-          detalle: detail.slice(0, 260)
-        });
-      }
-    } catch (eHistRep) {}
-    return { ok: true, rowNum: rowNum };
+      const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+      if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
+      const rowNum = findInvCatalogRowById_(sh, catId);
+      if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
+      sh.getRange(rowNum, 11, 1, 3).setValues([[
+        'RESPONDIÓ',
+        formatCancunNow_(),
+        escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
+      ]]);
+      SpreadsheetApp.flush();
+      invalidateInvCatalogCache_(catId);
+      try {
+        if (typeof registrarEventoHistorial_ === 'function') {
+          registrarEventoHistorial_(ss, {
+            clasificacion: 'MOVIMIENTO',
+            modulo: 'CREAR_CATALOGO',
+            evento: 'CATALOGO_RESPUESTA_CLIENTE',
+            estado: 'RESPONDIÓ',
+            usuario: clientName || 'Cliente',
+            sucursal: '',
+            referencia: catId,
+            detalle: detail.slice(0, 260)
+          });
+        }
+      } catch (eHistRep) {}
+      return { ok: true, rowNum: rowNum };
+    } finally {
+      try { lockState.lock.releaseLock(); } catch (eRelRep) {}
+    }
   }
 
   const erpMeta = readErpAdvisorsFromPlantilla_(ss);
@@ -23513,9 +23552,15 @@ function handleInvCatalogAction_(body, isPublicReply) {
     return { ok: false, authRequired: true, error: (auth && auth.error) || 'Sesión no válida.' };
   }
   const advisor = auth.advisor;
+  if (isGuestReadOnlyUser_(advisor)) {
+    return { ok: false, forbidden: true, error: 'Los invitados no tienen permiso para consultar o crear catálogos.' };
+  }
   const advisorEmail = String(advisor.correo || '').trim().toLowerCase();
 
   if (sub === 'list') {
+    if (!userHasEffectivePerm_(advisor, 'crearCatalogo') && !userHasEffectivePerm_(advisor, 'historial') && !userHasEffectivePerm_(advisor, 'cotizador')) {
+      return { ok: false, forbidden: true, error: 'Tu usuario no tiene permiso para consultar catálogos.' };
+    }
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
     const maxItems = Math.max(10, Math.min(500, Number(b.limit) || 300));
@@ -23551,6 +23596,9 @@ function handleInvCatalogAction_(body, isPublicReply) {
   }
 
   if (sub === 'register') {
+    if (!userHasEffectivePerm_(advisor, 'crearCatalogo')) {
+      return { ok: false, forbidden: true, error: 'Tu usuario no tiene permiso para crear o editar catálogos (VER_CREAR_CATALOGO).' };
+    }
     const tipo = String(b.tipo || '').toUpperCase() === 'PDF' ? 'PDF' : 'URL';
     const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'yyyyMMdd');
     const requestedCatId = String(b.catalogId || '').trim();
@@ -25291,15 +25339,22 @@ function handleHistAdminUserSave_(body) {
     const descRaw = String(u.descuento !== undefined ? u.descuento : '30%').trim();
     const descVal = descRaw ? (/%$/.test(descRaw) ? descRaw : (descRaw + '%')) : '0%';
 
+    const prevRowCorreo = !isNew ? String(sh.getRange(targetRow, 5).getDisplayValue() || '').trim().toLowerCase().replace(/,/g, '.') : '';
     const prevClaveTemp = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 6).getDisplayValue()) : '';
     const prevClaveDef = !isNew ? cleanSheetKeyCell_(sh.getRange(targetRow, 7).getDisplayValue()) : '';
+    const hashEnabled = (typeof isUserPasswordHashEnabled_ === 'function')
+      ? isUserPasswordHashEnabled_()
+      : (getProp_('HASH_USER_PASSWORDS') === '1' || getProp_('HASH_USER_PASSWORDS') === 'FORCE_HASH');
+    const claveDefToStore = (hashEnabled && claveDefVal && !isHashedPassword_(claveDefVal))
+      ? hashUserPassword_(claveDefVal)
+      : claveDefVal;
 
     if (isNew) {
       sh.getRange(targetRow, 1).setValue(targetRow - hdrRow);
     }
     sh.getRange(targetRow, 2, 1, 4).setValues([[areaVal, nombreVal, puestoVal, correo]]);
     sh.getRange(targetRow, 6).setNumberFormat('@').setValue(claveTempVal);
-    sh.getRange(targetRow, 7).setNumberFormat('@').setValue(claveDefVal);
+    sh.getRange(targetRow, 7).setNumberFormat('@').setValue(claveDefToStore);
     sh.getRange(targetRow, 8).setValue(asesorErpVal);
     sh.getRange(targetRow, 9).setValue(descVal);
 
@@ -25329,11 +25384,18 @@ function handleHistAdminUserSave_(body) {
       }
     }
 
-    const pwChanged = (claveTempVal !== prevClaveTemp) || (claveDefVal !== prevClaveDef);
+    const pwChanged = (claveTempVal !== prevClaveTemp) || (claveDefToStore !== prevClaveDef);
     if (correo !== KEVIN_EXCLUSIVE_EMAIL_ || pwChanged) {
       bumpKeyEpochForEmail_(correo);
     }
+    if (origCorreo && origCorreo !== correo) {
+      bumpKeyEpochForEmail_(origCorreo);
+    }
+    if (prevRowCorreo && prevRowCorreo !== correo && prevRowCorreo !== origCorreo) {
+      bumpKeyEpochForEmail_(prevRowCorreo);
+    }
     SpreadsheetApp.flush();
+    invalidateBranchUsersCache_();
 
     try {
       const activePermsList = [];
@@ -25352,7 +25414,7 @@ function handleHistAdminUserSave_(body) {
       }
       const keyFlags = [];
       if (claveTempVal !== prevClaveTemp) keyFlags.push('clave temporal actualizada');
-      if (claveDefVal !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
+      if (claveDefToStore !== prevClaveDef) keyFlags.push('clave definitiva actualizada');
       const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
       registrarEventoHistorial_(check.ss, {
         clasificacion: 'MOVIMIENTO',
@@ -25416,6 +25478,7 @@ function handleHistAdminUserDelete_(body) {
     sh.deleteRow(targetRow);
     bumpKeyEpochForEmail_(correo);
     SpreadsheetApp.flush();
+    invalidateBranchUsersCache_();
     try {
       const actorMail = String((check.advisor && check.advisor.correo) || KEVIN_EXCLUSIVE_EMAIL_);
       registrarEventoHistorial_(check.ss, {

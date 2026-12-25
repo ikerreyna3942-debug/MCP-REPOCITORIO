@@ -335,7 +335,7 @@
 
       function esc(s) {
         return String(s === null || s === undefined ? '' : s)
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          .replace(/&/g, '&amp;').replace(/\\/g, '&#92;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       }
       function norm(s) {
         return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
@@ -668,7 +668,7 @@
         // 1) Botón para preguntar al asesor por productos similares ("💬 Solicitar similares")
         if (hasLinkOpt('requestSimilar') || hasLinkOpt('requestEqual')) {
           out.push(
-            '<button type="button" class="cc-btn ' + (simReq ? 'cc-btn-gold' : '') + '" onclick="CCApp.toggleSim(\'' + esc(sku) + '\')">' +
+            '<button type="button" class="cc-btn ' + (simReq ? 'cc-btn-gold' : '') + '" data-sku="' + esc(sku) + '" onclick="CCApp.toggleSim(this.getAttribute(\'data-sku\'))">' +
               (simReq ? '✓ Similares solicitados' : '💬 Solicitar similares') +
             '</button>'
           );
@@ -677,7 +677,7 @@
         // 2) Botón "Ver prd. similares" (solo cuando el asesor lo activó y configuró 1..4 productos similares)
         if (hasLinkOpt('showSimilar') && curatedSims.length > 0) {
           out.push(
-            '<button type="button" class="cc-btn" onclick="CCApp.openSim(\'' + esc(sku) + '\')">' +
+            '<button type="button" class="cc-btn" data-sku="' + esc(sku) + '" onclick="CCApp.openSim(this.getAttribute(\'data-sku\'))">' +
               'Ver prd. similares' +
             '</button>'
           );
@@ -687,15 +687,15 @@
         if (hasLinkOpt('allowQty')) {
           out.push(
             '<div class="cc-stepper">' +
-              '<button type="button" onclick="CCApp.dec(\'' + esc(sku) + '\')"' + (q <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
+              '<button type="button" data-sku="' + esc(sku) + '" onclick="CCApp.dec(this.getAttribute(\'data-sku\'))"' + (q <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
               '<span>' + q + '</span>' +
-              '<button type="button" onclick="CCApp.inc(\'' + esc(sku) + '\')"' + (q >= maxStock || maxStock <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
+              '<button type="button" data-sku="' + esc(sku) + '" onclick="CCApp.inc(this.getAttribute(\'data-sku\'))"' + (q >= maxStock || maxStock <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
             '</div>'
           );
         }
         if (hasLinkOpt('allowBuy')) {
           out.push(
-            '<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" onclick="CCApp.buy(\'' + esc(sku) + '\')"' + ((maxStock <= 0 && q <= 0) || st.sent ? ' disabled' : '') + '>' +
+            '<button type="button" class="cc-btn ' + (q > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" data-sku="' + esc(sku) + '" onclick="CCApp.buy(this.getAttribute(\'data-sku\'))"' + ((maxStock <= 0 && q <= 0) || st.sent ? ' disabled' : '') + '>' +
               (q > 0 ? ('✓ Agregado (' + q + ')') : (maxStock <= 0 ? 'Agotado' : 'Agregar')) +
             '</button>'
           );
@@ -875,13 +875,13 @@
                     '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;">' +
                       (hasLinkOpt('allowQty') ? (
                         '<div class="cc-stepper">' +
-                          '<button type="button" onclick="CCApp.dec(\'' + esc(rSku) + '\')"' + (rq <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
+                          '<button type="button" data-sku="' + esc(rSku) + '" onclick="CCApp.dec(this.getAttribute(\'data-sku\'))"' + (rq <= 0 || st.sent ? ' disabled' : '') + '>−</button>' +
                           '<span>' + rq + '</span>' +
-                          '<button type="button" onclick="CCApp.inc(\'' + esc(rSku) + '\')"' + (rq >= rMax || rMax <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
+                          '<button type="button" data-sku="' + esc(rSku) + '" onclick="CCApp.inc(this.getAttribute(\'data-sku\'))"' + (rq >= rMax || rMax <= 0 || st.sent ? ' disabled' : '') + '>+</button>' +
                         '</div>'
                       ) : '') +
                       (hasLinkOpt('allowBuy') ? (
-                        '<button type="button" class="cc-btn ' + (rq > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" style="flex:1;" onclick="CCApp.buy(\'' + esc(rSku) + '\')"' + ((rMax <= 0 && rq <= 0) || st.sent ? ' disabled' : '') + '>' +
+                        '<button type="button" class="cc-btn ' + (rq > 0 ? 'cc-btn-ok' : 'cc-btn-dark') + '" style="flex:1;" data-sku="' + esc(rSku) + '" onclick="CCApp.buy(this.getAttribute(\'data-sku\'))"' + ((rMax <= 0 && rq <= 0) || st.sent ? ' disabled' : '') + '>' +
                           (rq > 0 ? ('✓ Agregado (' + rq + ')') : (rMax <= 0 ? 'Agotado' : 'Agregar')) +
                         '</button>'
                       ) : '') +
@@ -949,7 +949,7 @@
             return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #EFECE6;">' +
               '<div><strong>' + esc(it ? it.name : sku) + '</strong><div style="color:var(--cc-muted);">SKU: ' + esc(sku) + ' · Cant: ' + q + '</div></div>' +
               '<div style="display:flex;align-items:center;gap:6px;">' + (hasField('precio') ? '<strong>' + esc(fmtMxn(sub)) + '</strong>' : '') +
-              (st.sent ? '' : '<button type="button" class="cc-btn" onclick="CCApp.rm(\'' + esc(sku) + '\')">✕</button>') + '</div></div>';
+              (st.sent ? '' : '<button type="button" class="cc-btn" data-sku="' + esc(sku) + '" onclick="CCApp.rm(this.getAttribute(\'data-sku\'))">✕</button>') + '</div></div>';
           }).join('');
 
           mw.innerHTML = '<div class="cc-overlay cc-no-print" onclick="CCApp.closeModals()">' +

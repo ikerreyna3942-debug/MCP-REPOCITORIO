@@ -23,7 +23,8 @@
     'creata_private_kevin_fotos_v1',
     'creata_private_kevin_hist_v1'
   ];
-  const KEVIN_ROLE_PREVIEW_KEY = 'creata_kevin_advisor_preview_v1';
+  const KEVIN_ROLE_PREVIEW_KEY = 'creata_inv_kevin_role_preview_v1';
+  const KEVIN_LEGACY_ADVISOR_PREVIEW_KEY = 'creata_kevin_advisor_preview_v1';
   const LIVE_ALERTS_SEEN_KEY = 'creata_live_alerts_seen_v2';
   const LIVE_POLL_INTERVAL_MS = 45000;
 
@@ -67,7 +68,11 @@
 
   function readExclusiveKevinSession() {
     try {
-      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(KEVIN_ROLE_PREVIEW_KEY) === '1') {
+      if (
+        typeof sessionStorage !== 'undefined' &&
+        (sessionStorage.getItem(KEVIN_ROLE_PREVIEW_KEY) === 'ASESOR' ||
+          sessionStorage.getItem(KEVIN_LEGACY_ADVISOR_PREVIEW_KEY) === '1')
+      ) {
         return null;
       }
     } catch (ePrev) {}

@@ -144,8 +144,12 @@
     }
 
     function enqueueFotosOfflineOutbox(entry) {
+        if (!entry) return;
+        if (!entry.id) {
+            entry.id = 'op_f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        }
         const q = readFotosOfflineOutbox();
-        if (entry && entry.type === 'visual_override_upload' && entry.overrideKey) {
+        if (entry.type === 'visual_override_upload' && entry.overrideKey) {
             for (let i = q.length - 1; i >= 0; i--) {
                 if (q[i] && q[i].type === 'visual_override_upload' && q[i].overrideKey === entry.overrideKey) {
                     if (q[i].localFileId && q[i].localFileId !== entry.localFileId) {
@@ -154,7 +158,7 @@
                     q.splice(i, 1);
                 }
             }
-        } else if (entry && entry.type === 'direct_upload_assign' && entry.sku) {
+        } else if (entry.type === 'direct_upload_assign' && entry.sku) {
             for (let i = q.length - 1; i >= 0; i--) {
                 if (q[i] && q[i].type === 'direct_upload_assign' && q[i].sku === entry.sku) {
                     if (q[i].localFileId && q[i].localFileId !== entry.localFileId) {
@@ -298,17 +302,86 @@
         if (_fotosFlushingOutbox || !state.unlocked) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         if (Date.now() < _inboxRateLimitBackoffUntilMs) return;
-        const queue = readFotosOfflineOutbox();
-        if (!queue.length) return;
+        const initialQueue = readFotosOfflineOutbox();
+        if (!initialQueue.length) return;
+
+        let normalizedIds = false;
+        for (let k = 0; k < initialQueue.length; k++) {
+            if (initialQueue[k] && !initialQueue[k].id) {
+                initialQueue[k].id = 'op_leg_' + Date.now() + '_' + k + '_' + Math.random().toString(36).slice(2, 6);
+                normalizedIds = true;
+            }
+        }
+        if (normalizedIds) writeFotosOfflineOutbox(initialQueue);
 
         _fotosFlushingOutbox = true;
         updateOfflineSyncBanner();
         try {
             const localToRealId = {};
             const droppedLocalUploadIds = new Set();
-            const remaining = [];
+            const processedIds = new Set();
             let syncedAny = false;
             let syncedVisualAny = false;
+
+            const removeLiveEntryById = function (entryId) {
+                const next = readFotosOfflineOutbox().filter((it) => it && it.id !== entryId);
+                writeFotosOfflineOutbox(next);
+                return next;
+            };
+
+            const updateLiveEntryById = function (entryId, patchFn) {
+                const cur = readFotosOfflineOutbox();
+                let mutated = false;
+                for (let idx = 0; idx < cur.length; idx++) {
+                    if (cur[idx] && cur[idx].id === entryId) {
+                        patchFn(cur[idx]);
+                        mutated = true;
+                    }
+                }
+                if (mutated) writeFotosOfflineOutbox(cur);
+                return mutated;
+            };
+
+            const isLocalBlobStillReferenced = function (localId) {
+                if (!localId) return false;
+                return readFotosOfflineOutbox().some((it) => it && (
+                    it.localFileId === localId ||
+                    it.driveFileId === localId ||
+                    it.sourceInboxFileId === localId
+                ));
+            };
+
+            const deleteBlobIfUnreferenced = async function (localId) {
+                if (localId && !isLocalBlobStillReferenced(localId)) {
+                    await deleteOfflinePhotoBlobIdb(localId);
+                }
+            };
+
+            const upgradeLocalIdInLiveOutbox = function (localId, realId, completedEntryId) {
+                const cur = readFotosOfflineOutbox().filter((it) => it && it.id !== completedEntryId);
+                for (let idx = 0; idx < cur.length; idx++) {
+                    const it = cur[idx];
+                    if (!it) continue;
+                    if (it.type === 'assign_photo' && it.driveFileId === localId) {
+                        it.driveFileId = realId;
+                    } else if (it.type === 'visual_override_upload' && it.sourceInboxFileId === localId) {
+                        it.sourceInboxFileId = realId;
+                    }
+                }
+                writeFotosOfflineOutbox(cur);
+                return cur;
+            };
+
+            const dropFailedLocalUploadInLiveOutbox = function (localId, failedEntryId) {
+                const cur = readFotosOfflineOutbox().filter((it) => {
+                    if (!it || it.id === failedEntryId) return false;
+                    if (localId && it.type === 'assign_photo' && it.driveFileId === localId) return false;
+                    return true;
+                });
+                writeFotosOfflineOutbox(cur);
+                return cur;
+            };
+
             const reportStalledOutboxEntry = function (stalledEntry, errTxt) {
                 if (!stalledEntry || Number(stalledEntry.retryCount) !== 3 || stalledEntry._stalledAlertSent) return;
                 stalledEntry._stalledAlertSent = true;
@@ -325,14 +398,31 @@
                 } catch (eN3) {}
             };
 
-            for (let i = 0; i < queue.length; i++) {
-                const entry = queue[i];
-                if (!entry) continue;
+            while (true) {
+                const liveQueue = readFotosOfflineOutbox();
+                let entry = null;
+                let assignedNewId = false;
+                for (let qIdx = 0; qIdx < liveQueue.length; qIdx++) {
+                    const cand = liveQueue[qIdx];
+                    if (!cand) continue;
+                    if (!cand.id) {
+                        cand.id = 'op_leg_' + Date.now() + '_' + qIdx + '_' + Math.random().toString(36).slice(2, 6);
+                        assignedNewId = true;
+                    }
+                    if (!processedIds.has(cand.id)) {
+                        entry = cand;
+                        break;
+                    }
+                }
+                if (assignedNewId) writeFotosOfflineOutbox(liveQueue);
+                if (!entry) break;
+                processedIds.add(entry.id);
 
                 if (entry.type === 'direct_upload_assign') {
                     const blobRec = await getOfflinePhotoBlobIdb(entry.localFileId);
                     if (!blobRec || !blobRec.dataUrl) {
-                        if (entry.localFileId) await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                        removeLiveEntryById(entry.id);
+                        await deleteBlobIfUnreferenced(entry.localFileId);
                         continue;
                     }
                     let res = await callWebAppPost('fotos_direct_upload_assign', Object.assign({
@@ -371,7 +461,8 @@
                         syncedAny = true;
                         if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
                         if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
-                        await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                        removeLiveEntryById(entry.id);
+                        await deleteBlobIfUnreferenced(entry.localFileId);
                         const prod = state.productBySku.get(entry.sku);
                         const saved = state.sessionSavedBySku.get(entry.sku);
                         if (prod) {
@@ -402,29 +493,34 @@
                     } else if (res && res.rateLimited) {
                         _inboxRateLimitBackoffUntilMs = Math.max(_inboxRateLimitBackoffUntilMs, Date.now() + RATE_LIMIT_BACKOFF_MS);
                         setFotosLiveStatus('syncing', 'Sincronizando...');
-                        remaining.push(...queue.slice(i));
                         break;
                     } else if (res && res.authRequired) {
-                        remaining.push(...queue.slice(i));
                         window.lockFotosPortal();
                         setGateMessage('Ingresa tu contraseña para subir las fotos pendientes.', 'warn');
                         break;
-                    } else if (!res || res.unavailable) {
-                        remaining.push(...queue.slice(i));
+                    } else if (!res || res.unavailable || res.retryable) {
                         break;
                     } else {
                         entry.retryCount = (Number(entry.retryCount) || 0) + 1;
                         entry.lastError = cleanStr(res && res.error);
                         reportStalledOutboxEntry(entry, entry.lastError);
                         if (entry.retryCount < 10) {
-                            remaining.push(entry);
-                        } else if (entry.localFileId) {
-                            await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                            updateLiveEntryById(entry.id, (it) => {
+                                it.retryCount = entry.retryCount;
+                                it.lastError = entry.lastError;
+                                it._stalledAlertSent = entry._stalledAlertSent;
+                            });
+                        } else {
+                            removeLiveEntryById(entry.id);
+                            await deleteBlobIfUnreferenced(entry.localFileId);
                         }
                     }
                 } else if (entry.type === 'visual_override_upload') {
                     const ovKey = String(entry.overrideKey || '').trim().toUpperCase();
-                    if (!ovKey) continue;
+                    if (!ovKey) {
+                        removeLiveEntryById(entry.id);
+                        continue;
+                    }
                     const isFabric = entry.categoryTag === 'FABRIC_SWATCH' || ovKey.indexOf('VFAB:') === 0;
                     const isWood = entry.categoryTag === 'WOOD_SWATCH' || ovKey.indexOf('VWOD:') === 0;
                     const label = cleanStr(entry.label || ovKey);
@@ -434,7 +530,8 @@
                     const directUrl = cleanStr(entry.directUrl);
                     const resolvedInboxId = entry.sourceInboxFileId ? (localToRealId[entry.sourceInboxFileId] || entry.sourceInboxFileId) : '';
                     if (!dataUrl && !directUrl && (!resolvedInboxId || droppedLocalUploadIds.has(resolvedInboxId))) {
-                        if (entry.localFileId) await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                        removeLiveEntryById(entry.id);
+                        await deleteBlobIfUnreferenced(entry.localFileId);
                         continue;
                     }
                     const auth = buildOwnerAuthPayload();
@@ -503,9 +600,8 @@
                         syncedVisualAny = true;
                         if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
                         if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
-                        if (entry.localFileId) {
-                            await deleteOfflinePhotoBlobIdb(entry.localFileId);
-                        }
+                        removeLiveEntryById(entry.id);
+                        await deleteBlobIfUnreferenced(entry.localFileId);
                         const finalDriveUrl = cleanStr(res.driveUrl || res.newUrl || directUrl);
                         const finalOverride = res.override || {
                             sku: ovKey,
@@ -526,24 +622,26 @@
                     } else if (res && res.rateLimited) {
                         _inboxRateLimitBackoffUntilMs = Math.max(_inboxRateLimitBackoffUntilMs, Date.now() + RATE_LIMIT_BACKOFF_MS);
                         setFotosLiveStatus('syncing', 'Sincronizando...');
-                        remaining.push(...queue.slice(i));
                         break;
                     } else if (res && res.authRequired) {
-                        remaining.push(...queue.slice(i));
                         window.lockFotosPortal();
                         setGateMessage('Ingresa tu contraseña para subir las fotos pendientes.', 'warn');
                         break;
-                    } else if (!res || res.unavailable) {
-                        remaining.push(...queue.slice(i));
+                    } else if (!res || res.unavailable || res.retryable) {
                         break;
                     } else {
                         entry.retryCount = (Number(entry.retryCount) || 0) + 1;
                         entry.lastError = cleanStr(res && res.error);
                         reportStalledOutboxEntry(entry, entry.lastError);
                         if (entry.retryCount < 10) {
-                            remaining.push(entry);
-                        } else if (entry.localFileId) {
-                            await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                            updateLiveEntryById(entry.id, (it) => {
+                                it.retryCount = entry.retryCount;
+                                it.lastError = entry.lastError;
+                                it._stalledAlertSent = entry._stalledAlertSent;
+                            });
+                        } else {
+                            removeLiveEntryById(entry.id);
+                            await deleteBlobIfUnreferenced(entry.localFileId);
                         }
                     }
                 } else if (entry.type === 'upload_inbox') {
@@ -551,7 +649,10 @@
                     if (!blobRec || !blobRec.dataUrl) {
                         if (entry.localFileId) {
                             droppedLocalUploadIds.add(entry.localFileId);
-                            await deleteOfflinePhotoBlobIdb(entry.localFileId);
+                            dropFailedLocalUploadInLiveOutbox(entry.localFileId, entry.id);
+                            await deleteBlobIfUnreferenced(entry.localFileId);
+                        } else {
+                            removeLiveEntryById(entry.id);
                         }
                         continue;
                     }
@@ -572,10 +673,8 @@
                         if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
                         if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
 
-                        const hasPendingAssign = queue.slice(i + 1).some((nx) => nx && nx.type === 'assign_photo' && nx.driveFileId === entry.localFileId);
-                        if (!hasPendingAssign) {
-                            await deleteOfflinePhotoBlobIdb(entry.localFileId);
-                        }
+                        upgradeLocalIdInLiveOutbox(entry.localFileId, realId, entry.id);
+                        await deleteBlobIfUnreferenced(entry.localFileId);
 
                         state.rawInboxFromDrive = state.rawInboxFromDrive.map((f) => {
                             if (f && f.id === entry.localFileId) {
@@ -599,45 +698,47 @@
                     } else if (res && res.rateLimited) {
                         _inboxRateLimitBackoffUntilMs = Math.max(_inboxRateLimitBackoffUntilMs, Date.now() + RATE_LIMIT_BACKOFF_MS);
                         setFotosLiveStatus('syncing', 'Sincronizando...');
-                        remaining.push(...queue.slice(i));
                         break;
                     } else if (res && res.authRequired) {
-                        remaining.push(...queue.slice(i));
                         window.lockFotosPortal();
                         setGateMessage('Ingresa tu contraseña para subir las fotos pendientes.', 'warn');
                         break;
-                    } else if (!res || res.unavailable) {
-                        remaining.push(...queue.slice(i));
+                    } else if (!res || res.unavailable || res.retryable) {
                         break;
                     } else {
                         entry.retryCount = (Number(entry.retryCount) || 0) + 1;
                         entry.lastError = cleanStr(res && res.error);
                         reportStalledOutboxEntry(entry, entry.lastError);
                         if (entry.retryCount < 10) {
-                            remaining.push(entry);
+                            updateLiveEntryById(entry.id, (it) => {
+                                it.retryCount = entry.retryCount;
+                                it.lastError = entry.lastError;
+                                it._stalledAlertSent = entry._stalledAlertSent;
+                            });
+                        } else if (entry.localFileId) {
+                            droppedLocalUploadIds.add(entry.localFileId);
+                            dropFailedLocalUploadInLiveOutbox(entry.localFileId, entry.id);
+                            await deleteBlobIfUnreferenced(entry.localFileId);
+                            state.rawInboxFromDrive = state.rawInboxFromDrive.filter((f) => f && f.id !== entry.localFileId);
+                            state.inboxFiles = state.inboxFiles.filter((f) => f && f.id !== entry.localFileId);
                         } else {
-                            if (entry.localFileId) {
-                                droppedLocalUploadIds.add(entry.localFileId);
-                                await deleteOfflinePhotoBlobIdb(entry.localFileId);
-                                state.rawInboxFromDrive = state.rawInboxFromDrive.filter((f) => f && f.id !== entry.localFileId);
-                                state.inboxFiles = state.inboxFiles.filter((f) => f && f.id !== entry.localFileId);
-                            }
+                            removeLiveEntryById(entry.id);
                         }
                     }
                 } else if (entry.type === 'assign_photo') {
                     const resolvedFid = localToRealId[entry.driveFileId] || entry.driveFileId;
                     if (String(resolvedFid || '').indexOf('local_inb_') === 0) {
                         if (droppedLocalUploadIds.has(resolvedFid)) {
-                            await deleteOfflinePhotoBlobIdb(resolvedFid);
+                            removeLiveEntryById(entry.id);
+                            await deleteBlobIfUnreferenced(resolvedFid);
                             continue;
                         }
-                        const hasMatchingUpload = remaining.some((r) => r && r.type === 'upload_inbox' && r.localFileId === resolvedFid) ||
-                            queue.slice(i + 1).some((nx) => nx && nx.type === 'upload_inbox' && nx.localFileId === resolvedFid);
+                        const hasMatchingUpload = readFotosOfflineOutbox().some((r) => r && r.type === 'upload_inbox' && r.localFileId === resolvedFid);
                         if (!hasMatchingUpload) {
-                            await deleteOfflinePhotoBlobIdb(resolvedFid);
+                            removeLiveEntryById(entry.id);
+                            await deleteBlobIfUnreferenced(resolvedFid);
                             continue;
                         }
-                        remaining.push(entry);
                         continue;
                     }
                     const res = await callWebAppPost('fotos_subir_assign', Object.assign({
@@ -656,8 +757,9 @@
                         syncedAny = true;
                         if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
                         if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
+                        removeLiveEntryById(entry.id);
                         if (String(entry.driveFileId || '').indexOf('local_inb_') === 0) {
-                            await deleteOfflinePhotoBlobIdb(entry.driveFileId);
+                            await deleteBlobIfUnreferenced(entry.driveFileId);
                         }
                         const prod = state.productBySku.get(entry.sku);
                         const saved = state.sessionSavedBySku.get(entry.sku);
@@ -683,20 +785,23 @@
                             );
                         }
                     } else if (res && res.rateLimited) {
-                        entry.driveFileId = resolvedFid;
+                        if (resolvedFid !== entry.driveFileId) {
+                            updateLiveEntryById(entry.id, (it) => { it.driveFileId = resolvedFid; });
+                        }
                         _inboxRateLimitBackoffUntilMs = Math.max(_inboxRateLimitBackoffUntilMs, Date.now() + RATE_LIMIT_BACKOFF_MS);
                         setFotosLiveStatus('syncing', 'Sincronizando...');
-                        remaining.push(...queue.slice(i));
                         break;
                     } else if (res && res.authRequired) {
-                        entry.driveFileId = resolvedFid;
-                        remaining.push(...queue.slice(i));
+                        if (resolvedFid !== entry.driveFileId) {
+                            updateLiveEntryById(entry.id, (it) => { it.driveFileId = resolvedFid; });
+                        }
                         window.lockFotosPortal();
                         setGateMessage('Ingresa tu contraseña para subir las fotos pendientes.', 'warn');
                         break;
-                    } else if (!res || res.unavailable) {
-                        entry.driveFileId = resolvedFid;
-                        remaining.push(...queue.slice(i));
+                    } else if (!res || res.unavailable || res.retryable) {
+                        if (resolvedFid !== entry.driveFileId) {
+                            updateLiveEntryById(entry.id, (it) => { it.driveFileId = resolvedFid; });
+                        }
                         break;
                     } else {
                         entry.driveFileId = resolvedFid;
@@ -704,19 +809,24 @@
                         entry.lastError = cleanStr(res && res.error);
                         reportStalledOutboxEntry(entry, entry.lastError);
                         if (entry.retryCount < 10) {
-                            remaining.push(entry);
-                        } else if (String(entry.driveFileId || '').indexOf('local_inb_') === 0) {
-                            await deleteOfflinePhotoBlobIdb(entry.driveFileId);
+                            updateLiveEntryById(entry.id, (it) => {
+                                it.driveFileId = resolvedFid;
+                                it.retryCount = entry.retryCount;
+                                it.lastError = entry.lastError;
+                                it._stalledAlertSent = entry._stalledAlertSent;
+                            });
+                        } else {
+                            removeLiveEntryById(entry.id);
+                            if (String(entry.driveFileId || '').indexOf('local_inb_') === 0) {
+                                await deleteBlobIfUnreferenced(entry.driveFileId);
+                            }
                         }
                     }
+                } else {
+                    removeLiveEntryById(entry.id);
                 }
             }
 
-            // Limpiar cualquier assign_photo emparejado con un upload_inbox que se haya descartado
-            const finalRemaining = droppedLocalUploadIds.size > 0
-                ? remaining.filter((it) => !(it && it.type === 'assign_photo' && droppedLocalUploadIds.has(it.driveFileId)))
-                : remaining;
-            writeFotosOfflineOutbox(finalRemaining);
             if (syncedAny) {
                 saveSavedOverridesNow();
                 invalidateLoadedPhotosCache();

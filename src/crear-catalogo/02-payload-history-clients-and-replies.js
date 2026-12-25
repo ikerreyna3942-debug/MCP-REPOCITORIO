@@ -3,26 +3,9 @@
     const m = state.partidasMeta[itemId];
     return (m && Number(m.qty) > 0) ? Math.floor(Number(m.qty)) : 1;
   }
-  function setPartidaQty(itemId, qty) {
-    if (!itemId) return;
-    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
-    state.partidasMeta[itemId] = { qty: Math.max(1, Math.min(999, Math.floor(Number(qty) || 1))), note: prev.note || '', source: prev.source || '' };
-  }
   function getPartidaNote(itemId) {
     const m = state.partidasMeta[itemId];
     return (m && m.note) ? String(m.note) : '';
-  }
-  function setPartidaNote(itemId, note) {
-    if (!itemId) return;
-    const prev = state.partidasMeta[itemId] || { qty: 1, note: '', source: '' };
-    state.partidasMeta[itemId] = { qty: prev.qty || 1, note: String(note || '').slice(0, 80), source: prev.source || '' };
-  }
-  function getPartidaSource(it) {
-    if (!it) return 'Catálogo';
-    const m = state.partidasMeta[it.id];
-    if (m && m.source === 'cliente') return 'Cliente';
-    if ((m && m.source === 'inventario') || state.pickedSkus[String(it.sku).toUpperCase()]) return 'Inventario';
-    return 'Catálogo';
   }
 
   function getActiveMaxDiscountPct() {
@@ -626,9 +609,6 @@
     if (typeof window !== 'undefined' && typeof window.__creataRefreshCatalogBadge === 'function') {
       try { window.__creataRefreshCatalogBadge(0); } catch (eB) {}
     }
-  }
-  function replyBadgeHtml() {
-    return state.unseenReplies > 0 ? ` <span class="ccat-mini-chip is-on">${state.unseenReplies}</span>` : '';
   }
   function refreshUnseenReplies() {
     if (!_ctx || typeof _ctx.catalogApi !== 'function') return;

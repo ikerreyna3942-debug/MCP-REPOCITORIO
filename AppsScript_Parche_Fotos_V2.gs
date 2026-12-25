@@ -4134,6 +4134,32 @@ function handleFotosReorganizeFromSheets_(body) {
   });
 }
 
+function clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmailOpt) {
+  const key = String(skuUpper || '').trim().toUpperCase();
+  if (!ss || !key || !/^V(?:COV|FAB|WOD|MAT|TMD):/i.test(key)) return false;
+  const shOv = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
+  let clearedVisual = false;
+  if (shOv && shOv.getLastRow() >= 2) {
+    const valsOv = shOv.getRange(2, 1, shOv.getLastRow() - 1, 8).getValues();
+    const emailVal = String(actorEmailOpt || OWNER_FOTOS_EMAIL_ || '').trim();
+    for (let vi = 0; vi < valsOv.length; vi++) {
+      const rowKey = String(valsOv[vi][0] || '').trim().toUpperCase();
+      if (rowKey === key) {
+        shOv.getRange(vi + 2, 6).setValue('');
+        shOv.getRange(vi + 2, 7).setValue(emailVal);
+        shOv.getRange(vi + 2, 8).setValue(formatCancunNow_());
+        clearedVisual = true;
+        break;
+      }
+    }
+    if (clearedVisual) {
+      SpreadsheetApp.flush();
+      try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eCInv) {}
+    }
+  }
+  return clearedVisual;
+}
+
 function handleFotosDelete_(body) {
   try {
     const ss = getSpreadsheet_();
@@ -4158,13 +4184,27 @@ function handleFotosDelete_(body) {
     let previousUrl = '';
     let usedByOtherSku = false;
     let usedByVisualOverride = false;
+    const isVisualKeyDelete = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
+
+    if (isVisualKeyDelete && skuUpper && !driveFileId) {
+      try {
+        const ovMapSelf = readProductOverridesMap_(ss);
+        const curVisRec = ovMapSelf[skuUpper];
+        const curVisNote = curVisRec ? String(curVisRec.note || '').trim() : '';
+        if (curVisNote) {
+          const mVis = curVisNote.match(/\/d\/([a-zA-Z0-9_-]{15,})/) || curVisNote.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+          if (mVis && mVis[1]) driveFileId = mVis[1];
+          if (!previousUrl) previousUrl = curVisNote;
+        }
+      } catch (eVisSelf) {}
+    }
 
     // Lectura preliminar fuera de ScriptLock para determinar driveFileId y protecciones
     if (sh1 && sh1.getLastRow() >= 3) {
       const maxScanRows = Math.max(sh1.getLastRow(), 3);
       const vals1 = sh1.getRange(1, 1, maxScanRows, 4).getDisplayValues();
 
-      if (skuUpper) {
+      if (skuUpper && !isVisualKeyDelete) {
         for (let i = 2; i < vals1.length; i++) {
           const rowNum = i + 1;
           const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
@@ -4193,7 +4233,6 @@ function handleFotosDelete_(body) {
     }
 
     // Proteger archivos que también están referenciados por Portadas (VCOV:) o Muestras (VFAB:/VWOD:/VMAT:/VTMD:) activas en _INV_PRODUCT_OVERRIDES
-    const isVisualKeyDelete = /^V(?:COV|FAB|WOD|MAT|TMD):/i.test(skuUpper);
     if (driveFileId) {
       try {
         const ovMap = readProductOverridesMap_(ss);
@@ -4277,7 +4316,7 @@ function handleFotosDelete_(body) {
       }
       const lockVis = lockStateVis.lock;
       try {
-        if (clearVisualOverridePhotoIfNeeded_(ss, skuUpper)) {
+        if (clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmail)) {
           clearedRows.push('OVERRIDE:' + skuUpper);
         }
       } finally {
@@ -4619,7 +4658,7 @@ function handleFotosPhotoAction_(body) {
     let driveFileId = String(b.driveFileId || '').trim();
     const shortcutId = String(b.shortcutId || '').trim();
 
-    const clearVisualOverridePhotoIfNeeded_ = function () {
+    const clearVisualOverridePhotoLocked_ = function () {
       if (!isVisualKey || !skuUpper) return { ok: true, clearedVisual: false };
       const lockState = acquireScriptLockSafe_(15000);
       if (!lockState.ok) {
@@ -4627,25 +4666,7 @@ function handleFotosPhotoAction_(body) {
       }
       const lock = lockState.lock;
       try {
-        const shOv = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
-        let clearedVisual = false;
-        if (shOv && shOv.getLastRow() >= 2) {
-          const valsOv = shOv.getRange(2, 1, shOv.getLastRow() - 1, 8).getValues();
-          for (let vi = 0; vi < valsOv.length; vi++) {
-            const rowKey = String(valsOv[vi][0] || '').trim().toUpperCase();
-            if (rowKey === skuUpper) {
-              shOv.getRange(vi + 2, 6).setValue('');
-              shOv.getRange(vi + 2, 7).setValue(actorEmail);
-              shOv.getRange(vi + 2, 8).setValue(formatCancunNow_());
-              clearedVisual = true;
-              break;
-            }
-          }
-          if (clearedVisual) {
-            SpreadsheetApp.flush();
-            try { CacheService.getScriptCache().remove(INV_PRODUCT_OVERRIDES_CACHE_KEY_); } catch (eCInv) {}
-          }
-        }
+        const clearedVisual = clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmail);
         return { ok: true, clearedVisual: clearedVisual };
       } finally {
         try { lock.releaseLock(); } catch (eRelVis) {}
@@ -4681,7 +4702,7 @@ function handleFotosPhotoAction_(body) {
         if (driveFileId && isForbiddenProjectBFolderId_(driveFileId)) {
           return { ok: false, forbiddenFolder: true, error: 'Aislamiento Proyecto A/B: carpeta no permitida.' };
         }
-        const clrVis = clearVisualOverridePhotoIfNeeded_();
+        const clrVis = clearVisualOverridePhotoLocked_();
         if (!clrVis.ok) return clrVis;
         invalidateLoadedFileNamesCache_();
         const nextRevVis = bumpFotosInboxRev_();
@@ -4886,7 +4907,7 @@ function handleFotosPhotoAction_(body) {
 
     const clearSkuLinkIfNeeded = function () {
       if (isVisualKey) {
-        return clearVisualOverridePhotoIfNeeded_();
+        return clearVisualOverridePhotoLocked_();
       }
       if (!sh1 || !skuUpper || !rowsToClear.length) return { ok: true };
       const lockState = acquireScriptLockSafe_(15000);
@@ -5453,8 +5474,8 @@ function handleFotosProductViews_(body) {
 
 function getMcpFotosCloudConfig_() {
   const rawBase = String(
-    getProp_('FOTOS_MCP_URL') ||
     getProp_('FOTOS_MCP_BASE_URL') ||
+    getProp_('FOTOS_MCP_URL') ||
     getProp_('MCP_FOTOS_BASE_URL') ||
     'https://fotos-anipa.kevin-reyna.workers.dev'
   ).trim().replace(/\/+$/, '');
@@ -6212,8 +6233,10 @@ function handleMcpConfigureConnection_(body) {
           return { ok: false, error: 'La URL del servidor MCP debe iniciar con https://' };
         }
         props.setProperty('FOTOS_MCP_BASE_URL', cleanBase);
+        props.setProperty('FOTOS_MCP_URL', cleanBase);
       } else {
         props.deleteProperty('FOTOS_MCP_BASE_URL');
+        props.deleteProperty('FOTOS_MCP_URL');
       }
       mutated = true;
     }
@@ -6236,11 +6259,10 @@ function handleMcpConfigureConnection_(body) {
     if (Object.prototype.hasOwnProperty.call(b, 'enableProjectBMirror') && op !== 'STATUS') {
       props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', b.enableProjectBMirror ? 'true' : 'false');
       mutated = true;
-    } else if (mutated && op !== 'STATUS' && !props.getProperty('ENABLE_PROJECT_B_MIRROR_V1')) {
-      props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', 'false');
     }
 
     let resolvedDestName = '';
+    let requestedDestId = '';
     if (Object.prototype.hasOwnProperty.call(b, 'destFolderId') && op !== 'STATUS') {
       const rawDest = String(b.destFolderId || '').trim();
       if (!rawDest) {
@@ -6272,11 +6294,9 @@ function handleMcpConfigureConnection_(body) {
           };
         }
         ensurePublicSharingItem_(destFld);
+        requestedDestId = cleanDestId;
         resolvedDestName = String(destFld.getName() || '').trim();
         props.setProperty('MCP_FOTOS_DEST_FOLDER_ID', cleanDestId);
-        if (!Object.prototype.hasOwnProperty.call(b, 'enableProjectBMirror')) {
-          props.setProperty('ENABLE_PROJECT_B_MIRROR_V1', 'false');
-        }
         mutated = true;
       }
     }
@@ -6301,7 +6321,7 @@ function handleMcpConfigureConnection_(body) {
     }
 
     const cfgAfter = getMcpFotosCloudConfig_();
-    if (!resolvedDestName && cfgAfter.destFolderId) {
+    if (cfgAfter.destFolderId && (!resolvedDestName || (requestedDestId && requestedDestId !== cfgAfter.destFolderId))) {
       try {
         const curFld = DriveApp.getFolderById(cfgAfter.destFolderId);
         if (curFld) resolvedDestName = String(curFld.getName() || '').trim();

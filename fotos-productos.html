@@ -618,9 +618,9 @@
     <script src="./inventario-data-2.js?v=ca7738a1"></script>
     <script src="./inventario-data-3.js?v=6680f9c9"></script>
     <script src="./creata-back-nav.js?v=be9cedd3"></script>
-    <script src="./creata-live-alerts.js?v=3827373d"></script>
+    <script src="./creata-live-alerts.js?v=fd1f9e36"></script>
     <script src="./creata-img.js?v=fa9630bb"></script>
-    <script src="./fotos-productos-app.js?v=23565622"></script>
+    <script src="./fotos-productos-app.js?v=e323a816"></script>
     <script>
     (function () {
         function isMainCssLoaded() {
@@ -639,10 +639,14 @@
             }
             if (!cssLoaded && jsBooted) {
                 try {
+                    const curLink = document.getElementById('fotosMainStylesheet');
+                    const baseHref = (curLink && curLink.getAttribute('href')) || './fotos-productos-styles.css';
+                    const sep = baseHref.indexOf('?') === -1 ? '?' : '&';
                     const retryLink = document.createElement('link');
                     retryLink.rel = 'stylesheet';
-                    retryLink.href = './fotos-productos-styles.css?v=35&retry=' + Date.now();
+                    retryLink.href = baseHref + sep + 'retry=' + Date.now();
                     document.head.appendChild(retryLink);
+                    return;
                 } catch (e) {}
             }
             let tries = 0;

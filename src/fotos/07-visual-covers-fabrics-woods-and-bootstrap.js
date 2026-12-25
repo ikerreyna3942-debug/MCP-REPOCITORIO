@@ -3769,14 +3769,6 @@
         }
     }
 
-    function applySavedProductVideoLocallyInFotos(skuRaw, overrideObj, deleted) {
-        const ovKey = getProductVideoOverrideKeyInFotos(skuRaw);
-        if (!ovKey) return;
-        const map = {};
-        if (overrideObj) map[ovKey] = overrideObj;
-        applySavedProductVideosLocallyInFotos([skuRaw], map, (overrideObj && overrideObj.note) || '', deleted);
-    }
-
     function readFileAsDataUrlInFotos(file) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();

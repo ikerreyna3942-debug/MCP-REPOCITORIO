@@ -397,11 +397,6 @@
     return merged;
   }
 
-  function isAutoErpSeguimientoClosure(motivo, comentarios) {
-    const txt = (cleanStr(motivo) + ' ' + cleanStr(comentarios));
-    return /Archivado autom[aá]ticamente|Venta concretada en S\s*Muebler[ií]a|Cancelada en S\s*Muebler[ií]a|<b:[A-Za-z_]/i.test(txt);
-  }
-
   function buildUnifiedSeguimientoData(quotes, cierresRows, histMovRows, histInvRows) {
     const closuresByFolio = Object.assign({}, readJsonStorage(SEG_CLOSURES_CACHE_KEY, {}));
     const lastContactByFolio = {};

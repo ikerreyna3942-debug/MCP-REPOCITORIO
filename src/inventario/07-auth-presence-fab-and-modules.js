@@ -94,7 +94,6 @@
     const MAX_GUEST_PLACES_PER_EMAIL = 2;
     const DEVICE_ID_STORAGE_KEY = 'creata_inv_device_id_v1';
     const DEVICE_ID_COOKIE_NAME = 'creata_inv_dev_id';
-    const GUEST_DEVICES_LOCAL_STORAGE_KEY = 'creata_inv_guest_devices_v1';
 
     function getOrCreateClientDeviceId() {
         let devId = '';
@@ -214,21 +213,6 @@
             if (list.length >= maxCap) break;
         }
         return list;
-    }
-
-    function loadLocalGuestDeviceRegistry() {
-        try {
-            const parsed = JSON.parse(localStorage.getItem(GUEST_DEVICES_LOCAL_STORAGE_KEY) || '{}');
-            return (parsed && typeof parsed === 'object') ? parsed : {};
-        } catch (e) {
-            return {};
-        }
-    }
-
-    function saveLocalGuestDeviceRegistry(regObj) {
-        try {
-            localStorage.setItem(GUEST_DEVICES_LOCAL_STORAGE_KEY, JSON.stringify(regObj || {}));
-        } catch (e) {}
     }
 
     function isGuestUserObject(u) {
@@ -945,36 +929,58 @@
         } catch (e) {}
     }
 
+    function readInvOfflineOutbox() {
+        try {
+            const raw = localStorage.getItem(INV_OFFLINE_OUTBOX_KEY);
+            const list = raw ? JSON.parse(raw) : [];
+            return Array.isArray(list) ? list : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function writeInvOfflineOutbox(arr) {
+        try {
+            if (Array.isArray(arr) && arr.length > 0) {
+                localStorage.setItem(INV_OFFLINE_OUTBOX_KEY, JSON.stringify(arr));
+            } else {
+                localStorage.removeItem(INV_OFFLINE_OUTBOX_KEY);
+            }
+        } catch (e) {}
+    }
+
     async function flushInvOfflineOutbox() {
         if (invOfflineOutboxFlushInFlight) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        let arr = [];
-        try {
-            const raw = localStorage.getItem(INV_OFFLINE_OUTBOX_KEY);
-            arr = raw ? JSON.parse(raw) : [];
-        } catch (e) { arr = []; }
-        if (!Array.isArray(arr) || arr.length === 0) return;
+        const arr = readInvOfflineOutbox();
+        if (arr.length === 0) return;
+
+        let normalizedIds = false;
+        for (let k = 0; k < arr.length; k++) {
+            if (arr[k] && !arr[k].id) {
+                arr[k].id = 'out_leg_' + Date.now() + '_' + k + '_' + Math.random().toString(36).slice(2, 6);
+                normalizedIds = true;
+            }
+        }
+        if (normalizedIds) writeInvOfflineOutbox(arr);
 
         invOfflineOutboxFlushInFlight = true;
         try {
-            const remaining = [];
             for (let i = 0; i < arr.length; i++) {
                 const entry = arr[i];
-                if (!entry || !entry.action) continue;
+                if (!entry || !entry.action) {
+                    if (entry && entry.id) {
+                        writeInvOfflineOutbox(readInvOfflineOutbox().filter((it) => it && it.id !== entry.id));
+                    }
+                    continue;
+                }
                 const res = await callInvWebAppPost(entry.action, entry.payload || {}, 10000, true);
-                if (res && res.unavailable) {
-                    remaining.push(entry);
-                    for (let j = i + 1; j < arr.length; j++) remaining.push(arr[j]);
+                if (!res || res.unavailable || res.rateLimited || res.retryable) {
                     break;
                 }
+                const liveAfter = readInvOfflineOutbox().filter((it) => it && it.id !== entry.id);
+                writeInvOfflineOutbox(liveAfter);
             }
-            try {
-                if (remaining.length > 0) {
-                    localStorage.setItem(INV_OFFLINE_OUTBOX_KEY, JSON.stringify(remaining));
-                } else {
-                    localStorage.removeItem(INV_OFFLINE_OUTBOX_KEY);
-                }
-            } catch (e) {}
         } finally {
             invOfflineOutboxFlushInFlight = false;
         }
@@ -3778,6 +3784,7 @@
             localStorage.removeItem('creata_seg_offline_outbox_v1');
             localStorage.removeItem('creata_seg_dir_cache_v1');
             localStorage.removeItem('creata_live_app_quotes_bridge_v1');
+            localStorage.removeItem('creata_app4_saved_creds_v1');
         } catch (eClrRole) {}
         saveAdvisorSession(null);
         try { const brOut = getDesktopVaultBridge(); if (brOut && typeof brOut.clearSharedAuth === 'function') brOut.clearSharedAuth(); } catch (eVaultOut) {}

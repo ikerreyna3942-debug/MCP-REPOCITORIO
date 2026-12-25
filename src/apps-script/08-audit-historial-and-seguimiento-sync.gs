@@ -971,20 +971,24 @@ function handleSegAction_(body) {
     }
   }
 
-  // Siempre respaldar también en HISTORIAL de 1xew para sincronización cruzada inmediata
-  registrarEventoHistorial_(ssInv, {
-    clasificacion: 'MOVIMIENTO',
-    modulo: 'SEGUIMIENTO_COTIZACIONES',
-    evento: sub || 'SEG_ACTION',
-    estado: '✅ OK',
-    usuario: actorName,
-    sucursal: actorBranch || 'TODAS',
-    referencia: histRefFolio,
-    detalle: JSON.stringify(payload),
-    analisis: 'Evento sincronizado en vivo desde Seguimiento de Cotizaciones.'
-  });
+  const logSegHistorialOk_ = function () {
+    registrarEventoHistorial_(ssInv, {
+      clasificacion: 'MOVIMIENTO',
+      modulo: 'SEGUIMIENTO_COTIZACIONES',
+      evento: sub || 'SEG_ACTION',
+      estado: '✅ OK',
+      usuario: actorName,
+      sucursal: actorBranch || 'TODAS',
+      referencia: histRefFolio,
+      detalle: JSON.stringify(payload),
+      analisis: 'Evento sincronizado en vivo desde Seguimiento de Cotizaciones.'
+    });
+  };
 
-  if (!ssSeg) return { ok: true, fallbackOnly: true };
+  if (!ssSeg) {
+    logSegHistorialOk_();
+    return { ok: true, fallbackOnly: true };
+  }
 
   const lock = LockService.getScriptLock();
   let gotLock = false;
@@ -1170,6 +1174,11 @@ function handleSegAction_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
   }
+
+  // Registrar en HISTORIAL solo después de confirmar persistencia exitosa en COTIZACIONES BASE DE DATOS
+  try {
+    logSegHistorialOk_();
+  } catch (eHistOk) {}
 
   const deltaSt = readSegDeltaState_();
   return { ok: true, version: deltaSt.version };

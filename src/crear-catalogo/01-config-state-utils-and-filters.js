@@ -716,15 +716,6 @@
     return q + (q === 1 ? ' PZA' : ' PZAS');
   }
 
-  function formatStockBreakdown(item) {
-    if (!state.fields.desgloseStock || !item) return '';
-    const parts = [];
-    if (item.bodegaQty > 0) parts.push('Bod: ' + item.bodegaQty);
-    if (item.pisoQty > 0) parts.push('Piso: ' + item.pisoQty);
-    if (item.lpptQty > 0) parts.push('LPPT: ' + item.lpptQty);
-    return parts.join(' · ');
-  }
-
   function inferColorBucket(colorRaw, fabricRaw, woodRaw) {
     const txt = normPlain([colorRaw, fabricRaw, woodRaw].join(' '));
     if (/(MARFIL|IVORY|CREMA|BLANCO|WHITE|HUESO|SUGAR|OFF)/.test(txt)) return 'Marfil / Blanco / Crema';

@@ -398,6 +398,13 @@ function handleInvRegisterInitialQuestion_(body) {
     };
   }
   const advisor = auth.advisor;
+  if (!userHasEffectivePerm_(advisor, 'preguntaInicial')) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: 'Tu usuario no tiene permiso para registrar la Pregunta Inicial (VER_PREGUNTA_INICIAL).'
+    };
+  }
 
   const optionKey = sanitizeOverrideTextCell_(String(b.optionKey || b.opcionClave || '').trim(), 80);
   const optionLabel = sanitizeOverrideTextCell_(String(b.optionLabel || b.comoSeEntero || '').trim(), 240);
@@ -617,33 +624,40 @@ function handleInvCatalogAction_(body, isPublicReply) {
   if (sub === 'reply') {
     const catId = String(b.catalogId || '').trim();
     if (!/^CAT-\d{8}-\d{4}$/.test(catId)) return { ok: false, error: 'Catálogo no válido.' };
-    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
-    if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
-    const rowNum = findInvCatalogRowById_(sh, catId);
-    if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
     const clientName = sanitizeOverrideTextCell_(String(b.clientName || '').trim(), 80);
     const detail = sanitizeOverrideTextCell_(String(b.detail || '').trim(), 1500);
-    sh.getRange(rowNum, 11, 1, 3).setValues([[
-      'RESPONDIÓ',
-      formatCancunNow_(),
-      escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
-    ]]);
-    invalidateInvCatalogCache_(catId);
+    const lockState = acquireScriptLockSafe_(15000);
+    if (!lockState.ok) return { ok: false, retryable: true, error: 'Servidor ocupado; intenta en unos segundos.' };
     try {
-      if (typeof registrarEventoHistorial_ === 'function') {
-        registrarEventoHistorial_(ss, {
-          clasificacion: 'MOVIMIENTO',
-          modulo: 'CREAR_CATALOGO',
-          evento: 'CATALOGO_RESPUESTA_CLIENTE',
-          estado: 'RESPONDIÓ',
-          usuario: clientName || 'Cliente',
-          sucursal: '',
-          referencia: catId,
-          detalle: detail.slice(0, 260)
-        });
-      }
-    } catch (eHistRep) {}
-    return { ok: true, rowNum: rowNum };
+      const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+      if (!sh || sh.getLastRow() < 3) return { ok: false, error: 'Catálogo no encontrado.' };
+      const rowNum = findInvCatalogRowById_(sh, catId);
+      if (!rowNum) return { ok: false, error: 'Catálogo no encontrado.' };
+      sh.getRange(rowNum, 11, 1, 3).setValues([[
+        'RESPONDIÓ',
+        formatCancunNow_(),
+        escapeSheetPlainText_((clientName ? clientName + ' · ' : '') + detail)
+      ]]);
+      SpreadsheetApp.flush();
+      invalidateInvCatalogCache_(catId);
+      try {
+        if (typeof registrarEventoHistorial_ === 'function') {
+          registrarEventoHistorial_(ss, {
+            clasificacion: 'MOVIMIENTO',
+            modulo: 'CREAR_CATALOGO',
+            evento: 'CATALOGO_RESPUESTA_CLIENTE',
+            estado: 'RESPONDIÓ',
+            usuario: clientName || 'Cliente',
+            sucursal: '',
+            referencia: catId,
+            detalle: detail.slice(0, 260)
+          });
+        }
+      } catch (eHistRep) {}
+      return { ok: true, rowNum: rowNum };
+    } finally {
+      try { lockState.lock.releaseLock(); } catch (eRelRep) {}
+    }
   }
 
   const erpMeta = readErpAdvisorsFromPlantilla_(ss);
@@ -652,9 +666,15 @@ function handleInvCatalogAction_(body, isPublicReply) {
     return { ok: false, authRequired: true, error: (auth && auth.error) || 'Sesión no válida.' };
   }
   const advisor = auth.advisor;
+  if (isGuestReadOnlyUser_(advisor)) {
+    return { ok: false, forbidden: true, error: 'Los invitados no tienen permiso para consultar o crear catálogos.' };
+  }
   const advisorEmail = String(advisor.correo || '').trim().toLowerCase();
 
   if (sub === 'list') {
+    if (!userHasEffectivePerm_(advisor, 'crearCatalogo') && !userHasEffectivePerm_(advisor, 'historial') && !userHasEffectivePerm_(advisor, 'cotizador')) {
+      return { ok: false, forbidden: true, error: 'Tu usuario no tiene permiso para consultar catálogos.' };
+    }
     const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
     const out = [];
     const maxItems = Math.max(10, Math.min(500, Number(b.limit) || 300));
@@ -690,6 +710,9 @@ function handleInvCatalogAction_(body, isPublicReply) {
   }
 
   if (sub === 'register') {
+    if (!userHasEffectivePerm_(advisor, 'crearCatalogo')) {
+      return { ok: false, forbidden: true, error: 'Tu usuario no tiene permiso para crear o editar catálogos (VER_CREAR_CATALOGO).' };
+    }
     const tipo = String(b.tipo || '').toUpperCase() === 'PDF' ? 'PDF' : 'URL';
     const stamp = Utilities.formatDate(new Date(), 'America/Cancun', 'yyyyMMdd');
     const requestedCatId = String(b.catalogId || '').trim();

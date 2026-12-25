@@ -134,6 +134,11 @@ function isHashedPassword_(val) {
     /^sha256\$[a-zA-Z0-9_-]{8,}\$[a-f0-9]{64}$/i.test(s);
 }
 
+function isUserPasswordHashEnabled_() {
+  const flag = String(getProp_('HASH_USER_PASSWORDS') || '').trim().toUpperCase();
+  return flag === '1' || flag === 'TRUE' || flag === 'FORCE_HASH';
+}
+
 function hashUserPassword_(plainKey, saltOpt, itersOpt) {
   const clean = String(plainKey || '').trim();
   if (!clean) return '';
