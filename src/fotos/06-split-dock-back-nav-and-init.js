@@ -438,7 +438,6 @@
         hydrateFromLocalCompressedBundleIfEmpty();
         renderSkuCategoryFilterRow();
         renderSkuLocationFilterRow();
-        loadSheetsCatalog();
 
         const skuInp = document.getElementById('skuSearchInput');
         const clrBtn = document.getElementById('skuSearchClearBtn');
@@ -509,7 +508,10 @@
             skuListEl.addEventListener('scroll', () => {
                 if (!_fotosRestoringCheckpoint) _fotosUserHasScrolled = true;
                 if (skuScrollTimer) clearTimeout(skuScrollTimer);
-                skuScrollTimer = setTimeout(() => saveFotosUiCheckpointNow(), 250);
+                skuScrollTimer = setTimeout(() => {
+                    skuScrollTimer = null;
+                    saveFotosUiCheckpointNow();
+                }, 800);
             }, { passive: true });
         }
 
@@ -519,7 +521,10 @@
             galEl.addEventListener('scroll', () => {
                 if (!_fotosRestoringCheckpoint) _fotosUserHasScrolled = true;
                 if (galScrollTimer) clearTimeout(galScrollTimer);
-                galScrollTimer = setTimeout(() => saveFotosUiCheckpointNow(), 250);
+                galScrollTimer = setTimeout(() => {
+                    galScrollTimer = null;
+                    saveFotosUiCheckpointNow();
+                }, 800);
             }, { passive: true });
         }
 
@@ -529,7 +534,10 @@
                 _fotosUserHasScrolled = true;
             }
             if (winScrollTimer) clearTimeout(winScrollTimer);
-            winScrollTimer = setTimeout(() => saveFotosUiCheckpointNow(), 250);
+            winScrollTimer = setTimeout(() => {
+                winScrollTimer = null;
+                saveFotosUiCheckpointNow();
+            }, 800);
         }, { passive: true });
 
         window.addEventListener('pagehide', () => saveFotosUiCheckpointNow());

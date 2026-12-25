@@ -144,7 +144,7 @@ function writeInvPresenceMap_(map) {
   return cleanMap;
 }
 
-function recordInvPresence_(advisor, vista, onlineFlag) {
+function recordInvPresence_(advisor, vista, onlineFlag, opts) {
   const now = Date.now();
   if (!advisor || typeof advisor !== 'object') return now;
 
@@ -169,15 +169,18 @@ function recordInvPresence_(advisor, vista, onlineFlag) {
     online: Boolean(onlineFlag)
   };
 
+  const skipLock = Boolean(opts && opts.skipLock === true);
   let lock = null;
   let locked = false;
-  try {
-    if (typeof LockService !== 'undefined' && LockService && typeof LockService.getScriptLock === 'function') {
-      lock = LockService.getScriptLock();
-      locked = !!lock.tryLock(1500);
+  if (!skipLock) {
+    try {
+      if (typeof LockService !== 'undefined' && LockService && typeof LockService.getScriptLock === 'function') {
+        lock = LockService.getScriptLock();
+        locked = !!lock.tryLock(1500);
+      }
+    } catch (eLock) {
+      locked = false;
     }
-  } catch (eLock) {
-    locked = false;
   }
 
   try {
@@ -295,8 +298,8 @@ function handleInvPresenceHeartbeat_(body) {
     };
   }
   const vista = sanitizePresenceVista_(b.vista || 'inventario') || 'inventario';
-  const now = recordInvPresence_(actor.advisor, vista, true);
-  const devStatus = recordUserDeviceSession_(actor.advisor, b, vista, true);
+  const now = recordInvPresence_(actor.advisor, vista, true, { skipLock: true });
+  const devStatus = recordUserDeviceSession_(actor.advisor, b, vista, true, { skipLock: true });
   const res = {
     ok: true,
     serverTimeMs: now,
@@ -677,14 +680,17 @@ function recordUserDeviceSession_(advisor, body, vista, onlineFlag, opts) {
   const sucursal = String((body && (body.erpStore || body.branchLabel || body.sheetTab)) || advisor.erpStore || advisor.sheetTab || '').trim().slice(0, 60);
   const sessionStartedMs = Number((body && body.sessionStartedMs) || 0);
   const clearRevoked = Boolean(opts && opts.clearRevoked);
+  const skipLock = Boolean(opts && opts.skipLock === true);
   const now = Date.now();
 
   let lock = null;
   let locked = false;
-  try {
-    lock = LockService.getScriptLock();
-    locked = !!lock.tryLock(1500);
-  } catch (eL) {}
+  if (!skipLock) {
+    try {
+      lock = LockService.getScriptLock();
+      locked = !!lock.tryLock(1500);
+    } catch (eL) {}
+  }
 
   try {
     const map = readUserDevicesMap_(email);
@@ -951,7 +957,8 @@ function readProductOverridesMap_(ss) {
     }
   } catch (eC) {}
 
-  const sh = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
+  const book = ss || getSpreadsheet_();
+  const sh = book ? book.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_) : null;
   const out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
@@ -1007,8 +1014,7 @@ function isFileInAllowedOverrideShareFolder_(file) {
 }
 
 function handleInvProductOverridesGet_(body) {
-  const ss = getSpreadsheet_();
-  const overrides = readProductOverridesMap_(ss);
+  const overrides = readProductOverridesMap_(null);
   return {
     ok: true,
     overrides: overrides,

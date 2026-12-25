@@ -22,6 +22,16 @@
         busy: false
     };
 
+    let _visualTargetsDirty = true;
+    let _lastVisualTargetsRebuildSig = '';
+    let _visualDrivePhotoUrlMap = new Map();
+    let _visualDrivePhotoMapRefs = null;
+    let _compiledFabricCache = null;
+    let _compiledWoodCache = null;
+    let _explicitSwatchIndexCache = null;
+    const _autoSwatchIndexCache = { FABRIC: null, WOOD: null };
+    const _prodVisNormCache = (typeof WeakMap === 'function') ? new WeakMap() : null;
+
     const VISUAL_WORK_MODE_META_FOTOS = {
         COVER: {
             prefix: 'VCOV:',
@@ -201,7 +211,8 @@
                 if (merged.length > 0 && !(failedMidPagination && Array.isArray(existingItems) && existingItems.length > merged.length)) {
                     visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
                     visualState.mcpTaxonomyAssetsByCategory[cat] = merged;
-                    rebuildVisualTargetsCatalog();
+                    _visualTargetsDirty = true;
+                    rebuildVisualTargetsCatalog(true);
                     return true;
                 }
             } catch (eMcpAssets) {}
@@ -220,6 +231,8 @@
     function hydrateAllMcpTaxonomyCategoriesInFotos(forceRefresh, opts) {
         const modes = ['COVER', 'FABRIC_WOOD', 'FABRIC', 'WOOD', 'MATERIAL'];
         const eagerAll = Boolean(opts && opts.eagerAll === true);
+        const isManual = Boolean(opts && opts.manual === true);
+        const allowForce = Boolean(forceRefresh && (isManual || eagerAll));
         if (eagerAll) {
             return Promise.all(modes.map((m) => hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false)));
         }
@@ -230,8 +243,8 @@
             const meta = VISUAL_WORK_MODE_META_FOTOS[m];
             const cat = meta && meta.mcpCategory;
             if (m === activeMode) {
-                tasks.push(hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false));
-            } else if (forceRefresh && cat) {
+                tasks.push(hydrateVisualTargetsFromMcpCategoryInFotos(m, allowForce).catch(() => false));
+            } else if (allowForce && cat) {
                 _mcpTaxonomyPendingForceByCat[cat] = true;
             }
         }
@@ -405,6 +418,119 @@
         }
     }
 
+    function hashFastStrFotos(h, raw) {
+        const s = raw ? String(raw) : '';
+        const len = s.length;
+        h = Math.imul(h ^ len, 16777619);
+        if (len === 0) return h;
+        if (len <= 160) {
+            for (let i = 0; i < len; i++) {
+                h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+            }
+            return h;
+        }
+        // Sample head, mid, and tail so even multi-MB data URLs hash in O(1)
+        for (let i = 0; i < 64; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+        const mid = (len >> 1) - 16;
+        for (let i = mid; i < mid + 32; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+        for (let i = len - 64; i < len; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+        return h;
+    }
+
+    function computeQuickOverridesSigFotos(mapObj) {
+        const map = (mapObj && typeof mapObj === 'object') ? mapObj : {};
+        const keys = Object.keys(map);
+        let h1 = 2166136261;
+        let h2 = 5381;
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const ov = map[k];
+            h1 = hashFastStrFotos(h1, k);
+            if (ov) {
+                h1 = hashFastStrFotos(h1, ov.status);
+                h1 = hashFastStrFotos(h1, ov.name);
+                h1 = hashFastStrFotos(h1, ov.note);
+                h2 = ((h2 << 5) + h2 + (ov.note ? ov.note.length : 0) + (ov.status ? ov.status.charCodeAt(0) : 0)) | 0;
+            }
+        }
+        return keys.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36);
+    }
+
+    function computeCatalogCacheSigFotos() {
+        const prods = Array.isArray(state.products) ? state.products : [];
+        const len = prods.length;
+        let h = 2166136261;
+        h = Math.imul(h ^ len, 16777619);
+        if (len > 0) {
+            const idxs = [0, len >> 2, len >> 1, (len * 3) >> 2, len - 1];
+            for (let i = 0; i < idxs.length; i++) {
+                const p = prods[idxs[i]];
+                if (!p) continue;
+                h = hashFastStrFotos(h, p.sku);
+                h = hashFastStrFotos(h, p.tl);
+                h = hashFastStrFotos(h, p.md);
+                h = hashFastStrFotos(h, p.cm);
+                h = hashFastStrFotos(h, p.photoUrl);
+            }
+        }
+        const packLen = (typeof window !== 'undefined' && Array.isArray(window.CREATA_INV_DATA)) ? window.CREATA_INV_DATA.length : 0;
+        return len + ':' + (h >>> 0).toString(36) + ':' + packLen;
+    }
+
+    function computeVisualTargetsRebuildSigFotos() {
+        const ovSig = computeQuickOverridesSigFotos(visualState.overridesMap);
+        const catSig = computeCatalogCacheSigFotos();
+        const driveLen = Array.isArray(state.loadedDriveFiles) ? state.loadedDriveFiles.length : 0;
+        const cats = ['portadas', 'tela_madera', 'telas', 'maderas', 'materiales'];
+        let mcpSig = '';
+        for (let i = 0; i < cats.length; i++) {
+            const c = cats[i];
+            const arr = visualState.mcpTaxonomyAssetsByCategory && visualState.mcpTaxonomyAssetsByCategory[c];
+            const at = (visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[c]) || 0;
+            mcpSig += (Array.isArray(arr) ? arr.length : 0) + '@' + at + ',';
+        }
+        return catSig + '|' + ovSig + '|' + driveLen + '|' + mcpSig;
+    }
+
+    function syncVisualDrivePhotoUrlMapFotos(force) {
+        const c = visualState.covers;
+        const fw = visualState.fabricWoods;
+        const f = visualState.fabrics;
+        const w = visualState.woods;
+        const m = visualState.materials;
+        const cL = Array.isArray(c) ? c.length : 0;
+        const fwL = Array.isArray(fw) ? fw.length : 0;
+        const fL = Array.isArray(f) ? f.length : 0;
+        const wL = Array.isArray(w) ? w.length : 0;
+        const mL = Array.isArray(m) ? m.length : 0;
+        const prev = _visualDrivePhotoMapRefs;
+        if (!force && prev &&
+            prev[0] === c && prev[1] === cL &&
+            prev[2] === fw && prev[3] === fwL &&
+            prev[4] === f && prev[5] === fL &&
+            prev[6] === w && prev[7] === wL &&
+            prev[8] === m && prev[9] === mL) {
+            return _visualDrivePhotoUrlMap;
+        }
+        const nextMap = new Map();
+        const lists = [c, fw, f, w, m];
+        for (let li = 0; li < lists.length; li++) {
+            const arr = lists[li];
+            if (!Array.isArray(arr)) continue;
+            for (let i = 0; i < arr.length; i++) {
+                const it = arr[i];
+                if (!it || !it.drivePhotoUrl) continue;
+                const uk = String(it.overrideKey || '').toUpperCase();
+                if (uk && !nextMap.has(uk)) {
+                    nextMap.set(uk, cleanStr(it.drivePhotoUrl));
+                }
+            }
+        }
+        _visualDrivePhotoUrlMap = nextMap;
+        _visualDrivePhotoMapRefs = [c, cL, fw, fwL, f, fL, w, wL, m, mL];
+        return nextMap;
+    }
+
     function getVisualOverridePhotoUrlInFotos(overrideKey) {
         const k = String(overrideKey || '').trim().toUpperCase();
         if (!k) return '';
@@ -417,18 +543,9 @@
             }
             // R4: si override VISIBLE tiene note vacío, continuar hacia MCP / defaults
         }
-        // R3: MCP vivo en drivePhotoUrl tiene prioridad sobre DEFAULT_WOOD_SWATCHES_FOTOS
-        const lists = [visualState.covers, visualState.fabricWoods, visualState.fabrics, visualState.woods, visualState.materials];
-        for (let li = 0; li < lists.length; li++) {
-            const arr = lists[li];
-            if (!Array.isArray(arr)) continue;
-            for (let i = 0; i < arr.length; i++) {
-                const it = arr[i];
-                if (it && String(it.overrideKey || '').toUpperCase() === k && it.drivePhotoUrl) {
-                    return cleanStr(it.drivePhotoUrl);
-                }
-            }
-        }
+        // R3: MCP vivo en drivePhotoUrl tiene prioridad sobre DEFAULT_WOOD_SWATCHES_FOTOS (O(1) Map)
+        const driveUrl = syncVisualDrivePhotoUrlMapFotos(false).get(k);
+        if (driveUrl) return driveUrl;
         if (k.indexOf('VWOD:') === 0 && DEFAULT_WOOD_SWATCHES_FOTOS[k]) {
             return cleanStr(DEFAULT_WOOD_SWATCHES_FOTOS[k].note);
         }
@@ -479,9 +596,16 @@
         'SNOW', 'FLAX', 'ECRU', 'OAT', 'TOAST', 'ALABASTER', 'PIEDRA', 'STONE'
     ]);
 
-    function getUploadedFabricEntriesInFotos() {
-        const out = [];
+    function getCompiledFabricEntriesFotos(ovSigOpt) {
         const map = visualState.overridesMap || {};
+        const sig = ovSigOpt || computeQuickOverridesSigFotos(map);
+        if (_compiledFabricCache && _compiledFabricCache.sig === sig) {
+            return _compiledFabricCache;
+        }
+        const entries = [];
+        const byKey = new Map();
+        const byPlain = new Map();
+        const bySorted = new Map();
         const keys = Object.keys(map);
         for (let i = 0; i < keys.length; i++) {
             const k = String(keys[i] || '').trim().toUpperCase();
@@ -506,16 +630,202 @@
                 tokens = strippedWood.split(' ').filter((w) => w.length >= 2);
             }
             if (!tokens.length) continue;
-            out.push({
+            const plain = tokens.join(' ');
+            const sortedKey = tokens.slice().sort().join(' ');
+            const entry = {
+                _idx: entries.length,
                 overrideKey: k,
                 label: rawName.toUpperCase(),
                 url: rawUrl,
-                plain: tokens.join(' '),
-                sortedKey: tokens.slice().sort().join(' '),
-                tokens: tokens
-            });
+                plain: plain,
+                sortedKey: sortedKey,
+                tokens: tokens,
+                tokenSet: new Set(tokens),
+                isGenericSingle: tokens.length === 1 && FOTOS_VFAB_GENERIC_SINGLE_TOKENS.has(tokens[0])
+            };
+            entries.push(entry);
+            if (!byKey.has(k)) byKey.set(k, entry);
+            if (!byPlain.has(plain)) byPlain.set(plain, entry);
+            if (!bySorted.has(sortedKey)) bySorted.set(sortedKey, entry);
         }
-        return out;
+        _compiledFabricCache = { sig: sig, entries: entries, byKey: byKey, byPlain: byPlain, bySorted: bySorted };
+        return _compiledFabricCache;
+    }
+
+    function getUploadedFabricEntriesInFotos() {
+        return getCompiledFabricEntriesFotos().entries;
+    }
+
+    function getProdVisMetaFotos(prod) {
+        if (!prod || typeof prod !== 'object') return null;
+        const rawCat = cleanStr(prod.categoria || '');
+        const rawTipo = cleanStr(prod.tipo || '');
+        const rawName = cleanStr(prod.displayName || prod.colBName || '');
+        const rawTl = cleanStr(prod.tl);
+        const rawCt = cleanStr(prod.ct);
+        const rawMd = cleanStr(prod.md);
+        const rawCm = cleanStr(prod.cm);
+        const rawProv = cleanStr(prod.proveedor || prod.p);
+        const rawVar = cleanStr(prod.variante || '');
+        const rawAcab = cleanStr(prod.acabado || '');
+        if (_prodVisNormCache) {
+            const cached = _prodVisNormCache.get(prod);
+            if (cached &&
+                cached.rawCat === rawCat &&
+                cached.rawTipo === rawTipo &&
+                cached.rawName === rawName &&
+                cached.rawTl === rawTl &&
+                cached.rawCt === rawCt &&
+                cached.rawMd === rawMd &&
+                cached.rawCm === rawCm &&
+                cached.rawProv === rawProv &&
+                cached.rawVar === rawVar &&
+                cached.rawAcab === rawAcab) {
+                return cached;
+            }
+        }
+        const catTok = plainVisToken(rawCat);
+        const nameTok = plainVisToken(rawName);
+        const typeNameTok = plainVisToken(rawTipo + ' ' + rawName);
+        const meta = {
+            rawCat: rawCat,
+            rawTipo: rawTipo,
+            rawName: rawName,
+            rawTl: rawTl,
+            rawCt: rawCt,
+            rawMd: rawMd,
+            rawCm: rawCm,
+            rawProv: rawProv,
+            rawVar: rawVar,
+            rawAcab: rawAcab,
+            catTok: catTok,
+            nameTok: nameTok,
+            typeNameTok: typeNameTok,
+            fabCandidates: null,
+            fabDisallowed: null,
+            woodComputed: false,
+            woodSkip: false,
+            woodCands: null
+        };
+        if (_prodVisNormCache) _prodVisNormCache.set(prod, meta);
+        return meta;
+    }
+
+    function matchFabricWithCompiledFotos(prod, compiled, ignoreExplicit) {
+        if (!prod) return null;
+        if (!ignoreExplicit) {
+            if (prod._fabricSwatchKey === '__NONE__') return null;
+            if (prod._fabricSwatchKey) {
+                const explicitUrl = getVisualOverridePhotoUrlInFotos(prod._fabricSwatchKey);
+                if (explicitUrl) {
+                    const ovr = visualState && visualState.overridesMap && visualState.overridesMap[prod._fabricSwatchKey];
+                    const lbl = cleanStr(prod.tela || prod.tl || (ovr && ovr.name) || prod._fabricSwatchKey.slice(5)).toUpperCase();
+                    return { overrideKey: prod._fabricSwatchKey, label: lbl, url: explicitUrl };
+                }
+            }
+        }
+        const entries = compiled && compiled.entries;
+        if (!entries || !entries.length) return null;
+
+        const pm = getProdVisMetaFotos(prod);
+        if (pm.fabDisallowed === null) {
+            const tlClean = pm.rawTl;
+            const ctClean = pm.rawCt;
+            const hasRealFabricCols = Boolean(
+                (tlClean && !isPureWoodDescriptorFotos(tlClean)) ||
+                (ctClean && !isPureWoodDescriptorFotos(ctClean))
+            );
+            if (!hasRealFabricCols) {
+                const catTok = pm.catTok;
+                const typeNameTok = pm.typeNameTok;
+                const hasUph = /\b(SILLA|SILLON|SOFA|SALA|LOVESEAT|LOVE\s+SEAT|MODULAR|CHAISE|COJIN|COJINES|CABECERA|CAMA|BANCO|TABURETE|PERIQUERA|POUF|PUF|OTTOMAN|OTOMAN|CAMASTRO|TAPIZ|TELA|PIEL|LINO|BOUCLE|VELVET|TERCIOPELO|CHENILLE|BAUL)\b/i.test(typeNameTok);
+                pm.fabDisallowed = (!hasUph && (catTok === 'MESAS' || catTok === 'MESAS DE CENTRO LATERALES' || catTok === 'BUFETERAS CREDENZAS' || catTok === 'ILUMINACION' || catTok === 'ESPEJOS ARTE' || /\b(MESA|COMEDOR|CREDENZA|BUFETERA|BURO|CONSOLA|ESCRITORIO|LIBRERO|MUEBLE\s+TV|PEDESTAL|BASE|CUBIERTA|ESPEJO|CUADRO|LAMPARA|CANDIL|ARBOTANTE|MACETA|FLORERO|JARRON|FOLLAJE|BOTELLA|ESCULTURA|RELOJ)\b/i.test(typeNameTok)));
+            } else {
+                pm.fabDisallowed = false;
+            }
+        }
+        if (pm.fabDisallowed) return null;
+
+        let candInfos = pm.fabCandidates;
+        if (!candInfos) {
+            candInfos = [];
+            const seenCands = new Set();
+            const addCand = (raw) => {
+                if (!raw || isPureWoodDescriptorFotos(raw)) return;
+                const c = cleanFabricVariationNameFotos(raw);
+                if (!c || seenCands.has(c) || isPureWoodDescriptorFotos(c)) return;
+                seenCands.add(c);
+                const cTokens = plainVisToken(c).split(' ').filter((w) => w.length >= 2);
+                candInfos.push({
+                    overrideKey: compactVisualOverrideKeyFotos('VFAB:', c),
+                    tokens: cTokens,
+                    tokenSet: cTokens.length ? new Set(cTokens) : null,
+                    plain: cTokens.join(' '),
+                    sortedKey: cTokens.length ? cTokens.slice().sort().join(' ') : '',
+                    allWoodAllowed: cTokens.length ? cTokens.every((t) => FOTOS_WOOD_ALLOWED_TOKENS.has(t)) : true
+                });
+            };
+            if (pm.rawTl && pm.rawCt) addCand(pm.rawTl + ' ' + pm.rawCt);
+            addCand(pm.rawTl);
+            if (pm.rawVar) pm.rawVar.split(/\s*[·|\/]\s*/).forEach(addCand);
+            if (pm.rawAcab) pm.rawAcab.split(/\s*[·|\/]\s*/).forEach(addCand);
+            addCand(pm.rawCt);
+            if (pm.rawName) addCand(pm.rawName);
+            pm.fabCandidates = candInfos;
+        }
+        if (!candInfos.length) return null;
+
+        // 1) Exact VFAB override key match (O(1))
+        for (let i = 0; i < candInfos.length; i++) {
+            const exact = compiled.byKey.get(candInfos[i].overrideKey);
+            if (exact) return exact;
+        }
+        // 2) Exact plain or word-order-independent match (O(1), preserves first-entry parity)
+        for (let i = 0; i < candInfos.length; i++) {
+            const ci = candInfos[i];
+            if (!ci.tokens.length) continue;
+            const hitP = compiled.byPlain.get(ci.plain);
+            const hitS = compiled.bySorted.get(ci.sortedKey);
+            if (hitP && hitS) return hitP._idx <= hitS._idx ? hitP : hitS;
+            if (hitP) return hitP;
+            if (hitS) return hitS;
+        }
+        // 3) Subset match (using precomputed entry tokenSet)
+        let best = null;
+        let bestScore = 0;
+        for (let i = 0; i < candInfos.length; i++) {
+            const ci = candInfos[i];
+            const cTokens = ci.tokens;
+            if (!cTokens.length || ci.allWoodAllowed) continue;
+            const cSet = ci.tokenSet;
+            const cLen = cTokens.length;
+            for (let j = 0; j < entries.length; j++) {
+                const e = entries[j];
+                if (e.isGenericSingle) continue;
+                const eTokens = e.tokens;
+                const eLen = eTokens.length;
+                let allEntryInCand = true;
+                for (let t = 0; t < eLen; t++) {
+                    if (!cSet.has(eTokens[t])) { allEntryInCand = false; break; }
+                }
+                let allCandInEntry = false;
+                if (!allEntryInCand && cLen >= 2) {
+                    const eSet = e.tokenSet;
+                    allCandInEntry = true;
+                    for (let t = 0; t < cLen; t++) {
+                        if (!eSet.has(cTokens[t])) { allCandInEntry = false; break; }
+                    }
+                }
+                if (allEntryInCand || allCandInEntry) {
+                    const score = (allEntryInCand ? eLen * 10 : cLen * 8) - Math.abs(eLen - cLen);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = e;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     function findMatchingUploadedFabricForProduct(prod) {
@@ -529,81 +839,7 @@
                 return { overrideKey: prod._fabricSwatchKey, label: lbl, url: explicitUrl };
             }
         }
-        const tlClean = cleanStr(prod.tl);
-        const ctClean = cleanStr(prod.ct);
-        const hasRealFabricCols = Boolean(
-            (tlClean && !isPureWoodDescriptorFotos(tlClean)) ||
-            (ctClean && !isPureWoodDescriptorFotos(ctClean))
-        );
-        if (!hasRealFabricCols) {
-            const catTok = plainVisToken(prod.categoria || '');
-            const typeNameTok = plainVisToken(cleanStr(prod.tipo || '') + ' ' + cleanStr(prod.displayName || prod.colBName || ''));
-            const hasUph = /\b(SILLA|SILLON|SOFA|SALA|LOVESEAT|LOVE\s+SEAT|MODULAR|CHAISE|COJIN|COJINES|CABECERA|CAMA|BANCO|TABURETE|PERIQUERA|POUF|PUF|OTTOMAN|OTOMAN|CAMASTRO|TAPIZ|TELA|PIEL|LINO|BOUCLE|VELVET|TERCIOPELO|CHENILLE|BAUL)\b/i.test(typeNameTok);
-            if (!hasUph && (catTok === 'MESAS' || catTok === 'MESAS DE CENTRO LATERALES' || catTok === 'BUFETERAS CREDENZAS' || catTok === 'ILUMINACION' || catTok === 'ESPEJOS ARTE' || /\b(MESA|COMEDOR|CREDENZA|BUFETERA|BURO|CONSOLA|ESCRITORIO|LIBRERO|MUEBLE\s+TV|PEDESTAL|BASE|CUBIERTA|ESPEJO|CUADRO|LAMPARA|CANDIL|ARBOTANTE|MACETA|FLORERO|JARRON|FOLLAJE|BOTELLA|ESCULTURA|RELOJ)\b/i.test(typeNameTok))) {
-                return null;
-            }
-        }
-        const entries = getUploadedFabricEntriesInFotos();
-        if (!entries.length) return null;
-
-        const candidates = [];
-        const addCand = (raw) => {
-            if (isPureWoodDescriptorFotos(raw)) return;
-            const c = cleanFabricVariationNameFotos(raw);
-            if (c && !isPureWoodDescriptorFotos(c) && candidates.indexOf(c) === -1) candidates.push(c);
-        };
-        if (prod.tl && prod.ct) addCand(prod.tl + ' ' + prod.ct);
-        addCand(prod.tl);
-        if (prod.variante) {
-            String(prod.variante).split(/\s*[·|\/]\s*/).forEach(addCand);
-        }
-        if (prod.acabado) {
-            String(prod.acabado).split(/\s*[·|\/]\s*/).forEach(addCand);
-        }
-        addCand(prod.ct);
-        const prodFullName = cleanStr(prod.displayName || prod.colBName || '');
-        if (prodFullName) addCand(prodFullName);
-        if (!candidates.length) return null;
-
-        // 1) Exact VFAB override key match
-        for (let i = 0; i < candidates.length; i++) {
-            const k = compactVisualOverrideKeyFotos('VFAB:', candidates[i]);
-            const exact = entries.find((e) => e.overrideKey === k);
-            if (exact) return exact;
-        }
-        // 2) Exact plain or word-order-independent match
-        for (let i = 0; i < candidates.length; i++) {
-            const cTokens = plainVisToken(candidates[i]).split(' ').filter((w) => w.length >= 2);
-            if (!cTokens.length) continue;
-            const cPlain = cTokens.join(' ');
-            const cSorted = cTokens.slice().sort().join(' ');
-            const hit = entries.find((e) => e.plain === cPlain || e.sortedKey === cSorted);
-            if (hit) return hit;
-        }
-        // 3) Subset match (uploaded fabric tokens contained in product fabric or vice-versa)
-        let best = null;
-        let bestScore = 0;
-        for (let i = 0; i < candidates.length; i++) {
-            const cTokens = plainVisToken(candidates[i]).split(' ').filter((w) => w.length >= 2);
-            if (!cTokens.length) continue;
-            if (cTokens.every((t) => FOTOS_WOOD_ALLOWED_TOKENS.has(t))) continue;
-            const cSet = new Set(cTokens);
-            for (let j = 0; j < entries.length; j++) {
-                const e = entries[j];
-                if (e.tokens.length === 1 && FOTOS_VFAB_GENERIC_SINGLE_TOKENS.has(e.tokens[0])) continue;
-                const eSet = new Set(e.tokens);
-                const allEntryInCand = e.tokens.every((t) => cSet.has(t));
-                const allCandInEntry = cTokens.length >= 2 && cTokens.every((t) => eSet.has(t));
-                if (allEntryInCand || allCandInEntry) {
-                    const score = (allEntryInCand ? e.tokens.length * 10 : cTokens.length * 8) - Math.abs(e.tokens.length - cTokens.length);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        best = e;
-                    }
-                }
-            }
-        }
-        return best;
+        return matchFabricWithCompiledFotos(prod, getCompiledFabricEntriesFotos(), true);
     }
 
     const NON_WOOD_MATERIAL_ONLY_RE_FOTOS = /^(MARMOL|MARBOL|TRAVERTINO|ONIX|PIEDRA|GRANITO|CUARZO|CRISTAL|VIDRIO|ESPEJO|METAL|ACERO|ALUMINIO|HIERRO|HERRERIA|LATON|BRONCE|COBRE|CERAMICA|PORCELANA|PORCELANATO|RESINA|PLASTICO|POLIPROPILENO|RATAN|RATTAN|MIMBRE|CUERDA|SOGA|FIBRA|CONCRETO|CEMENTO|PINO|PINO\s+ESTUFADO|MADERA\s+DE\s+PINO|MDF|TRIPLAY|CONTRACHAPADO|AGLOMERADO|POLIESTER|ESPUMA|DELCRON|N\/A|NA|NO APLICA|NINGUNA|NINGUNO|SIN MADERA|-)$/i;
@@ -678,43 +914,13 @@
         };
     }
 
-    function findMatchingUploadedWoodForProduct(prod) {
-        if (!prod) return null;
-        if (prod._woodSwatchKey === '__NONE__') return null;
-        if (prod._woodSwatchKey) {
-            const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
-            if (explicitWoodUrl) {
-                const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[prod._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_FOTOS[prod._woodSwatchKey];
-                const rawLbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5));
-                const parsedLbl = splitWoodNameAndProvidersFotos(rawLbl);
-                return { overrideKey: prod._woodSwatchKey, label: parsedLbl.displayName || rawLbl.toUpperCase(), url: explicitWoodUrl };
-            }
-        }
-        const catTok = plainVisToken(prod.categoria || '');
-        const nameTok = plainVisToken(prod.displayName || prod.colBName || '');
-        const typeNameTok = plainVisToken(cleanStr(prod.tipo || '') + ' ' + nameTok);
-        const visibleWoodInNameRe = /\b(ROSA\s+MORADA|PALO\s+DE\s+ROSA|PAROTA|TZALAM|NOGAL|TECA|TEKA|TEAK|ENCINO|ROBLE|FRESNO|CEDRO|CAOBA|OLMO|HAYA|TABACO|TACUBA|BELLOTA|HABANO|ESPIGA|GINGER|CAMEL|NOCHE|NUEZ|MADERA|PATA(?:S)?\s+DE\s+MADERA|BASE\s+(?:EN\s+)?MADERA)\b/i;
-        if (/^(COJINES\s+TEXTILES|TEXTILES|ROPA\s+DE\s+CAMA|TAPETES|ALFOMBRAS|COLCHONES|BLANCOS)$/i.test(catTok) || /\b(COJIN|COJINES|FUNDA|FUNDAS|ALMOHADON|SABANA|DUVET|MANTEL|HILO|CONO\s+DE\s+HILO|TOALLA|TAPETE|ALFOMBRA|COLCHON|CORTINA)\b/i.test(typeNameTok)) {
-            return null;
-        }
-        if (/\b(SALA|SALAS|SOFA|SOFAS|SOFACAMA|SOFA\s+CAMA|MODULAR|SECCIONAL|ESCUADRA|LOVESEAT|LOVE\s+SEAT|CHAISE|ESQUINERO|FUTON|FUTTON)\b/i.test(catTok + ' ' + typeNameTok) && !visibleWoodInNameRe.test(nameTok)) {
-            return null;
-        }
-
-        const md = cleanStr(prod.md);
-        const cm = cleanStr(prod.cm);
-        const prov = cleanStr(prod.proveedor || prod.p);
-        const mdNorm = plainVisToken(md);
-        const cmNorm = plainVisToken(cm);
-        if (mdNorm && NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(mdNorm) && (!cmNorm || NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(cmNorm))) {
-            return null;
-        }
-        if (/^(?:LACA\s+)?(?:NEGR[OA]|BLANC[OA])$/i.test(cmNorm) && /\b(?:PATA(?:S)?\s+NEGR[OA]S?|LACA\s+(?:NEGR[OA]|BLANC[OA]))\b/i.test(nameTok) && !visibleWoodInNameRe.test(nameTok)) {
-            return null;
-        }
-
+    function getCompiledWoodEntriesFotos(ovSigOpt) {
         const map = visualState.overridesMap || {};
-        const woodEntries = [];
+        const sig = ovSigOpt || computeQuickOverridesSigFotos(map);
+        if (_compiledWoodCache && _compiledWoodCache.sig === sig) {
+            return _compiledWoodCache;
+        }
+        const entries = [];
         const seenKeys = new Set();
         const addWoodEntry = (k, ovr, isDefault) => {
             if (!k || seenKeys.has(k)) return;
@@ -733,7 +939,8 @@
             const allTokens = Array.from(new Set(finishTokens.concat(Array.from(provTokenSet))));
             if (!normFinish || !finishTokens.length) return;
             seenKeys.add(k);
-            woodEntries.push({
+            entries.push({
+                _idx: 0,
                 overrideKey: k,
                 label: cleanLabel,
                 providers: parsed.providers,
@@ -743,6 +950,7 @@
                 tokenSet: new Set(allTokens),
                 providerTokenSet: provTokenSet,
                 sortedSig: finishTokens.slice().sort().join(' '),
+                hasSpecialFinish: finishTokens.some((t) => WOOD_SPECIAL_FINISH_TOKENS_FOTOS.has(t)),
                 isDefault: !!isDefault
             });
         };
@@ -755,11 +963,105 @@
             if (ovr && (ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO')) return;
             addWoodEntry(dk, (ovr && cleanStr(ovr.note)) ? ovr : DEFAULT_WOOD_SWATCHES_FOTOS[dk], !ovr);
         });
-        if (!woodEntries.length) return null;
-        woodEntries.sort((a, b) => (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (b.tokens.length - a.tokens.length) || a.label.localeCompare(b.label));
+        entries.sort((a, b) => (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (b.tokens.length - a.tokens.length) || a.label.localeCompare(b.label));
+        const byKey = new Map();
+        const byNorm = new Map();
+        const bySorted = new Map();
+        for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            e._idx = i;
+            if (!byKey.has(e.overrideKey)) byKey.set(e.overrideKey, e);
+            if (!byNorm.has(e.normName)) byNorm.set(e.normName, e);
+            if (!bySorted.has(e.sortedSig)) bySorted.set(e.sortedSig, e);
+        }
+        _compiledWoodCache = { sig: sig, entries: entries, byKey: byKey, byNorm: byNorm, bySorted: bySorted };
+        return _compiledWoodCache;
+    }
 
-        const provAliases = expandWoodProviderAliasesFotos(prov);
-        const provNorm = plainVisToken(prov);
+    function matchWoodWithCompiledFotos(prod, compiled, ignoreExplicit) {
+        if (!prod) return null;
+        if (!ignoreExplicit) {
+            if (prod._woodSwatchKey === '__NONE__') return null;
+            if (prod._woodSwatchKey) {
+                const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
+                if (explicitWoodUrl) {
+                    const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[prod._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_FOTOS[prod._woodSwatchKey];
+                    const rawLbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5));
+                    const parsedLbl = splitWoodNameAndProvidersFotos(rawLbl);
+                    return { overrideKey: prod._woodSwatchKey, label: parsedLbl.displayName || rawLbl.toUpperCase(), url: explicitWoodUrl };
+                }
+            }
+        }
+        const woodEntries = compiled && compiled.entries;
+        if (!woodEntries || !woodEntries.length) return null;
+
+        const pm = getProdVisMetaFotos(prod);
+        if (!pm.woodComputed) {
+            const catTok = pm.catTok;
+            const nameTok = pm.nameTok;
+            const typeNameTok = pm.typeNameTok;
+            const visibleWoodInNameRe = /\b(ROSA\s+MORADA|PALO\s+DE\s+ROSA|PAROTA|TZALAM|NOGAL|TECA|TEKA|TEAK|ENCINO|ROBLE|FRESNO|CEDRO|CAOBA|OLMO|HAYA|TABACO|TACUBA|BELLOTA|HABANO|ESPIGA|GINGER|CAMEL|NOCHE|NUEZ|MADERA|PATA(?:S)?\s+DE\s+MADERA|BASE\s+(?:EN\s+)?MADERA)\b/i;
+            let skip = false;
+            if (/^(COJINES\s+TEXTILES|TEXTILES|ROPA\s+DE\s+CAMA|TAPETES|ALFOMBRAS|COLCHONES|BLANCOS)$/i.test(catTok) || /\b(COJIN|COJINES|FUNDA|FUNDAS|ALMOHADON|SABANA|DUVET|MANTEL|HILO|CONO\s+DE\s+HILO|TOALLA|TAPETE|ALFOMBRA|COLCHON|CORTINA)\b/i.test(typeNameTok)) {
+                skip = true;
+            } else if (/\b(SALA|SALAS|SOFA|SOFAS|SOFACAMA|SOFA\s+CAMA|MODULAR|SECCIONAL|ESCUADRA|LOVESEAT|LOVE\s+SEAT|CHAISE|ESQUINERO|FUTON|FUTTON)\b/i.test(catTok + ' ' + typeNameTok) && !visibleWoodInNameRe.test(nameTok)) {
+                skip = true;
+            }
+            const md = pm.rawMd;
+            const cm = pm.rawCm;
+            const prov = pm.rawProv;
+            const mdNorm = plainVisToken(md);
+            const cmNorm = plainVisToken(cm);
+            if (!skip && mdNorm && NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(mdNorm) && (!cmNorm || NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(cmNorm))) {
+                skip = true;
+            }
+            if (!skip && /^(?:LACA\s+)?(?:NEGR[OA]|BLANC[OA])$/i.test(cmNorm) && /\b(?:PATA(?:S)?\s+NEGR[OA]S?|LACA\s+(?:NEGR[OA]|BLANC[OA]))\b/i.test(nameTok) && !visibleWoodInNameRe.test(nameTok)) {
+                skip = true;
+            }
+            pm.woodSkip = skip;
+            if (!skip) {
+                const provNorm = plainVisToken(prov);
+                const cands = [];
+                const mdOk = Boolean(md && !NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(mdNorm));
+                const cmOk = Boolean(cm && !NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(cmNorm));
+                if (mdOk && cmOk && cmNorm.indexOf(mdNorm) === -1) {
+                    if (provNorm && (mdNorm + ' ' + cmNorm).indexOf(provNorm) === -1) cands.push(md + ' ' + cm + ' ' + prov);
+                    cands.push(md + ' ' + cm);
+                }
+                if (cmOk) {
+                    if (provNorm && cmNorm.indexOf(provNorm) === -1) cands.push(cm + ' ' + prov);
+                    cands.push(cm);
+                }
+                if (mdOk) {
+                    if (provNorm && mdNorm.indexOf(provNorm) === -1) cands.push(md + ' ' + prov);
+                    cands.push(md);
+                }
+                if (pm.rawVar) pm.rawVar.split(/\s*[·|\/]\s*/).forEach((p) => { if (isPureWoodDescriptorFotos(p)) cands.push(p); });
+                if (pm.rawAcab) pm.rawAcab.split(/\s*[·|\/]\s*/).forEach((p) => { if (isPureWoodDescriptorFotos(p)) cands.push(p); });
+                const uniqCands = [];
+                const tried = new Set();
+                for (let i = 0; i < cands.length; i++) {
+                    const c = cleanStr(cands[i]);
+                    if (!c || tried.has(c)) continue;
+                    tried.add(c);
+                    uniqCands.push(c);
+                }
+                let fallbackSpecies = '';
+                if (!md && !cm && nameTok) {
+                    const spMatch = nameTok.match(/\b(ROSA\s+MORADA|PALO\s+DE\s+ROSA|PAROTA|TZALAM|NOGAL|TECA|TEKA|TEAK|ENCINO|ROBLE)\b/i);
+                    if (spMatch && spMatch[1]) fallbackSpecies = spMatch[1];
+                }
+                pm.woodProvNorm = provNorm;
+                pm.woodProvAliases = expandWoodProviderAliasesFotos(prov);
+                pm.woodCands = uniqCands;
+                pm.woodFallbackSpecies = fallbackSpecies;
+            }
+            pm.woodComputed = true;
+        }
+        if (pm.woodSkip) return null;
+
+        const provAliases = pm.woodProvAliases;
+        const provNorm = pm.woodProvNorm;
 
         const matchCandidate = (rawCand) => {
             const cleanRaw = cleanStr(rawCand);
@@ -771,8 +1073,7 @@
             if (provNorm && normCand.indexOf(provNorm) === -1) directTries.push(normCand + ' ' + provNorm);
             directTries.push(cleanRaw, normCand);
             for (let d = 0; d < directTries.length; d++) {
-                const dk = compactVisualOverrideKeyFotos('VWOD:', directTries[d]);
-                const exact = woodEntries.find((e) => e.overrideKey === dk);
+                const exact = compiled.byKey.get(compactVisualOverrideKeyFotos('VWOD:', directTries[d]));
                 if (exact) return exact;
             }
 
@@ -786,35 +1087,76 @@
             const candSortedSig = candTokens.slice().sort().join(' ');
             const candWantsSpecial = candTokens.some((t) => WOOD_SPECIAL_FINISH_TOKENS_FOTOS.has(t));
 
-            for (let i = 0; i < woodEntries.length; i++) {
+            const hitNorm = compiled.byNorm.get(normCand);
+            const hitSort = compiled.bySorted.get(candSortedSig);
+            if (hitNorm && hitSort) return hitNorm._idx <= hitSort._idx ? hitNorm : hitSort;
+            if (hitNorm) return hitNorm;
+            if (hitSort) return hitSort;
+
+            const pLen = provAliases.length;
+            const eLen = woodEntries.length;
+
+            // Single-pass best subsetOfCand (zero array allocations)
+            let bestSub = null;
+            let bestSubProv = 2;
+            let bestSubToks = -1;
+            for (let i = 0; i < eLen; i++) {
                 const e = woodEntries[i];
-                if (e.normName === normCand || e.sortedSig === candSortedSig) return e;
+                const et = e.tokens;
+                let ok = true;
+                for (let t = 0; t < et.length; t++) {
+                    if (!candSet.has(et[t])) { ok = false; break; }
+                }
+                if (!ok) continue;
+                let eProv = 1;
+                if (pLen) {
+                    for (let p = 0; p < pLen; p++) {
+                        if (e.tokenSet.has(provAliases[p])) { eProv = 0; break; }
+                    }
+                }
+                if (eProv < bestSubProv || (eProv === bestSubProv && et.length > bestSubToks)) {
+                    bestSub = e;
+                    bestSubProv = eProv;
+                    bestSubToks = et.length;
+                }
             }
+            if (bestSub) return bestSub;
 
-            const subsetOfCand = woodEntries.filter((e) => e.tokens.every((tok) => candSet.has(tok)));
-            if (subsetOfCand.length) {
-                subsetOfCand.sort((a, b) => {
-                    const aProv = provAliases.some((p) => a.tokenSet.has(p)) ? 0 : 1;
-                    const bProv = provAliases.some((p) => b.tokenSet.has(p)) ? 0 : 1;
-                    if (aProv !== bProv) return aProv - bProv;
-                    return b.tokens.length - a.tokens.length;
-                });
-                return subsetOfCand[0];
+            // Single-pass best matchingEntries (coreCandTokens subset of e.tokenSet)
+            let bestM = null;
+            let bestMProv = 2;
+            let bestMSpec = 2;
+            let bestMDef = 2;
+            let bestMToks = 1e9;
+            const cCoreLen = coreCandTokens.length;
+            for (let i = 0; i < eLen; i++) {
+                const e = woodEntries[i];
+                let ok = true;
+                for (let t = 0; t < cCoreLen; t++) {
+                    if (!e.tokenSet.has(coreCandTokens[t])) { ok = false; break; }
+                }
+                if (!ok) continue;
+                let eProv = 1;
+                if (pLen) {
+                    for (let p = 0; p < pLen; p++) {
+                        if (e.tokenSet.has(provAliases[p])) { eProv = 0; break; }
+                    }
+                }
+                const eSpec = (!candWantsSpecial && e.hasSpecialFinish) ? 1 : 0;
+                const eDef = e.isDefault ? 1 : 0;
+                const eToks = e.tokens.length;
+                if (eProv < bestMProv ||
+                    (eProv === bestMProv && eSpec < bestMSpec) ||
+                    (eProv === bestMProv && eSpec === bestMSpec && eDef < bestMDef) ||
+                    (eProv === bestMProv && eSpec === bestMSpec && eDef === bestMDef && eToks < bestMToks)) {
+                    bestM = e;
+                    bestMProv = eProv;
+                    bestMSpec = eSpec;
+                    bestMDef = eDef;
+                    bestMToks = eToks;
+                }
             }
-
-            const matchingEntries = woodEntries.filter((e) => coreCandTokens.every((tok) => e.tokenSet.has(tok)));
-            if (matchingEntries.length) {
-                matchingEntries.sort((a, b) => {
-                    const aProv = provAliases.length && provAliases.some((p) => a.tokenSet.has(p)) ? 0 : 1;
-                    const bProv = provAliases.length && provAliases.some((p) => b.tokenSet.has(p)) ? 0 : 1;
-                    if (aProv !== bProv) return aProv - bProv;
-                    const aSpec = (!candWantsSpecial && a.tokens.some((t) => WOOD_SPECIAL_FINISH_TOKENS_FOTOS.has(t))) ? 1 : 0;
-                    const bSpec = (!candWantsSpecial && b.tokens.some((t) => WOOD_SPECIAL_FINISH_TOKENS_FOTOS.has(t))) ? 1 : 0;
-                    if (aSpec !== bSpec) return aSpec - bSpec;
-                    return (a.isDefault === b.isDefault ? 0 : (a.isDefault ? 1 : -1)) || (a.tokens.length - b.tokens.length);
-                });
-                return matchingEntries[0];
-            }
+            if (bestM) return bestM;
 
             if (coreCandTokens.length >= 2) {
                 const speciesOnly = coreCandTokens.filter((t) => !provAliases.includes(t) && !WOOD_PROVIDER_RE_FOTOS.test(t));
@@ -825,41 +1167,31 @@
             return null;
         };
 
-        const cands = [];
-        const mdOk = Boolean(md && !NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(mdNorm));
-        const cmOk = Boolean(cm && !NON_WOOD_MATERIAL_ONLY_RE_FOTOS.test(cmNorm));
-        if (mdOk && cmOk && cmNorm.indexOf(mdNorm) === -1) {
-            if (provNorm && (mdNorm + ' ' + cmNorm).indexOf(provNorm) === -1) cands.push(md + ' ' + cm + ' ' + prov);
-            cands.push(md + ' ' + cm);
-        }
-        if (cmOk) {
-            if (provNorm && cmNorm.indexOf(provNorm) === -1) cands.push(cm + ' ' + prov);
-            cands.push(cm);
-        }
-        if (mdOk) {
-            if (provNorm && mdNorm.indexOf(provNorm) === -1) cands.push(md + ' ' + prov);
-            cands.push(md);
-        }
-        if (prod.variante) String(prod.variante).split(/\s*[·|\/]\s*/).forEach((p) => { if (isPureWoodDescriptorFotos(p)) cands.push(p); });
-        if (prod.acabado) String(prod.acabado).split(/\s*[·|\/]\s*/).forEach((p) => { if (isPureWoodDescriptorFotos(p)) cands.push(p); });
-
-        const tried = new Set();
+        const cands = pm.woodCands;
         for (let i = 0; i < cands.length; i++) {
-            const c = cleanStr(cands[i]);
-            if (!c || tried.has(c)) continue;
-            tried.add(c);
-            const hit = matchCandidate(c);
+            const hit = matchCandidate(cands[i]);
             if (hit && hit.url) return hit;
         }
-
-        if (!md && !cm && nameTok) {
-            const spMatch = nameTok.match(/\b(ROSA\s+MORADA|PALO\s+DE\s+ROSA|PAROTA|TZALAM|NOGAL|TECA|TEKA|TEAK|ENCINO|ROBLE)\b/i);
-            if (spMatch && spMatch[1]) {
-                const hit = matchCandidate(spMatch[1]);
-                if (hit && hit.url) return hit;
-            }
+        if (pm.woodFallbackSpecies) {
+            const hit = matchCandidate(pm.woodFallbackSpecies);
+            if (hit && hit.url) return hit;
         }
         return null;
+    }
+
+    function findMatchingUploadedWoodForProduct(prod) {
+        if (!prod) return null;
+        if (prod._woodSwatchKey === '__NONE__') return null;
+        if (prod._woodSwatchKey) {
+            const explicitWoodUrl = getVisualOverridePhotoUrlInFotos(prod._woodSwatchKey);
+            if (explicitWoodUrl) {
+                const ovr = (visualState && visualState.overridesMap && visualState.overridesMap[prod._woodSwatchKey]) || DEFAULT_WOOD_SWATCHES_FOTOS[prod._woodSwatchKey];
+                const rawLbl = cleanStr(prod.madera || prod.md || (ovr && ovr.name) || prod._woodSwatchKey.slice(5));
+                const parsedLbl = splitWoodNameAndProvidersFotos(rawLbl);
+                return { overrideKey: prod._woodSwatchKey, label: parsedLbl.displayName || rawLbl.toUpperCase(), url: explicitWoodUrl };
+            }
+        }
+        return matchWoodWithCompiledFotos(prod, getCompiledWoodEntriesFotos(), true);
     }
 
     async function syncVisualOverridesFromCloudInFotos(opts) {
@@ -1186,12 +1518,17 @@
                 modelCount: w.modelCount,
                 moduleCount: w.moduleCount,
                 sampleModels: w.sampleModels
-            }))
-            .sort((a, b) => {
-                const aHas = getVisualOverridePhotoUrlInFotos(a.overrideKey) ? 0 : 1;
-                const bHas = getVisualOverridePhotoUrlInFotos(b.overrideKey) ? 0 : 1;
-                return (b.moduleCount - a.moduleCount) || (aHas - bHas) || a.label.localeCompare(b.label, 'es');
-            });
+            }));
+        const woodHasPhotoMap = new Map();
+        for (let wi = 0; wi < woods.length; wi++) {
+            const wk = woods[wi].overrideKey;
+            woodHasPhotoMap.set(wk, getVisualOverridePhotoUrlInFotos(wk) ? 0 : 1);
+        }
+        woods.sort((a, b) => {
+            const aHas = woodHasPhotoMap.get(a.overrideKey);
+            const bHas = woodHasPhotoMap.get(b.overrideKey);
+            return (b.moduleCount - a.moduleCount) || (aHas - bHas) || a.label.localeCompare(b.label, 'es');
+        });
 
         return { covers: covers, fabrics: fabrics, woods: woods };
     }
@@ -1282,56 +1619,152 @@
         return cleanStr(info[fieldKey]).toUpperCase();
     }
 
+    function computeFallbackNoPhotoSwatchKeyFotos(prod, mode) {
+        if (!prod) return '';
+        if (mode === 'FABRIC') {
+            const tlRaw = cleanStr(prod.tl || prod.tela);
+            if (tlRaw && !isPureWoodDescriptorFotos(tlRaw)) {
+                const fabNorm = cleanFabricVariationNameFotos(tlRaw);
+                if (fabNorm) return compactVisualOverrideKeyFotos('VFAB:', fabNorm);
+            }
+            return '';
+        }
+        if (mode === 'WOOD') {
+            const mdClean = cleanStr(prod.md || prod.madera);
+            const cmClean = cleanStr(prod.cm || prod.colorMadera);
+            const provClean = cleanStr(prod.proveedor || prod.p);
+            const mdTok = plainVisToken(mdClean);
+            const cmTok = plainVisToken(cmClean);
+            let woodCand = '';
+            if (cmTok && !FOTOS_NON_WOOD_ONLY_RE.test(cmTok) && cmTok !== 'NATURAL' && cmTok !== 'TONO NATURAL') {
+                woodCand = (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok) && cmTok.indexOf(mdTok) === -1 && mdTok !== 'MADERA')
+                    ? (mdTok + ' ' + cmTok)
+                    : cmTok;
+            } else if (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok)) {
+                woodCand = provClean ? (mdTok + ' ' + plainVisToken(provClean)) : mdTok;
+            }
+            if (woodCand) return compactVisualOverrideKeyFotos('VWOD:', plainVisToken(woodCand));
+        }
+        return '';
+    }
+
+    function getExplicitSwatchIndexFotos(ovSigOpt) {
+        const ovMap = (visualState && visualState.overridesMap) || {};
+        const ovSig = ovSigOpt || computeQuickOverridesSigFotos(ovMap);
+        if (_explicitSwatchIndexCache && _explicitSwatchIndexCache.ovSig === ovSig) {
+            return _explicitSwatchIndexCache;
+        }
+        const fabByKey = new Map();
+        const woodByKey = new Map();
+        const fabExclude = new Set();
+        const woodExclude = new Set();
+        const keys = Object.keys(ovMap);
+        for (let i = 0; i < keys.length; i++) {
+            const sk = cleanStr(keys[i]).toUpperCase();
+            if (!sk || /^(?:VCOV|VCOVP|VFAB|VWOD|VMAT|VTMD):/i.test(sk)) continue;
+            const ovr = ovMap[keys[i]];
+            if (!ovr || ovr.status === 'ELIMINADO' || ovr.status === 'ARCHIVADO') continue;
+            const info = parseProductInfoOverrideNoteFotos(ovr.note);
+            if (!info) continue;
+            if (info.fk) {
+                const fk = cleanStr(info.fk).toUpperCase();
+                if (fk) {
+                    fabExclude.add(sk);
+                    if (fk !== '__NONE__') {
+                        let arr = fabByKey.get(fk);
+                        if (!arr) { arr = []; fabByKey.set(fk, arr); }
+                        arr.push(sk);
+                    }
+                }
+            }
+            if (info.wk) {
+                const wk = cleanStr(info.wk).toUpperCase();
+                if (wk) {
+                    woodExclude.add(sk);
+                    if (wk !== '__NONE__') {
+                        let arr = woodByKey.get(wk);
+                        if (!arr) { arr = []; woodByKey.set(wk, arr); }
+                        arr.push(sk);
+                    }
+                }
+            }
+        }
+        _explicitSwatchIndexCache = {
+            ovSig: ovSig,
+            FABRIC: { byKey: fabByKey, exclude: fabExclude },
+            WOOD: { byKey: woodByKey, exclude: woodExclude }
+        };
+        return _explicitSwatchIndexCache;
+    }
+
+    function getAutoSwatchIndexForModeFotos(mode, ovSigOpt) {
+        const ovMap = (visualState && visualState.overridesMap) || {};
+        const ovSig = ovSigOpt || computeQuickOverridesSigFotos(ovMap);
+        const catSig = computeCatalogCacheSigFotos();
+        const cached = _autoSwatchIndexCache[mode];
+        if (cached && cached.ovSig === ovSig && cached.catSig === catSig) {
+            return cached;
+        }
+        const compiled = mode === 'FABRIC'
+            ? getCompiledFabricEntriesFotos(ovSig)
+            : getCompiledWoodEntriesFotos(ovSig);
+        const autoHitByKey = new Map();
+        const fallbackByKey = new Map();
+        const prods = Array.isArray(state.products) ? state.products : [];
+        const seen = new Set();
+        let prodIdx = 0;
+        for (let i = 0; i < prods.length; i++) {
+            const p = prods[i];
+            if (!p || !p.sku) continue;
+            const sk = cleanStr(p.sku).toUpperCase();
+            if (!sk || seen.has(sk)) continue;
+            seen.add(sk);
+            const idx = prodIdx++;
+            const autoHit = mode === 'FABRIC'
+                ? matchFabricWithCompiledFotos(p, compiled, true)
+                : matchWoodWithCompiledFotos(p, compiled, true);
+            const hitKey = (autoHit && autoHit.overrideKey) ? cleanStr(autoHit.overrideKey).toUpperCase() : '';
+            if (hitKey) {
+                let list = autoHitByKey.get(hitKey);
+                if (!list) { list = []; autoHitByKey.set(hitKey, list); }
+                list.push({ sk: sk, idx: idx });
+            }
+            const fbKey = computeFallbackNoPhotoSwatchKeyFotos(p, mode);
+            if (fbKey && fbKey !== hitKey) {
+                let fbList = fallbackByKey.get(fbKey);
+                if (!fbList) { fbList = []; fallbackByKey.set(fbKey, fbList); }
+                fbList.push({ sk: sk, idx: idx });
+            }
+        }
+        const built = {
+            ovSig: ovSig,
+            catSig: catSig,
+            autoHitByKey: autoHitByKey,
+            fallbackByKey: fallbackByKey
+        };
+        _autoSwatchIndexCache[mode] = built;
+        return built;
+    }
+
     function doesProductAutoMatchSwatchInFotos(prod, mode, ovKeyRaw) {
         if (!prod) return false;
         const ovKey = cleanStr(ovKeyRaw).toUpperCase();
         if (!ovKey) return false;
 
         if (mode === 'FABRIC') {
-            const prevFk = prod._fabricSwatchKey;
-            let autoHit = null;
-            try {
-                prod._fabricSwatchKey = '';
-                autoHit = findMatchingUploadedFabricForProduct(prod);
-            } finally {
-                prod._fabricSwatchKey = prevFk;
-            }
+            const autoHit = matchFabricWithCompiledFotos(prod, getCompiledFabricEntriesFotos(), true);
             if (autoHit && cleanStr(autoHit.overrideKey).toUpperCase() === ovKey) return true;
             if (!getVisualOverridePhotoUrlInFotos(ovKey)) {
-                const tlRaw = cleanStr(prod.tl || prod.tela);
-                if (tlRaw && !isPureWoodDescriptorFotos(tlRaw)) {
-                    const fabNorm = cleanFabricVariationNameFotos(tlRaw);
-                    if (fabNorm && compactVisualOverrideKeyFotos('VFAB:', fabNorm) === ovKey) return true;
-                }
+                return computeFallbackNoPhotoSwatchKeyFotos(prod, 'FABRIC') === ovKey;
             }
             return false;
         }
 
         if (mode === 'WOOD') {
-            const prevWk = prod._woodSwatchKey;
-            let autoHit = null;
-            try {
-                prod._woodSwatchKey = '';
-                autoHit = findMatchingUploadedWoodForProduct(prod);
-            } finally {
-                prod._woodSwatchKey = prevWk;
-            }
+            const autoHit = matchWoodWithCompiledFotos(prod, getCompiledWoodEntriesFotos(), true);
             if (autoHit && cleanStr(autoHit.overrideKey).toUpperCase() === ovKey) return true;
             if (!getVisualOverridePhotoUrlInFotos(ovKey)) {
-                const mdClean = cleanStr(prod.md || prod.madera);
-                const cmClean = cleanStr(prod.cm || prod.colorMadera);
-                const provClean = cleanStr(prod.proveedor || prod.p);
-                const mdTok = plainVisToken(mdClean);
-                const cmTok = plainVisToken(cmClean);
-                let woodCand = '';
-                if (cmTok && !FOTOS_NON_WOOD_ONLY_RE.test(cmTok) && cmTok !== 'NATURAL' && cmTok !== 'TONO NATURAL') {
-                    woodCand = (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok) && cmTok.indexOf(mdTok) === -1 && mdTok !== 'MADERA')
-                        ? (mdTok + ' ' + cmTok)
-                        : cmTok;
-                } else if (mdTok && !FOTOS_NON_WOOD_ONLY_RE.test(mdTok)) {
-                    woodCand = provClean ? (mdTok + ' ' + plainVisToken(provClean)) : mdTok;
-                }
-                if (woodCand && compactVisualOverrideKeyFotos('VWOD:', plainVisToken(woodCand)) === ovKey) return true;
+                return computeFallbackNoPhotoSwatchKeyFotos(prod, 'WOOD') === ovKey;
             }
             return false;
         }
@@ -1346,45 +1779,58 @@
         if (mode !== 'FABRIC' && mode !== 'WOOD') return [];
 
         const ovKey = cleanStr(targetItem.overrideKey).toUpperCase();
-        const fieldKey = mode === 'FABRIC' ? 'fk' : 'wk';
-        const explicitSkus = [];
-        const autoSkus = [];
-        const seen = new Set();
+        const ovMap = (visualState && visualState.overridesMap) || {};
+        const ovSig = computeQuickOverridesSigFotos(ovMap);
+        const explicitIdx = getExplicitSwatchIndexFotos(ovSig)[mode];
+        const autoIdx = getAutoSwatchIndexForModeFotos(mode, ovSig);
+        const excludeSet = explicitIdx.exclude;
+        const explicitSkus = explicitIdx.byKey.get(ovKey);
+        const autoHitList = autoIdx.autoHitByKey.get(ovKey);
+        const needFallback = !getVisualOverridePhotoUrlInFotos(ovKey);
+        const fbList = needFallback ? autoIdx.fallbackByKey.get(ovKey) : null;
 
-        const prods = Array.isArray(state.products) ? state.products : [];
-        for (let i = 0; i < prods.length; i++) {
-            const p = prods[i];
-            if (!p || !p.sku) continue;
-            const sk = cleanStr(p.sku).toUpperCase();
-            if (!sk || seen.has(sk)) continue;
-            seen.add(sk);
-
-            const explicitKey = getExplicitSwatchKeyForSkuInFotos(sk, fieldKey);
-            if (explicitKey === '__NONE__') continue;
-            if (explicitKey) {
-                if (explicitKey === ovKey) explicitSkus.push(sk);
-                continue;
+        const out = explicitSkus ? explicitSkus.slice() : [];
+        if (autoHitList && fbList) {
+            // Merge preserving exact state.products order
+            let ai = 0;
+            let fi = 0;
+            while (ai < autoHitList.length || fi < fbList.length) {
+                let pick;
+                if (ai >= autoHitList.length) pick = fbList[fi++];
+                else if (fi >= fbList.length) pick = autoHitList[ai++];
+                else if (autoHitList[ai].idx <= fbList[fi].idx) pick = autoHitList[ai++];
+                else pick = fbList[fi++];
+                if (!excludeSet.has(pick.sk)) out.push(pick.sk);
             }
-            if (doesProductAutoMatchSwatchInFotos(p, mode, ovKey)) {
-                autoSkus.push(sk);
+        } else {
+            const singleList = autoHitList || fbList;
+            if (singleList) {
+                for (let i = 0; i < singleList.length; i++) {
+                    const sk = singleList[i].sk;
+                    if (!excludeSet.has(sk)) out.push(sk);
+                }
             }
         }
-
-        const ovMap = (visualState && visualState.overridesMap) || {};
-        Object.keys(ovMap).forEach((rk) => {
-            const sk = cleanStr(rk).toUpperCase();
-            if (!sk || seen.has(sk) || /^(?:VCOV|VCOVP|VFAB|VWOD|VMAT|VTMD):/i.test(sk)) return;
-            const explicitKey = getExplicitSwatchKeyForSkuInFotos(sk, fieldKey);
-            if (explicitKey === ovKey) {
-                seen.add(sk);
-                explicitSkus.push(sk);
-            }
-        });
-
-        return explicitSkus.concat(autoSkus);
+        return out;
     }
 
-    function rebuildVisualTargetsCatalog() {
+    function rebuildVisualTargetsCatalog(forceOpt) {
+        const isForce = Boolean(forceOpt === true || (forceOpt && forceOpt.force === true));
+        if (visualState.workMode === 'SKU' && !isForce) {
+            _visualTargetsDirty = true;
+            return;
+        }
+        const rebuildSig = computeVisualTargetsRebuildSigFotos();
+        const hasPopulatedLists = Boolean(
+            (visualState.covers && visualState.covers.length) ||
+            (visualState.fabrics && visualState.fabrics.length) ||
+            (visualState.woods && visualState.woods.length) ||
+            (visualState.fabricWoods && visualState.fabricWoods.length) ||
+            (visualState.materials && visualState.materials.length)
+        );
+        if (!isForce && !_visualTargetsDirty && hasPopulatedLists && rebuildSig === _lastVisualTargetsRebuildSig) {
+            return;
+        }
         let covers = [];
         let fabrics = [];
         let woods = [];
@@ -1607,6 +2053,9 @@
         visualState.fabrics = fabrics;
         visualState.woods = woods;
         visualState.materials = materials;
+        syncVisualDrivePhotoUrlMapFotos(true);
+        _visualTargetsDirty = false;
+        _lastVisualTargetsRebuildSig = rebuildSig;
 
         if (visualState.workMode !== 'SKU') {
             renderVisualTargetsList();
@@ -1828,11 +2277,14 @@
         const rawList = getActiveVisualTargetsList();
         const qNorm = normalizeSearchText(visualState.searchQuery || '');
 
+        const photoUrlByKey = new Map();
         const filtered = rawList.filter((item) => {
             const ovKeyItem = String((item && item.overrideKey) || '').trim().toUpperCase();
             const ovItem = (ovKeyItem && visualState && visualState.overridesMap) ? visualState.overridesMap[ovKeyItem] : null;
             if (ovItem && ovItem.status === 'ELIMINADO') return false;
-            const hasPhoto = !!getVisualOverridePhotoUrlInFotos(item.overrideKey);
+            const itemPhotoUrl = getVisualOverridePhotoUrlInFotos(ovKeyItem);
+            if (itemPhotoUrl) photoUrlByKey.set(ovKeyItem, itemPhotoUrl);
+            const hasPhoto = !!itemPhotoUrl;
             if (visualState.filterMode === 'HAS_PHOTO' && !hasPhoto) return false;
             if (visualState.filterMode === 'NO_PHOTO' && hasPhoto) return false;
             if (qNorm) {
@@ -1864,7 +2316,7 @@
         listEl.innerHTML = filtered.slice(0, 220).map((item) => {
             const ovKey = String(item.overrideKey || '').toUpperCase();
             const active = ovKey === selKey;
-            const photoUrl = getVisualOverridePhotoUrlInFotos(ovKey);
+            const photoUrl = photoUrlByKey.get(ovKey) || '';
             const thumbSrc = photoUrl ? resolveVisualThumbSrcInFotos(photoUrl, 160) : '';
             const fid = extractDriveFileId(photoUrl);
             const title = getVisualTargetDisplayNameInFotos(item, isSwatch);

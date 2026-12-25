@@ -212,6 +212,7 @@
         const products = state.products;
         const len = products.length;
         const tLen = tokens.length;
+        const needChairBoundary = tLen > 0 && tokens.some((tk) => tk === 'silla' || tk === 'sillas' || tk === 'sillon' || tk === 'sillones');
 
         for (let i = 0; i < len; i++) {
             const p = products[i];
@@ -224,15 +225,17 @@
 
             if (tLen > 0) {
                 let ok = true;
-                const paddedWords = ' ' + p.searchNorm.replace(/[^a-z0-9]+/g, ' ') + ' ';
+                let paddedWords = '';
                 for (let t = 0; t < tLen; t++) {
                     const tok = tokens[t];
                     if (tok === 'silla' || tok === 'sillas') {
+                        if (!paddedWords && needChairBoundary) paddedWords = ' ' + p.searchNorm.replace(/[^a-z0-9]+/g, ' ') + ' ';
                         if (paddedWords.indexOf(' silla ') === -1 && paddedWords.indexOf(' sillas ') === -1) {
                             ok = false;
                             break;
                         }
                     } else if (tok === 'sillon' || tok === 'sillones') {
+                        if (!paddedWords && needChairBoundary) paddedWords = ' ' + p.searchNorm.replace(/[^a-z0-9]+/g, ' ') + ' ';
                         if (paddedWords.indexOf(' sillon ') === -1 && paddedWords.indexOf(' sillones ') === -1) {
                             ok = false;
                             break;
@@ -256,7 +259,7 @@
                 const bQuot = (b.totalBodegaPiso > 0 || b.lpptStock > 0) ? 1 : 0;
                 if (aQuot !== bQuot) return bQuot - aQuot;
                 if (a.inInv !== b.inInv) return a.inInv ? -1 : 1;
-                return a.sku.localeCompare(b.sku, 'es');
+                return compareEsStrings(a.sku, b.sku);
             });
         }
 
@@ -413,7 +416,12 @@
         return null;
     }
 
-    function renderSelectedProductStage() {
+    let _lastRenderedStageSku = '';
+    function invalidateStageRenderCache() {
+        _lastRenderedStageSku = '';
+    }
+
+    function renderSelectedProductStage(opts) {
         const prod = state.selectedSku ? state.productBySku.get(state.selectedSku) : null;
         const rowBadge = document.getElementById('selectedRowBadge');
         const btnOpenCotizador = document.getElementById('btnOpenInCotizadorStage');
@@ -444,6 +452,7 @@
         const quickCatEl = document.getElementById('skuQuickCat');
 
         if (!prod) {
+            _lastRenderedStageSku = '';
             if (rowBadge) rowBadge.textContent = '—';
             if (btnOpenCotizador) btnOpenCotizador.classList.add('hidden');
             if (btnClearSku) btnClearSku.classList.add('hidden');
@@ -485,197 +494,202 @@
             return;
         }
 
-        if (typeof applyProductInfoOverrideToProd === 'function') {
-            applyProductInfoOverrideToProd(prod);
-        }
+        const onlyPhotoStage = Boolean(opts && opts.onlyPhotoStage && _lastRenderedStageSku === prod.sku);
 
-        if (btnOpenCotizador) btnOpenCotizador.classList.remove('hidden');
-        if (btnClearSku) btnClearSku.classList.remove('hidden');
-        if (rowBadge) {
-            rowBadge.textContent = prod.inSheet1 ? (prod.rowNumber ? ('Fila ' + prod.rowNumber) : 'Hoja 1') : 'Nuevo';
-        }
-        const autoDestMeta = resolveCategoryDestFolderForProduct(prod.categoria, prod.tipo, prod.displayName);
-        prod.destFolderId = autoDestMeta.id;
-        prod.destFolderName = autoDestMeta.name;
-        const destSel = document.getElementById('destFolderSelect');
-        if (destSel && prod.destFolderId) destSel.value = prod.destFolderId;
-
-        const shortCatName = prod.destFolderName.replace(/^FOTOS\s+(DE\s+)?/i, '');
-        const cleanModelPill = cleanStr(prod.modelo || '').toUpperCase();
-        const folderPathLabel = (cleanModelPill && cleanModelPill.length >= 2 && !/^(?:ESTANDAR|STANDARD|PRODUCTO|ACCESORIO|ACCESORIOS|SIN|VARIOS|OTRO|OTROS|GENERICO|GENERAL|MUEBLE|MUEBLES|N\/A|NA|-+)$/i.test(cleanModelPill))
-            ? (shortCatName + ' / ' + cleanModelPill)
-            : shortCatName;
-        if (autoDestPill) autoDestPill.textContent = '📁 ' + folderPathLabel;
-        if (colASku) colASku.textContent = prod.sku;
-        if (colBName) colBName.textContent = prod.colBName || prod.displayName;
-        if (catLabel) catLabel.textContent = shortCatName;
-        if (quickNameEl) quickNameEl.textContent = prod.colBName || prod.displayName || prod.sku;
-        if (quickSkuEl) quickSkuEl.textContent = prod.sku;
-        if (quickCatEl) quickCatEl.textContent = shortCatName;
-
-        const buildLinkedSwatchImgHtml = (url, withLightboxAttr) => {
-            const swThumb = resolveVisualThumbSrcInFotos(url, 140);
-            const swFull = resolveVisualThumbSrcInFotos(url, 900);
-            const swFid = extractDriveFileId(url);
-            return '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="" referrerpolicy="no-referrer" ' +
-                'data-drive-id="' + escapeHtml(swFid) + '"' +
-                (withLightboxAttr ? (' data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(swFull) + '"') : '') +
-                ' onerror="handlePhotoImgError(this)">';
-        };
-
-        if (linkedFabricChip) {
-            const matchedFab = (typeof findMatchingUploadedFabricForProduct === 'function')
-                ? findMatchingUploadedFabricForProduct(prod)
-                : null;
-            const fabEntries = (typeof getUploadedFabricEntriesInFotos === 'function')
-                ? getUploadedFabricEntriesInFotos().slice().sort((a, b) => a.label.localeCompare(b.label))
-                : [];
-            if (fabEntries.length || (matchedFab && matchedFab.url)) {
-                const explicitKey = cleanStr(prod._fabricSwatchKey || '').toUpperCase();
-                let autoFab = matchedFab;
-                if (explicitKey && typeof findMatchingUploadedFabricForProduct === 'function') {
-                    const prevFk = prod._fabricSwatchKey;
-                    prod._fabricSwatchKey = '';
-                    autoFab = findMatchingUploadedFabricForProduct(prod);
-                    prod._fabricSwatchKey = prevFk;
-                }
-                const autoLabel = (autoFab && autoFab.label)
-                    ? ('🧵 Auto: ' + autoFab.label)
-                    : '🧵 Sin tela';
-                const optsHtml = [
-                    '<option value=""' + (!explicitKey ? ' selected' : '') + '>' + escapeHtml(autoLabel) + '</option>',
-                    '<option value="__NONE__"' + (explicitKey === '__NONE__' ? ' selected' : '') + '>🧵 ✕ Sin tela</option>'
-                ];
-                for (let fIdx = 0; fIdx < fabEntries.length; fIdx++) {
-                    const fe = fabEntries[fIdx];
-                    const isSel = explicitKey === fe.overrideKey;
-                    optsHtml.push('<option value="' + escapeHtml(fe.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🧵 ' + escapeHtml(fe.label) + '</option>');
-                }
-                const thumbHtml = (matchedFab && matchedFab.url) ? buildLinkedSwatchImgHtml(matchedFab.url, true) : '';
-                linkedFabricChip.innerHTML =
-                    thumbHtml +
-                    '<select id="skuFabricAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar tela asignada" onchange="assignFabricSwatchToSelectedProduct(this.value)">' +
-                        optsHtml.join('') +
-                    '</select>';
-                linkedFabricChip.onclick = null;
-                linkedFabricChip.classList.remove('hidden');
-            } else {
-                linkedFabricChip.classList.add('hidden');
-                linkedFabricChip.innerHTML = '';
-                linkedFabricChip.onclick = null;
+        if (!onlyPhotoStage) {
+            _lastRenderedStageSku = prod.sku;
+            if (typeof applyProductInfoOverrideToProd === 'function') {
+                applyProductInfoOverrideToProd(prod);
             }
-        }
 
-        if (linkedWoodChip) {
-            const matchedWood = (typeof findMatchingUploadedWoodForProduct === 'function')
-                ? findMatchingUploadedWoodForProduct(prod)
-                : null;
-            const woodEntries = (typeof getSelectableWoodEntriesInFotos === 'function')
-                ? getSelectableWoodEntriesInFotos()
-                : [];
-            if (woodEntries.length || (matchedWood && matchedWood.url)) {
-                const explicitWk = cleanStr(prod._woodSwatchKey || '').toUpperCase();
-                let autoWood = matchedWood;
-                if (explicitWk && typeof findMatchingUploadedWoodForProduct === 'function') {
-                    const prevWk = prod._woodSwatchKey;
-                    prod._woodSwatchKey = '';
-                    autoWood = findMatchingUploadedWoodForProduct(prod);
-                    prod._woodSwatchKey = prevWk;
+            if (btnOpenCotizador) btnOpenCotizador.classList.remove('hidden');
+            if (btnClearSku) btnClearSku.classList.remove('hidden');
+            if (rowBadge) {
+                rowBadge.textContent = prod.inSheet1 ? (prod.rowNumber ? ('Fila ' + prod.rowNumber) : 'Hoja 1') : 'Nuevo';
+            }
+            const autoDestMeta = resolveCategoryDestFolderForProduct(prod.categoria, prod.tipo, prod.displayName);
+            prod.destFolderId = autoDestMeta.id;
+            prod.destFolderName = autoDestMeta.name;
+            const destSel = document.getElementById('destFolderSelect');
+            if (destSel && prod.destFolderId) destSel.value = prod.destFolderId;
+
+            const shortCatName = prod.destFolderName.replace(/^FOTOS\s+(DE\s+)?/i, '');
+            const cleanModelPill = cleanStr(prod.modelo || '').toUpperCase();
+            const folderPathLabel = (cleanModelPill && cleanModelPill.length >= 2 && !/^(?:ESTANDAR|STANDARD|PRODUCTO|ACCESORIO|ACCESORIOS|SIN|VARIOS|OTRO|OTROS|GENERICO|GENERAL|MUEBLE|MUEBLES|N\/A|NA|-+)$/i.test(cleanModelPill))
+                ? (shortCatName + ' / ' + cleanModelPill)
+                : shortCatName;
+            if (autoDestPill) autoDestPill.textContent = '📁 ' + folderPathLabel;
+            if (colASku) colASku.textContent = prod.sku;
+            if (colBName) colBName.textContent = prod.colBName || prod.displayName;
+            if (catLabel) catLabel.textContent = shortCatName;
+            if (quickNameEl) quickNameEl.textContent = prod.colBName || prod.displayName || prod.sku;
+            if (quickSkuEl) quickSkuEl.textContent = prod.sku;
+            if (quickCatEl) quickCatEl.textContent = shortCatName;
+
+            const buildLinkedSwatchImgHtml = (url, withLightboxAttr) => {
+                const swThumb = resolveVisualThumbSrcInFotos(url, 140);
+                const swFull = resolveVisualThumbSrcInFotos(url, 900);
+                const swFid = extractDriveFileId(url);
+                return '<img width="22" height="22" loading="lazy" decoding="async" src="' + escapeHtml(swThumb) + '" alt="" referrerpolicy="no-referrer" ' +
+                    'data-drive-id="' + escapeHtml(swFid) + '"' +
+                    (withLightboxAttr ? (' data-fotos-act="lightbox" data-lightbox-src="' + escapeHtml(swFull) + '"') : '') +
+                    ' onerror="handlePhotoImgError(this)">';
+            };
+
+            if (linkedFabricChip) {
+                const matchedFab = (typeof findMatchingUploadedFabricForProduct === 'function')
+                    ? findMatchingUploadedFabricForProduct(prod)
+                    : null;
+                const fabEntries = (typeof getUploadedFabricEntriesInFotos === 'function')
+                    ? getUploadedFabricEntriesInFotos().slice().sort((a, b) => compareEsStrings(a.label, b.label))
+                    : [];
+                if (fabEntries.length || (matchedFab && matchedFab.url)) {
+                    const explicitKey = cleanStr(prod._fabricSwatchKey || '').toUpperCase();
+                    let autoFab = matchedFab;
+                    if (explicitKey && typeof findMatchingUploadedFabricForProduct === 'function') {
+                        const prevFk = prod._fabricSwatchKey;
+                        prod._fabricSwatchKey = '';
+                        autoFab = findMatchingUploadedFabricForProduct(prod);
+                        prod._fabricSwatchKey = prevFk;
+                    }
+                    const autoLabel = (autoFab && autoFab.label)
+                        ? ('🧵 Auto: ' + autoFab.label)
+                        : '🧵 Sin tela';
+                    const optsHtml = [
+                        '<option value=""' + (!explicitKey ? ' selected' : '') + '>' + escapeHtml(autoLabel) + '</option>',
+                        '<option value="__NONE__"' + (explicitKey === '__NONE__' ? ' selected' : '') + '>🧵 ✕ Sin tela</option>'
+                    ];
+                    for (let fIdx = 0; fIdx < fabEntries.length; fIdx++) {
+                        const fe = fabEntries[fIdx];
+                        const isSel = explicitKey === fe.overrideKey;
+                        optsHtml.push('<option value="' + escapeHtml(fe.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🧵 ' + escapeHtml(fe.label) + '</option>');
+                    }
+                    const thumbHtml = (matchedFab && matchedFab.url) ? buildLinkedSwatchImgHtml(matchedFab.url, true) : '';
+                    linkedFabricChip.innerHTML =
+                        thumbHtml +
+                        '<select id="skuFabricAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar tela asignada" onchange="assignFabricSwatchToSelectedProduct(this.value)">' +
+                            optsHtml.join('') +
+                        '</select>';
+                    linkedFabricChip.onclick = null;
+                    linkedFabricChip.classList.remove('hidden');
+                } else {
+                    linkedFabricChip.classList.add('hidden');
+                    linkedFabricChip.innerHTML = '';
+                    linkedFabricChip.onclick = null;
                 }
-                const autoWLabel = (autoWood && autoWood.label)
-                    ? ('🪵 Auto: ' + autoWood.label)
-                    : '🪵 Sin madera';
-                const wOptsHtml = [
-                    '<option value=""' + (!explicitWk ? ' selected' : '') + '>' + escapeHtml(autoWLabel) + '</option>',
-                    '<option value="__NONE__"' + (explicitWk === '__NONE__' ? ' selected' : '') + '>🪵 ✕ Sin madera</option>'
-                ];
-                for (let wIdx = 0; wIdx < woodEntries.length; wIdx++) {
-                    const we = woodEntries[wIdx];
-                    const isSel = explicitWk === we.overrideKey;
-                    const optLbl = we.providersText ? (we.label + ' (' + we.providersText + ')') : we.label;
-                    wOptsHtml.push('<option value="' + escapeHtml(we.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🪵 ' + escapeHtml(optLbl) + '</option>');
+            }
+
+            if (linkedWoodChip) {
+                const matchedWood = (typeof findMatchingUploadedWoodForProduct === 'function')
+                    ? findMatchingUploadedWoodForProduct(prod)
+                    : null;
+                const woodEntries = (typeof getSelectableWoodEntriesInFotos === 'function')
+                    ? getSelectableWoodEntriesInFotos()
+                    : [];
+                if (woodEntries.length || (matchedWood && matchedWood.url)) {
+                    const explicitWk = cleanStr(prod._woodSwatchKey || '').toUpperCase();
+                    let autoWood = matchedWood;
+                    if (explicitWk && typeof findMatchingUploadedWoodForProduct === 'function') {
+                        const prevWk = prod._woodSwatchKey;
+                        prod._woodSwatchKey = '';
+                        autoWood = findMatchingUploadedWoodForProduct(prod);
+                        prod._woodSwatchKey = prevWk;
+                    }
+                    const autoWLabel = (autoWood && autoWood.label)
+                        ? ('🪵 Auto: ' + autoWood.label)
+                        : '🪵 Sin madera';
+                    const wOptsHtml = [
+                        '<option value=""' + (!explicitWk ? ' selected' : '') + '>' + escapeHtml(autoWLabel) + '</option>',
+                        '<option value="__NONE__"' + (explicitWk === '__NONE__' ? ' selected' : '') + '>🪵 ✕ Sin madera</option>'
+                    ];
+                    for (let wIdx = 0; wIdx < woodEntries.length; wIdx++) {
+                        const we = woodEntries[wIdx];
+                        const isSel = explicitWk === we.overrideKey;
+                        const optLbl = we.providersText ? (we.label + ' (' + we.providersText + ')') : we.label;
+                        wOptsHtml.push('<option value="' + escapeHtml(we.overrideKey) + '"' + (isSel ? ' selected' : '') + '>🪵 ' + escapeHtml(optLbl) + '</option>');
+                    }
+                    const wThumbHtml = (matchedWood && matchedWood.url) ? buildLinkedSwatchImgHtml(matchedWood.url, true) : '';
+                    linkedWoodChip.innerHTML =
+                        wThumbHtml +
+                        '<select id="skuWoodAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar madera asignada" onchange="assignWoodSwatchToSelectedProduct(this.value)">' +
+                            wOptsHtml.join('') +
+                        '</select>';
+                    linkedWoodChip.onclick = null;
+                    linkedWoodChip.classList.remove('hidden');
+                } else {
+                    linkedWoodChip.classList.add('hidden');
+                    linkedWoodChip.innerHTML = '';
+                    linkedWoodChip.onclick = null;
                 }
-                const wThumbHtml = (matchedWood && matchedWood.url) ? buildLinkedSwatchImgHtml(matchedWood.url, true) : '';
-                linkedWoodChip.innerHTML =
-                    wThumbHtml +
-                    '<select id="skuWoodAssignSelect" class="sku-fabric-assign-select" aria-label="Seleccionar madera asignada" onchange="assignWoodSwatchToSelectedProduct(this.value)">' +
-                        wOptsHtml.join('') +
-                    '</select>';
-                linkedWoodChip.onclick = null;
-                linkedWoodChip.classList.remove('hidden');
-            } else {
-                linkedWoodChip.classList.add('hidden');
-                linkedWoodChip.innerHTML = '';
-                linkedWoodChip.onclick = null;
             }
-        }
 
-        if (moVarVal) {
-            const mvParts = [];
-            if (prod.modelo) mvParts.push(prod.modelo);
-            if (prod.variante && prod.variante !== 'ESTÁNDAR' && normPlainCat(prod.variante) !== normPlainCat(prod.modelo)) {
-                mvParts.push(prod.variante);
-            } else if (!mvParts.length && prod.tipo) {
-                mvParts.push(prod.tipo);
+            if (moVarVal) {
+                const mvParts = [];
+                if (prod.modelo) mvParts.push(prod.modelo);
+                if (prod.variante && prod.variante !== 'ESTÁNDAR' && normPlainCat(prod.variante) !== normPlainCat(prod.modelo)) {
+                    mvParts.push(prod.variante);
+                } else if (!mvParts.length && prod.tipo) {
+                    mvParts.push(prod.tipo);
+                }
+                moVarVal.textContent = mvParts.length ? mvParts.join(' · ') : (prod.tipo || 'Estándar');
             }
-            moVarVal.textContent = mvParts.length ? mvParts.join(' · ') : (prod.tipo || 'Estándar');
-        }
 
-        if (dimsFinVal) {
-            const dfParts = [];
-            if (prod.medidas) dfParts.push(prod.medidas);
-            if (prod.acabado) dfParts.push(prod.acabado);
-            dimsFinVal.textContent = dfParts.length ? dfParts.join(' · ') : (prod.categoria || '—');
-        }
-
-        // Renderizar las 11 ubicaciones oficiales (LPPT + 10 posiciones Bodega/Piso)
-        if (locWrap && locGrid) {
-            const st = Array.isArray(prod.st) ? prod.st : emptyFotosStocks();
-            const bodPiso = Number(prod.totalBodegaPiso) || 0;
-            const lpptQ = Number(prod.lpptStock) || 0;
-            const summaryParts = ['Bodega/Piso: ' + bodPiso];
-            if (lpptQ > 0) summaryParts.push('LPPT: ' + lpptQ);
-            if (prod.precio) summaryParts.push(prod.precio);
-            if (locSummaryBadge) locSummaryBadge.textContent = summaryParts.join(' · ');
-
-            const chipsHtml = [];
-            for (let w = 0; w < FOTOS_WAREHOUSES.length; w++) {
-                const wh = FOTOS_WAREHOUSES[w];
-                const qty = Math.max(0, Number(st[w]) || 0);
-                const semClass = qty <= 0 ? 'sem-red' : (qty <= 2 ? 'sem-yellow' : 'sem-green');
-                const lpptClass = wh.isLppt ? ' is-lppt' : '';
-                const labelText = (wh.isLppt && qty > 0)
-                    ? ('LPPT: ' + qty + (prod.fe ? (' · ' + prod.fe) : ''))
-                    : (wh.short || wh.label);
-                chipsHtml.push(
-                    '<div class="loc-stock-chip ' + semClass + lpptClass + '" title="' + escapeHtml(wh.label) + '">' +
-                        '<span class="loc-stock-lbl"><span class="loc-stock-dot"></span><span>' + escapeHtml(labelText) + '</span></span>' +
-                        '<span class="loc-stock-val">' + qty + '</span>' +
-                    '</div>'
-                );
+            if (dimsFinVal) {
+                const dfParts = [];
+                if (prod.medidas) dfParts.push(prod.medidas);
+                if (prod.acabado) dfParts.push(prod.acabado);
+                dimsFinVal.textContent = dfParts.length ? dfParts.join(' · ') : (prod.categoria || '—');
             }
-            locGrid.innerHTML = chipsHtml.join('');
-            locWrap.classList.remove('hidden');
-        }
 
-        if (sibWrap && sibList) {
-            const gk = prod._groupKey || buildProductGroupKey(prod);
-            const sibs = (gk && state.siblingsByGroupKey.get(gk)) || [];
-            if (sibs.length > 1) {
-                sibList.innerHTML = sibs.slice(0, 24).map((sItem) => {
-                    const isAct = sItem.sku === prod.sku;
-                    const vLabel = (sItem.variante && sItem.variante !== 'ESTÁNDAR' && normPlainCat(sItem.variante) !== normPlainCat(sItem.modelo))
-                        ? sItem.variante
-                        : (sItem.acabado || sItem.medidas || sItem.sku);
-                    return '<button type="button" class="sib-var-pill' + (isAct ? ' active' : '') + '" data-fotos-act="select-sku" data-sku="' + escapeHtml(sItem.sku) + '" title="' + escapeHtml(sItem.sku + ' · ' + sItem.displayName) + '">' +
-                        '<span class="sib-var-dot' + (sItem.photoUrl ? ' has-photo' : '') + '"></span>' +
-                        '<span>' + escapeHtml(sItem.sku) + ' · ' + escapeHtml(vLabel.slice(0, 26)) + '</span>' +
-                    '</button>';
-                }).join('');
-                sibWrap.classList.remove('hidden');
-            } else {
-                sibWrap.classList.add('hidden');
-                sibList.innerHTML = '';
+            // Renderizar las 11 ubicaciones oficiales (LPPT + 10 posiciones Bodega/Piso)
+            if (locWrap && locGrid) {
+                const st = Array.isArray(prod.st) ? prod.st : emptyFotosStocks();
+                const bodPiso = Number(prod.totalBodegaPiso) || 0;
+                const lpptQ = Number(prod.lpptStock) || 0;
+                const summaryParts = ['Bodega/Piso: ' + bodPiso];
+                if (lpptQ > 0) summaryParts.push('LPPT: ' + lpptQ);
+                if (prod.precio) summaryParts.push(prod.precio);
+                if (locSummaryBadge) locSummaryBadge.textContent = summaryParts.join(' · ');
+
+                const chipsHtml = [];
+                for (let w = 0; w < FOTOS_WAREHOUSES.length; w++) {
+                    const wh = FOTOS_WAREHOUSES[w];
+                    const qty = Math.max(0, Number(st[w]) || 0);
+                    const semClass = qty <= 0 ? 'sem-red' : (qty <= 2 ? 'sem-yellow' : 'sem-green');
+                    const lpptClass = wh.isLppt ? ' is-lppt' : '';
+                    const labelText = (wh.isLppt && qty > 0)
+                        ? ('LPPT: ' + qty + (prod.fe ? (' · ' + prod.fe) : ''))
+                        : (wh.short || wh.label);
+                    chipsHtml.push(
+                        '<div class="loc-stock-chip ' + semClass + lpptClass + '" title="' + escapeHtml(wh.label) + '">' +
+                            '<span class="loc-stock-lbl"><span class="loc-stock-dot"></span><span>' + escapeHtml(labelText) + '</span></span>' +
+                            '<span class="loc-stock-val">' + qty + '</span>' +
+                        '</div>'
+                    );
+                }
+                locGrid.innerHTML = chipsHtml.join('');
+                locWrap.classList.remove('hidden');
+            }
+
+            if (sibWrap && sibList) {
+                const gk = prod._groupKey || buildProductGroupKey(prod);
+                const sibs = (gk && state.siblingsByGroupKey.get(gk)) || [];
+                if (sibs.length > 1) {
+                    sibList.innerHTML = sibs.slice(0, 24).map((sItem) => {
+                        const isAct = sItem.sku === prod.sku;
+                        const vLabel = (sItem.variante && sItem.variante !== 'ESTÁNDAR' && normPlainCat(sItem.variante) !== normPlainCat(sItem.modelo))
+                            ? sItem.variante
+                            : (sItem.acabado || sItem.medidas || sItem.sku);
+                        return '<button type="button" class="sib-var-pill' + (isAct ? ' active' : '') + '" data-fotos-act="select-sku" data-sku="' + escapeHtml(sItem.sku) + '" title="' + escapeHtml(sItem.sku + ' · ' + sItem.displayName) + '">' +
+                            '<span class="sib-var-dot' + (sItem.photoUrl ? ' has-photo' : '') + '"></span>' +
+                            '<span>' + escapeHtml(sItem.sku) + ' · ' + escapeHtml(vLabel.slice(0, 26)) + '</span>' +
+                        '</button>';
+                    }).join('');
+                    sibWrap.classList.remove('hidden');
+                } else {
+                    sibWrap.classList.add('hidden');
+                    sibList.innerHTML = '';
+                }
             }
         }
 
@@ -733,11 +747,13 @@
             }
         }
 
-        if (typeof renderSelectedSkuViewsControls === 'function') {
-            renderSelectedSkuViewsControls(prod);
-        }
-        if (typeof renderSelectedSkuVideoControls === 'function') {
-            renderSelectedSkuVideoControls(prod);
+        if (!onlyPhotoStage) {
+            if (typeof renderSelectedSkuViewsControls === 'function') {
+                renderSelectedSkuViewsControls(prod);
+            }
+            if (typeof renderSelectedSkuVideoControls === 'function') {
+                renderSelectedSkuVideoControls(prod);
+            }
         }
 
         renderNewPhotoStage();
@@ -954,7 +970,11 @@
             _inboxRateLimitBackoffUntilMs = 0;
             _backendSupportsInboxRev = true;
             state.lastInboxUnchanged = true;
-            if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
+            const nextUnchRev = cleanStr(res.rev);
+            if (nextUnchRev && nextUnchRev !== state.inboxRev) {
+                state.inboxRev = nextUnchRev;
+                scheduleSaveFastCache();
+            }
             if (Array.isArray(res.recentUploads)) {
                 const recentChanged = mergeSharedRecentUploadsFromServer(res.recentUploads);
                 if (recentChanged) {
@@ -1018,7 +1038,7 @@
                     applySkuFiltersAndRender();
                 }
                 renderInboxGallery();
-                renderSelectedProductStage();
+                renderSelectedProductStage({ onlyPhotoStage: !driveInvChanged });
                 updateAssignButtonState();
             }
             drainPendingDeletedQueueAsync();
@@ -1506,7 +1526,7 @@
         }
         hideAssignFeedback();
         updateGallerySelectionInDom();
-        renderSelectedProductStage();
+        renderSelectedProductStage({ onlyPhotoStage: true });
         if (typeof syncVisualStageSelectedGalleryPreview === 'function') {
             syncVisualStageSelectedGalleryPreview();
         }
@@ -1571,7 +1591,7 @@
 
         hideAssignFeedback();
         updateGallerySelectionInDom();
-        renderSelectedProductStage();
+        renderSelectedProductStage({ onlyPhotoStage: true });
         if (typeof syncVisualStageSelectedGalleryPreview === 'function') {
             syncVisualStageSelectedGalleryPreview();
         }
@@ -1794,7 +1814,7 @@
         }
         hideAssignFeedback();
         updateGallerySelectionInDom();
-        renderSelectedProductStage();
+        renderSelectedProductStage({ onlyPhotoStage: true });
         if (typeof syncVisualStageSelectedGalleryPreview === 'function') {
             syncVisualStageSelectedGalleryPreview();
         }
@@ -2148,7 +2168,7 @@
         } : null;
         window.selectSkuProduct(sku, { skipBackSync: true });
         updateGallerySelectionInDom();
-        renderSelectedProductStage();
+        renderSelectedProductStage({ onlyPhotoStage: true });
         updateAssignButtonState();
         saveFotosUiCheckpointNow();
         syncFotosBackNav('selected_photo');
@@ -2158,7 +2178,7 @@
         state.selectedInboxFileId = '';
         state.selectedPhotoItem = null;
         updateGallerySelectionInDom();
-        renderSelectedProductStage();
+        renderSelectedProductStage({ onlyPhotoStage: true });
         updateAssignButtonState();
         saveFotosUiCheckpointNow();
     };

@@ -262,7 +262,14 @@
         }
     }
 
-    async function readFileAsOptimizedDataUrl(file) {
+    let _imageDecodeQueueTail = Promise.resolve();
+    function enqueueImageDecodeSerial(taskFn) {
+        const next = _imageDecodeQueueTail.then(taskFn, taskFn);
+        _imageDecodeQueueTail = next.then(() => undefined, () => undefined);
+        return next;
+    }
+
+    async function readFileAsOptimizedDataUrlCore(file) {
         const MAX_DIM = 2048;
         const JPEG_Q = 0.86;
         const fileName = (file && file.name) || 'foto.jpg';
@@ -321,6 +328,10 @@
             };
             reader.readAsDataURL(file);
         });
+    }
+
+    function readFileAsOptimizedDataUrl(file) {
+        return enqueueImageDecodeSerial(() => readFileAsOptimizedDataUrlCore(file));
     }
 
     function isAcceptedImageFile(f) {
@@ -484,18 +495,18 @@
                         return { ok: false, error: lastUploadError };
                     }
 
-                    // Actualizar localDataUrl con el base64 real (sin mantener blobUrl colgado)
-                    if (!entry.isDoc) {
+                    // Conservar blobUrl ligero para miniaturas durante la subida (solo usar dataUrl si el entorno no soporta createObjectURL)
+                    if (!entry.isDoc && !entry.blobUrl) {
                         entry.item.localDataUrl = dataUrl;
                         entry.item.thumbDataUrl = dataUrl;
-                        if (!entry.item.viewUrl || entry.item.viewUrl === entry.blobUrl) {
+                        if (!entry.item.viewUrl) {
                             entry.item.viewUrl = dataUrl;
                             entry.item.url = dataUrl;
                         }
                         if (state.selectedPhotoItem && state.selectedPhotoItem.id === localId) {
                             state.selectedPhotoItem.localDataUrl = dataUrl;
                             state.selectedPhotoItem.thumbDataUrl = dataUrl;
-                            if (!state.selectedPhotoItem.viewUrl || state.selectedPhotoItem.viewUrl === entry.blobUrl) {
+                            if (!state.selectedPhotoItem.viewUrl) {
                                 state.selectedPhotoItem.viewUrl = dataUrl;
                             }
                         }
@@ -525,14 +536,17 @@
                         if (Array.isArray(res.recentUploads)) {
                             mergeSharedRecentUploadsFromServer(res.recentUploads);
                         }
+                        const driveViewUrl = cleanStr(res.file.viewUrl || res.file.url) || ('https://drive.google.com/file/d/' + realId + '/view?usp=sharing');
                         const newFile = enrichInboxFileItem(Object.assign({}, res.file, {
                             kind: res.file.kind || (entry.isDoc ? 'document' : 'image'),
                             mimeType: res.file.mimeType || entry.mimeType,
                             ext: res.file.ext || entry.ext,
                             lastModified: entry.lastModified,
                             localSig: entry.localSig,
-                            localDataUrl: entry.isDoc ? '' : dataUrl,
-                            thumbDataUrl: entry.isDoc ? '' : dataUrl
+                            viewUrl: driveViewUrl,
+                            url: driveViewUrl,
+                            localDataUrl: '',
+                            thumbDataUrl: ''
                         }));
                         state.rawInboxFromDrive = state.rawInboxFromDrive.map((it) => (it && it.id === localId ? newFile : it));
                         state.inboxFiles = state.inboxFiles.map((it) => (it && it.id === localId ? newFile : it));
@@ -541,11 +555,11 @@
                         }
                         if (state.selectedPhotoItem && state.selectedPhotoItem.id === localId) {
                             state.selectedPhotoItem.id = realId;
-                            state.selectedPhotoItem.viewUrl = newFile.viewUrl || dataUrl;
-                            state.selectedPhotoItem.localDataUrl = dataUrl;
-                            state.selectedPhotoItem.thumbDataUrl = dataUrl;
+                            state.selectedPhotoItem.viewUrl = driveViewUrl;
+                            state.selectedPhotoItem.localDataUrl = '';
+                            state.selectedPhotoItem.thumbDataUrl = '';
                         }
-                        return { ok: true, realId: realId, file: newFile, dataUrl: dataUrl };
+                        return { ok: true, realId: realId, file: newFile, dataUrl: '' };
                     }
                     if (res && res.rateLimited) {
                         rateLimitedHit = true;
@@ -574,7 +588,7 @@
                         });
                         entry.item.isOfflinePending = true;
                         entry.item.isUploadingNow = false;
-                        return { ok: false, offlineQueued: true, rateLimited: true, localId: localId, dataUrl: dataUrl };
+                        return { ok: false, offlineQueued: true, rateLimited: true, localId: localId, dataUrl: entry.blobUrl || dataUrl };
                     }
                     if (res && res.authRequired) {
                         authFailed = true;
@@ -607,7 +621,7 @@
                         });
                         entry.item.isOfflinePending = true;
                         entry.item.isUploadingNow = false;
-                        return { ok: false, offlineQueued: true, localId: localId, dataUrl: dataUrl };
+                        return { ok: false, offlineQueued: true, localId: localId, dataUrl: entry.blobUrl || dataUrl };
                     }
 
                     failedCount++;
@@ -634,9 +648,17 @@
         const worker = async () => {
             while (cursor < stagedEntries.length) {
                 const idx = cursor++;
-                const upRes = await uploadSingleEntry(stagedEntries[idx]);
+                const curEntry = stagedEntries[idx];
+                const upRes = await uploadSingleEntry(curEntry);
                 if (upRes && upRes.ok) {
                     renderInboxGallery();
+                    if (state.selectedInboxFileId === upRes.realId && typeof renderNewPhotoStage === 'function') {
+                        renderNewPhotoStage();
+                    }
+                    if (curEntry && curEntry.blobUrl) {
+                        revokeBlobUrlSafe(curEntry.blobUrl);
+                        curEntry.blobUrl = '';
+                    }
                     updateAssignButtonState();
                 }
                 if (!uploadOpts.suppressSummaryFeedback && stagedEntries.length > 1 && completedCount < stagedEntries.length) {
@@ -659,24 +681,25 @@
 
         invalidateLoadedPhotosCache();
         renderInboxGallery();
-        renderSelectedProductStage();
-        // Liberar todos los blob: URLs temporales una vez el DOM ya usa data: / Drive URL
+        renderSelectedProductStage({ onlyPhotoStage: true });
+        // Liberar blob: URLs temporales ya subidos a Drive (conservando solo los pendientes offline en sesión)
         for (let r = 0; r < stagedEntries.length; r++) {
-            if (stagedEntries[r] && stagedEntries[r].blobUrl) {
-                revokeBlobUrlSafe(stagedEntries[r].blobUrl);
-                stagedEntries[r].blobUrl = '';
+            const stEnt = stagedEntries[r];
+            if (stEnt && stEnt.blobUrl && !(stEnt.item && stEnt.item.isOfflinePending)) {
+                revokeBlobUrlSafe(stEnt.blobUrl);
+                stEnt.blobUrl = '';
             }
         }
+        _lastInboxFingerprint = computeInboxFingerprint(state.inboxFiles) + '::' +
+            Object.keys(state.loadedFileNamesById || {}).length + '::' +
+            (state.loadedDriveFiles || []).length + '::' +
+            (state.archivedFiles || []).length + '::' +
+            cleanStr(state.inboxRev);
         scheduleSaveFastCache();
         saveFotosUiCheckpointNow();
         updateAssignButtonState();
         if (uploadedCount > 0) {
             notifyFotosInboxChanged('upload_inbox');
-            setTimeout(() => {
-                if (state.unlocked && !state.inboxLoading) {
-                    window.refreshInboxOnly(false, { silent: true });
-                }
-            }, 350);
         }
 
         if (authFailed) {
@@ -1159,6 +1182,8 @@
                     productName: prod.displayName,
                     categoria: prod.categoria,
                     tipo: prod.tipo,
+                    modelo: prod.modelo || '',
+                    proveedor: prod.proveedor || '',
                     targetFolderId: targetDestMeta.id,
                     queuedAt: Date.now()
                 });
@@ -1174,6 +1199,7 @@
                         categoria: prod.categoria,
                         tipo: prod.tipo,
                         modelo: prod.modelo || '',
+                        proveedor: prod.proveedor || '',
                         targetFolderId: targetDestMeta.id
                     }, buildOwnerAuthPayload()), 45000);
 
@@ -1191,6 +1217,7 @@
                                 categoria: prod.categoria,
                                 tipo: prod.tipo,
                                 modelo: prod.modelo || '',
+                                proveedor: prod.proveedor || '',
                                 driveFileId: upRes.file.id,
                                 fromLoaded: false,
                                 targetFolderId: targetDestMeta.id,
@@ -1215,6 +1242,8 @@
                                 productName: prod.displayName,
                                 categoria: prod.categoria,
                                 tipo: prod.tipo,
+                                modelo: prod.modelo || '',
+                                proveedor: prod.proveedor || '',
                                 targetFolderId: targetDestMeta.id,
                                 queuedAt: Date.now()
                             });
@@ -1233,6 +1262,8 @@
                                 productName: prod.displayName,
                                 categoria: prod.categoria,
                                 tipo: prod.tipo,
+                                modelo: prod.modelo || '',
+                                proveedor: prod.proveedor || '',
                                 targetFolderId: targetDestMeta.id,
                                 queuedAt: Date.now()
                             });
@@ -1255,14 +1286,17 @@
                     } else {
                         if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
                         if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
-                        if (res.newUrl) {
-                            prod.photoUrl = res.newUrl;
-                            logEntry.newUrl = res.newUrl;
-                        }
                         if (res.fileId) {
                             prod.photoFileId = res.fileId;
                             logEntry.fileId = res.fileId;
                             state.loadedFileNamesById[res.fileId] = cleanStr(res.fileName || safeFileName);
+                        }
+                        const resolvedDriveUrl = cleanStr(res.newUrl) ||
+                            (res.fileId ? ('https://drive.google.com/file/d/' + res.fileId + '/view?usp=sharing') : '');
+                        if (resolvedDriveUrl) {
+                            prod.photoUrl = resolvedDriveUrl;
+                            logEntry.newUrl = resolvedDriveUrl;
+                            logEntry.localDataUrl = '';
                         }
                         if (res.rowNumber) {
                             prod.rowNumber = res.rowNumber;
@@ -1292,7 +1326,7 @@
                             targetKey: prod.sku,
                             targetLabel: prod.displayName || prod.colBName || prod.sku,
                             targetKind: 'SKU',
-                            localDataUrl: logEntry.localDataUrl || '',
+                            localDataUrl: '',
                             destFolderName: logEntry.destFolderName || '',
                             ts: Date.now()
                         });
@@ -1634,6 +1668,8 @@
                     productName: prod.displayName,
                     categoria: prod.categoria,
                     tipo: prod.tipo,
+                    modelo: prod.modelo || '',
+                    proveedor: prod.proveedor || '',
                     driveFileId: activeFileId,
                     shortcutId: cleanStr(selPhoto.shortcutId),
                     fromLoaded: !!selPhoto.fromLoaded,
@@ -1650,6 +1686,7 @@
                 categoria: prod.categoria,
                 tipo: prod.tipo,
                 modelo: prod.modelo || '',
+                proveedor: prod.proveedor || '',
                 driveFileId: activeFileId,
                 shortcutId: cleanStr(selPhoto.shortcutId),
                 fromLoaded: !!selPhoto.fromLoaded,
@@ -1668,6 +1705,8 @@
                         productName: prod.displayName,
                         categoria: prod.categoria,
                         tipo: prod.tipo,
+                        modelo: prod.modelo || '',
+                        proveedor: prod.proveedor || '',
                         driveFileId: activeFileId,
                         shortcutId: cleanStr(selPhoto.shortcutId),
                         fromLoaded: !!selPhoto.fromLoaded,
@@ -1689,6 +1728,8 @@
                         productName: prod.displayName,
                         categoria: prod.categoria,
                         tipo: prod.tipo,
+                        modelo: prod.modelo || '',
+                        proveedor: prod.proveedor || '',
                         driveFileId: activeFileId,
                         shortcutId: cleanStr(selPhoto.shortcutId),
                         fromLoaded: !!selPhoto.fromLoaded,
@@ -1716,14 +1757,17 @@
 
             if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
             if (Array.isArray(res.recentUploads)) mergeSharedRecentUploadsFromServer(res.recentUploads);
-            if (res.newUrl) {
-                prod.photoUrl = res.newUrl;
-                logEntry.newUrl = res.newUrl;
-            }
             if (res.fileId) {
                 prod.photoFileId = res.fileId;
                 logEntry.fileId = res.fileId;
                 state.loadedFileNamesById[res.fileId] = cleanStr(res.fileName || selPhoto.name);
+            }
+            const resolvedAssignUrl = cleanStr(res.newUrl || res.photoUrl) ||
+                ((res.fileId || activeFileId) ? ('https://drive.google.com/file/d/' + (res.fileId || activeFileId) + '/view?usp=sharing') : '');
+            if (resolvedAssignUrl) {
+                prod.photoUrl = resolvedAssignUrl;
+                logEntry.newUrl = resolvedAssignUrl;
+                logEntry.localDataUrl = '';
             }
             if (res.fileName) {
                 logEntry.fileName = res.fileName;
@@ -1754,7 +1798,7 @@
                 targetKey: prod.sku,
                 targetLabel: prod.displayName || prod.colBName || prod.sku,
                 targetKind: 'SKU',
-                localDataUrl: logEntry.localDataUrl || '',
+                localDataUrl: '',
                 destFolderName: logEntry.destFolderName || '',
                 ts: Date.now()
             });
@@ -1859,6 +1903,7 @@
         };
         state.products.unshift(item);
         state.productBySku.set(sku, item);
+        if (typeof invalidateSkuSuggestionIndex === 'function') invalidateSkuSuggestionIndex();
         return item;
     }
 

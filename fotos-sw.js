@@ -2,12 +2,14 @@
  * CREATA · App de Fotos por Categoría — Service Worker SOLO para fotos-productos.html
  * - Registrado con scope './fotos-productos' => no controla index.html ni admin.html.
  * - Permite descargar/instalar la aplicación como PWA nativa en Android, iOS, Windows y Mac.
- * - Estrategia "red primero" para HTML/JS/CSS y caché rápida para miniaturas de Google Drive.
+ * - Estrategia "red primero" (Network-First) para HTML, Cache-First para JS/CSS con ?v= y miniaturas de Google Drive.
  */
 const CACHE_PREFIX = 'creata-fotos-app-';
-const CACHE_NAME = CACHE_PREFIX + 'v43';
-const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v43';
-const MAX_CACHED_IMAGES = 350;
+const CACHE_NAME = CACHE_PREFIX + 'v44';
+const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v44';
+const MAX_CACHED_IMAGES = 1200;
+const IMG_CACHE_TRIM_EVERY = 25;
+let _imgCacheWritesSinceTrim = 0;
 const PAGE_URL = './fotos-productos.html';
 const NETWORK_TIMEOUT_MS = 4500;
 const SHELL_PRECACHE_ASSETS = [
@@ -118,28 +120,32 @@ self.addEventListener('fetch', (event) => {
         event.respondWith((async () => {
             const cache = await caches.open(IMG_CACHE_NAME);
             const cached = await cache.match(req);
-            if (isOfflineNow()) {
-                return cached || Response.error();
+            if (cached) {
+                return cached;
             }
-            const networkFetch = fetch(req).then((res) => {
+            if (isOfflineNow()) {
+                return Response.error();
+            }
+            try {
+                const res = await fetch(req);
                 // Guardar respuestas válidas u opacas (<img> cross-origin sin CORS en lh3.googleusercontent.com)
                 const ct = (res && res.headers && res.headers.get('content-type') || '').toLowerCase();
                 if (res && (res.type === 'opaque' || (res.ok && (!ct || ct.startsWith('image/'))))) {
-                    cache.put(req, res.clone()).then(() => trimImageCache(cache)).catch(() => {});
+                    const shouldTrim = (++_imgCacheWritesSinceTrim >= IMG_CACHE_TRIM_EVERY);
+                    if (shouldTrim) _imgCacheWritesSinceTrim = 0;
+                    const writeTask = cache.put(req, res.clone())
+                        .then(() => (shouldTrim ? trimImageCache(cache) : undefined))
+                        .catch(() => {});
+                    if (typeof event.waitUntil === 'function') {
+                        event.waitUntil(writeTask);
+                    } else {
+                        await writeTask;
+                    }
                 }
                 return res;
-            }).catch(() => null);
-
-            if (cached) {
-                if (typeof event.waitUntil === 'function') {
-                    event.waitUntil(networkFetch.catch(() => {}));
-                } else {
-                    networkFetch.catch(() => {});
-                }
-                return cached;
+            } catch (e) {
+                return Response.error();
             }
-            const netRes = await networkFetch;
-            return netRes || Response.error();
         })());
         return;
     }
@@ -174,7 +180,39 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // CSS, JS, manifest del mismo origen: Network-First (siempre código fresco en Apple sin abortar si no hay copia en caché)
+    // JS/CSS locales con hash ?v=: Cache-First (inmutables por hash, como app-creata-sw.js)
+    const isVersionedCodeAsset = url.origin === self.location.origin &&
+        url.searchParams.has('v') &&
+        /\.(?:js|css)$/i.test(url.pathname);
+    if (isVersionedCodeAsset) {
+        event.respondWith((async () => {
+            const cache = await caches.open(CACHE_NAME);
+            const cached = await cache.match(req);
+            if (cached) return cached;
+            if (isOfflineNow()) {
+                const offlineFallback = await cache.match(req, { ignoreSearch: true });
+                return offlineFallback || Response.error();
+            }
+            try {
+                const netRes = await fetch(req);
+                if (netRes && netRes.ok) {
+                    const putTask = cache.put(req, netRes.clone()).catch(() => {});
+                    if (typeof event.waitUntil === 'function') {
+                        event.waitUntil(putTask);
+                    }
+                    return netRes;
+                }
+                const fallback = await cache.match(req, { ignoreSearch: true });
+                return fallback || netRes;
+            } catch (e) {
+                const fallback = await cache.match(req, { ignoreSearch: true });
+                return fallback || Response.error();
+            }
+        })());
+        return;
+    }
+
+    // CSS, JS, manifest sin ?v= del mismo origen: Network-First (siempre código fresco sin abortar si no hay copia en caché)
     if (url.origin === self.location.origin && /\.(?:js|css|json)$/i.test(url.pathname)) {
         event.respondWith((async () => {
             const cache = await caches.open(CACHE_NAME);

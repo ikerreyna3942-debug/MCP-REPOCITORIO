@@ -1635,9 +1635,7 @@ body.no-local-fs #btnPickLocalSubirPrenFolder {
         bottom: 0;
         z-index: 60;
         padding: 8px calc(10px + env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
-        background: rgba(17, 22, 29, 0.97);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
+        background: rgba(17, 22, 29, 0.98);
         border-top: 1px solid var(--border-strong);
         box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
     }
@@ -1660,11 +1658,9 @@ body.no-local-fs #btnPickLocalSubirPrenFolder {
         z-index: 65;
         padding: 8px 10px 8px 14px;
         border-radius: 14px;
-        background: rgba(22, 27, 34, 0.97);
+        background: rgba(22, 27, 34, 0.98);
         border: 1.5px solid var(--brand-gold);
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
     }
     .mobile-quick-save-info {
         min-width: 0;
@@ -2732,15 +2728,13 @@ body.is-suite-embed .header-actions .hdr-btn {
     height: 7px;
     border-radius: 999px;
     background: #10B981;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
-    animation: fotosLivePulse 2.2s ease-out infinite;
+    animation: fotosLivePulse 2.2s ease-in-out infinite;
     flex-shrink: 0;
 }
 
 @keyframes fotosLivePulse {
-    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
-    70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.88); }
 }
 
 .fotos-live-pill.is-syncing {

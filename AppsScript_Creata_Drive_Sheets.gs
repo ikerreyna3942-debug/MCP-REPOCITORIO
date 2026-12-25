@@ -12717,6 +12717,31 @@ function resolveCotizacionFolder_(categoryKey, opts) {
   }
 
   const propId = String(getProp_(spec.prop) || '').trim();
+  const cacheKey = 'CREATA_COTIZ_6FLD_V1_' + key;
+  const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  if (scache) {
+    try {
+      const cachedRaw = scache.get(cacheKey);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        const cid = String((cached && cached.id) || '').trim();
+        if (cid && !isForbiddenProjectBFolderId_(cid) && (!propId || cid === propId)) {
+          const fldCached = DriveApp.getFolderById(cid);
+          if (fldCached && (!fldCached.isTrashed || !fldCached.isTrashed())) {
+            return {
+              id: cid,
+              name: String((cached && cached.name) || fldCached.getName() || spec.names[0]),
+              folder: fldCached
+            };
+          }
+        }
+      }
+    } catch (eCotizCache) {}
+  }
+
+  const ancestorMemo = (opts && opts.ancestorMemo && typeof opts.ancestorMemo === 'object') ? opts.ancestorMemo : {};
   const candidates = [];
   if (propId) candidates.push(propId);
   if (spec.id && spec.id !== propId) candidates.push(spec.id);
@@ -12726,17 +12751,21 @@ function resolveCotizacionFolder_(categoryKey, opts) {
     if (!cid || isForbiddenProjectBFolderId_(cid)) continue;
     try {
       const fld = DriveApp.getFolderById(cid);
-      if (fld && (!fld.isTrashed || !fld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(fld, 8)) {
+      if (fld && (!fld.isTrashed || !fld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(fld, 8, ancestorMemo)) {
         if (isFolderInsideCotizacionRoot_(fld)) {
           ensurePublicSharingItem_(fld);
-          return { id: cid, name: String(fld.getName() || spec.names[0]), folder: fld };
+          const resolvedName = String(fld.getName() || spec.names[0]);
+          if (scache) {
+            try { scache.put(cacheKey, JSON.stringify({ id: cid, name: resolvedName }), 3600); } catch (ePutC1) {}
+          }
+          return { id: cid, name: resolvedName, folder: fld };
         }
       }
     } catch (eById) {}
   }
 
   try {
-    const parentMeta = spec.parentKey ? resolveCotizacionFolder_(spec.parentKey, { silent: true }) : null;
+    const parentMeta = spec.parentKey ? resolveCotizacionFolder_(spec.parentKey, { silent: true, ancestorMemo: ancestorMemo }) : null;
     const parentFld = spec.parentKey
       ? (parentMeta ? parentMeta.folder : null)
       : DriveApp.getFolderById(COTIZACION_ROOT_FOLDER_ID_);
@@ -12750,8 +12779,12 @@ function resolveCotizacionFolder_(categoryKey, opts) {
         if (!subId || isForbiddenProjectBFolderId_(subId)) continue;
         if (expectedNorms.indexOf(normCotizacionFolderName_(sub.getName())) >= 0) {
           ensurePublicSharingItem_(sub);
+          const resolvedSubName = String(sub.getName() || spec.names[0]);
           try { PropertiesService.getScriptProperties().setProperty(spec.prop, subId); } catch (eSaveProp) {}
-          return { id: subId, name: String(sub.getName() || spec.names[0]), folder: sub };
+          if (scache) {
+            try { scache.put(cacheKey, JSON.stringify({ id: subId, name: resolvedSubName }), 3600); } catch (ePutC2) {}
+          }
+          return { id: subId, name: resolvedSubName, folder: sub };
         }
       }
     }
@@ -13689,6 +13722,30 @@ function ensurePublicSharingItem_(item) {
   return ensurePublicSharingWithStatus_(item).ok;
 }
 
+function ensurePublicSharingItemCached_(item, ttlSec) {
+  if (!item) return false;
+  let itemId = '';
+  try {
+    itemId = String((item.getId && item.getId()) || '').trim();
+  } catch (eId) {}
+  const scache = (itemId && typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  const cacheKey = itemId ? ('CREATA_PUB_SH_V1_' + itemId) : '';
+  if (scache && cacheKey) {
+    try {
+      if (scache.get(cacheKey) === '1') return true;
+    } catch (eReadSh) {}
+  }
+  const ok = ensurePublicSharingItem_(item);
+  if (ok && scache && cacheKey) {
+    try {
+      scache.put(cacheKey, '1', (typeof ttlSec === 'number' && ttlSec > 0) ? Math.floor(ttlSec) : 3600);
+    } catch (ePutSh) {}
+  }
+  return ok;
+}
+
 function ensureProjectAPublicFolders_(forceNow) {
   try {
     if (!forceNow) {
@@ -13699,9 +13756,9 @@ function ensureProjectAPublicFolders_(forceNow) {
 
   let updated = 0;
   const seen = {};
+  const ancestorMemo = {};
   const folderIds = [
     SUBIR_INBOX_FOLDER_ID_,
-    CATEGORIAS_DEST_ROOT_FOLDER_ID_,
     FOTOS_NUEVAS_CARGADO_FOLDER_ID_,
     COTIZACION_6_FOLDERS_.PORTADAS.id,
     COTIZACION_6_FOLDERS_.PRODUCTOS.id,
@@ -13710,9 +13767,26 @@ function ensureProjectAPublicFolders_(forceNow) {
     COTIZACION_6_FOLDERS_.MADERAS.id,
     COTIZACION_6_FOLDERS_.MATERIALES.id
   ];
-  for (let i = 0; i < CATEGORIAS_DEST_FOLDERS_.length; i++) {
-    if (CATEGORIAS_DEST_FOLDERS_[i] && CATEGORIAS_DEST_FOLDERS_[i].id) {
-      folderIds.push(CATEGORIAS_DEST_FOLDERS_[i].id);
+
+  // Omitir carpetas legacy (CATEGORIAS_DEST_FOLDERS_) cuando la raíz legacy esté en papelera o inaccesible
+  let legacyRootAlive = false;
+  try {
+    if (CATEGORIAS_DEST_ROOT_FOLDER_ID_ && !isForbiddenProjectBFolderId_(CATEGORIAS_DEST_ROOT_FOLDER_ID_)) {
+      const legacyRootFld = DriveApp.getFolderById(CATEGORIAS_DEST_ROOT_FOLDER_ID_);
+      if (legacyRootFld && (!legacyRootFld.isTrashed || !legacyRootFld.isTrashed())) {
+        legacyRootAlive = true;
+        seen[CATEGORIAS_DEST_ROOT_FOLDER_ID_] = true;
+        if (!isFolderOrAncestorForbiddenProjectB_(legacyRootFld, 8, ancestorMemo)) {
+          if (ensurePublicSharingItem_(legacyRootFld)) updated++;
+        }
+      }
+    }
+  } catch (eLegRoot) {}
+  if (legacyRootAlive) {
+    for (let i = 0; i < CATEGORIAS_DEST_FOLDERS_.length; i++) {
+      if (CATEGORIAS_DEST_FOLDERS_[i] && CATEGORIAS_DEST_FOLDERS_[i].id) {
+        folderIds.push(CATEGORIAS_DEST_FOLDERS_[i].id);
+      }
     }
   }
 
@@ -13723,7 +13797,7 @@ function ensureProjectAPublicFolders_(forceNow) {
     try {
       const fld = DriveApp.getFolderById(fid);
       if (fld && (!fld.isTrashed || !fld.isTrashed())) {
-        if (!isFolderOrAncestorForbiddenProjectB_(fld, 8)) {
+        if (!isFolderOrAncestorForbiddenProjectB_(fld, 8, ancestorMemo)) {
           if (ensurePublicSharingItem_(fld)) updated++;
           if (fid === SUBIR_INBOX_FOLDER_ID_ || fid === FOTOS_NUEVAS_CARGADO_FOLDER_ID_) {
             const subIt = fld.getFolders();
@@ -13732,7 +13806,7 @@ function ensureProjectAPublicFolders_(forceNow) {
               const sid = String((sf && sf.getId && sf.getId()) || '').trim();
               if (!sid || seen[sid] || isForbiddenProjectBFolderId_(sid)) continue;
               seen[sid] = true;
-              if ((!sf.isTrashed || !sf.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(sf, 8)) {
+              if ((!sf.isTrashed || !sf.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(sf, 8, ancestorMemo)) {
                 if (ensurePublicSharingItem_(sf)) updated++;
               }
             }
@@ -13743,7 +13817,7 @@ function ensureProjectAPublicFolders_(forceNow) {
   }
 
   try {
-    CacheService.getScriptCache().put(PROJECT_A_PUBLIC_FOLDERS_CACHE_KEY_, '1', 600);
+    CacheService.getScriptCache().put(PROJECT_A_PUBLIC_FOLDERS_CACHE_KEY_, '1', 21600);
   } catch (ePut) {}
   return { ok: true, cached: false, updated: updated };
 }
@@ -14156,6 +14230,7 @@ function invalidateFotosInboxSnapshotCache_(revToClear) {
 
 function bumpFotosInboxRev_(opts) {
   const skipRemoteMcpRefresh = Boolean(opts && opts.skipRemoteMcpRefresh === true);
+  const skipMcpCacheBump = Boolean(opts && opts.skipMcpCacheBump === true);
   const KEY = 'FOTOS_INBOX_REV_V1';
   const prevRev = getFotosInboxRev_();
   const prevSeq = parseInt(String(prevRev || '1').split('-')[0], 10) || 1;
@@ -14166,7 +14241,7 @@ function bumpFotosInboxRev_(opts) {
     const cache = CacheService.getScriptCache();
     cache.put(KEY, nextRev, 300);
   } catch (eC) {}
-  if (typeof bumpMcpFeedCacheGen_ === 'function') {
+  if (!skipMcpCacheBump && typeof bumpMcpFeedCacheGen_ === 'function') {
     try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
   }
   if (!skipRemoteMcpRefresh && typeof notifyMcpCatalogRefresh_ === 'function') {
@@ -14316,7 +14391,8 @@ function removeFotosRecentUploadByFileId_(fileId) {
 function cleanDuplicatesInSubirInbox_(movedFile, origName, shortcutFileId, resolvedInbox) {
   let removed = 0;
   try {
-    const resolved = resolvedInbox || resolveSubirInboxFolders_();
+    const ancestorMemo = {};
+    const resolved = resolvedInbox || resolveSubirInboxFolders_(ancestorMemo);
     const inboxFolders = resolved.folders || [];
     const inboxMap = Object.assign({}, resolved.folderIdsMap || {});
     inboxMap[SUBIR_INBOX_FOLDER_ID_] = true;
@@ -14342,7 +14418,7 @@ function cleanDuplicatesInSubirInbox_(movedFile, origName, shortcutFileId, resol
       try {
         const scFile = DriveApp.getFileById(cleanScId);
         if (scFile && !scFile.isTrashed() && String(scFile.getMimeType() || '').toLowerCase() === 'application/vnd.google-apps.shortcut') {
-          if (isFileInProjectAAllowedFolders_(scFile, inboxMap) && !isFileInForbiddenProjectBFolder_(scFile)) {
+          if (isFileInProjectAAllowedFolders_(scFile, inboxMap, ancestorMemo) && !isFileInForbiddenProjectBFolder_(scFile, ancestorMemo)) {
             scFile.setTrashed(true);
             removed++;
           }
@@ -14352,17 +14428,20 @@ function cleanDuplicatesInSubirInbox_(movedFile, origName, shortcutFileId, resol
 
     // 3) Limpiar referencias exactas al mismo movedId, accesos directos hacia movedId, y copias duplicadas
     //    con nombre descriptivo exacto dentro de SUBIR PREN (NUNCA borrar nombres genéricos de cámara como "image.jpg" de iOS)
-    const cleanNameLower = String(origName || '').trim().toLowerCase();
+    const rawOrigName = String(origName || '').trim();
+    const cleanNameLower = rawOrigName.toLowerCase();
     const isGenericCameraName = !cleanNameLower || /^(?:image|photo|foto|img|dsc|pxl|screenshot|captura)(?:[\s_-]*\d*)?\.(?:jpe?g|png|heic|heif|webp)$/i.test(cleanNameLower);
-    if (movedId) {
+    if (movedId && !isGenericCameraName && rawOrigName) {
       for (let i = 0; i < inboxFolders.length; i++) {
         const folder = inboxFolders[i];
         if (!folder) continue;
         const fidFolder = String((folder.getId && folder.getId()) || '').trim();
         if (!fidFolder || isDestCategoryFolderId_(fidFolder) || isForbiddenProjectBFolderId_(fidFolder)) continue;
         try {
-          const fIt = folder.getFiles();
-          while (fIt.hasNext()) {
+          const fIt = (typeof folder.getFilesByName === 'function')
+            ? folder.getFilesByName(rawOrigName)
+            : folder.getFiles();
+          while (fIt && fIt.hasNext()) {
             const cand = fIt.next();
             if (!cand || cand.isTrashed()) continue;
             const cid = String((cand.getId && cand.getId()) || '').trim();
@@ -14383,7 +14462,7 @@ function cleanDuplicatesInSubirInbox_(movedFile, origName, shortcutFileId, resol
                   const cpf = cpIt.next();
                   if (cpf && isDestCategoryFolderId_(cpf.getId())) { inDest = true; break; }
                 }
-                if (!inDest && !isFileInForbiddenProjectBFolder_(cand)) {
+                if (!inDest && !isFileInForbiddenProjectBFolder_(cand, ancestorMemo)) {
                   cand.setTrashed(true);
                   removed++;
                 } else if (inDest) {
@@ -14733,7 +14812,6 @@ function resolveSubirInboxFolders_(ancestorMemo) {
 
 function listSubirInboxFilesInternal_(opts) {
   const includeThumbs = !!(opts && opts.includeThumbs);
-  const startListMs = Date.now();
   const ancestorMemo = (opts && opts.ancestorMemo) ? opts.ancestorMemo : {};
   ensureProjectAPublicFolders_(false);
   const resolved = (opts && opts.resolvedInbox) ? opts.resolvedInbox : resolveSubirInboxFolders_(ancestorMemo);
@@ -14744,6 +14822,7 @@ function listSubirInboxFilesInternal_(opts) {
 
   for (let fIdx = 0; fIdx < inboxFolders.length; fIdx++) {
     const folder = inboxFolders[fIdx];
+    const curFolderId = String((folder && folder.getId && folder.getId()) || '').trim();
     let it = null;
     try {
       it = folder.getFiles();
@@ -14772,15 +14851,32 @@ function listSubirInboxFilesInternal_(opts) {
           if (mime === 'application/vnd.google-apps.shortcut') continue;
         }
         const fid = String(f.getId() || '').trim();
-        if (!fid || seenFileIds[fid]) continue;
-        if (!isFileInProjectAAllowedFolders_(f, inboxMap, ancestorMemo)) continue;
+        if (!fid || seenFileIds[fid] || isForbiddenProjectBFolderId_(fid)) continue;
         const name = String(f.getName() || '').trim();
         const classified = classifySubirInboxFileType_(mime, name);
         if (!classified.ok) continue;
-        seenFileIds[fid] = true;
-        if ((Date.now() - startListMs) < 900) {
-          ensurePublicSharingItem_(f);
+        if (shortcutId) {
+          if (!isFileInProjectAAllowedFolders_(f, inboxMap, ancestorMemo)) continue;
+        } else {
+          // Archivo listado directamente de una carpeta permitida de SUBIR PREN: solo verificar que ningún padre adicional sea de Proyecto B
+          let hasForbiddenParent = false;
+          try {
+            const pIt = f.getParents();
+            while (pIt && pIt.hasNext()) {
+              const pf = pIt.next();
+              const pid = String((pf && pf.getId && pf.getId()) || '').trim();
+              if (!pid || pid === curFolderId) continue;
+              if (isForbiddenProjectBFolderId_(pid) || isFolderOrAncestorForbiddenProjectB_(pf, 8, ancestorMemo)) {
+                hasForbiddenParent = true;
+                break;
+              }
+            }
+          } catch (eParCheck) {
+            hasForbiddenParent = true; // Fail closed
+          }
+          if (hasForbiddenParent) continue;
         }
+        seenFileIds[fid] = true;
         const updated = f.getLastUpdated();
         rawItems.push({
           fileObj: f,
@@ -14906,8 +15002,7 @@ function sincronizarSkusHoja1DesdeInventario_(ss, flushNow, optsInternal) {
 }
 
 function handleFotosSubirList_(body) {
-  const ss = getSpreadsheet_();
-  const auth = verifyExclusiveKevinOwner_(ss, body);
+  const auth = verifyExclusiveKevinOwner_(null, body);
   if (!auth.ok) return auth;
 
   let pendingDeletesProcessed = false;
@@ -14944,7 +15039,7 @@ function handleFotosSubirList_(body) {
   let skuSync = { added: 0, totalHoja1: 0 };
   if (body && body.syncSkus) {
     try {
-      skuSync = sincronizarSkusHoja1DesdeInventario_(ss, false) || skuSync;
+      skuSync = sincronizarSkusHoja1DesdeInventario_(getSpreadsheet_(), false) || skuSync;
     } catch (eSync1) {}
   }
 
@@ -14958,7 +15053,7 @@ function handleFotosSubirList_(body) {
   const metaCacheKey = 'FOTOS_INBOX_META_V1_' + currentRev;
   const snapCacheKey = 'FOTOS_INBOX_SNAP_' + (includeThumbs ? 'T' : 'F') + '_V1_' + currentRev;
 
-  // Fast path cero DriveApp: si sinceRev coincide con la revisión actual y la caché de 15s está fresca
+  // Fast path cero DriveApp: si sinceRev coincide con la revisión actual y la caché de 90s está fresca
   if (sinceRev && sinceRev === currentRev && !forceRefresh && !hadPendingDeletes && !(body && body.syncSkus) && !includeLoadedNames && !includeDriveInventory) {
     try {
       const metaRaw = CacheService.getScriptCache().get(metaCacheKey);
@@ -14986,7 +15081,7 @@ function handleFotosSubirList_(body) {
     } catch (eMetaFast) {}
   }
 
-  // Snapshot cache hit (15s keyed by rev) para múltiples dispositivos simultáneos sin repetir DriveApp
+  // Snapshot cache hit (90s keyed by rev) para múltiples dispositivos simultáneos sin repetir DriveApp
   if (!forceRefresh && !hadPendingDeletes && !includeDriveInventory) {
     try {
       const snapRaw = CacheService.getScriptCache().get(snapCacheKey);
@@ -15030,11 +15125,11 @@ function handleFotosSubirList_(body) {
 
   try {
     const cache = CacheService.getScriptCache();
-    cache.put(metaCacheKey, JSON.stringify({ primaryId: primaryId, pendingCount: files.length }), 15);
+    cache.put(metaCacheKey, JSON.stringify({ primaryId: primaryId, pendingCount: files.length }), 90);
     const snapJson = JSON.stringify({ primaryId: primaryId, files: files });
     const snapBytes = (typeof utf8ByteLength_ === 'function') ? utf8ByteLength_(snapJson) : snapJson.length;
     if (snapBytes < 95000) {
-      cache.put(snapCacheKey, snapJson, 15);
+      cache.put(snapCacheKey, snapJson, 90);
     }
   } catch (eSnapPut) {}
 
@@ -15182,7 +15277,7 @@ function handleFotosSubirUploadInbox_(body) {
     let nextRev = '';
     let recentUploads = [];
     try {
-      nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true });
+      nextRev = bumpFotosInboxRev_({ skipRemoteMcpRefresh: true, skipMcpCacheBump: true });
       recentUploads = recordFotosRecentUpload_({
         id: fid,
         fileId: fid,
@@ -15201,10 +15296,6 @@ function handleFotosSubirUploadInbox_(body) {
       });
     } finally {
       try { lock.releaseLock(); } catch (eRel) {}
-    }
-
-    if (typeof notifyMcpCatalogRefresh_ === 'function') {
-      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpInb) {}
     }
 
     try {
@@ -15285,47 +15376,90 @@ function handleFotosSubirAssign_(body) {
     }
 
     const providedName = String((body && body.productName) || '').trim();
-    const sheetInvMeta = lookupInvMetaFast_(ss, skuUpper);
+    const providedTipo = String((body && body.tipo) || '').trim();
+    const providedCategoria = String((body && body.categoria) || '').trim();
+    const providedModelo = String((body && (body.modelo || body.modelName)) || '').trim();
+    const providedProveedor = String((body && body.proveedor) || '').trim();
+    const hasCompleteFrontMeta = Boolean(providedProveedor && providedCategoria && providedName);
+    const sheetInvMeta = hasCompleteFrontMeta
+      ? { nombre: '', tipo: '', categoria: '', modelo: '', proveedor: '' }
+      : lookupInvMetaFast_(ss, skuUpper);
     const invMeta = {
       nombre: sheetInvMeta.nombre || providedName,
-      tipo: sheetInvMeta.tipo || String((body && body.tipo) || '').trim(),
-      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim(),
-      modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim(),
-      proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
+      tipo: sheetInvMeta.tipo || providedTipo,
+      categoria: sheetInvMeta.categoria || providedCategoria,
+      modelo: sheetInvMeta.modelo || providedModelo,
+      proveedor: sheetInvMeta.proveedor || providedProveedor
     };
+
+    // Pre-lectura puntual fuera del lock (evita 3 lecturas completas 9,500x4 de Hoja "1"):
+    // obtiene preSheetName, existingPhotoId (para carpeta de producto) e isUsedByOtherSku (copy vs move)
+    let isUsedByOtherSku = false;
+    let preSheetName = '';
+    let preExistingPhotoId = '';
+    try {
+      const preLastRow = sh1.getLastRow();
+      if (preLastRow >= 3) {
+        const preColARng = sh1.getRange(3, 1, preLastRow - 2, 1);
+        const preColDRng = sh1.getRange(3, 4, preLastRow - 2, 1);
+        if (typeof preColARng.createTextFinder === 'function' && typeof preColDRng.createTextFinder === 'function') {
+          const skuHits = preColARng.createTextFinder(skuUpper).matchEntireCell(true).matchCase(false).findAll();
+          for (let h = 0; h < skuHits.length; h++) {
+            const rNum = skuHits[h].getRow();
+            if (rNum < 3) continue;
+            const rVals = sh1.getRange(rNum, 1, 1, 4).getDisplayValues()[0];
+            if (!preSheetName && rVals[1]) preSheetName = String(rVals[1]).trim();
+            if (!preExistingPhotoId && rVals[3]) {
+              const exId = extractDriveFileIdFromCell_(String(rVals[3]).trim());
+              if (exId) preExistingPhotoId = exId;
+            }
+            if (preSheetName && preExistingPhotoId) break;
+          }
+          const idHits = preColDRng.createTextFinder(driveFileId).matchEntireCell(false).matchCase(true).findAll();
+          for (let d = 0; d < idHits.length; d++) {
+            const rNum = idHits[d].getRow();
+            if (rNum < 3) continue;
+            const rSku = String(sh1.getRange(rNum, 1).getDisplayValue() || '').trim().toUpperCase();
+            if (rSku && rSku !== skuUpper) {
+              isUsedByOtherSku = true;
+              break;
+            }
+          }
+        } else {
+          const preVals = sh1.getRange(3, 1, preLastRow - 2, 4).getDisplayValues();
+          for (let i = 0; i < preVals.length; i++) {
+            const cellSku = String(preVals[i][0] || '').trim().toUpperCase();
+            const cellUrl = String(preVals[i][3] || '').trim();
+            if (cellSku === skuUpper) {
+              if (!preSheetName && preVals[i][1]) preSheetName = String(preVals[i][1]).trim();
+              if (!preExistingPhotoId && cellUrl) {
+                const exId = extractDriveFileIdFromCell_(cellUrl);
+                if (exId) preExistingPhotoId = exId;
+              }
+            } else if (cellSku && cellUrl && cellUrl.indexOf(driveFileId) !== -1) {
+              isUsedByOtherSku = true;
+            }
+          }
+        }
+      }
+    } catch (ePreScan) {}
 
     const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId), {
       checkExistingPhoto: true,
+      existingPhotoId: preExistingPhotoId,
       forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
       newFileId: driveFileId,
       productName: providedName
     });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
-    ensurePublicSharingItem_(destCategoryFolder);
+    ensurePublicSharingItemCached_(destCategoryFolder, 3600);
     const modelDest = resolvedDest.isMcpCustom
       ? { folder: destCategoryFolder, id: destMeta.id, name: destMeta.name, modelFolderName: '' }
       : resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, invMeta.modelo, { createIfMissing: true });
     const destFolder = modelDest.folder;
     const effectiveDestName = modelDest.name || destMeta.name;
     const effectiveDestId = modelDest.id || destMeta.id;
-
-    // Pre-lectura fuera del lock para saber si el archivo ya está en uso por otro SKU (copy vs move)
-    let isUsedByOtherSku = false;
-    let preSheetName = '';
-    try {
-      const preRows = Math.max(sh1.getLastRow(), 3);
-      const preVals = sh1.getRange(1, 1, preRows, 4).getDisplayValues();
-      for (let i = 2; i < preVals.length; i++) {
-        const cellSku = String(preVals[i][0] || '').trim().toUpperCase();
-        const cellUrl = String(preVals[i][3] || '').trim();
-        if (cellSku === skuUpper && !preSheetName && preVals[i][1]) {
-          preSheetName = String(preVals[i][1]).trim();
-        } else if (cellSku && cellSku !== skuUpper && cellUrl && cellUrl.indexOf(driveFileId) !== -1) {
-          isUsedByOtherSku = true;
-        }
-      }
-    } catch (ePreScan) {}
 
     const effectiveName = preSheetName || invMeta.nombre || providedName || skuUpper;
 
@@ -15400,19 +15534,41 @@ function handleFotosSubirAssign_(body) {
     }
     const lock = lockState.lock;
     try {
-      const maxScanRows = Math.max(sh1.getLastRow(), 3);
-      const vals1 = sh1.getRange(1, 1, maxScanRows, 4).getDisplayValues();
       const matchedRows = [];
       let lastSkuRowInColA = 2; // Nunca escribir en fila 1 ni fila 2 (fórmulas maestras)
-      for (let i = 2; i < vals1.length; i++) {
-        const rowNum = i + 1;
-        const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
-        const cellUrl = String(vals1[i][3] || '').trim();
-        if (cellSku) {
-          lastSkuRowInColA = rowNum;
-          if (cellSku === skuUpper) {
-            matchedRows.push(rowNum);
-            if (!previousUrl && cellUrl) previousUrl = cellUrl;
+      const lastRow1 = Math.max(2, sh1.getLastRow());
+      const colARng = lastRow1 >= 3 ? sh1.getRange(3, 1, lastRow1 - 2, 1) : null;
+
+      if (colARng && typeof colARng.createTextFinder === 'function') {
+        const hits = colARng.createTextFinder(skuUpper).matchEntireCell(true).matchCase(false).findAll();
+        for (let h = 0; h < hits.length; h++) {
+          const rNum = hits[h].getRow();
+          if (rNum >= 3) {
+            matchedRows.push(rNum);
+            if (!previousUrl) previousUrl = String(sh1.getRange(rNum, 4).getDisplayValue() || '').trim();
+          }
+        }
+        if (matchedRows.length === 0) {
+          const colAVals = colARng.getValues();
+          for (let k = colAVals.length - 1; k >= 0; k--) {
+            if (String(colAVals[k][0] || '').trim()) {
+              lastSkuRowInColA = k + 3;
+              break;
+            }
+          }
+        }
+      } else if (lastRow1 >= 3) {
+        const vals1 = sh1.getRange(3, 1, lastRow1 - 2, 4).getDisplayValues();
+        for (let i = 0; i < vals1.length; i++) {
+          const rowNum = i + 3;
+          const cellSku = String(vals1[i][0] || '').trim().toUpperCase();
+          const cellUrl = String(vals1[i][3] || '').trim();
+          if (cellSku) {
+            lastSkuRowInColA = rowNum;
+            if (cellSku === skuUpper) {
+              matchedRows.push(rowNum);
+              if (!previousUrl && cellUrl) previousUrl = cellUrl;
+            }
           }
         }
       }
@@ -15565,22 +15721,30 @@ function handleFotosDirectUploadAssign_(body) {
     ensureProjectAPublicFolders_(false);
 
     // Acomodar automáticamente hacia la carpeta destino configurada para MCP o respaldo por Modelo/Categoría
-    const sheetInvMeta = lookupInvMetaFast_(ss, skuUpper);
+    const providedDirectName = String((body && body.productName) || '').trim();
+    const providedDirectTipo = String((body && body.tipo) || '').trim();
+    const providedDirectCategoria = String((body && body.categoria) || '').trim();
+    const providedDirectModelo = String((body && (body.modelo || body.modelName)) || '').trim();
+    const providedDirectProveedor = String((body && body.proveedor) || '').trim();
+    const hasCompleteDirectMeta = Boolean(providedDirectProveedor && providedDirectCategoria && providedDirectName);
+    const sheetInvMeta = hasCompleteDirectMeta
+      ? { nombre: '', tipo: '', categoria: '', modelo: '', proveedor: '' }
+      : lookupInvMetaFast_(ss, skuUpper);
     const invMeta = {
-      nombre: sheetInvMeta.nombre || String((body && body.productName) || '').trim() || skuUpper,
-      tipo: sheetInvMeta.tipo || String((body && body.tipo) || '').trim(),
-      categoria: sheetInvMeta.categoria || String((body && body.categoria) || '').trim(),
-      modelo: sheetInvMeta.modelo || String((body && (body.modelo || body.modelName)) || '').trim(),
-      proveedor: sheetInvMeta.proveedor || String((body && body.proveedor) || '').trim()
+      nombre: sheetInvMeta.nombre || providedDirectName || skuUpper,
+      tipo: sheetInvMeta.tipo || providedDirectTipo,
+      categoria: sheetInvMeta.categoria || providedDirectCategoria,
+      modelo: sheetInvMeta.modelo || providedDirectModelo,
+      proveedor: sheetInvMeta.proveedor || providedDirectProveedor
     };
     const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false, {
       checkExistingPhoto: true,
       forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
-      productName: String((body && body.productName) || '').trim()
+      productName: providedDirectName
     });
     const destMeta = resolvedDest.meta;
     const destCategoryFolder = resolvedDest.folder;
-    ensurePublicSharingItem_(destCategoryFolder);
+    ensurePublicSharingItemCached_(destCategoryFolder, 3600);
     const modelDest = resolvedDest.isMcpCustom
       ? { folder: destCategoryFolder, id: destMeta.id, name: destMeta.name, modelFolderName: '' }
       : resolveOrCreateModelSubfolder_(destCategoryFolder, destMeta, invMeta.modelo, { createIfMissing: true });
@@ -17883,6 +18047,19 @@ function readHoja1OriginalPhotoIdForSku_(ss, skuUpper) {
     if (!sh1 || !sku) return '';
     const lastRow = sh1.getLastRow();
     if (lastRow < 3) return '';
+    const colARng = sh1.getRange(3, 1, lastRow - 2, 1);
+    if (typeof colARng.createTextFinder === 'function') {
+      const hits = colARng.createTextFinder(sku).matchEntireCell(true).matchCase(false).findAll();
+      for (let h = 0; h < hits.length; h++) {
+        const rNum = hits[h].getRow();
+        if (rNum < 3) continue;
+        const cellUrl = String(sh1.getRange(rNum, 4).getDisplayValue() || '').trim();
+        if (!cellUrl) continue;
+        const id = extractDriveFileIdFromCell_(cellUrl);
+        if (id) return id;
+      }
+      return '';
+    }
     const vals = sh1.getRange(3, 1, lastRow - 2, 4).getDisplayValues();
     for (let i = 0; i < vals.length; i++) {
       if (String(vals[i][0] || '').trim().toUpperCase() !== sku) continue;
@@ -17920,7 +18097,7 @@ function resolveOrCreateProductSubfolder_(parentFolder, skuUpper, nombre, create
         if (!f || (f.isTrashed && f.isTrashed())) continue;
         const nm = String(f.getName() || '').trim().toUpperCase();
         if (nm === nameNorm || nm === skuNorm || (skuNorm && nm.indexOf(skuNorm + ' - ') === 0)) {
-          ensurePublicSharingItem_(f);
+          ensurePublicSharingItemCached_(f, 3600);
           return f;
         }
       }
@@ -17929,7 +18106,7 @@ function resolveOrCreateProductSubfolder_(parentFolder, skuUpper, nombre, create
   try {
     if (createIfMissing !== false && typeof parentFolder.createFolder === 'function') {
       const created = parentFolder.createFolder(folderName);
-      ensurePublicSharingItem_(created);
+      ensurePublicSharingItemCached_(created, 3600);
       return created;
     }
   } catch (eCreate) {}
@@ -17966,28 +18143,31 @@ function copyOriginalPhotoIntoProductFolder_(productFolder, origFileId, newFileI
 }
 
 function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, forceTarget, productOpts) {
+  const ancestorMemo = {};
   if (forceTarget && reqDestMeta && reqDestMeta.id && !isForbiddenProjectBFolderId_(reqDestMeta.id)) {
     try {
       const forcedFld = DriveApp.getFolderById(reqDestMeta.id);
-      if (forcedFld && (!forcedFld.isTrashed || !forcedFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(forcedFld, 8)) {
+      if (forcedFld && (!forcedFld.isTrashed || !forcedFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(forcedFld, 8, ancestorMemo)) {
         return { meta: reqDestMeta, folder: forcedFld, isMcpCustom: false };
       }
     } catch (eForced) {}
   }
 
   const cfg = getMcpFotosCloudConfig_();
-  const productosMeta = resolveCotizacionFolder_('PRODUCTOS', { silent: true });
+  const productosMeta = resolveCotizacionFolder_('PRODUCTOS', { silent: true, ancestorMemo: ancestorMemo });
   let baseFld = productosMeta ? productosMeta.folder : null;
   let baseFldId = productosMeta ? productosMeta.id : '';
+  let baseVerifiedSafe = Boolean(baseFld);
 
-  if (cfg.destFolderId && cfg.destFolderId !== COTIZACION_ROOT_FOLDER_ID_ && !isForbiddenProjectBFolderId_(cfg.destFolderId)) {
+  if (cfg.destFolderId && cfg.destFolderId !== COTIZACION_ROOT_FOLDER_ID_ && cfg.destFolderId !== baseFldId && !isForbiddenProjectBFolderId_(cfg.destFolderId)) {
     try {
       const candBase = DriveApp.getFolderById(cfg.destFolderId);
-      if (candBase && (!candBase.isTrashed || !candBase.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(candBase, 8)) {
+      if (candBase && (!candBase.isTrashed || !candBase.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(candBase, 8, ancestorMemo)) {
         // Si existe `2. Productos generales`, solo aceptar destinos dentro de esa rama (nunca PORTADAS/TELAS/raíz)
         if (!productosMeta || isFolderDescendantOf_(candBase, productosMeta.id)) {
           baseFld = candBase;
           baseFldId = cfg.destFolderId;
+          baseVerifiedSafe = true;
         }
       }
     } catch (eCandBase) {}
@@ -17995,30 +18175,69 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
 
   if (baseFld) {
     try {
-      if ((!baseFld.isTrashed || !baseFld.isTrashed()) && !isFolderOrAncestorForbiddenProjectB_(baseFld, 8)) {
+      if ((!baseFld.isTrashed || !baseFld.isTrashed()) && (baseVerifiedSafe || !isFolderOrAncestorForbiddenProjectB_(baseFld, 8, ancestorMemo))) {
         let targetFld = baseFld;
         let targetKey = 'MCP_DEST';
         const rawProv = String((invMeta && invMeta.proveedor) || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
         if (cfg.organizeByProvider && rawProv) {
           let foundSub = null;
-          try {
-            const subIt = baseFld.getFolders();
-            while (subIt && subIt.hasNext()) {
-              const sub = subIt.next();
-              if (!sub || (sub.isTrashed && sub.isTrashed())) continue;
-              if (String(sub.getName() || '').trim().toUpperCase() === rawProv) {
-                foundSub = sub;
-                break;
+          const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+            ? CacheService.getScriptCache()
+            : null;
+          const provCacheKey = 'CREATA_PROV_SUB_V1_' + baseFldId + '_' + rawProv.replace(/[^A-Z0-9_-]+/g, '_').slice(0, 80);
+          if (scache) {
+            try {
+              const cachedProvId = String(scache.get(provCacheKey) || '').trim();
+              if (cachedProvId && !isForbiddenProjectBFolderId_(cachedProvId)) {
+                const cachedProvFld = DriveApp.getFolderById(cachedProvId);
+                if (cachedProvFld && (!cachedProvFld.isTrashed || !cachedProvFld.isTrashed())) {
+                  foundSub = cachedProvFld;
+                }
+              }
+            } catch (eProvCache) {}
+          }
+          if (!foundSub) {
+            try {
+              if (typeof baseFld.getFoldersByName === 'function') {
+                const byNameIt = baseFld.getFoldersByName(rawProv);
+                while (byNameIt && byNameIt.hasNext()) {
+                  const sByName = byNameIt.next();
+                  if (sByName && (!sByName.isTrashed || !sByName.isTrashed())) {
+                    foundSub = sByName;
+                    break;
+                  }
+                }
+              }
+              if (!foundSub) {
+                const subIt = baseFld.getFolders();
+                while (subIt && subIt.hasNext()) {
+                  const sub = subIt.next();
+                  if (!sub || (sub.isTrashed && sub.isTrashed())) continue;
+                  if (String(sub.getName() || '').trim().toUpperCase() === rawProv) {
+                    foundSub = sub;
+                    break;
+                  }
+                }
+              }
+            } catch (eSubScan) {}
+            if (!foundSub && typeof baseFld.createFolder === 'function') {
+              try {
+                foundSub = baseFld.createFolder(rawProv);
+              } catch (eSubCreate) {}
+            }
+            if (foundSub) {
+              ensurePublicSharingItemCached_(foundSub, 3600);
+              if (scache) {
+                try {
+                  const fSubId = String((foundSub.getId && foundSub.getId()) || '').trim();
+                  if (fSubId && !isForbiddenProjectBFolderId_(fSubId)) {
+                    scache.put(provCacheKey, fSubId, 3600);
+                  }
+                } catch (eProvPut) {}
               }
             }
-          } catch (eSubScan) {}
-          if (!foundSub && typeof baseFld.createFolder === 'function') {
-            try {
-              foundSub = baseFld.createFolder(rawProv);
-            } catch (eSubCreate) {}
           }
           if (foundSub) {
-            ensurePublicSharingItem_(foundSub);
             targetFld = foundSub;
             targetKey = 'MCP_PROVIDER_DEST';
           }
@@ -18029,7 +18248,9 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
         const pOpts = productOpts || null;
         if (pOpts && skuUpper && (pOpts.forceProductFolder || pOpts.checkExistingPhoto)) {
           try {
-            const origId = readHoja1OriginalPhotoIdForSku_(ss, skuUpper);
+            const origId = (pOpts.existingPhotoId !== undefined)
+              ? String(pOpts.existingPhotoId || '').trim()
+              : readHoja1OriginalPhotoIdForSku_(ss, skuUpper);
             const hasOtherOriginal = !!origId && origId !== String(pOpts.newFileId || '').trim();
             if (pOpts.forceProductFolder || hasOtherOriginal) {
               const prodFld = resolveOrCreateProductSubfolder_(targetFld, skuUpper, (invMeta && invMeta.nombre) || pOpts.productName || '');
@@ -18515,12 +18736,13 @@ function handleMcpCatalogAssets_(body) {
     const w = Math.max(100, Math.min(2200, parseInt(b.w || b.thumbWidth || 900, 10) || 900));
 
     const feedGen = getMcpFeedCacheGen_();
-    const canCache = !b.forceRefresh && !q && !supplier && !sku && page >= 1 && page <= 5;
+    const canWriteCache = !q && !supplier && !sku && page >= 1 && page <= 5;
+    const canReadCache = !b.forceRefresh && canWriteCache;
     const cacheKey = 'MCP_ASSETS_g' + feedGen + '_' + category + '_p' + page + '_' + w;
     const scache = (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
       ? CacheService.getScriptCache()
       : null;
-    if (canCache && scache) {
+    if (canReadCache && scache) {
       try {
         const cachedRaw = scache.get(cacheKey);
         if (cachedRaw) {
@@ -18561,10 +18783,11 @@ function handleMcpCatalogAssets_(body) {
       has_more: Boolean(parsed.has_more),
       items: Array.isArray(parsed.items) ? parsed.items : []
     };
-    if (canCache && scache) {
+    if (canWriteCache && scache) {
       try {
         const ser = JSON.stringify(outPayload);
-        if (ser.length < 95000) scache.put(cacheKey, ser, 180);
+        const serBytes = (typeof utf8ByteLength_ === 'function') ? utf8ByteLength_(ser) : ser.length;
+        if (serBytes < 95000) scache.put(cacheKey, ser, 180);
       } catch (eCachePut) {}
     }
     return Object.assign({ ok: true, mcpConnected: true, cached: false, baseUrl: cfg.baseUrl }, outPayload);
@@ -21844,7 +22067,7 @@ function writeInvPresenceMap_(map) {
   return cleanMap;
 }
 
-function recordInvPresence_(advisor, vista, onlineFlag) {
+function recordInvPresence_(advisor, vista, onlineFlag, opts) {
   const now = Date.now();
   if (!advisor || typeof advisor !== 'object') return now;
 
@@ -21869,15 +22092,18 @@ function recordInvPresence_(advisor, vista, onlineFlag) {
     online: Boolean(onlineFlag)
   };
 
+  const skipLock = Boolean(opts && opts.skipLock === true);
   let lock = null;
   let locked = false;
-  try {
-    if (typeof LockService !== 'undefined' && LockService && typeof LockService.getScriptLock === 'function') {
-      lock = LockService.getScriptLock();
-      locked = !!lock.tryLock(1500);
+  if (!skipLock) {
+    try {
+      if (typeof LockService !== 'undefined' && LockService && typeof LockService.getScriptLock === 'function') {
+        lock = LockService.getScriptLock();
+        locked = !!lock.tryLock(1500);
+      }
+    } catch (eLock) {
+      locked = false;
     }
-  } catch (eLock) {
-    locked = false;
   }
 
   try {
@@ -21995,8 +22221,8 @@ function handleInvPresenceHeartbeat_(body) {
     };
   }
   const vista = sanitizePresenceVista_(b.vista || 'inventario') || 'inventario';
-  const now = recordInvPresence_(actor.advisor, vista, true);
-  const devStatus = recordUserDeviceSession_(actor.advisor, b, vista, true);
+  const now = recordInvPresence_(actor.advisor, vista, true, { skipLock: true });
+  const devStatus = recordUserDeviceSession_(actor.advisor, b, vista, true, { skipLock: true });
   const res = {
     ok: true,
     serverTimeMs: now,
@@ -22377,14 +22603,17 @@ function recordUserDeviceSession_(advisor, body, vista, onlineFlag, opts) {
   const sucursal = String((body && (body.erpStore || body.branchLabel || body.sheetTab)) || advisor.erpStore || advisor.sheetTab || '').trim().slice(0, 60);
   const sessionStartedMs = Number((body && body.sessionStartedMs) || 0);
   const clearRevoked = Boolean(opts && opts.clearRevoked);
+  const skipLock = Boolean(opts && opts.skipLock === true);
   const now = Date.now();
 
   let lock = null;
   let locked = false;
-  try {
-    lock = LockService.getScriptLock();
-    locked = !!lock.tryLock(1500);
-  } catch (eL) {}
+  if (!skipLock) {
+    try {
+      lock = LockService.getScriptLock();
+      locked = !!lock.tryLock(1500);
+    } catch (eL) {}
+  }
 
   try {
     const map = readUserDevicesMap_(email);
@@ -22651,7 +22880,8 @@ function readProductOverridesMap_(ss) {
     }
   } catch (eC) {}
 
-  const sh = ss.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_);
+  const book = ss || getSpreadsheet_();
+  const sh = book ? book.getSheetByName(INV_PRODUCT_OVERRIDES_TAB_) : null;
   const out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
@@ -22707,8 +22937,7 @@ function isFileInAllowedOverrideShareFolder_(file) {
 }
 
 function handleInvProductOverridesGet_(body) {
-  const ss = getSpreadsheet_();
-  const overrides = readProductOverridesMap_(ss);
+  const overrides = readProductOverridesMap_(null);
   return {
     ok: true,
     overrides: overrides,

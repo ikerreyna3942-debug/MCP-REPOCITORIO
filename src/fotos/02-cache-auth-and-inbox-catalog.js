@@ -348,6 +348,7 @@
             }));
             localStorage.setItem(FAST_CACHE_STORAGE, JSON.stringify({
                 ts: Date.now(),
+                rev: cleanStr(state.inboxRev),
                 p: compactProducts,
                 inb: compactInbox,
                 fn: compactFn,
@@ -365,6 +366,9 @@
             const raw = localStorage.getItem(FAST_CACHE_STORAGE);
             if (!raw) return false;
             const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && cleanStr(parsed.rev) && !cleanStr(state.inboxRev)) {
+                state.inboxRev = cleanStr(parsed.rev);
+            }
             if (!parsed || !Array.isArray(parsed.p) || !parsed.p.length) return false;
 
             const delQueue = readDeletedQueue();
@@ -467,6 +471,7 @@
                 state.loadedFileNamesById = Object.assign({}, parsed.lfn, state.loadedFileNamesById || {});
             }
             rebuildSiblingVariantsIndex();
+            rebuildSkuSuggestionIndex();
             state.fotosNuevasSheetItems = Array.isArray(parsed.fn) ? parsed.fn : [];
             state.rawInboxFromDrive = Array.isArray(parsed.inb) ? parsed.inb : [];
             state.inboxFiles = filterAndMergeInboxFiles(state.rawInboxFromDrive);
@@ -607,6 +612,7 @@
         startFotosPresenceHeartbeatLoop();
         startFotosLiveAutoSync();
 
+        _lastLiveVisibilitySyncMs = Date.now();
         window.refreshAllPhotoWorkspace(false);
         if (typeof hydrateAllMcpTaxonomyCategoriesInFotos === 'function') {
             hydrateAllMcpTaxonomyCategoriesInFotos(true);
@@ -886,56 +892,181 @@
         return '';
     }
 
+    const GENERIC_CAMERA_FILENAME_RE = /^(?:whatsapp\s+(?:image|video|photo|audio)\b|screenshot\b|screen\s*shot\b|captura(?:\s+de\s+pantalla)?\b|(?:img|dsc|dscn|dscf|pxl|mvimg|dcim|gopr|dji|mvi|vid|mov|pic|photo|image|foto|camera)[\s_\-]*\d|(?:image|photo|foto|img|dsc|pxl|screenshot|captura)$)/i;
+    const SKU_SUGGEST_STOPWORDS = new Set([
+        'de', 'del', 'la', 'el', 'los', 'las', 'con', 'en', 'por', 'para', 'y',
+        'at', 'am', 'pm', 'copia', 'copy', 'edit',
+        'img', 'dsc', 'pxl', 'foto', 'fotos', 'photo', 'whatsapp', 'image',
+        'screenshot', 'captura', 'pantalla', 'jpeg', 'jpg', 'png', 'webp', 'heic', 'heif'
+    ]);
+
+    let _skuSuggestWordMap = null;
+    let _skuSuggestIndexProductsRef = null;
+    let _skuSuggestIndexLen = -1;
+    let _skuSuggestCatalogVersion = 0;
+    let _skuSuggestVisitSeq = 0;
+    const _skuSuggestMemoCache = new Map();
+
+    function invalidateSkuSuggestionIndex() {
+        _skuSuggestWordMap = null;
+        _skuSuggestIndexProductsRef = null;
+        _skuSuggestIndexLen = -1;
+        _skuSuggestCatalogVersion++;
+        _skuSuggestMemoCache.clear();
+    }
+
+    function rebuildSkuSuggestionIndex() {
+        const wordMap = new Map();
+        const products = Array.isArray(state.products) ? state.products : [];
+        for (let i = 0; i < products.length; i++) {
+            const p = products[i];
+            if (!p) continue;
+            const pNorm = normalizeSearchText((p.displayName || '') + ' ' + (p.colBName || '') + ' ' + (p.tipo || '')).replace(/[^a-z0-9]+/g, ' ').trim();
+            if (!pNorm) {
+                p._nameWordSet = null;
+                p._hasSilla = false;
+                p._hasSillon = false;
+                p._sugVisitId = 0;
+                continue;
+            }
+            const wordsArr = pNorm.split(/\s+/).filter(Boolean);
+            const wordSet = new Set(wordsArr);
+            p._nameWordSet = wordSet;
+            p._hasSilla = wordSet.has('silla') || wordSet.has('sillas');
+            p._hasSillon = wordSet.has('sillon') || wordSet.has('sillones');
+            p._sugVisitId = 0;
+            wordSet.forEach((w) => {
+                if (w.length < 2) return;
+                let bucket = wordMap.get(w);
+                if (!bucket) {
+                    bucket = [];
+                    wordMap.set(w, bucket);
+                }
+                bucket.push(p);
+            });
+        }
+        _skuSuggestWordMap = wordMap;
+        _skuSuggestIndexProductsRef = state.products;
+        _skuSuggestIndexLen = products.length;
+        _skuSuggestCatalogVersion++;
+        _skuSuggestMemoCache.clear();
+    }
+
+    function ensureSkuSuggestionIndex() {
+        const curLen = Array.isArray(state.products) ? state.products.length : 0;
+        if (!_skuSuggestWordMap || _skuSuggestIndexProductsRef !== state.products || _skuSuggestIndexLen !== curLen) {
+            rebuildSkuSuggestionIndex();
+        }
+    }
+
     function findSuggestedSkuForFileName(fileName) {
         const base = cleanStr(fileName).replace(/\.[a-zA-Z0-9]{2,5}$/, '').trim();
         if (!base || !state.productBySku.size) return '';
 
-        const explicitSku = extractExplicitSkuFromFileName(fileName);
-        if (explicitSku) return explicitSku;
+        ensureSkuSuggestionIndex();
+        const memoKey = _skuSuggestCatalogVersion + '\0' + base.toLowerCase();
+        if (_skuSuggestMemoCache.has(memoKey)) {
+            return _skuSuggestMemoCache.get(memoKey);
+        }
+        const storeMemo = (val) => {
+            if (_skuSuggestMemoCache.size >= 4000) _skuSuggestMemoCache.clear();
+            _skuSuggestMemoCache.set(memoKey, val);
+            return val;
+        };
 
-        const normBase = normalizeSearchText(base).replace(/[^a-z0-9]+/g, ' ').trim();
-        if (normBase.length >= 5 && state.productByNormName.has(normBase)) {
-            return state.productByNormName.get(normBase) || '';
+        const explicitSku = extractExplicitSkuFromFileName(fileName);
+        if (explicitSku) return storeMemo(explicitSku);
+
+        if (GENERIC_CAMERA_FILENAME_RE.test(base)) {
+            return storeMemo('');
         }
 
-        const fileWords = normBase.split(/\s+/).filter((w) => w.length >= 2 && !/^(de|del|la|el|con|en|y|copia|img|foto|whatsapp|image)$/.test(w));
-        if (fileWords.length < 2) return '';
+        const normBase = normalizeSearchText(base).replace(/[^a-z0-9]+/g, ' ').trim();
+        if (!normBase) return storeMemo('');
+        if (normBase.length >= 5 && state.productByNormName.has(normBase)) {
+            return storeMemo(state.productByNormName.get(normBase) || '');
+        }
+
+        const rawTokens = normBase.split(/\s+/);
+        const fileWords = [];
+        let hasAlphaWord = false;
+        for (let i = 0; i < rawTokens.length; i++) {
+            const w = rawTokens[i];
+            if (w.length < 2 || SKU_SUGGEST_STOPWORDS.has(w)) continue;
+            if (/^\d+$/.test(w)) continue;
+            if (/[a-z]/.test(w)) hasAlphaWord = true;
+            fileWords.push(w);
+        }
+        if (fileWords.length < 2 || !hasAlphaWord) return storeMemo('');
 
         const fileHasSilla = fileWords.some((w) => w === 'silla' || w === 'sillas');
         const fileHasSillon = fileWords.some((w) => w === 'sillon' || w === 'sillones');
 
+        // Principio del palomar: para coincidir >= fileWords.length - 1 palabras,
+        // todo candidato válido debe aparecer en al menos una de las 2 listas invertidas más cortas.
+        const wordMap = _skuSuggestWordMap;
+        let idxA = 0;
+        let lenA = (wordMap.get(fileWords[0]) || []).length;
+        let idxB = 1;
+        let lenB = (wordMap.get(fileWords[1]) || []).length;
+        if (lenB < lenA) {
+            idxA = 1; lenA = lenB;
+            idxB = 0; lenB = (wordMap.get(fileWords[0]) || []).length;
+        }
+        for (let k = 2; k < fileWords.length; k++) {
+            const bLen = (wordMap.get(fileWords[k]) || []).length;
+            if (bLen < lenA) {
+                idxB = idxA; lenB = lenA;
+                idxA = k; lenA = bLen;
+            } else if (bLen < lenB) {
+                idxB = k; lenB = bLen;
+            }
+        }
+
+        const bucketA = wordMap.get(fileWords[idxA]) || [];
+        const bucketB = wordMap.get(fileWords[idxB]) || [];
+        if (bucketA.length === 0 && bucketB.length === 0) {
+            return storeMemo('');
+        }
+
+        const minMatched = Math.max(2, fileWords.length - 1);
+        const visitTag = ++_skuSuggestVisitSeq;
         let bestSku = '';
         let bestScore = 0;
         let tied = false;
 
-        for (let i = 0; i < state.products.length; i++) {
-            const p = state.products[i];
-            const pNorm = normalizeSearchText((p.displayName || '') + ' ' + (p.colBName || '') + ' ' + (p.tipo || '')).replace(/[^a-z0-9]+/g, ' ').trim();
-            if (!pNorm) continue;
-            const pWords = new Set(pNorm.split(/\s+/).filter(Boolean));
-            const pHasSilla = pWords.has('silla') || pWords.has('sillas');
-            const pHasSillon = pWords.has('sillon') || pWords.has('sillones');
+        const scoreBucket = (bucket) => {
+            for (let i = 0; i < bucket.length; i++) {
+                const p = bucket[i];
+                if (!p || p._sugVisitId === visitTag) continue;
+                p._sugVisitId = visitTag;
+                const pWords = p._nameWordSet;
+                if (!pWords) continue;
 
-            if (fileHasSilla && !fileHasSillon && (!pHasSilla || pHasSillon)) continue;
-            if (fileHasSillon && !fileHasSilla && (!pHasSillon || pHasSilla)) continue;
+                if (fileHasSilla && !fileHasSillon && (!p._hasSilla || p._hasSillon)) continue;
+                if (fileHasSillon && !fileHasSilla && (!p._hasSillon || p._hasSilla)) continue;
 
-            let matched = 0;
-            for (let w = 0; w < fileWords.length; w++) {
-                if (pWords.has(fileWords[w])) matched++;
+                let matched = 0;
+                for (let w = 0; w < fileWords.length; w++) {
+                    if (pWords.has(fileWords[w])) matched++;
+                }
+                if (matched < minMatched) continue;
+
+                const score = (matched * 10) - Math.abs(pWords.size - fileWords.length) + (p.inInv ? 2 : 0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestSku = p.sku;
+                    tied = false;
+                } else if (score === bestScore && bestSku !== p.sku) {
+                    tied = true;
+                }
             }
-            if (matched < Math.max(2, fileWords.length - 1)) continue;
+        };
 
-            const score = (matched * 10) - Math.abs(pWords.size - fileWords.length) + (p.inInv ? 2 : 0);
-            if (score > bestScore) {
-                bestScore = score;
-                bestSku = p.sku;
-                tied = false;
-            } else if (score === bestScore && bestSku !== p.sku) {
-                tied = true;
-            }
-        }
+        scoreBucket(bucketA);
+        if (bucketB !== bucketA) scoreBucket(bucketB);
 
-        return (!tied && bestScore >= 18) ? bestSku : '';
+        return storeMemo((!tied && bestScore >= 18) ? bestSku : '');
     }
 
     const MAX_INBOX_DOCUMENT_BYTES = 15 * 1024 * 1024;
@@ -1868,6 +1999,38 @@
         }
     }
 
+    const FOTOS_INV_PROJ27_WH_COLS = [14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25];
+
+    function extractMcpCatalogPhotoLink(rawVal) {
+        if (typeof rawVal === 'string') return cleanStr(rawVal);
+        if (rawVal && typeof rawVal === 'object') {
+            const est = cleanStr(rawVal.estado).toLowerCase();
+            if (!est || est === 'disponible') {
+                return cleanStr(rawVal.drive_view_url || rawVal.driveUrl || rawVal.thumbnail_url || rawVal.thumbUrl);
+            }
+        }
+        return '';
+    }
+
+    function applyMcpPhotoMapToCatalog(targetMap, mcpBySkuRaw, delSkus, delFiles, skipSkusSet) {
+        if (!targetMap || !mcpBySkuRaw || typeof mcpBySkuRaw !== 'object') return false;
+        let mutated = false;
+        targetMap.forEach((item, sku) => {
+            if (!item || (delSkus && delSkus[sku]) || (skipSkusSet && skipSkusSet.has(sku))) return;
+            const link = extractMcpCatalogPhotoLink(mcpBySkuRaw[sku]);
+            if (!link || !/^https?:\/\//i.test(link)) return;
+            const fid = extractDriveFileId(link);
+            if (fid && delFiles && delFiles[fid]) return;
+            if (item.photoUrl !== link || item.photoFileId !== fid || !item.inSheet1) {
+                item.photoUrl = link;
+                item.photoFileId = fid;
+                item.inSheet1 = true;
+                mutated = true;
+            }
+        });
+        return mutated;
+    }
+
     async function loadSheetsCatalog(opts) {
         if (state.sheetsPromise) return state.sheetsPromise;
         const isSilent = !!(opts && opts.silent);
@@ -1879,14 +2042,19 @@
 
         state.sheetsPromise = (async () => {
             try {
-                const mcpFeedPromise = (typeof window !== 'undefined' && typeof window.fetchMcpCatalogBatchInFotos === 'function')
-                    ? window.fetchMcpCatalogBatchInFotos([], 900).catch(() => null)
-                    : Promise.resolve(null);
-                const [rows1, rowsInv, lpptMap, mcpFeedRes] = await Promise.all([
+                const canQueryMcpBatch = Boolean(
+                    typeof window !== 'undefined' &&
+                    typeof window.fetchMcpCatalogBatchInFotos === 'function' &&
+                    (cleanStr(state.authToken) || cleanStr(state.accessKey))
+                );
+                const mcpFeedPromise = canQueryMcpBatch
+                    ? Promise.resolve().then(() => window.fetchMcpCatalogBatchInFotos([], 900)).catch(() => null)
+                    : null;
+
+                const [rows1, rowsInv, lpptMap] = await Promise.all([
                     fetchSheetRows('1', 'A1:D9500'),
                     fetchSheetRows('INVENTARIO_EN_VIVO', 'A:AX'),
-                    fetchLiveLpptSummaryReadOnly(),
-                    mcpFeedPromise
+                    fetchLiveLpptSummaryReadOnly()
                 ]);
 
                 if ((!rows1 || !rows1.length) && (!rowsInv || !rowsInv.length) && state.products.length > 0) {
@@ -1908,7 +2076,7 @@
                     return parts.join(' · ');
                 };
 
-                // Resolver índices de columnas de las 11 ubicaciones, fecha LPPT, proveedor y precio en INVENTARIO_EN_VIVO
+                // Resolver índices exactos de las 27 columnas proyectadas (o fallback 50 columnas A:AX) sin desfasar ninguna columna
                 let whColIndices = FOTOS_WAREHOUSES.map((w) => w.defaultCol);
                 let colFeIdx = 16;
                 let colProvIdx = 13;
@@ -1917,18 +2085,22 @@
 
                 if (Array.isArray(rowsInv) && rowsInv.length > 0) {
                     const hdrRow = (rowsInv[0] || []).map((h) => normPlainCat(String(h || '').replace(/[()]/g, ' ')));
-                    const findHdrCol = (candidates, fallbackIdx) => {
+                    const isProjected27 = hdrRow.length === 27;
+                    const findHdrCol = (candidates, fullFallbackIdx, proj27FallbackIdx) => {
                         for (let c = 0; c < candidates.length; c++) {
                             const normC = normPlainCat(String(candidates[c]).replace(/[()]/g, ' '));
                             const found = hdrRow.indexOf(normC);
                             if (found !== -1) return found;
                         }
-                        return hdrRow.length > fallbackIdx ? fallbackIdx : -1;
+                        const effFallback = (isProjected27 && typeof proj27FallbackIdx === 'number')
+                            ? proj27FallbackIdx
+                            : fullFallbackIdx;
+                        return hdrRow.length > effFallback ? effFallback : -1;
                     };
-                    whColIndices = FOTOS_WAREHOUSES.map((w) => findHdrCol(w.colNames, w.defaultCol));
-                    colFeIdx = findHdrCol(['FECHA ESTIMADA DE LLEGADA', 'FECHA ESTIMADA'], 16);
-                    colProvIdx = findHdrCol(['PROVEEDOR', 'MARCA'], 13);
-                    colPrecioIdx = findHdrCol(['PRECIO DE LISTA', 'PRECIO LISTA', 'PRECIO'], 49);
+                    whColIndices = FOTOS_WAREHOUSES.map((w, idx) => findHdrCol(w.colNames, w.defaultCol, FOTOS_INV_PROJ27_WH_COLS[idx]));
+                    colFeIdx = findHdrCol(['FECHA ESTIMADA DE LLEGADA', 'FECHA ESTIMADA'], 16, 15);
+                    colProvIdx = findHdrCol(['PROVEEDOR', 'MARCA'], 13, 13);
+                    colPrecioIdx = findHdrCol(['PRECIO DE LISTA', 'PRECIO LISTA', 'PRECIO'], 49, 26);
                     hasStockColsInInv = whColIndices.some((idx, w) => w > 0 && idx !== -1 && hdrRow.length > idx);
                 }
 
@@ -2040,15 +2212,17 @@
 
                 const mergedMap = new Map();
                 if (Array.isArray(rows1)) {
+                    const isSheet1Compact3 = rows1.length > 0 && Array.isArray(rows1[0]) && rows1[0].length === 3;
+                    const sheet1PhotoColIdx = isSheet1Compact3 ? 2 : 3;
                     for (let i = 1; i < rows1.length; i++) {
                         const r = rows1[i] || [];
                         const sku = cleanStr(r[0]).toUpperCase();
                         if (!sku || sku === 'SKU') continue;
 
-                        const rowNum = i + 1;
+                        const rowNum = isSheet1Compact3 ? (i + 2) : (i + 1);
                         const colBName = cleanStr(r[1]);
                         const inv = invMap.get(sku) || null;
-                        let colDUrl = cleanPhotoUrl(r[3]) || (inv ? inv.photoInv : '');
+                        let colDUrl = cleanPhotoUrl(r[sheet1PhotoColIdx]) || (inv ? inv.photoInv : '');
                         let colDFid = extractDriveFileId(colDUrl);
                         if (delSkus[sku] || (colDFid && delFiles[colDFid])) {
                             colDUrl = '';
@@ -2165,29 +2339,8 @@
                     });
                 });
 
-                const mcpBySkuRaw = (mcpFeedRes && mcpFeedRes.ok && mcpFeedRes.mcpConnected !== false && mcpFeedRes.bySku && typeof mcpFeedRes.bySku === 'object')
-                    ? mcpFeedRes.bySku
-                    : null;
-                if (mcpBySkuRaw) {
-                    mergedMap.forEach((item, sku) => {
-                        if (!item || delSkus[sku]) return;
-                        const rawVal = mcpBySkuRaw[sku];
-                        let link = '';
-                        if (typeof rawVal === 'string') {
-                            link = cleanStr(rawVal);
-                        } else if (rawVal && typeof rawVal === 'object') {
-                            const est = cleanStr(rawVal.estado).toLowerCase();
-                            if (!est || est === 'disponible') {
-                                link = cleanStr(rawVal.drive_view_url || rawVal.driveUrl || rawVal.thumbnail_url || rawVal.thumbUrl);
-                            }
-                        }
-                        if (!link || !/^https?:\/\//i.test(link)) return;
-                        const fid = extractDriveFileId(link);
-                        if (fid && delFiles[fid]) return;
-                        item.photoUrl = link;
-                        item.photoFileId = fid;
-                        item.inSheet1 = true;
-                    });
+                if (state.mcpPhotoBySku && typeof state.mcpPhotoBySku === 'object') {
+                    applyMcpPhotoMapToCatalog(mergedMap, state.mcpPhotoBySku, delSkus, delFiles, null);
                 }
 
                 let overridesPruned = false;
@@ -2254,7 +2407,7 @@
                     const bQuot = (b.totalBodegaPiso > 0 || b.lpptStock > 0) ? 1 : 0;
                     if (aQuot !== bQuot) return bQuot - aQuot;
                     if (a.inInv !== b.inInv) return a.inInv ? -1 : 1;
-                    return a.displayName.localeCompare(b.displayName, 'es') || a.sku.localeCompare(b.sku, 'es');
+                    return compareEsStrings(a.displayName, b.displayName) || compareEsStrings(a.sku, b.sku);
                 });
 
                 const nextCatalogFp = computeCatalogFingerprint(list);
@@ -2264,7 +2417,12 @@
                 state.products = list;
                 state.productBySku = mergedMap;
                 state.productByNormName = byNormName;
+                if (list.length > 0) {
+                    _lastCatalogLoadedAtMs = Date.now();
+                }
                 rebuildSiblingVariantsIndex();
+                rebuildSkuSuggestionIndex();
+                if (typeof invalidateStageRenderCache === 'function') invalidateStageRenderCache();
                 if (typeof rebuildVisualTargetsCatalog === 'function') rebuildVisualTargetsCatalog();
                 state.inboxFiles = filterAndMergeInboxFiles(state.rawInboxFromDrive.length ? state.rawInboxFromDrive : state.inboxFiles);
                 invalidateLoadedPhotosCache();
@@ -2280,6 +2438,43 @@
                         renderInboxGallery();
                         if (state.selectedSku) renderSelectedProductStage();
                     }
+                }
+
+                if (mcpFeedPromise) {
+                    mcpFeedPromise.then((mcpFeedRes) => {
+                        const mcpBySkuRaw = (mcpFeedRes && mcpFeedRes.ok && mcpFeedRes.mcpConnected !== false && mcpFeedRes.bySku && typeof mcpFeedRes.bySku === 'object')
+                            ? mcpFeedRes.bySku
+                            : null;
+                        if (!mcpBySkuRaw || !state.productBySku || !state.productBySku.size) return;
+                        state.mcpPhotoBySku = mcpBySkuRaw;
+                        const curDel = readDeletedQueue();
+                        const protectedSkus = new Set(
+                            readFotosOfflineOutbox()
+                                .filter((e) => e && e.sku && (e.type === 'direct_upload_assign' || e.type === 'assign_photo'))
+                                .map((e) => cleanStr(e.sku).toUpperCase())
+                        );
+                        state.sessionSavedBySku.forEach((_meta, sKey) => protectedSkus.add(sKey));
+                        const mcpChanged = applyMcpPhotoMapToCatalog(
+                            state.productBySku,
+                            mcpBySkuRaw,
+                            curDel.skus || {},
+                            curDel.fileIds || {},
+                            protectedSkus
+                        );
+                        if (!mcpChanged) return;
+                        _lastCatalogFingerprint = computeCatalogFingerprint(state.products);
+                        invalidateLoadedPhotosCache();
+                        scheduleSaveFastCache();
+                        if (state.unlocked) {
+                            renderSkuCategoryFilterRow();
+                            renderSkuLocationFilterRow();
+                            applySkuFiltersAndRender();
+                            if (state.galleryMode === 'LOADED' || state.galleryMode === 'UNLOADED') {
+                                renderInboxGallery();
+                            }
+                            if (state.selectedSku) renderSelectedProductStage();
+                        }
+                    }).catch(() => {});
                 }
             } finally {
                 state.sheetsLoading = false;

@@ -28,11 +28,22 @@
     const LIVE_INBOX_UNCHANGED_POLL_MS = 12000;
     const LIVE_INBOX_ACTIVE_WINDOW_MS = 30000;
     const LIVE_CATALOG_POLL_MS = 120000;
+    const LIVE_CATALOG_BACKGROUND_MIN_GAP_MS = 10 * 60 * 1000;
+    const LIVE_VISIBILITY_SYNC_THROTTLE_MS = 25000;
     const RATE_LIMIT_BACKOFF_MS = 15000;
     const pendingUploadPromises = new Map();
+    const FOTOS_ES_COLLATOR = (typeof Intl !== 'undefined' && typeof Intl.Collator === 'function')
+        ? new Intl.Collator('es')
+        : null;
+    function compareEsStrings(a, b) {
+        const sa = String(a || '');
+        const sb = String(b || '');
+        return FOTOS_ES_COLLATOR ? FOTOS_ES_COLLATOR.compare(sa, sb) : sa.localeCompare(sb, 'es');
+    }
 
     let _lastFotosUserActionMs = Date.now();
     let _lastInboxTickAtMs = 0;
+    let _lastCatalogLoadedAtMs = 0;
     function markFotosUserActivity() {
         _lastFotosUserActionMs = Date.now();
     }
@@ -139,13 +150,19 @@
         };
     }
 
+    const FOTOS_PRICE_FORMATTER = (typeof Intl !== 'undefined' && typeof Intl.NumberFormat === 'function')
+        ? new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : null;
+
     function formatListPriceText(raw) {
-        if (raw === null || raw === undefined) return '';
+        if (raw === null || raw === undefined || raw === '') return '';
         const cleaned = String(raw).replace(/[^0-9.-]/g, '');
         if (!cleaned) return '';
         const n = Number(cleaned);
         if (isNaN(n) || !isFinite(n) || n <= 0) return '';
-        return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return '$' + (FOTOS_PRICE_FORMATTER
+            ? FOTOS_PRICE_FORMATTER.format(n)
+            : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     }
 
     const CATEGORIAS_DEST_FOLDERS = [
@@ -196,6 +213,7 @@
         inboxLoading: false,
         sheetsLoading: false,
         sheetsPromise: null,
+        mcpPhotoBySku: null,
         assignInFlight: 0,
         syncSkusInFlight: false,
         repairInFlight: false,
@@ -249,9 +267,11 @@
 
     function normalizeSearchText(str) {
         if (!str) return '';
-        return String(str)
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
+        const s = String(str);
+        const base = /[^\x00-\x7f]/.test(s)
+            ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            : s;
+        return base
             .toLowerCase()
             .replace(/\s+/g, ' ')
             .trim();
@@ -547,6 +567,9 @@
                 return;
             }
             if (!isFotosFrameActive() || isFotosBusyForLivePoll()) return;
+            if (state.products.length > 0 && _lastCatalogLoadedAtMs > 0 && (Date.now() - _lastCatalogLoadedAtMs) < LIVE_CATALOG_BACKGROUND_MIN_GAP_MS) {
+                return;
+            }
             if (!state.sheetsLoading) {
                 runSilentFotosLiveTick('catalog');
             }
@@ -556,9 +579,9 @@
     function triggerThrottledLiveVisibilitySync() {
         if (!state.unlocked || !isFotosFrameActive()) return;
         const now = Date.now();
-        if (now - _lastLiveVisibilitySyncMs < 3500) return;
+        if (now - _lastLiveVisibilitySyncMs < LIVE_VISIBILITY_SYNC_THROTTLE_MS) return;
         _lastLiveVisibilitySyncMs = now;
-        runSilentFotosLiveTick('all');
+        runSilentFotosLiveTick('inbox');
     }
 
     function formatFileSize(bytes) {
@@ -803,23 +826,56 @@
         });
     }
 
+    const FOTOS_INV_TQ_SELECT_27 = 'select A,B,C,D,E,F,G,H,I,J,K,L,M,N,P,Q,U,V,W,X,Y,Z,AA,AB,AC,AD,AX where A is not null';
+    const FOTOS_SH1_TQ_SELECT_3 = 'select A,B,D where A is not null';
+
     async function fetchSheetRows(sheetName, rangeStr) {
-        // Para Hoja "1" (gid=620514545) usar primero /export?format=csv&gid=620514545
-        // porque ignora cualquier basicFilter activo en Google Sheets y no tiene caché (max-age=0).
-        if (sheetName === '1' && SHEET_GIDS['1']) {
-            const exportUrl = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
-                '/export?format=csv&gid=' + encodeURIComponent(SHEET_GIDS['1']) +
+        if (sheetName === '1') {
+            const sh1CompactUrl = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
+                '/gviz/tq?tqx=out:csv&sheet=1&headers=1&tq=' + encodeURIComponent(FOTOS_SH1_TQ_SELECT_3) +
                 '&_t=' + Date.now();
             try {
-                const expResp = await fetch(exportUrl, { cache: 'no-store' });
-                if (expResp && expResp.ok) {
-                    const expTxt = await expResp.text();
-                    if (expTxt && !expTxt.trimStart().startsWith('<!DOCTYPE') && !expTxt.trimStart().startsWith('<html')) {
-                        const expParsed = parseCsvText(expTxt);
-                        if (Array.isArray(expParsed) && expParsed.length > 0) return expParsed;
+                const sh1Resp = await fetch(sh1CompactUrl, { cache: 'no-store' });
+                if (sh1Resp && sh1Resp.ok) {
+                    const sh1Txt = await sh1Resp.text();
+                    if (sh1Txt && !sh1Txt.trimStart().startsWith('<!DOCTYPE') && !sh1Txt.trimStart().startsWith('<html')) {
+                        const sh1Parsed = parseCsvText(sh1Txt);
+                        if (Array.isArray(sh1Parsed) && sh1Parsed.length > 1) return sh1Parsed;
                     }
                 }
-            } catch (eExp) {}
+            } catch (eSh1Tq) {}
+            if (SHEET_GIDS['1']) {
+                const exportUrl = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
+                    '/export?format=csv&gid=' + encodeURIComponent(SHEET_GIDS['1']) +
+                    '&_t=' + Date.now();
+                try {
+                    const expResp = await fetch(exportUrl, { cache: 'no-store' });
+                    if (expResp && expResp.ok) {
+                        const expTxt = await expResp.text();
+                        if (expTxt && !expTxt.trimStart().startsWith('<!DOCTYPE') && !expTxt.trimStart().startsWith('<html')) {
+                            const expParsed = parseCsvText(expTxt);
+                            if (Array.isArray(expParsed) && expParsed.length > 0) return expParsed;
+                        }
+                    }
+                } catch (eExp) {}
+            }
+        }
+
+        if (sheetName === 'INVENTARIO_EN_VIVO' && (!rangeStr || rangeStr === 'A:AX')) {
+            const invCompactUrl = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
+                '/gviz/tq?tqx=out:csv&sheet=INVENTARIO_EN_VIVO&headers=1&tq=' + encodeURIComponent(FOTOS_INV_TQ_SELECT_27) +
+                (rangeStr ? ('&range=' + encodeURIComponent(rangeStr)) : '') +
+                '&_t=' + Date.now();
+            try {
+                const invResp = await fetch(invCompactUrl, { cache: 'no-store' });
+                if (invResp && invResp.ok) {
+                    const invTxt = await invResp.text();
+                    if (invTxt && !invTxt.trimStart().startsWith('<!DOCTYPE') && !invTxt.trimStart().startsWith('<html')) {
+                        const invParsed = parseCsvText(invTxt);
+                        if (Array.isArray(invParsed) && invParsed.length > 1) return invParsed;
+                    }
+                }
+            } catch (eInvTq) {}
         }
 
         const csvUrl = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) +
