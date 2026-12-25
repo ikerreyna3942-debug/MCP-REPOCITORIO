@@ -914,7 +914,6 @@
             forceRefresh ||
             (opts && opts.includeDriveInventory) ||
             (state.galleryMode !== 'INBOX' && !state.loadedDriveFiles.length) ||
-            (!isSilent && !state.loadedDriveFiles.length) ||
             (state.driveInvPollCounter % 15 === 1 && state.galleryMode !== 'INBOX')
         );
         const inboxTimeoutMs = 75000;
@@ -954,6 +953,7 @@
             _inboxConsecutiveSyncFails = 0;
             _inboxRateLimitBackoffUntilMs = 0;
             _backendSupportsInboxRev = true;
+            state.lastInboxUnchanged = true;
             if (cleanStr(res.rev)) state.inboxRev = cleanStr(res.rev);
             if (Array.isArray(res.recentUploads)) {
                 const recentChanged = mergeSharedRecentUploadsFromServer(res.recentUploads);
@@ -1003,6 +1003,7 @@
                 (state.archivedFiles || []).length + '::' +
                 cleanStr(state.inboxRev);
             const inboxChanged = !isSilent || !_lastInboxFingerprint || nextFp !== _lastInboxFingerprint || loadedNamesChanged || recentChanged || driveInvChanged;
+            state.lastInboxUnchanged = !inboxChanged;
             _lastInboxFingerprint = nextFp;
             state.inboxFiles = nextInbox;
             if (inboxChanged) {

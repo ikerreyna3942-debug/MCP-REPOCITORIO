@@ -149,59 +149,93 @@
         return Array.from(byFid.values());
     }
 
+    const _mcpTaxonomyInFlightByCat = Object.create(null);
+    const _mcpTaxonomyPendingForceByCat = Object.create(null);
+
     async function hydrateVisualTargetsFromMcpCategoryInFotos(modeRaw, forceRefresh) {
         const meta = VISUAL_WORK_MODE_META_FOTOS[modeRaw];
         if (!meta || !meta.mcpCategory) return false;
         const cat = meta.mcpCategory;
+        const effectiveForce = Boolean(forceRefresh || _mcpTaxonomyPendingForceByCat[cat]);
         const now = Date.now();
         const existingItems = visualState.mcpTaxonomyAssetsByCategory && visualState.mcpTaxonomyAssetsByCategory[cat];
         const lastAt = Number((visualState.mcpTaxonomyLoadedAt && visualState.mcpTaxonomyLoadedAt[cat]) || 0);
-        if (!forceRefresh && Array.isArray(existingItems) && existingItems.length > 0 && lastAt && (now - lastAt) < 120000) {
+        if (!effectiveForce && Array.isArray(existingItems) && existingItems.length > 0 && lastAt && (now - lastAt) < 120000) {
             return false;
+        }
+        if (_mcpTaxonomyInFlightByCat[cat]) {
+            return _mcpTaxonomyInFlightByCat[cat];
         }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         if (typeof callWebAppPost !== 'function') return false;
+        const reqPromise = (async () => {
+            try {
+                const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
+                const merged = [];
+                const seenIds = new Set();
+                const MAX_PAGES = 5;
+                let lastHasMore = false;
+                let failedMidPagination = false;
+                for (let page = 1; page <= MAX_PAGES; page++) {
+                    const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
+                        category: cat,
+                        page: page,
+                        pageSize: 200,
+                        forceRefresh: effectiveForce
+                    }, auth), 15000);
+                    if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
+                        if (page > 1 && lastHasMore) failedMidPagination = true;
+                        break;
+                    }
+                    for (let i = 0; i < res.items.length; i++) {
+                        const it = res.items[i];
+                        const dk = cleanStr((it && (it.file_id || it.drive_view_url || it.display_name)) || '');
+                        if (dk && seenIds.has(dk)) continue;
+                        if (dk) seenIds.add(dk);
+                        merged.push(it);
+                    }
+                    lastHasMore = Boolean(res.has_more);
+                    if (!lastHasMore) break;
+                }
+                _mcpTaxonomyPendingForceByCat[cat] = false;
+                if (merged.length > 0 && !(failedMidPagination && Array.isArray(existingItems) && existingItems.length > merged.length)) {
+                    visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
+                    visualState.mcpTaxonomyAssetsByCategory[cat] = merged;
+                    rebuildVisualTargetsCatalog();
+                    return true;
+                }
+            } catch (eMcpAssets) {}
+            return false;
+        })();
+        _mcpTaxonomyInFlightByCat[cat] = reqPromise;
         try {
-            const auth = typeof buildOwnerAuthPayload === 'function' ? buildOwnerAuthPayload() : {};
-            const merged = [];
-            const seenIds = new Set();
-            const MAX_PAGES = 5;
-            let lastHasMore = false;
-            let failedMidPagination = false;
-            for (let page = 1; page <= MAX_PAGES; page++) {
-                const res = await callWebAppPost('mcp_catalog_assets', Object.assign({
-                    category: cat,
-                    page: page,
-                    pageSize: 200,
-                    forceRefresh: !!forceRefresh
-                }, auth), 15000);
-                if (!res || !res.ok || !Array.isArray(res.items) || res.items.length === 0) {
-                    if (page > 1 && lastHasMore) failedMidPagination = true;
-                    break;
-                }
-                for (let i = 0; i < res.items.length; i++) {
-                    const it = res.items[i];
-                    const dk = cleanStr((it && (it.file_id || it.drive_view_url || it.display_name)) || '');
-                    if (dk && seenIds.has(dk)) continue;
-                    if (dk) seenIds.add(dk);
-                    merged.push(it);
-                }
-                lastHasMore = Boolean(res.has_more);
-                if (!lastHasMore) break;
+            return await reqPromise;
+        } finally {
+            if (_mcpTaxonomyInFlightByCat[cat] === reqPromise) {
+                delete _mcpTaxonomyInFlightByCat[cat];
             }
-            if (merged.length > 0 && !(failedMidPagination && Array.isArray(existingItems) && existingItems.length > merged.length)) {
-                visualState.mcpTaxonomyLoadedAt[cat] = Date.now();
-                visualState.mcpTaxonomyAssetsByCategory[cat] = merged;
-                rebuildVisualTargetsCatalog();
-                return true;
-            }
-        } catch (eMcpAssets) {}
-        return false;
+        }
     }
 
-    function hydrateAllMcpTaxonomyCategoriesInFotos(forceRefresh) {
+    function hydrateAllMcpTaxonomyCategoriesInFotos(forceRefresh, opts) {
         const modes = ['COVER', 'FABRIC_WOOD', 'FABRIC', 'WOOD', 'MATERIAL'];
-        return Promise.all(modes.map((m) => hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false)));
+        const eagerAll = Boolean(opts && opts.eagerAll === true);
+        if (eagerAll) {
+            return Promise.all(modes.map((m) => hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false)));
+        }
+        const activeMode = String((visualState && visualState.workMode) || 'SKU').toUpperCase();
+        const tasks = [];
+        for (let i = 0; i < modes.length; i++) {
+            const m = modes[i];
+            const meta = VISUAL_WORK_MODE_META_FOTOS[m];
+            const cat = meta && meta.mcpCategory;
+            if (m === activeMode) {
+                tasks.push(hydrateVisualTargetsFromMcpCategoryInFotos(m, !!forceRefresh).catch(() => false));
+            } else if (forceRefresh && cat) {
+                _mcpTaxonomyPendingForceByCat[cat] = true;
+            }
+        }
+        return Promise.all(tasks);
     }
 
     function compactVisualOverrideKeyFotos(prefix, rawKey) {

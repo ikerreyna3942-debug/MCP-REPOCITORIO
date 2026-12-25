@@ -25,6 +25,7 @@
     const FOTOS_TAB_ID = 'ftab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     const LIVE_INBOX_POLL_MS = 4000;
     const LIVE_INBOX_IDLE_POLL_MS = 18000;
+    const LIVE_INBOX_UNCHANGED_POLL_MS = 12000;
     const LIVE_INBOX_ACTIVE_WINDOW_MS = 30000;
     const LIVE_CATALOG_POLL_MS = 120000;
     const RATE_LIMIT_BACKOFF_MS = 15000;
@@ -525,10 +526,15 @@
                 stopFotosLiveAutoSync();
                 return;
             }
-            if (!isFotosFrameActive()) return;
+            if (!isFotosFrameActive() || isFotosBusyForLivePoll()) return;
             const nowMs = Date.now();
             const isRecentActivity = (nowMs - _lastFotosUserActionMs) <= LIVE_INBOX_ACTIVE_WINDOW_MS;
-            const requiredGap = isRecentActivity ? LIVE_INBOX_POLL_MS : LIVE_INBOX_IDLE_POLL_MS;
+            let requiredGap = isRecentActivity ? LIVE_INBOX_POLL_MS : LIVE_INBOX_IDLE_POLL_MS;
+            if (_inboxConsecutiveSyncFails > 0) {
+                requiredGap = Math.min(30000, LIVE_INBOX_IDLE_POLL_MS + _inboxConsecutiveSyncFails * 4000);
+            } else if (isRecentActivity && state && state.lastInboxUnchanged === true) {
+                requiredGap = Math.max(requiredGap, LIVE_INBOX_UNCHANGED_POLL_MS);
+            }
             if ((nowMs - _lastInboxTickAtMs) < (requiredGap - 250)) return;
             if (!state.inboxLoading) {
                 _lastInboxTickAtMs = nowMs;
@@ -540,7 +546,7 @@
                 stopFotosLiveAutoSync();
                 return;
             }
-            if (!isFotosFrameActive()) return;
+            if (!isFotosFrameActive() || isFotosBusyForLivePoll()) return;
             if (!state.sheetsLoading) {
                 runSilentFotosLiveTick('catalog');
             }
