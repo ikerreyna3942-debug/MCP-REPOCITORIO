@@ -8993,7 +8993,7 @@ function readDatosGeneralReadonlyMap_() {
   const DATOS_GENERAL_RO_SHEET_ID = '1ZCLZppO5AH06Wp2gVuxMoaeX3oJwVHgTjRZ7hlqb6eg';
   const DATOS_GENERAL_RO_TAB = 'DATOS GENERAL';
   const DATOS_GENERAL_RO_GID = 876651849;
-  const cacheKey = 'CREATA_DG_RO_V1';
+  const cacheKey = 'CREATA_DG_RO_V2';
   const chunkSize = 80000;
   let cache = null;
   try {
@@ -9089,7 +9089,7 @@ function readDatosGeneralReadonlyMap_() {
 
     const dto = {
       n: nombreCompleto || nombreNuevo,
-      mo: modeloGeneral || modeloAt || modelo,
+      mo: modeloAt || modelo || modeloGeneral,
       tp: tipoAt || tipoMueble,
       c: categoria || rama,
       rama: rama,

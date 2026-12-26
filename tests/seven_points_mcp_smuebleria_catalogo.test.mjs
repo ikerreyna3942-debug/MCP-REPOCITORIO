@@ -1390,7 +1390,7 @@ for (const [dgMode, useGidFallback] of [['Tab DATOS GENERAL', false], ['Fallback
     // Verify extracted columns A, C:I, O:AA, AT:BK (including BI PREFIJO PROVEEDOR) & #ERROR!/N/A sanitization
     const dgArm = fullRes.bySku.ARMMAR3PKECO;
     assert.equal(dgArm.n, 'SOFÁ MARENO 3 PLAZAS KELSI COTTON');
-    assert.equal(dgArm.mo, 'MARENO COLLECTION');
+    assert.equal(dgArm.mo, 'MARENO');
     assert.equal(dgArm.m, '245X106X90 CM');
     assert.equal(dgArm.tl, 'KELSI COTTON');
     assert.equal(dgArm.ct, 'COTTON MARFIL');
@@ -1487,6 +1487,61 @@ for (const [dgMode, useGidFallback] of [['Tab DATOS GENERAL', false], ['Fallback
     assert.equal(rt.shDg._writeLog.length, 0, 'Base de Datos Generales MUST receive ZERO writes ever');
   });
 }
+
+test('DATOS GENERAL: clean AU/Y MODELO beats BK MODELO GENERAL and client refuses DER/IZQ/BRAZO/KS suffixes on clean it.mo', async () => {
+  const rt = buildUnifiedGasRuntime({ withParche: true });
+  const anaTok = rt.login('ana.playa@grupoanipa.com', 'AnaPlaya2026!');
+  const dgArr = new Array(63).fill('');
+  dgArr[0] = 'SKSAL2POPREFL';
+  dgArr[24] = 'PONZETTA';
+  dgArr[46] = 'PONZETTA';
+  dgArr[62] = 'PONZETTA DER';
+  rt.shDg.appendRow(dgArr);
+
+  const dgRes = rt.post({ action: 'inv_datos_general_readonly', authToken: anaTok, skus: ['SKSAL2POPREFL'] });
+  assert.equal(dgRes.ok, true);
+  assert.equal(dgRes.bySku.SKSAL2POPREFL.mo, 'PONZETTA', 'AU/Y clean MODELO must beat BK PONZETTA DER');
+
+  // Even if an older backend or BK-only row sends directional/arm/size noise, client keeps clean base it.mo
+  const vmCot = bootCotizadorVm({
+    advisorSession: { correo: 'ana.playa@grupoanipa.com', nombre: 'Ana Playa', puesto: 'ASESOR', authToken: anaTok, erpStore: 'CREATA LIVING PLAYA' },
+    products: [
+      { s: 'SKSAL2POPREFL', tp: 'LOVE SEAT', mo: 'PONZETTA', n: 'PONZETTA LOVE SEAT DERECHO PRESTO FLAX', c: 'SALAS & SOFÁS', pr: '$18,147.13', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { s: 'ARMAVA1PDERHN', tp: 'SILLON', mo: 'AVALANCHE', n: 'AVALANCHE SILLON DERECHO HIGH LIVING NATURAL', c: 'SALAS & SOFÁS', pr: '$25,452.22', st: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+    ],
+    seedStorage: {
+      creata_datos_general_ro_v1: JSON.stringify({ ts: Date.now(), bySku: { SKSAL2POPREFL: { mo: 'PONZETTA DER' } } })
+    },
+    fetchImpl: async (_url, opts = {}) => {
+      if (opts && opts.method === 'POST' && opts.body) {
+        const body = JSON.parse(opts.body);
+        if (body.action === 'inv_datos_general_readonly') {
+          const out = {
+            ok: true,
+            bySku: {
+              SKSAL2POPREFL: { mo: 'PONZETTA DER', m: '140X95X86 CM' },
+              ARMAVA1PDERHN: { mo: 'AVALANCHE BRAZO DER' }
+            }
+          };
+          return { ok: true, status: 200, json: async () => out, text: async () => JSON.stringify(out) };
+        }
+        const out = rt.post(body);
+        return { ok: true, status: 200, json: async () => out, text: async () => JSON.stringify(out) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '' };
+    }
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  await vmCot.win.syncDatosGeneralReadonlyLive(true);
+
+  const bySku = new Map(vmCot.win.__SEVEN_PTS_HOOK__.getAllItems().map((x) => [x.s, x]));
+  assert.equal(bySku.get('SKSAL2POPREFL').mo, 'PONZETTA', 'client must keep clean PONZETTA');
+  assert.equal(bySku.get('SKSAL2POPREFL').m, '140X95X86 CM', 'other valid DG fields must still enrich');
+  assert.equal(bySku.get('ARMAVA1PDERHN').mo, 'AVALANCHE', 'client must keep clean AVALANCHE');
+  assert.equal(vmCot.storageMap.has('creata_datos_general_ro_v1'), false, 'legacy v1 DG cache must be evicted');
+});
+
 
 // ============================================================================
 // POINT 6: Key Movements in Backend Sync, inv_key_movements_list, Historial CLAVES Filter, & Notifications (0 Startup Storm)

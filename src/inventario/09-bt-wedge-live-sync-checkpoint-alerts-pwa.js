@@ -1837,9 +1837,11 @@
     // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
     // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo
     // 100% la fuente de las 11 existencias (st), del precio ERP (pr) y de LPPT; las fotos (f) solo vienen del MCP nube.
-    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v1';
+    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v2';
+    const DATOS_GENERAL_RO_LEGACY_KEY = 'creata_datos_general_ro_v1';
     const DATOS_GENERAL_RO_MIN_GAP_MS = 5 * 60 * 1000;
     const DATOS_GENERAL_SHEET_ERR_RE = /^#(?:ERROR!?|REF!?|N\/A|VALUE!?|NAME\??|DIV\/0!?|NUM!?|NULL!?)$/i;
+    const DATOS_GENERAL_DIR_MO_NOISE_RE = /\b(?:DER|IZQ|DERECH[OA]|IZQUIERD[OA]|BRAZOS?|SIN\s+BRAZOS?|CON\s+BRAZOS?|OCASIONAL|GIRATORIO|KS|QS|MAT|IND|GRD)\b/i;
     let datosGeneralBySku = new Map();
     let datosGeneralCacheLoaded = false;
     let lastDatosGeneralSyncMs = 0;
@@ -1854,6 +1856,7 @@
     function loadDatosGeneralCacheIfAny() {
         if (datosGeneralCacheLoaded) return;
         datosGeneralCacheLoaded = true;
+        try { localStorage.removeItem(DATOS_GENERAL_RO_LEGACY_KEY); } catch (eDgRm) {}
         try {
             const raw = localStorage.getItem(DATOS_GENERAL_RO_CACHE_KEY);
             if (!raw) return;
@@ -1911,6 +1914,9 @@
                 const val = cleanDatosGeneralVal(dg[key]);
                 if (!val) continue;
                 const baseVal = cleanStr(it[origKey] !== undefined ? it[origKey] : it[key]);
+                if (key === 'mo' && baseVal && DATOS_GENERAL_DIR_MO_NOISE_RE.test(val) && !DATOS_GENERAL_DIR_MO_NOISE_RE.test(baseVal)) {
+                    continue;
+                }
                 if (baseVal !== val) {
                     it[key] = val;
                     if (it[origKey] !== undefined) it[origKey] = val;
