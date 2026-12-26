@@ -1123,7 +1123,9 @@
             if (assignedCov && assignedCov.groupKey) {
                 gKey = assignedCov.groupKey;
                 if (assignedCov.title) title = assignedCov.title;
+                it._explicitCover = true;
             } else {
+                it._explicitCover = false;
                 const exclSet = excludedSkusByCoverOvKey.get(autoCovOvKey);
                 if (exclSet && exclSet.has(skuKey)) {
                     gKey = 'sku_' + skuKey.toLowerCase();
@@ -1193,6 +1195,7 @@
                 allGroups.push(grp);
             }
             grp.items.push(it);
+            if (it._explicitCover) grp._hasExplicitCoverPieces = true;
             grp._plainParts.push(it._plain);
             grp._searchParts.push(it._search);
             if (!grp.cats) grp.cats = new Set();

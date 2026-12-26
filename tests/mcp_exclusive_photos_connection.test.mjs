@@ -1457,3 +1457,104 @@ test('MCP-11: Strict Portada furniture-family matching (BURÓ/CÓMODA TORINO nev
   const corvinoThumb = h.resolveGroupThumbItem(corvinoGrp);
   assert.ok(corvinoThumb && corvinoThumb.f.includes('1ROg2Phrk-jYFeklDMzxGW9AZI7UA3gqa'), 'Single-SKU SOFÁ CAMA CORVINO card must prefer its own exact SKU photo');
 });
+
+test('12. Single-stock SKU explicitly assigned via VCOVP: still displays its matching portada photo (e.g. LUGANO)', () => {
+  const invSrc = fs.readFileSync(path.join(REPO_ROOT, 'inventario-app.js'), 'utf8');
+  const sb = {
+    document: {
+      documentElement: { setAttribute() {}, getAttribute() { return ''; } },
+      body: { classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, appendChild() {} },
+      head: { appendChild() {} },
+      getElementById() { return null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      createElement() {
+        return {
+          style: {}, dataset: {}, className: '', innerHTML: '', textContent: '',
+          classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+          setAttribute() {}, getAttribute() { return ''; }, appendChild() {}, addEventListener() {},
+          querySelector() { return null; }, querySelectorAll() { return []; }
+        };
+      },
+      addEventListener() {},
+      removeEventListener() {}
+    },
+    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    navigator: { onLine: true, userAgent: 'node-test' },
+    location: { href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/inventario.html', search: '', hash: '', pathname: '/MCP-REPOCITORIO/inventario.html', origin: 'https://ikerreyna3942-debug.github.io', protocol: 'https:' },
+    history: { replaceState() {}, pushState() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: false }) }),
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: (fn) => fn(),
+    console
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.dispatchEvent = () => true;
+  sb.window.CREATA_INV_DATA = [
+    {
+      s: 'ARMLUG1PMODNL',
+      tp: 'SILLON',
+      mo: 'LUGANO',
+      n: 'LUGANO SILLON SIN BRAZOS NATURE LINEN COORD NATURE FLAX',
+      vr: 'NATURE LINEN',
+      f: 'https://drive.google.com/file/d/1dlAkjTjK-h9iouzN397gwY9ALcVXywQg/view?usp=sharing',
+      c: 'SALAS & SOFÁS',
+      p: 'ARMONY',
+      pr: '$17,041.76',
+      st: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ];
+  sb.window.CREATA_INV_META = { sheetId: IDS.SHEET_CONTROL };
+
+  const instrumented = invSrc.replace(
+    'window.__CREATA_INV_AUDIT__ = {',
+    'window.__LUG__ = { indexItemsAndGroups, resolveGroupThumbItem, getGroupVisualCoverPhotoUrl, setOv(m){ invProductOverridesMap = m; }, setPortadas(arr){ mcpTaxonomyAssetsByCategory.portadas = arr; }, allGroups: () => allGroups() }; window.__CREATA_INV_AUDIT__ = {'
+  ).replace('allGroups: () => allGroups()', 'allGroups: () => allGroups');
+  vm.runInNewContext(instrumented, sb, { filename: 'inventario-app.js' });
+
+  const h = sb.window.__LUG__;
+  h.setOv({
+    'VCOVP:TYPE_SALA MODULAR__MO_LUGANO': {
+      sku: 'VCOVP:TYPE_SALA MODULAR__MO_LUGANO',
+      status: 'VISIBLE',
+      name: 'SALA MODULAR LUGANO',
+      category: 'VISUAL_COVER_PIECES',
+      note: '{"a":["ARMLUG1PMODNL","ARMLUGCHDERNL","ARMLUGCHIZQNL"]}'
+    },
+    'VCOV:SALA MODULAR LUGANO 2': {
+      sku: 'VCOV:SALA MODULAR LUGANO 2',
+      status: 'VISIBLE',
+      name: 'SALA MODULAR LUGANO',
+      category: 'VISUAL_COVER',
+      note: 'https://drive.google.com/file/d/1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr/view?usp=sharing'
+    }
+  });
+  h.setPortadas([
+    {
+      file_id: '1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr',
+      category: 'portadas',
+      display_name: 'SALA MODULAR LUGANO 2',
+      drive_view_url: 'https://drive.google.com/file/d/1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr/view?usp=sharing'
+    }
+  ]);
+  h.indexItemsAndGroups();
+
+  const lugGrp = h.allGroups().find((g) => g.items.some((x) => x.s === 'ARMLUG1PMODNL'));
+  assert.ok(lugGrp, 'Expected LUGANO group with 1 alive SKU');
+  assert.equal(lugGrp._hasExplicitCoverPieces, true, 'Group must carry _hasExplicitCoverPieces = true');
+  assert.equal(lugGrp.items.length, 1);
+  const coverUrl = h.getGroupVisualCoverPhotoUrl(lugGrp.key);
+  assert.ok(coverUrl.includes('1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr'), 'Single-stock VCOVP group must match SALA MODULAR LUGANO 2 portada: ' + coverUrl);
+  const thumb = h.resolveGroupThumbItem(lugGrp);
+  assert.ok(thumb && thumb.f.includes('1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr'), 'Thumb must use portada instead of individual SKU photo');
+});
+

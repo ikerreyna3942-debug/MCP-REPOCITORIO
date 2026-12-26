@@ -733,8 +733,9 @@
 
         const parsedKey = parseGroupKeyForCoverMatch(groupKey);
         const grpMeta = parsedKey.grpMeta;
-        // Para tarjetas de SKU único NO agrupado que ya tienen su propia foto MCP, respetar la foto exacta del SKU sobre una portada genérica
-        if (grpMeta && Array.isArray(grpMeta.items) && grpMeta.items.length === 1) {
+        // Para tarjetas de SKU único NO agrupado que ya tienen su propia foto MCP, respetar la foto exacta del SKU sobre una portada genérica.
+        // Si el grupo tiene asignación explícita de piezas a portada (VCOVP:), mostrar la portada aunque solo quede 1 pieza viva.
+        if (grpMeta && Array.isArray(grpMeta.items) && grpMeta.items.length === 1 && !grpMeta._hasExplicitCoverPieces) {
             const singleIt = grpMeta.items[0];
             const isGroupedSub = Boolean(singleIt && singleIt._cat && typeof GROUPED_SUBCATEGORIES !== 'undefined' && GROUPED_SUBCATEGORIES.has(singleIt._cat));
             if (singleIt && !isGroupedSub && typeof photoUrlForItem === 'function' && photoUrlForItem(singleIt)) {
