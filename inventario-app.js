@@ -808,7 +808,17 @@
         [/\bNUDE\s+BRACH\b/g, 'NUDE BEACH'],
         [/\bCOPENHAGEN\b/g, 'COPENHAGUE'],
         [/\bWITHE\b/g, 'WHITE'],
-        [/\bBAIGE\b/g, 'BEIGE']
+        [/\bBAIGE\b/g, 'BEIGE'],
+        [/\bBAKEI\s+VORY\b/g, 'BAKER IVORY'],
+        [/\bBAJA\s+TUKS\b/g, 'BAJA TUSK'],
+        [/\bPEAWTER\b/g, 'PEWTER'],
+        [/\bPEWER\b/g, 'PEWTER'],
+        [/\bLIMEN\b/g, 'LINEN'],
+        [/\bFLIP\s+FLOP\s+LATE\b/g, 'FLIP FLOP LATTE'],
+        [/\bLEGAC\s+YLATTE\b/g, 'LEGACY LATTE'],
+        [/\bTESSA\s+VANILLA\b/g, 'TESSA VAINILLA'],
+        [/\bTUTUS\b/g, 'TITUS'],
+        [/\bBRAXTON\s+SNOW\s+KODU\b/g, 'BRAXTON SNOW']
     ];
 
     function canonicalizeFabricAliases(rawText) {
