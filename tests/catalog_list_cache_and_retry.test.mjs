@@ -60,3 +60,13 @@ test('10-demand caches catalog list 60s and bumps rev on register/reply; 02 supp
   assert.match(GS_02, /isTransientBusy\s*=\s*\/demasiadas invocaciones simult/);
   assert.match(GS_02, /retryable:\s*true/);
 });
+
+test('09-overrides releases LockService before Worker refresh and skips refresh on VCOVP:* piece assignments', () => {
+  const gs09 = fs.readFileSync(path.join(ROOT, 'src/apps-script/09-presence-sessions-and-product-overrides.gs'), 'utf8');
+  const releaseIdx = gs09.indexOf('lock.releaseLock()');
+  const notifyIdx = gs09.indexOf('notifyMcpCatalogRefresh_({ force: true })');
+  assert.ok(releaseIdx > 0 && notifyIdx > releaseIdx, 'notifyMcpCatalogRefresh_ must run AFTER lock.releaseLock()');
+  assert.match(gs09, /!\/\^VCOVP:\/i\.test\(sku\)\s*&&\s*typeof notifyMcpCatalogRefresh_/);
+  assert.match(gs09, /let savedResp = null;/);
+});
+

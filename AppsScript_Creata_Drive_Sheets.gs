@@ -23060,6 +23060,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     }
     lock = lockState.lock;
   }
+  let savedResp = null;
   try {
     const sh = ensureProductOverridesSheet_(ss);
     const lastRow = sh.getLastRow();
@@ -23141,9 +23142,6 @@ function handleInvProductOverrideSave_(body, optsInternal) {
     if (typeof bumpMcpFeedCacheGen_ === 'function') {
       try { bumpMcpFeedCacheGen_(); } catch (eGen) {}
     }
-    if (typeof notifyMcpCatalogRefresh_ === 'function') {
-      try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpOv) {}
-    }
 
     try {
       registrarEventoHistorial_(ss, {
@@ -23177,7 +23175,7 @@ function handleInvProductOverrideSave_(body, optsInternal) {
       }
     } catch (eKmOv) {}
 
-    return {
+    savedResp = {
       ok: true,
       sku: sku,
       override: {
@@ -23194,6 +23192,13 @@ function handleInvProductOverrideSave_(body, optsInternal) {
   } finally {
     if (lock) { try { lock.releaseLock(); } catch (eRel) {} }
   }
+
+  // VCOVP:* solo asigna piezas (fila en Sheet, no cambia fotos en Drive): no bloquear ni reescanear Cloudflare Worker.
+  // Para los demás overrides, disparar el refresh ya SIN retener LockService.
+  if (savedResp && savedResp.ok && !/^VCOVP:/i.test(sku) && typeof notifyMcpCatalogRefresh_ === 'function') {
+    try { notifyMcpCatalogRefresh_({ force: true }); } catch (eMcpOv) {}
+  }
+  return savedResp;
 }
 
 // ============================================================================
