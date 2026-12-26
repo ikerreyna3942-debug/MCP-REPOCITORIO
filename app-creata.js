@@ -170,6 +170,7 @@
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
     const CREATA_APP_VERSION = 'shell-2026-12-25.2';
+    const CREATA_MIN_DESKTOP_VERSION = '1.0.5'; // ← subir cuando cambie el instalador Electron (.exe / .dmg)
     try { window.__CREATA_SHELL_VERSION__ = CREATA_APP_VERSION; } catch (eVer) {}
     const SHELL_UPDATE_STAMP = (function () {
         try {
@@ -1496,6 +1497,54 @@
                 const localBackBuild = (window.CreataBackNav && window.CreataBackNav.build) ? String(window.CreataBackNav.build).trim() : '';
                 const runningInvVer = getRunningInvVersionFromFrames();
                 const runningFotosVer = getRunningFotosVersionFromFrames();
+                const pubMinDesktop = String(vObj.minDesktopVersion || '').trim();
+                const pubMinApk = Number(vObj.minApkCode || 0);
+                const runningDesktopVer = (function () {
+                    try {
+                        const nat = window.creataNative;
+                        return nat ? String(nat.appVersion || nat.version || '').trim() : '';
+                    } catch (e) { return ''; }
+                })();
+                const runningApkCode = (function () {
+                    try {
+                        const br = window.AndroidPdfBridge;
+                        if (br && typeof br.getAppVersionCode === 'function') {
+                            const code = Number(br.getAppVersionCode());
+                            return Number.isFinite(code) && code > 0 ? code : 0;
+                        }
+                    } catch (e) {}
+                    return 0;
+                })();
+                const isVerLower = (a, b) => {
+                    const pa = String(a || '').replace(/^v/i, '').split(/[.+-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : p));
+                    const pb = String(b || '').replace(/^v/i, '').split(/[.+-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : p));
+                    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                        const va = pa[i] === undefined ? 0 : pa[i];
+                        const vb = pb[i] === undefined ? 0 : pb[i];
+                        if (va !== vb) return (typeof va === 'number' && typeof vb === 'number') ? va < vb : String(va) < String(vb);
+                    }
+                    return false;
+                };
+                if (runningDesktopVer && pubMinDesktop && isVerLower(runningDesktopVer, pubMinDesktop)) {
+                    showMandatoryShellUpdateOverlay(pubMinDesktop, {
+                        mode: 'installer',
+                        title: 'Actualización obligatoria (PC)',
+                        message: 'Tu programa instalado (' + runningDesktopVer + ') es anterior a la versión requerida (' + pubMinDesktop + '). Descarga e instala la nueva versión para continuar.',
+                        btnLabel: 'Descargar actualización',
+                        downloadUrl: dir + 'descargar.html'
+                    });
+                    return true;
+                }
+                if (runningApkCode > 0 && pubMinApk > 0 && runningApkCode < pubMinApk) {
+                    showMandatoryShellUpdateOverlay(String(pubMinApk), {
+                        mode: 'installer',
+                        title: 'Actualización obligatoria (Android)',
+                        message: 'Tu app instalada (compilación ' + runningApkCode + ') es anterior a la requerida (' + pubMinApk + '). Descarga e instala la nueva versión para continuar.',
+                        btnLabel: 'Descargar actualización',
+                        downloadUrl: dir + 'descargar.html'
+                    });
+                    return true;
+                }
                 const needsUpdate = (
                     pubShell !== CREATA_APP_VERSION ||
                     (pubBack && localBackBuild && pubBack !== localBackBuild) ||
@@ -1517,7 +1566,15 @@
                 busy = false;
             }
         }
-        function showMandatoryShellUpdateOverlay(targetVer) {
+        let _mandatoryOverlayState = null;
+        function showMandatoryShellUpdateOverlay(targetVer, opts) {
+            const cfg = opts || {};
+            const isInstaller = cfg.mode === 'installer';
+            const titleText = cfg.title || 'Actualización obligatoria';
+            const msgText = cfg.message || ('Hay una nueva versión publicada (' + String(targetVer || '') + ') con las fotos y funciones nuevas. Actualiza para continuar.');
+            const btnLabel = cfg.btnLabel || (isInstaller ? 'Descargar actualización' : 'Actualizar ahora');
+            const downloadUrl = cfg.downloadUrl || 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/descargar.html';
+            _mandatoryOverlayState = { active: true, mode: isInstaller ? 'installer' : 'web', title: titleText, downloadUrl: isInstaller ? downloadUrl : '' };
             try {
                 if (typeof document === 'undefined' || !document.body) return;
                 let ov = document.getElementById('creataMandatoryUpdateOverlay');
@@ -1527,25 +1584,34 @@
                     ov.setAttribute('role', 'dialog');
                     ov.setAttribute('aria-modal', 'true');
                     ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(20,24,28,0.86);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;';
-                    ov.innerHTML =
-                        '<div style="width:100%;max-width:360px;background:#FFFFFF;color:#252C32;border-radius:16px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);text-align:center;font-family:inherit;">' +
-                            '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Actualización obligatoria</div>' +
-                            '<div id="creataMandatoryUpdateMsg" style="font-size:13px;color:#555E67;line-height:1.45;margin-bottom:16px;">Hay una nueva versión publicada (' + String(targetVer || '') + ') con las fotos y funciones nuevas. Actualiza para continuar.</div>' +
-                            '<button id="creataMandatoryUpdateBtn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#A38251;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer;">Actualizar ahora</button>' +
-                        '</div>';
                     document.body.appendChild(ov);
-                    const btn = document.getElementById('creataMandatoryUpdateBtn');
-                    if (btn) {
-                        btn.addEventListener('click', function () {
-                            btn.disabled = true;
-                            btn.textContent = 'Actualizando…';
-                            if (typeof window.forceRefreshCreataApp === 'function') {
-                                window.forceRefreshCreataApp({ skipConfirm: true, fromSettings: true });
-                            } else {
-                                window.location.reload();
+                }
+                ov.innerHTML =
+                    '<div style="width:100%;max-width:360px;background:#FFFFFF;color:#252C32;border-radius:16px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);text-align:center;font-family:inherit;">' +
+                        '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">' + titleText + '</div>' +
+                        '<div id="creataMandatoryUpdateMsg" style="font-size:13px;color:#555E67;line-height:1.45;margin-bottom:16px;">' + msgText + '</div>' +
+                        '<button id="creataMandatoryUpdateBtn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#A38251;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer;">' + btnLabel + '</button>' +
+                    '</div>';
+                const btn = document.getElementById('creataMandatoryUpdateBtn');
+                if (btn) {
+                    btn.addEventListener('click', function () {
+                        if (isInstaller) {
+                            try {
+                                const opened = window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+                                if (!opened) window.location.href = downloadUrl;
+                            } catch (eOpen) {
+                                try { window.location.href = downloadUrl; } catch (eLoc) {}
                             }
-                        });
-                    }
+                            return;
+                        }
+                        btn.disabled = true;
+                        btn.textContent = 'Actualizando…';
+                        if (typeof window.forceRefreshCreataApp === 'function') {
+                            window.forceRefreshCreataApp({ skipConfirm: true, fromSettings: true });
+                        } else {
+                            window.location.reload();
+                        }
+                    });
                 }
             } catch (eMandOv) {}
         }
@@ -1554,6 +1620,7 @@
             window.__CREATA_SHELL_AUTO_UPDATE__ = {
                 check: check,
                 readNotifiedSig: readNotifiedSig,
+                getMandatoryUpdateState: function () { return _mandatoryOverlayState; },
                 setFotosFrameForTest: function (fr) { framesByModule.fotos = fr; },
                 setCotizacionFrameForTest: function (fr) { framesByModule.cotizacion = fr; },
                 setDesktopHiddenForTest: function (hidden) {

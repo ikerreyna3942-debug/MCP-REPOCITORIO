@@ -504,11 +504,13 @@ export function buildVersionManifest(rootDir = DEFAULT_ROOT) {
     }
   }
 
+  const mMinDesktop = shellSrc.match(/CREATA_MIN_DESKTOP_VERSION\s*=\s*'([^']+)'/);
   const manifestObj = {
     invVersion: mInv[1],
     shellVersion: mShell[1],
     fotosVersion: fotosVersion || undefined,
     backNavBuild: mBack[1],
+    minDesktopVersion: mMinDesktop ? mMinDesktop[1] : '0.0.0',
     minApkCode: mMinApk ? Number(mMinApk[1]) : 0,
     forceUpdate: true,
     assets: Array.from(assetSet),

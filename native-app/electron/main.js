@@ -187,6 +187,9 @@ ipcMain.handle('creata:open-new-window', (ev) => {
   createWindow();
   return true;
 });
+ipcMain.on('creata:get-app-version', (ev) => {
+  ev.returnValue = isTrustedIpcEvent(ev) ? String(app.getVersion() || '') : '';
+});
 
 const gotLock = app.requestSingleInstanceLock ? app.requestSingleInstanceLock() : true;
 if (!gotLock) {

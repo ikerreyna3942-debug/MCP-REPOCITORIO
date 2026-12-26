@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('creataNative', {
   platform: process.platform,
   isDesktopApp: true,
+  appVersion: (() => { try { return String(ipcRenderer.sendSync('creata:get-app-version') || ''); } catch (_) { return ''; } })(),
   clearCacheAndReload: (targetUrl) => ipcRenderer.invoke('creata:clear-cache-and-reload', String(targetUrl || '')),
   openNewWindow: () => ipcRenderer.invoke('creata:open-new-window'),
   // Bóveda de sesión compartida: iniciar sesión una vez vale para todas las ventanas

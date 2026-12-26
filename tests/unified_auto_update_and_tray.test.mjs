@@ -402,3 +402,37 @@ test('Ronda 8 — Electron main.js enforces 90s IPC debounce on creata:clear-cac
     { visible: true, reason: 'restore' }
   ]);
 });
+
+test('Mandatory installer update — Enforces minDesktopVersion (PC) and minApkCode (Android) without false positives on legacy binaries', async () => {
+  const nowRef = { value: 1_700_000_000_000 };
+  assert.ok(typeof VERSION_JSON.minDesktopVersion === 'string');
+
+  const oldDesktop = bootShellInstance({
+    sharedLocalStorage: createMemoryStorage(),
+    versionPayload: { ...VERSION_JSON, minDesktopVersion: '2.0.0' },
+    nowRef
+  });
+  oldDesktop.sandbox.creataNative = { isDesktopApp: true, appVersion: '1.0.5' };
+  assert.equal(await oldDesktop.api.check(true), true);
+  assert.equal(oldDesktop.api.getMandatoryUpdateState().mode, 'installer');
+  assert.ok(oldDesktop.api.getMandatoryUpdateState().downloadUrl.includes('descargar.html'));
+
+  const oldApk = bootShellInstance({
+    sharedLocalStorage: createMemoryStorage(),
+    versionPayload: { ...VERSION_JSON, minApkCode: 200 },
+    nowRef
+  });
+  oldApk.sandbox.AndroidPdfBridge = { getAppVersionCode: () => 164 };
+  assert.equal(await oldApk.api.check(true), true);
+  assert.equal(oldApk.api.getMandatoryUpdateState().mode, 'installer');
+  assert.ok(oldApk.api.getMandatoryUpdateState().downloadUrl.includes('descargar.html'));
+
+  const legacyDesktop = bootShellInstance({
+    sharedLocalStorage: createMemoryStorage(),
+    versionPayload: { ...VERSION_JSON, minDesktopVersion: '2.0.0' },
+    nowRef
+  });
+  legacyDesktop.sandbox.creataNative = { isDesktopApp: true };
+  assert.equal(await legacyDesktop.api.check(true), false);
+  assert.equal(legacyDesktop.api.getMandatoryUpdateState(), null);
+});
