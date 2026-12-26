@@ -197,7 +197,7 @@
                 for (let page = 1; page <= MAX_PAGES; page++) {
                     let res = null;
                     if (!workerDisabled) {
-                        res = await fetchMcpPublicAssetsFromWorker(cat, page, 200, 900, 3500);
+                        res = await fetchMcpPublicAssetsFromWorker(cat, page, 200, 900, 9500);
                         if (!res || !res.ok || !Array.isArray(res.items)) {
                             workerDisabled = true;
                             res = null;

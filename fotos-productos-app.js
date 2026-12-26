@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const FOTOS_APP_VERSION = 'fotos-2026-12-25.3';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-26.1';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -1221,14 +1221,14 @@
     async function fetchMcpPublicJsonFromWorker(pathAndQuery, timeoutMs) {
         if (typeof fetch !== 'function') return null;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
-        const limitMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : 3500;
+        const limitMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : 9500;
         const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
         const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (eAbort) {} }, limitMs) : null;
         try {
             const resp = await fetch(MCP_FOTOS_CLOUD_BASE_URL + pathAndQuery, {
                 method: 'GET',
                 mode: 'cors',
-                cache: 'no-store',
+                cache: 'default',
                 headers: { Accept: 'application/json' },
                 signal: ctrl ? ctrl.signal : undefined
             });
@@ -1244,7 +1244,7 @@
 
     async function fetchMcpPublicPhotosFromWorker(thumbWidth, timeoutMs) {
         const w = Math.max(100, Math.min(2200, Math.round(Number(thumbWidth) || 900)));
-        const data = await fetchMcpPublicJsonFromWorker('/api/v1/public/photos?w=' + encodeURIComponent(String(w)), timeoutMs || 3500);
+        const data = await fetchMcpPublicJsonFromWorker('/api/v1/public/photos?w=' + encodeURIComponent(String(w)), timeoutMs || 9500);
         if (!data || !data.bySku || typeof data.bySku !== 'object') return null;
         return data;
     }
@@ -1259,7 +1259,7 @@
             '&page=' + encodeURIComponent(String(p)) +
             '&page_size=' + encodeURIComponent(String(ps)) +
             '&w=' + encodeURIComponent(String(w));
-        const data = await fetchMcpPublicJsonFromWorker('/api/v1/public/assets' + qs, timeoutMs || 3500);
+        const data = await fetchMcpPublicJsonFromWorker('/api/v1/public/assets' + qs, timeoutMs || 9500);
         if (!data || !Array.isArray(data.items)) return null;
         return data;
     }
@@ -1268,7 +1268,7 @@
         const skus = Array.isArray(skusList) ? skusList : [];
         const w = Number(thumbWidth) > 0 ? Number(thumbWidth) : 900;
         if (skus.length === 0) {
-            const pubRes = await fetchMcpPublicPhotosFromWorker(w, 3500);
+            const pubRes = await fetchMcpPublicPhotosFromWorker(w, 9500);
             if (pubRes && pubRes.ok && pubRes.bySku) return pubRes;
         }
         return callWebAppPost('mcp_catalog_batch', Object.assign({}, buildOwnerAuthPayload(), {
@@ -10289,7 +10289,7 @@
                 for (let page = 1; page <= MAX_PAGES; page++) {
                     let res = null;
                     if (!workerDisabled) {
-                        res = await fetchMcpPublicAssetsFromWorker(cat, page, 200, 900, 3500);
+                        res = await fetchMcpPublicAssetsFromWorker(cat, page, 200, 900, 9500);
                         if (!res || !res.ok || !Array.isArray(res.items)) {
                             workerDisabled = true;
                             res = null;

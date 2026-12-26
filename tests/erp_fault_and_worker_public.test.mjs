@@ -75,7 +75,7 @@ test('src/fotos tries public Worker GET first and falls back cleanly to Apps Scr
   assert.match(FOTOS_01, /\/api\/v1\/public\/assets/);
   assert.match(FOTOS_01, /fetchMcpPublicPhotosFromWorker/);
   assert.match(FOTOS_01, /fetchMcpPublicAssetsFromWorker/);
-  assert.match(FOTOS_07, /fetchMcpPublicAssetsFromWorker\(cat,\s*page,\s*200,\s*900,\s*3500\)/);
+  assert.match(FOTOS_07, /fetchMcpPublicAssetsFromWorker\(cat,\s*page,\s*200,\s*900,\s*9500\)/);
   assert.match(FOTOS_07, /workerDisabled\s*=\s*true/);
   assert.doesNotMatch(FOTOS_01, /X-API-Key/i);
   assert.doesNotMatch(FOTOS_07, /X-API-Key/i);
