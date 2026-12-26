@@ -555,6 +555,46 @@ function invalidateInvCatalogCache_(catId) {
   } catch (e) {}
 }
 
+function getInvCatalogListRev_() {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return '0';
+    return String(CacheService.getScriptCache().get('CREATA_CAT_LIST_REV_V1') || '0');
+  } catch (e) {
+    return '0';
+  }
+}
+
+function bumpInvCatalogListRev_() {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return;
+    CacheService.getScriptCache().put('CREATA_CAT_LIST_REV_V1', String(Date.now()), 21600);
+  } catch (e) {}
+}
+
+function getInvCatalogListCacheKey_(advisorEmail, isAdmin, mineOnly, maxItems) {
+  const scope = (isAdmin && !mineOnly) ? 'ALL' : ('MINE:' + String(advisorEmail || '').toLowerCase());
+  return 'CREATA_CAT_LIST_V1_' + getInvCatalogListRev_() + '_' + scope + '_' + String(maxItems || 300);
+}
+
+function isSheetsConcurrencyError_(err) {
+  const msg = String((err && err.message) || err || '');
+  return /demasiadas invocaciones simult|too many simultaneous invocations|service invoked too many times/i.test(msg);
+}
+
+function runWithSheetBusyRetry_(fn) {
+  try {
+    return fn();
+  } catch (err) {
+    if (!isSheetsConcurrencyError_(err)) throw err;
+    try {
+      if (typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
+        Utilities.sleep(600);
+      }
+    } catch (eSlp) {}
+    return fn();
+  }
+}
+
 function findInvCatalogRowById_(sh, catId) {
   if (!sh || sh.getLastRow() < 3) return 0;
   const numRows = sh.getLastRow() - 2;
@@ -640,6 +680,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
       ]]);
       SpreadsheetApp.flush();
       invalidateInvCatalogCache_(catId);
+      bumpInvCatalogListRev_();
       try {
         if (typeof registrarEventoHistorial_ === 'function') {
           registrarEventoHistorial_(ss, {
@@ -675,38 +716,60 @@ function handleInvCatalogAction_(body, isPublicReply) {
     if (!userHasEffectivePerm_(advisor, 'crearCatalogo') && !userHasEffectivePerm_(advisor, 'historial') && !userHasEffectivePerm_(advisor, 'cotizador')) {
       return { ok: false, forbidden: true, error: 'Tu usuario no tiene permiso para consultar catálogos.' };
     }
-    const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
-    const out = [];
     const maxItems = Math.max(10, Math.min(500, Number(b.limit) || 300));
-    if (sh && sh.getLastRow() >= 3) {
-      const readCols = Math.min(sh.getLastColumn ? Math.max(n, sh.getLastColumn()) : n, n);
-      const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
-      for (let i = rows.length - 1; i >= 0 && out.length < maxItems; i--) {
-        const r = rows[i];
-        const rowEmail = String(r[6] || '').trim().toLowerCase();
-        if ((!advisor.isAdmin || b.mine === true) && rowEmail !== advisorEmail) continue;
-        const rawPayloadCell = readCols >= 15 ? String(r[14] || '').trim() : '';
-        out.push({
-          fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
-          id: String(r[1] || ''),
-          tipo: String(r[2] || ''),
-          nombre: String(r[3] || ''),
-          cliente: String(r[4] || ''),
-          asesor: String(r[5] || ''),
-          correo: rowEmail,
-          advisorEmail: rowEmail,
-          correoAsesor: rowEmail,
-          sucursal: String(r[7] || ''),
-          productos: Number(r[9]) || 0,
-          estatus: String(r[10] || ''),
-          fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
-          respuesta: String(r[12] || ''),
-          url: String(r[13] || ''),
-          hasPayload: Boolean(rawPayloadCell && rawPayloadCell.charAt(0) === '{')
-        });
+    const listCacheKey = getInvCatalogListCacheKey_(advisorEmail, advisor.isAdmin, b.mine === true, maxItems);
+    try {
+      if (typeof CacheService !== 'undefined' && CacheService.getScriptCache && b.forceRefresh !== true) {
+        const hitRaw = CacheService.getScriptCache().get(listCacheKey);
+        if (hitRaw) {
+          const hitObj = JSON.parse(hitRaw);
+          if (hitObj && hitObj.ok === true && Array.isArray(hitObj.items)) return hitObj;
+        }
       }
-    }
-    return { ok: true, items: out, catalogs: out };
+    } catch (eListCacheRd) {}
+    const out = runWithSheetBusyRetry_(function () {
+      const sh = ss.getSheetByName(TAB_CATALOGOS_CREADOS_);
+      const items = [];
+      if (sh && sh.getLastRow() >= 3) {
+        const readCols = Math.min(sh.getLastColumn ? Math.max(n, sh.getLastColumn()) : n, n);
+        const rows = sh.getRange(3, 1, sh.getLastRow() - 2, readCols).getValues();
+        for (let i = rows.length - 1; i >= 0 && items.length < maxItems; i--) {
+          const r = rows[i];
+          const rowEmail = String(r[6] || '').trim().toLowerCase();
+          if ((!advisor.isAdmin || b.mine === true) && rowEmail !== advisorEmail) continue;
+          const rawPayloadCell = readCols >= 15 ? String(r[14] || '').trim() : '';
+          items.push({
+            fecha: (r[0] instanceof Date) ? Utilities.formatDate(r[0], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
+            id: String(r[1] || ''),
+            tipo: String(r[2] || ''),
+            nombre: String(r[3] || ''),
+            cliente: String(r[4] || ''),
+            asesor: String(r[5] || ''),
+            correo: rowEmail,
+            advisorEmail: rowEmail,
+            correoAsesor: rowEmail,
+            sucursal: String(r[7] || ''),
+            productos: Number(r[9]) || 0,
+            estatus: String(r[10] || ''),
+            fechaRespuesta: (r[11] instanceof Date) ? Utilities.formatDate(r[11], 'America/Cancun', 'yyyy-MM-dd HH:mm') : String(r[11] || ''),
+            respuesta: String(r[12] || ''),
+            url: String(r[13] || ''),
+            hasPayload: Boolean(rawPayloadCell && rawPayloadCell.charAt(0) === '{')
+          });
+        }
+      }
+      return items;
+    });
+    const listResp = { ok: true, items: out, catalogs: out };
+    try {
+      if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+        const serialized = JSON.stringify(listResp);
+        if (serialized.length <= 95000) {
+          CacheService.getScriptCache().put(listCacheKey, serialized, 60);
+        }
+      }
+    } catch (eListCacheWr) {}
+    return listResp;
   }
 
   if (sub === 'register') {
@@ -797,6 +860,7 @@ function handleInvCatalogAction_(body, isPublicReply) {
       ]]);
       SpreadsheetApp.flush();
       invalidateInvCatalogCache_(catId);
+      bumpInvCatalogListRev_();
       try {
         if (typeof registrarEventoHistorial_ === 'function') {
           registrarEventoHistorial_(ss, {

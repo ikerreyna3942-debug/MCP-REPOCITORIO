@@ -656,21 +656,27 @@ function doPost(e) {
         if (!body.authToken) body.authToken = extractAuthTokenFromRequest_(e, body);
         return jsonResponse_(handleInvCatalogAction_(body, false));
       } catch (err) {
-        try {
-          if (typeof registrarEventoHistorial_ === 'function') {
-            registrarEventoHistorial_(getSpreadsheet_(), {
-              clasificacion: 'FALLO DE CÓDIGO',
-              modulo: 'CREAR_CATALOGO',
-              evento: 'CATALOGO_ERROR_' + (catSub ? catSub.toUpperCase() : 'POST'),
-              estado: '❌ ERROR',
-              usuario: String(body.advisorEmail || 'Asesor'),
-              sucursal: String(body.erpStore || ''),
-              referencia: String(body.catalogId || 'CAT'),
-              detalle: (err && err.message) ? err.message : String(err)
-            });
-          }
-        } catch (eLogC2) {}
-        return jsonResponse_({ ok: false, error: (err && err.message) ? err.message : 'Error en catálogos.' });
+        const errMsg = (err && err.message) ? err.message : String(err);
+        const isTransientBusy = /demasiadas invocaciones simult|too many simultaneous invocations|service invoked too many times/i.test(errMsg);
+        if (!isTransientBusy) {
+          try {
+            if (typeof registrarEventoHistorial_ === 'function') {
+              registrarEventoHistorial_(getSpreadsheet_(), {
+                clasificacion: 'FALLO DE CÓDIGO',
+                modulo: 'CREAR_CATALOGO',
+                evento: 'CATALOGO_ERROR_' + (catSub ? catSub.toUpperCase() : 'POST'),
+                estado: '❌ ERROR',
+                usuario: String(body.advisorEmail || 'Asesor'),
+                sucursal: String(body.erpStore || ''),
+                referencia: String(body.catalogId || 'CAT'),
+                detalle: errMsg
+              });
+            }
+          } catch (eLogC2) {}
+        }
+        return jsonResponse_(isTransientBusy
+          ? { ok: false, retryable: true, error: 'Hojas de cálculo ocupadas por un segundo; reintenta.' }
+          : { ok: false, error: errMsg || 'Error en catálogos.' });
       }
     }
     if (action === 'hist_get_fast_snapshot') {
