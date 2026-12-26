@@ -563,3 +563,119 @@ test('Portadas reales de 1.2 PORTADAS con errores de nombre (SAA, SOLA, SHLEBY, 
   assert.equal(vs.covers.some((c) => /MONACO/.test(String(c.title || ''))), false, 'MONACO ELIMINADO no debe resucitar desde Drive');
 });
 
+test('Alta de Fotos: seleccionar SKU auto-relaciona foto exacta desde SUBIR, Archivadas, Cargadas y Taxonomía (sin pisar foto manual) y viceversa', () => {
+  const instrumented = FOTOS_APP_SRC.replace(
+    'window.__CREATA_FOTOS_VISUAL_TEST__ = {',
+    'window.__FOTOS_AUTO_MATCH_TEST__ = { state, visualState, extractExplicitSkuFromFileName }; window.__CREATA_FOTOS_VISUAL_TEST__ = {'
+  );
+  const elements = new Map();
+  for (const m of FOTOS_HTML_SRC.matchAll(/<([a-z0-9-]+)\b[^>]*\bid="([^"]+)"[^>]*>/gi)) {
+    elements.set(m[2], createMockElement(m[2], m[1]));
+  }
+  const sb = {
+    window: null,
+    document: {
+      documentElement: { setAttribute() {}, getAttribute() { return ''; }, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } },
+      body: { classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, appendChild() {}, style: {} },
+      head: { appendChild() {} },
+      getElementById: (id) => elements.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => createMockElement('tmp', tag),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} },
+    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} },
+    navigator: { onLine: true, userAgent: 'node-test' },
+    location: { href: 'https://ikerreyna3942-debug.github.io/MCP-REPOCITORIO/fotos-productos.html', search: '', hash: '', pathname: '/MCP-REPOCITORIO/fotos-productos.html', origin: 'https://ikerreyna3942-debug.github.io', protocol: 'https:' },
+    history: { replaceState() {}, pushState() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: (fn) => fn(),
+    console,
+  };
+  sb.window = sb;
+  sb.window.addEventListener = () => {};
+  sb.window.dispatchEvent = () => true;
+  vm.runInNewContext(instrumented, sb, { filename: 'fotos-productos-app.js' });
+
+  const t = sb.window.__FOTOS_AUTO_MATCH_TEST__;
+  t.visualState.workMode = 'SKU';
+  const prods = [
+    { sku: 'ARMLUG1PMODNL', displayName: 'LUGANO SILLON', photoFileId: '', photoUrl: '' },
+    { sku: 'ARCHSKU01', displayName: 'SILLA ARCH', photoFileId: '', photoUrl: '' },
+    { sku: 'LOADEDSKU01', displayName: 'MESA LOADED', photoFileId: 'fid_own_already', photoUrl: 'https://drive.google.com/file/d/fid_own_already/view' },
+    { sku: 'TAXSKU01', displayName: 'SALA TAX', photoFileId: '', photoUrl: '' },
+    { sku: 'SKUNOMATCH', displayName: 'OTRO MUEBLE', photoFileId: '', photoUrl: '' },
+    { sku: 'REVSKU01', displayName: 'REVERSE LOADED', photoFileId: '', photoUrl: '' },
+    { sku: 'ARCHREV01', displayName: 'REVERSE ARCH', photoFileId: '', photoUrl: '' },
+  ];
+  t.state.products = prods;
+  t.state.productBySku = new Map(prods.map((p) => [p.sku, p]));
+  t.state.inboxFiles = [
+    { id: 'local_inb_123', name: 'ARMLUG1PMODNL.jpg', mimeType: 'image/jpeg', kind: 'image', viewUrl: 'blob:lugano', localDataUrl: 'blob:lugano' },
+  ];
+  t.state.archivedFiles = [
+    { id: 'fid_arch_01', name: 'ARCHSKU01.png', viewUrl: 'https://drive.google.com/file/d/fid_arch_01/view' },
+    { id: 'fid_arch_rev', name: 'ARCHREV01.png', viewUrl: 'https://drive.google.com/file/d/fid_arch_rev/view' },
+  ];
+  t.state.loadedFileNamesById = {
+    fid_own_already: 'LOADEDSKU01.jpg',
+    fid_loaded_alt: 'LOADEDSKU01_frente.jpg',
+    fid_loaded_rev: 'REVSKU01.jpg',
+  };
+  t.visualState.mcpTaxonomyAssetsByCategory = {
+    portadas: [
+      { file_id: 'fid_tax_01', display_name: 'TAXSKU01.webp', drive_view_url: 'https://drive.google.com/file/d/fid_tax_01/view' },
+    ],
+  };
+
+  // 1) SUBIR (archivo local antes de subir)
+  sb.window.selectSkuProduct('ARMLUG1PMODNL');
+  assert.equal(t.state.selectedPhotoItem && t.state.selectedPhotoItem.id, 'local_inb_123');
+  assert.equal(t.state.selectedPhotoItem._autoMatchedForSku, 'ARMLUG1PMODNL');
+
+  // 2) Al cambiar a SKU sin coincidencia se limpia la foto auto-seleccionada
+  sb.window.selectSkuProduct('SKUNOMATCH');
+  assert.equal(t.state.selectedPhotoItem, null);
+
+  // 3) ARCHIVADAS, CARGADAS (excluyendo su propia foto) y TAXONOMÍA
+  sb.window.selectSkuProduct('ARCHSKU01');
+  assert.equal(t.state.selectedPhotoItem && t.state.selectedPhotoItem.id, 'fid_arch_01');
+  assert.equal(t.state.selectedPhotoItem.fromArchived, true);
+
+  sb.window.selectSkuProduct('LOADEDSKU01');
+  assert.equal(t.state.selectedPhotoItem && t.state.selectedPhotoItem.id, 'fid_loaded_alt');
+
+  sb.window.selectSkuProduct('TAXSKU01');
+  assert.equal(t.state.selectedPhotoItem && t.state.selectedPhotoItem.id, 'fid_tax_01');
+
+  // 4) Foto tomada manualmente NO debe sobrescribirse al elegir otro SKU
+  t.state.selectedPhotoItem = { id: 'fid_manual_38598', name: '38598.png', viewUrl: 'https://drive.google.com/file/d/fid_manual_38598/view', fromLoaded: true, skuOrigin: 'VCOV:CUSTOM_SALA MODULAR MONACO' };
+  t.state.selectedInboxFileId = 'fid_manual_38598';
+  sb.window.selectSkuProduct('ARMLUG1PMODNL');
+  assert.equal(t.state.selectedPhotoItem.id, 'fid_manual_38598', 'Nunca debe pisar una foto elegida manualmente');
+
+  // 5) Reverso: tomar foto cargada o archivada con SKU en el nombre sin SKU activo auto-selecciona el SKU
+  t.state.selectedSku = '';
+  t.state.selectedPhotoItem = null;
+  t.state.selectedInboxFileId = '';
+  sb.window.takeLoadedPhotoForAssign('', 'fid_loaded_rev');
+  assert.equal(t.state.selectedSku, 'REVSKU01');
+
+  t.state.selectedSku = '';
+  t.state.selectedPhotoItem = null;
+  t.state.selectedInboxFileId = '';
+  sb.window.selectArchivedPhotoForAssign('fid_arch_rev');
+  assert.equal(t.state.selectedSku, 'ARCHREV01');
+});
+
+

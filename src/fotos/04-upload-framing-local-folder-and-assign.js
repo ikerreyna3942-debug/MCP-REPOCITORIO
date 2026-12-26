@@ -1077,11 +1077,20 @@
         }
 
         try {
-            // Si solo se seleccionó 1 archivo y no hay SKU elegido, intentar detectar el SKU por el nombre del archivo
-            if (!state.selectedSku && files.length === 1) {
-                const autoSku = findSuggestedSkuForFileName(files[0].name);
-                if (autoSku && state.productBySku.has(autoSku)) {
-                    window.selectSkuProduct(autoSku);
+            // Si solo se seleccionó 1 archivo, priorizar coincidencia exacta de SKU en el nombre del archivo antes de subir
+            if (files.length === 1) {
+                const explicitSku = (typeof extractExplicitSkuFromFileName === 'function')
+                    ? extractExplicitSkuFromFileName(files[0].name)
+                    : '';
+                if (explicitSku && state.productBySku.has(explicitSku)) {
+                    if (state.selectedSku !== explicitSku) {
+                        window.selectSkuProduct(explicitSku, { skipAutoPhotoMatch: true });
+                    }
+                } else if (!state.selectedSku) {
+                    const autoSku = findSuggestedSkuForFileName(files[0].name);
+                    if (autoSku && state.productBySku.has(autoSku)) {
+                        window.selectSkuProduct(autoSku, { skipAutoPhotoMatch: true });
+                    }
                 }
             }
 

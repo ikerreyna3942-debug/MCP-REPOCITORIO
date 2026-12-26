@@ -4148,6 +4148,104 @@
         }
     }
 
+    function findMatchingPhotoCandidateForSku(skuRaw, prod) {
+        const sku = cleanStr(skuRaw).toUpperCase();
+        if (!sku || typeof extractExplicitSkuFromFileName !== 'function') return null;
+        const ownFid = cleanStr((prod && prod.photoFileId) || (prod && prod.photoUrl ? extractDriveFileId(prod.photoUrl) : ''));
+
+        // 1) Bandeja SUBIR (incluye fotos locales recién seleccionadas antes de subir al servidor)
+        const inboxList = Array.isArray(state.inboxFiles) ? state.inboxFiles : [];
+        for (let i = 0; i < inboxList.length; i++) {
+            const f = inboxList[i];
+            if (!f || !f.id || isDocumentInboxItem(f)) continue;
+            if (ownFid && cleanStr(f.id) === ownFid) continue;
+            if (extractExplicitSkuFromFileName(f.name) !== sku) continue;
+            return {
+                id: cleanStr(f.id),
+                name: cleanStr(f.name),
+                shortcutId: cleanStr(f.shortcutId),
+                viewUrl: cleanStr(f.viewUrl) || (!isLocalTempPhotoId(f.id) ? ('https://drive.google.com/file/d/' + cleanStr(f.id) + '/view?usp=sharing') : ''),
+                thumbDataUrl: f.thumbDataUrl || '',
+                localDataUrl: f.localDataUrl || '',
+                fromLoaded: false,
+                skuOrigin: cleanStr(f.skuOrigin),
+                _autoMatchedForSku: sku
+            };
+        }
+
+        // 2) Archivadas
+        const archList = (typeof getArchivedPhotosList === 'function')
+            ? getArchivedPhotosList()
+            : (Array.isArray(state.archivedFiles) ? state.archivedFiles : []);
+        for (let i = 0; i < archList.length; i++) {
+            const a = archList[i];
+            if (!a || !a.id) continue;
+            const fid = cleanStr(a.id);
+            if (!fid || (ownFid && fid === ownFid)) continue;
+            const label = cleanStr(a.name || (state.loadedFileNamesById && state.loadedFileNamesById[fid]) || '');
+            if (!label || extractExplicitSkuFromFileName(label) !== sku) continue;
+            return {
+                id: fid,
+                name: label,
+                viewUrl: cleanStr(a.viewUrl) || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
+                thumbDataUrl: '',
+                localDataUrl: '',
+                fromLoaded: true,
+                fromArchived: true,
+                skuOrigin: '',
+                _autoMatchedForSku: sku
+            };
+        }
+
+        // 3) Cargadas / Portadas / Drive (excluyendo la propia foto ya asignada en ACTUAL)
+        const nameMap = (state.loadedFileNamesById && typeof state.loadedFileNamesById === 'object') ? state.loadedFileNamesById : {};
+        const nameKeys = Object.keys(nameMap);
+        for (let i = 0; i < nameKeys.length; i++) {
+            const fid = cleanStr(nameKeys[i]);
+            if (!fid || (ownFid && fid === ownFid) || isLocalTempPhotoId(fid)) continue;
+            const label = cleanStr(nameMap[fid]);
+            if (!label || extractExplicitSkuFromFileName(label) !== sku) continue;
+            return {
+                id: fid,
+                name: label,
+                viewUrl: 'https://drive.google.com/file/d/' + fid + '/view?usp=sharing',
+                thumbDataUrl: '',
+                localDataUrl: '',
+                fromLoaded: true,
+                skuOrigin: '',
+                _autoMatchedForSku: sku
+            };
+        }
+
+        // 4) Taxonomías visuales cargadas (portadas, telas, maderas, tela_madera, materiales)
+        if (typeof visualState !== 'undefined' && visualState && visualState.mcpTaxonomyAssetsByCategory) {
+            const taxByCat = visualState.mcpTaxonomyAssetsByCategory;
+            const taxCats = Object.keys(taxByCat);
+            for (let ci = 0; ci < taxCats.length; ci++) {
+                const arr = Array.isArray(taxByCat[taxCats[ci]]) ? taxByCat[taxCats[ci]] : [];
+                for (let ai = 0; ai < arr.length; ai++) {
+                    const it = arr[ai];
+                    if (!it) continue;
+                    const fid = cleanStr(it.file_id || extractDriveFileId(it.drive_view_url || it.url_drive || ''));
+                    if (!fid || (ownFid && fid === ownFid)) continue;
+                    const label = cleanStr(it.display_name || it.label || it.file_name || it.raw_name || '');
+                    if (!label || extractExplicitSkuFromFileName(label) !== sku) continue;
+                    return {
+                        id: fid,
+                        name: label,
+                        viewUrl: cleanStr(it.drive_view_url || it.url_drive) || ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing'),
+                        thumbDataUrl: '',
+                        localDataUrl: '',
+                        fromLoaded: true,
+                        skuOrigin: '',
+                        _autoMatchedForSku: sku
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
     window.selectSkuProduct = function (skuRaw, opts) {
         const sku = cleanStr(skuRaw).toUpperCase();
         const prod = state.productBySku.get(sku);
@@ -4159,6 +4257,22 @@
 
         const destSel = document.getElementById('destFolderSelect');
         if (destSel && prod.destFolderId) destSel.value = prod.destFolderId;
+
+        if (!(opts && opts.skipAutoPhotoMatch) && typeof visualState !== 'undefined' && visualState.workMode === 'SKU') {
+            const hasManualPhoto = Boolean(state.selectedPhotoItem && state.selectedPhotoItem.id && !state.selectedPhotoItem._autoMatchedForSku);
+            if (!hasManualPhoto) {
+                const matchedPhoto = findMatchingPhotoCandidateForSku(sku, prod);
+                if (matchedPhoto) {
+                    state.selectedInboxFileId = matchedPhoto.id;
+                    state.selectedPhotoItem = matchedPhoto;
+                    updateGallerySelectionInDom();
+                } else if (state.selectedPhotoItem && state.selectedPhotoItem._autoMatchedForSku) {
+                    state.selectedInboxFileId = '';
+                    state.selectedPhotoItem = null;
+                    updateGallerySelectionInDom();
+                }
+            }
+        }
 
         updateSkuListSelectionInDom(prevSku, sku);
         renderSelectedProductStage();
@@ -4173,6 +4287,11 @@
         if (!state.selectedSku) return;
         const prevSku = state.selectedSku;
         state.selectedSku = '';
+        if (state.selectedPhotoItem && state.selectedPhotoItem._autoMatchedForSku) {
+            state.selectedInboxFileId = '';
+            state.selectedPhotoItem = null;
+            updateGallerySelectionInDom();
+        }
         updateSkuListSelectionInDom(prevSku, '');
         hideAssignFeedback();
         renderSelectedProductStage();
@@ -5377,6 +5496,13 @@
                 fromLoaded: true,
                 skuOrigin: sku || (recentMatch && recentMatch.targetKey) || ''
             };
+            // Seguridad: NUNCA cambiar silenciosamente el SKU si el usuario ya eligió uno
+            if (typeof visualState !== 'undefined' && visualState.workMode === 'SKU' && !state.selectedSku && typeof extractExplicitSkuFromFileName === 'function') {
+                const explicitSku = extractExplicitSkuFromFileName(origFileName || displayLabel);
+                if (explicitSku && state.productBySku.has(explicitSku)) {
+                    window.selectSkuProduct(explicitSku, { skipBackSync: true, skipAutoPhotoMatch: true });
+                }
+            }
         }
 
         hideAssignFeedback();
@@ -5592,6 +5718,13 @@
                 fromArchived: true,
                 skuOrigin: ''
             };
+            // Seguridad: NUNCA cambiar silenciosamente el SKU si el usuario ya eligió uno
+            if (typeof visualState !== 'undefined' && visualState.workMode === 'SKU' && !state.selectedSku && typeof extractExplicitSkuFromFileName === 'function') {
+                const explicitSku = extractExplicitSkuFromFileName(label);
+                if (explicitSku && state.productBySku.has(explicitSku)) {
+                    window.selectSkuProduct(explicitSku, { skipBackSync: true, skipAutoPhotoMatch: true });
+                }
+            }
         }
         hideAssignFeedback();
         updateGallerySelectionInDom();
@@ -7039,11 +7172,20 @@
         }
 
         try {
-            // Si solo se seleccionó 1 archivo y no hay SKU elegido, intentar detectar el SKU por el nombre del archivo
-            if (!state.selectedSku && files.length === 1) {
-                const autoSku = findSuggestedSkuForFileName(files[0].name);
-                if (autoSku && state.productBySku.has(autoSku)) {
-                    window.selectSkuProduct(autoSku);
+            // Si solo se seleccionó 1 archivo, priorizar coincidencia exacta de SKU en el nombre del archivo antes de subir
+            if (files.length === 1) {
+                const explicitSku = (typeof extractExplicitSkuFromFileName === 'function')
+                    ? extractExplicitSkuFromFileName(files[0].name)
+                    : '';
+                if (explicitSku && state.productBySku.has(explicitSku)) {
+                    if (state.selectedSku !== explicitSku) {
+                        window.selectSkuProduct(explicitSku, { skipAutoPhotoMatch: true });
+                    }
+                } else if (!state.selectedSku) {
+                    const autoSku = findSuggestedSkuForFileName(files[0].name);
+                    if (autoSku && state.productBySku.has(autoSku)) {
+                        window.selectSkuProduct(autoSku, { skipAutoPhotoMatch: true });
+                    }
                 }
             }
 
