@@ -385,6 +385,30 @@ function createWindow() {
     Menu.setApplicationMenu(null);
   }
 
+  win.webContents.on('context-menu', (_ev, params) => {
+    try {
+      const p = params || {};
+      const hasSel = Boolean(p.selectionText && String(p.selectionText).trim());
+      if (p.isEditable) {
+        const flags = p.editFlags || {};
+        Menu.buildFromTemplate([
+          { role: 'undo', label: 'Deshacer', enabled: flags.canUndo !== false },
+          { role: 'redo', label: 'Rehacer', enabled: flags.canRedo !== false },
+          { type: 'separator' },
+          { role: 'cut', label: 'Cortar', enabled: flags.canCut !== false },
+          { role: 'copy', label: 'Copiar', enabled: flags.canCopy !== false },
+          { role: 'paste', label: 'Pegar', enabled: flags.canPaste !== false },
+          { type: 'separator' },
+          { role: 'selectAll', label: 'Seleccionar todo', enabled: flags.canSelectAll !== false }
+        ]).popup({ window: win });
+      } else if (hasSel) {
+        Menu.buildFromTemplate([
+          { role: 'copy', label: 'Copiar' }
+        ]).popup({ window: win });
+      }
+    } catch (_) {}
+  });
+
   const emitWindowVisibility = (visible, reason) => {
     try {
       if (win && !win.isDestroyed() && win.webContents) {
