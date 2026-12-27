@@ -517,12 +517,20 @@
                 const rawCant = r.length > 6 ? String(r[6] || '').replace(/,/g, '') : '0';
                 const cant = Math.max(0, Math.floor(Number(rawCant) || 0));
                 let reserved = 0;
-                const matches = comAses.match(/\((\d+)\)/g);
+                const rePrefixedHold = /\b[A-Z]{2,5}\s*\d{3,7}\s*\(\s*(\d+)\s*\)/gi;
+                let pm;
+                let foundPrefixedHold = false;
+                while ((pm = rePrefixedHold.exec(comAses)) !== null) {
+                    reserved += parseInt(pm[1], 10) || 0;
+                    foundPrefixedHold = true;
+                }
+                const matches = !foundPrefixedHold ? comAses.match(/\((\d+)\)/g) : null;
                 if (matches) {
                     for (let m = 0; m < matches.length; m++) {
                         reserved += parseInt(matches[m].slice(1, -1), 10) || 0;
                     }
                 } else if (
+                    !foundPrefixedHold &&
                     comAsesNorm &&
                     (/APARTAD|VENDID|NO DISPONIBLE|GARANTIA/.test(comAsesNorm) || /\b(?:PTC|CCB|DTC|PL|PRO|OUT|CED|ADM)\s*\d{2,7}\b/.test(comAsesNorm))
                 ) {
@@ -1224,11 +1232,36 @@
     }
 
     async function fetchMcpPublicPhotosViaGet(thumbWidth) {
-        if (!CANONICAL_WEBAPP_URL || typeof fetch !== 'function') return null;
+        if (typeof fetch !== 'function') return null;
+        const w = Math.max(100, Math.min(2200, parseInt(thumbWidth || 900, 10) || 900));
+        // 1) Lectura directa rápida contra Cloudflare Worker público (sin API key)
+        if (typeof MCP_FOTOS_CLOUD_DEFAULT_URL === 'string' && MCP_FOTOS_CLOUD_DEFAULT_URL) {
+            const wCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const wTimer = wCtrl ? setTimeout(function () { wCtrl.abort(); }, 10000) : null;
+            try {
+                const wResp = await fetch(MCP_FOTOS_CLOUD_DEFAULT_URL.replace(/\/+$/, '') + '/api/v1/public/photos?w=' + w, {
+                    method: 'GET',
+                    mode: 'cors',
+                    cache: 'default',
+                    signal: wCtrl ? wCtrl.signal : undefined
+                });
+                if (wResp && wResp.ok) {
+                    const wJson = await wResp.json();
+                    if (wJson && wJson.ok === true && wJson.bySku && typeof wJson.bySku === 'object') {
+                        return wJson;
+                    }
+                }
+            } catch (eWorkerPh) {
+                // Respaldo transparente a Apps Script proxy
+            } finally {
+                if (wTimer) clearTimeout(wTimer);
+            }
+        }
+        // 2) Respaldo vía Apps Script
+        if (!CANONICAL_WEBAPP_URL) return null;
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
         try {
-            const w = Math.max(100, Math.min(2200, parseInt(thumbWidth || 900, 10) || 900));
             const resp = await fetch(CANONICAL_WEBAPP_URL + '?action=mcp_public_photos&w=' + w, {
                 method: 'GET',
                 cache: 'no-store',
@@ -1244,14 +1277,47 @@
     }
 
     async function fetchMcpPublicAssetsViaGet(cat, page, pageSize) {
-        if (!CANONICAL_WEBAPP_URL || typeof fetch !== 'function') return null;
+        if (typeof fetch !== 'function') return null;
+        const catNorm = String(cat || '').trim().toLowerCase();
+        const pg = Math.max(1, parseInt(page || 1, 10) || 1);
+        const ps = Math.max(1, Math.min(500, parseInt(pageSize || 200, 10) || 200));
+        // 1) Lectura directa rápida contra Cloudflare Worker público (sin API key)
+        if (typeof MCP_FOTOS_CLOUD_DEFAULT_URL === 'string' && MCP_FOTOS_CLOUD_DEFAULT_URL &&
+            /^(?:portadas|tela_madera|telas|maderas|materiales)$/.test(catNorm)) {
+            const wCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const wTimer = wCtrl ? setTimeout(function () { wCtrl.abort(); }, 10000) : null;
+            try {
+                const wUrl = MCP_FOTOS_CLOUD_DEFAULT_URL.replace(/\/+$/, '') +
+                    '/api/v1/public/assets?category=' + encodeURIComponent(catNorm) +
+                    '&page=' + encodeURIComponent(pg) +
+                    '&page_size=' + encodeURIComponent(ps) + '&w=900';
+                const wResp = await fetch(wUrl, {
+                    method: 'GET',
+                    mode: 'cors',
+                    cache: 'default',
+                    signal: wCtrl ? wCtrl.signal : undefined
+                });
+                if (wResp && wResp.ok) {
+                    const wJson = await wResp.json();
+                    if (wJson && wJson.ok === true && Array.isArray(wJson.items)) {
+                        return wJson;
+                    }
+                }
+            } catch (eWorkerAss) {
+                // Respaldo transparente a Apps Script proxy
+            } finally {
+                if (wTimer) clearTimeout(wTimer);
+            }
+        }
+        // 2) Respaldo vía Apps Script
+        if (!CANONICAL_WEBAPP_URL) return null;
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = controller ? setTimeout(function () { controller.abort(); }, 18000) : null;
         try {
             const url = CANONICAL_WEBAPP_URL +
-                '?action=mcp_public_assets&category=' + encodeURIComponent(cat) +
-                '&page=' + encodeURIComponent(page) +
-                '&pageSize=' + encodeURIComponent(pageSize || 200) + '&w=900';
+                '?action=mcp_public_assets&category=' + encodeURIComponent(catNorm) +
+                '&page=' + encodeURIComponent(pg) +
+                '&pageSize=' + encodeURIComponent(ps) + '&w=900';
             const resp = await fetch(url, {
                 method: 'GET',
                 cache: 'no-store',
@@ -1882,7 +1948,7 @@
         }
     }
 
-    // Devuelve cuántos items cambiaron. Campos vacíos / N/A / #ERROR! en DATOS GENERAL NO pisan nada de S Mueblería.
+    // Devuelve cuántos items cambiaron. Enriquece campos descriptivos (con respaldo automático a S Mueblería si vienen vacíos/#ERROR!/#REF!/N/A); NO toca st (11 ubicaciones), precio ERP (pr) ni fotos MCP (f).
     function applyDatosGeneralEnrichmentToItems(itemsList) {
         if (!Array.isArray(itemsList) || itemsList.length === 0) return 0;
         loadDatosGeneralCacheIfAny();
@@ -1974,7 +2040,7 @@
             const resPayload = await callInvWebAppPost('inv_datos_general_readonly', { authToken: tok }, 25000, true);
             if (!resPayload || !resPayload.ok || !resPayload.bySku || typeof resPayload.bySku !== 'object') return false;
             lastDatosGeneralSyncMs = Date.now();
-            const KEEP = ['n', 'mo', 'tp', 'c', 'p', 'pref', 'm', 'tl', 'ct', 'md', 'cm', 'mt', 'lt', 'prRef'];
+            const KEEP = ['n', 'mo', 'tp', 'c', 'rama', 'catz', 'p', 'pref', 'm', 'tl', 'ct', 'md', 'cm', 'mt', 'cfg', 'tam', 'forma', 'patas', 'peso', 'm3', 'lt', 'prRef'];
             const nextMap = new Map();
             const compact = {};
             const keys = Object.keys(resPayload.bySku);

@@ -188,7 +188,7 @@ function readDatosGeneralReadonlyMap_() {
         pieces[cacheKey + '_' + n] = json.slice(pos, pos + chunkSize);
         n++;
       }
-      if (n > 0 && n <= 20) {
+      if (n > 0 && n <= 40) {
         pieces[cacheKey + '_META'] = JSON.stringify({ n: n, ts: Date.now() });
         cache.putAll(pieces, 600);
       }
@@ -1088,7 +1088,7 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
           const rf = fmtRows[i];
           const ru = rawRows[i];
           const sku = String(rf[9] || '').trim().toUpperCase();
-          if (!sku) continue;
+          if (!sku || sku === 'CLA00E') continue;
           const nomLppt = String(rf[8] || '').trim();
           if (nomLppt && !lpptNomBySku[sku]) lpptNomBySku[sku] = nomLppt;
           const cantTotal = Math.round(parseFloat(String(ru[6] !== '' ? ru[6] : rf[6]).replace(/,/g, '')) || 0);

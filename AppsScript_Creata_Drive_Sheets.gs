@@ -6405,7 +6405,8 @@ function getValidErpSession_(forceRefresh, cfg) {
         if (parsedProp && isErpJwtValid_(parsedProp.token, 600)) {
           return {
             token: parsedProp.token,
-            cookieHeader: buildCookieHeaderFromCacheObj_(parsedProp)
+            cookieHeader: buildCookieHeaderFromCacheObj_(parsedProp),
+            savedAtMs: (Number(parsedProp.saved_at) || 0) * 1000
           };
         }
       }
@@ -6418,7 +6419,8 @@ function getValidErpSession_(forceRefresh, cfg) {
       } catch (e) {}
       return {
         token: driveCached.token,
-        cookieHeader: buildCookieHeaderFromCacheObj_(driveCached)
+        cookieHeader: buildCookieHeaderFromCacheObj_(driveCached),
+        savedAtMs: (Number(driveCached.saved_at) || 0) * 1000
       };
     }
   }
@@ -6524,7 +6526,20 @@ function callSmuebleriaWcf_(method, innerXml) {
     const code = resp.getResponseCode();
     const respText = resp.getContentText('UTF-8');
     const isAuthFault500 = code === 500 && /token|clave\s*servicio|autoriz|sesi[oó]n|expir/i.test(respText);
-    if ((code === 401 || code === 403 || isAuthFault500) && attempt === 0) {
+    let canRetryOpaque500 = false;
+    if (code === 500 && !isAuthFault500 && attempt === 0 && /IncludeExceptionDetailInFaults|internal error/i.test(respText)) {
+      const sessAgeMs = (sess && sess.savedAtMs > 0) ? (Date.now() - sess.savedAtMs) : 999999999;
+      if (sessAgeMs > 120000) {
+        try {
+          const cc = (typeof CacheService !== 'undefined' && CacheService.getScriptCache) ? CacheService.getScriptCache() : null;
+          if (!cc || cc.get('erp_500_relogin_cd_v1') !== '1') {
+            if (cc) cc.put('erp_500_relogin_cd_v1', '1', 180);
+            canRetryOpaque500 = true;
+          }
+        } catch (eCd500) {}
+      }
+    }
+    if ((code === 401 || code === 403 || isAuthFault500 || canRetryOpaque500) && attempt === 0) {
       sess = getValidErpSession_(true, cfg);
       continue;
     }
@@ -9128,7 +9143,7 @@ function readDatosGeneralReadonlyMap_() {
         pieces[cacheKey + '_' + n] = json.slice(pos, pos + chunkSize);
         n++;
       }
-      if (n > 0 && n <= 20) {
+      if (n > 0 && n <= 40) {
         pieces[cacheKey + '_META'] = JSON.stringify({ n: n, ts: Date.now() });
         cache.putAll(pieces, 600);
       }
@@ -10028,7 +10043,7 @@ function sincronizarInventarioEnVivoDesdeERP(opts) {
           const rf = fmtRows[i];
           const ru = rawRows[i];
           const sku = String(rf[9] || '').trim().toUpperCase();
-          if (!sku) continue;
+          if (!sku || sku === 'CLA00E') continue;
           const nomLppt = String(rf[8] || '').trim();
           if (nomLppt && !lpptNomBySku[sku]) lpptNomBySku[sku] = nomLppt;
           const cantTotal = Math.round(parseFloat(String(ru[6] !== '' ? ru[6] : rf[6]).replace(/,/g, '')) || 0);
