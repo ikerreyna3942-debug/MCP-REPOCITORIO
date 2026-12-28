@@ -3580,10 +3580,12 @@
         ];
         MAIN_CATEGORY_ORDER.forEach(c => {
             const cnt = mainCounts.get(c) || 0;
+            if (cnt <= 0 && activeCategory !== c) return;
             pills.push(pill('inv-cat-pill', 'data-cat', c, c + ' (' + cnt + ')', activeCategory === c));
         });
         AVAILABILITY_FILTERS.forEach(af => {
             const cnt = availCounts.get(af.key) || 0;
+            if (cnt <= 0 && activeCategory !== af.key) return;
             pills.push(pill('inv-cat-pill stock-pill', 'data-cat', af.key, af.label + ' (' + cnt + ')', activeCategory === af.key));
         });
         bar.innerHTML = pills.join('');
@@ -3603,7 +3605,9 @@
                 pill('inv-cat-pill inv-sub-pill', 'data-sub', 'ALL', 'TODO ' + activeCategory + ' (' + (mainCounts.get(activeCategory) || 0) + ')', activeSubCategory === 'ALL')
             ];
             subs.forEach(c => {
-                subPills.push(pill('inv-cat-pill inv-sub-pill', 'data-sub', c, c + ' (' + (subCounts.get(c) || 0) + ')', activeSubCategory === c));
+                const cnt = subCounts.get(c) || 0;
+                if (cnt <= 0 && activeSubCategory !== c) return;
+                subPills.push(pill('inv-cat-pill inv-sub-pill', 'data-sub', c, c + ' (' + cnt + ')', activeSubCategory === c));
             });
             subBar.innerHTML = subPills.join('');
             subBar.style.display = '';
@@ -3620,6 +3624,7 @@
             ];
             MAIN_CATEGORY_ORDER.forEach(c => {
                 const cnt = stockMainCounts.get(c) || 0;
+                if (cnt <= 0 && activeSubCategory !== c) return;
                 subPills.push(pill('inv-cat-pill inv-sub-pill', 'data-sub', c, c + ' (' + cnt + ')', activeSubCategory === c));
             });
             subBar.innerHTML = subPills.join('');
@@ -3638,6 +3643,7 @@
             ];
             LPPT_DAY_RANGES.forEach(r => {
                 const cnt = lpptRangeCounts.get(r.key) || 0;
+                if (cnt <= 0 && activeSubCategory !== r.key) return;
                 subPills.push(pill('inv-cat-pill inv-sub-pill', 'data-sub', r.key, r.label + ' (' + cnt + ')', activeSubCategory === r.key));
             });
             subBar.innerHTML = subPills.join('');
