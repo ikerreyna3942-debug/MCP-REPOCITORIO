@@ -758,20 +758,20 @@ test('Turn 9 — SALA ASHA classifies as FUTONES & SOFÁ CAMAS (SOFÁ CAMA ASHA)
   const t9 = sb.window.__TURN9__;
   const hooks = sb.window.__CREATA_INV_AUDIT__;
 
-  // 1) SALA ASHA classifies in FUTONES & SOFÁ CAMAS even when tp='SALA' and groups as SOFÁ CAMA ASHA
+  // 1) SALA ASHA classifies in SOFÁ CAMAS & FUTONES even when tp='SALA' and groups as SOFÁ CAMA ASHA
   t9.indexItemsAndGroups();
   const bySku1 = new Map(t9.allItems().map((x) => [x.s, x]));
-  assert.equal(bySku1.get('KUDSCAASHBROA')._cat, 'FUTONES & SOFÁ CAMAS');
+  assert.equal(bySku1.get('KUDSCAASHBROA')._cat, 'SOFÁ CAMAS & FUTONES');
   assert.equal(bySku1.get('KUDSCAASHBROA')._main, 'SALAS');
-  assert.equal(bySku1.get('KUDSCAASHBRSN')._cat, 'FUTONES & SOFÁ CAMAS');
-  assert.equal(bySku1.get('ASHA1000578')._cat, 'COJINES & TEXTILES', 'Cojin with SKU prefix ASHA must remain in COJINES & TEXTILES');
+  assert.equal(bySku1.get('KUDSCAASHBRSN')._cat, 'SOFÁ CAMAS & FUTONES');
+  assert.equal(bySku1.get('ASHA1000578')._cat, 'COJINES Y FUNDAS', 'Cojin with SKU prefix ASHA must remain in COJINES Y FUNDAS');
   const ashaGroup = t9.allGroups().find((g) => g.items.some((i) => i.s === 'KUDSCAASHBROA'));
   assert.ok(ashaGroup, 'ASHA group must exist');
   assert.equal(ashaGroup.title, 'SOFÁ CAMA ASHA');
   assert.equal(ashaGroup.items.length, 2, 'Both BRAXTON OAT and BRAXTON SNOW must group under SOFÁ CAMA ASHA');
 
   // 2) Manual category override in _INV_PRODUCT_OVERRIDES (including casual "Sofa camas") moves product immediately,
-  //    while broad ERP category "SILLAS & SILLONES" keeps falling through to SILLAS
+  //    while broad ERP category "SILLAS & SILLONES" keeps falling through to SILLAS DE COMEDOR
   hooks.saveLocalProductOverridesMap({
     TESTSOFAMOV01: { sku: 'TESTSOFAMOV01', status: 'VISIBLE', name: 'SOFA MILAN BEIGE', category: 'Sofa camas' },
     SKSILTKIGIABN: { sku: 'SKSILTKIGIABN', status: 'VISIBLE', name: 'GIARA SILLA PATA TECA ENTINTADO BLEND NATURAL', category: 'SILLAS & SILLONES' }
@@ -779,8 +779,8 @@ test('Turn 9 — SALA ASHA classifies as FUTONES & SOFÁ CAMAS (SOFÁ CAMA ASHA)
   t9.applyAllProductOverridesToCatalog();
   t9.indexItemsAndGroups();
   const bySku2 = new Map(t9.allItems().map((x) => [x.s, x]));
-  assert.equal(bySku2.get('TESTSOFAMOV01')._cat, 'FUTONES & SOFÁ CAMAS', 'Manual "Sofa camas" override must move item to FUTONES & SOFÁ CAMAS');
-  assert.equal(bySku2.get('SKSILTKIGIABN')._cat, 'SILLAS', 'Broad ERP category "SILLAS & SILLONES" must still auto-classify SILLA as SILLAS');
+  assert.equal(bySku2.get('TESTSOFAMOV01')._cat, 'SOFÁ CAMAS & FUTONES', 'Manual "Sofa camas" override must move item to SOFÁ CAMAS & FUTONES');
+  assert.equal(bySku2.get('SKSILTKIGIABN')._cat, 'SILLAS DE COMEDOR', 'Broad ERP category "SILLAS & SILLONES" must still auto-classify SILLA as SILLAS DE COMEDOR');
   assert.equal(t9.resolveManualSubcategoryOverride('Sillones'), 'SILLONES');
   assert.equal(t9.resolveManualSubcategoryOverride('Salas en L'), 'SALAS EN L');
   assert.equal(t9.resolveManualSubcategoryOverride('VISUAL_COVER'), '');

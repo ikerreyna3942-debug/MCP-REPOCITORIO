@@ -996,7 +996,7 @@
             const skuKey = String(it.s || '').trim().toUpperCase();
             if (!skuKey) continue;
             it._cat = resolveItemSubcategory(it, resolveItemCategory(it));
-            it._main = MAIN_OF_SUB[it._cat] || 'ESPEJOS Y ACCESORIOS';
+            it._main = MAIN_OF_SUB[it._cat] || 'DECORACIÓN Y ACCESORIOS';
             if (!it._avail || !isQuotableItem(it)) continue;
 
             const pairMoKey = extractPlainModelKeyForPairing(it);
@@ -1005,7 +1005,7 @@
             const nomTok = plainModelToken(stripDimensionsFromProductText(it.n));
             const prodTok = (tpTok + ' ' + nomTok).trim();
 
-            if (it._cat === 'SOFAS & LOVESEATS') {
+            if (it._cat === 'SOFÁS & LOVESEATS') {
                 let f = salaPairFlags.get(pairMoKey);
                 if (!f) { f = { hasSofa: false, hasLoveSeat: false }; salaPairFlags.set(pairMoKey, f); }
                 if (/^(LOVE\s*SEAT|LOVESEAT)\b/.test(tpTok) || /\b(LOVE\s*SEATS?|LOVESEATS?)\b/.test(prodTok)) {
@@ -1013,13 +1013,13 @@
                 } else if (/^SOFA\b/.test(tpTok) || /\bSOFAS?\b/.test(prodTok)) {
                     f.hasSofa = true;
                 }
-            } else if ((it._cat === 'CAMAS' || it._cat === 'BASES' || it._cat === 'CABECERAS') && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
+            } else if ((it._cat === 'CAMAS Y SETS' || it._cat === 'BASES DE CAMA' || it._cat === 'CABECERAS') && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
                 let bf = bedFamilyFlags.get(pairMoKey);
                 if (!bf) { bf = { hasCama: false, hasBase: false, hasCabecera: false }; bedFamilyFlags.set(pairMoKey, bf); }
-                if (it._cat === 'CAMAS') bf.hasCama = true;
-                else if (it._cat === 'BASES') bf.hasBase = true;
+                if (it._cat === 'CAMAS Y SETS') bf.hasCama = true;
+                else if (it._cat === 'BASES DE CAMA') bf.hasBase = true;
                 else if (it._cat === 'CABECERAS') bf.hasCabecera = true;
-            } else if (it._cat === 'EXTERIOR') {
+            } else if (it._main === 'EXTERIOR') {
                 const isNonSeatExt = /\b(MESA|COMEDOR|CAMASTRO|COLUMPIO|SOMBRILLA)\b/.test(prodTok) || /^SILLA\b/.test(tpTok);
                 if (!isNonSeatExt && /\b(SALAS?|SOFAS?|LOVE\s*SEATS?|LOVESEATS?|ESQUINEROS?|CHAISE|OTTOMAN|OTOMAN|MODULAR|MODULO|REMATE|SILLON(?:ES)?)\b/.test(prodTok)) {
                     let f = extSeatFlags.get(pairMoKey);
@@ -2700,21 +2700,40 @@
 
     const CATEGORY_ALIASES = {
         'RECAMARAS': 'RECÁMARAS',
+        'COMPLEMENTOS': 'COMPLEMENTOS Y OFICINA',
+        'OFICINA': 'COMPLEMENTOS Y OFICINA',
+        'AUXILIARES': 'COMPLEMENTOS Y OFICINA',
         'TEXTILES': 'TEXTILES Y TAPETES',
         'TAPETES Y TEXTILES': 'TEXTILES Y TAPETES',
         'COJINES Y TEXTILES': 'TEXTILES Y TAPETES',
-        'DECORACION': 'ESPEJOS Y ACCESORIOS',
-        'ACCESORIOS': 'ESPEJOS Y ACCESORIOS',
-        'ILUMINACION': 'ESPEJOS Y ACCESORIOS',
+        'COJINES DECORATIVOS': 'TEXTILES Y TAPETES',
+        'BLANCOS': 'TEXTILES Y TAPETES',
+        'TELAS': 'TEXTILES Y TAPETES',
+        'ESPEJOS Y ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'DECORACION Y ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'DECORACION': 'DECORACIÓN Y ACCESORIOS',
+        'ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'ILUMINACION': 'DECORACIÓN Y ACCESORIOS',
         'ALFOMBRAS': 'TAPETES',
         'TAPETE': 'TAPETES',
-        'COJINES': 'COJINES & TEXTILES',
-        'FUNDAS': 'COJINES & TEXTILES',
+        'COJINES': 'COJINES Y FUNDAS',
+        'COJINES & TEXTILES': 'COJINES Y FUNDAS',
+        'FUNDAS': 'COJINES Y FUNDAS',
         'FLOREROS': 'FLOREROS Y JARRONES',
         'JARRONES': 'FLOREROS Y JARRONES',
         'PLANTAS': 'PLANTAS Y MACETAS',
         'MACETAS': 'PLANTAS Y MACETAS',
-        'LAMPARAS': 'LÁMPARAS'
+        'LAMPARAS': 'LÁMPARAS',
+        'CAMAS': 'CAMAS Y SETS',
+        'BASES': 'BASES DE CAMA',
+        'COMODAS Y TOCADORES': 'CÓMODAS Y TOCADORES',
+        'SOFAS & LOVESEATS': 'SOFÁS & LOVESEATS',
+        'FUTONES & SOFA CAMAS': 'SOFÁ CAMAS & FUTONES',
+        'MESAS': 'MESAS DE COMEDOR',
+        'SILLAS': 'SILLAS DE COMEDOR',
+        'CREDENZAS': 'CREDENZAS Y CONSOLAS',
+        'ESCRITORIOS': 'ESCRITORIOS Y OFICINA',
+        'CUADROS': 'CUADROS Y PARED'
     };
 
     function normalizeSavedCategoryFilter(rawMain, rawSub) {
@@ -2902,7 +2921,7 @@
         } else if (isMainCatSeparated) {
             const subList = SUBCATEGORIES_BY_MAIN[activeCategory] || [];
             const isAllRecamarasGrouped = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'ALL');
-            const isRecamarasColorSplitSub = (activeCategory === 'RECÁMARAS' && (activeSubCategory === 'CAMAS' || activeSubCategory === 'CABECERAS'));
+            const isRecamarasColorSplitSub = (activeCategory === 'RECÁMARAS' && (activeSubCategory === 'CAMAS Y SETS' || activeSubCategory === 'CABECERAS'));
             const isExplicitGroupedSub = activeSubCategory !== 'ALL' && GROUPED_SUBCATEGORIES.has(activeSubCategory);
             const hasAnyGroupedSub = activeSubCategory === 'ALL' && subList.some(sub => GROUPED_SUBCATEGORIES.has(sub));
 
@@ -3493,7 +3512,7 @@
                             mainCounts.set(mCat, (mainCounts.get(mCat) || 0) + 1);
                         }
                         if (mCat && SUBCATEGORIES_BY_MAIN[mCat]) {
-                            if (mCat === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
+                            if (mCat === 'RECÁMARAS' && (catName === 'CAMAS Y SETS' || catName === 'CABECERAS')) {
                                 const colKeys = new Set();
                                 for (let j2 = 0; j2 < scopedItems.length; j2++) {
                                     const it2 = scopedItems[j2];
@@ -3577,7 +3596,7 @@
 
         if (SUBCATEGORIES_BY_MAIN[activeCategory]) {
             const subs = SUBCATEGORIES_BY_MAIN[activeCategory].slice();
-            if (activeCategory === 'ESPEJOS Y ACCESORIOS' && (subCounts.get('OTROS') || 0) > 0 && subs.indexOf('OTROS') === -1) {
+            if (activeCategory === 'DECORACIÓN Y ACCESORIOS' && (subCounts.get('OTROS') || 0) > 0 && subs.indexOf('OTROS') === -1) {
                 subs.push('OTROS');
             }
             const subPills = [

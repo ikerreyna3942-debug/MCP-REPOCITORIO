@@ -143,34 +143,34 @@ const { api, win, doc } = H;
 const BY_SKU = new Map(api.getAllItems().map(x => [x.s, x]));
 
 test('Bed classification fixes: bedding textiles, Safety protectors, mattresses, rescued cabeceras, combo camas, and FOSSANO->FOSSENZO alias', () => {
-  // Bedding textiles excluded from CAMAS -> COJINES & TEXTILES
-  assert.equal(BY_SKU.get('ABCUBCAMINDBC')._cat, 'COJINES & TEXTILES');
-  assert.equal(BY_SKU.get('VIVSTVL0206')._cat, 'COJINES & TEXTILES');
-  assert.equal(BY_SKU.get('VIVSTCS0401')._cat, 'COJINES & TEXTILES');
-  assert.equal(BY_SKU.get('VIVSTOR0409')._cat, 'COJINES & TEXTILES');
-  assert.equal(BY_SKU.get('VIVSALN0403B')._cat, 'COJINES & TEXTILES');
+  // Bedding textiles excluded from CAMAS Y SETS -> BLANCOS Y ROPA DE CAMA
+  assert.equal(BY_SKU.get('ABCUBCAMINDBC')._cat, 'BLANCOS Y ROPA DE CAMA');
+  assert.equal(BY_SKU.get('VIVSTVL0206')._cat, 'BLANCOS Y ROPA DE CAMA');
+  assert.equal(BY_SKU.get('VIVSTCS0401')._cat, 'BLANCOS Y ROPA DE CAMA');
+  assert.equal(BY_SKU.get('VIVSTOR0409')._cat, 'BLANCOS Y ROPA DE CAMA');
+  assert.equal(BY_SKU.get('VIVSALN0403B')._cat, 'BLANCOS Y ROPA DE CAMA');
 
-  // Protectors excluded from bed grouping -> ACCESORIOS DECORATIVOS
-  assert.equal(BY_SKU.get('SSPROBCQ')._cat, 'ACCESORIOS DECORATIVOS');
-  assert.equal(BY_SKU.get('SSPRORECQ')._cat, 'ACCESORIOS DECORATIVOS');
+  // Protectors excluded from bed grouping -> OTROS
+  assert.equal(BY_SKU.get('SSPROBCQ')._cat, 'OTROS');
+  assert.equal(BY_SKU.get('SSPRORECQ')._cat, 'OTROS');
 
   // Mattress stays in COLCHONES; rescued headboard stays in CABECERAS
   assert.equal(BY_SKU.get('REYCOLCKROOSM')._cat, 'COLCHONES');
   assert.equal(BY_SKU.get('ZOLCABRECSEC')._cat, 'CABECERAS');
 
-  // Combo CAMA SKUs stay in CAMAS (not hijacked into BASES)
-  assert.equal(BY_SKU.get('SKFOSBOLINDMM')._cat, 'CAMAS');
-  assert.equal(BY_SKU.get('SKCAMFOBOQSGM')._cat, 'CAMAS');
-  assert.equal(BY_SKU.get('SKCAMVEBOKSLC')._cat, 'CAMAS');
+  // Combo CAMA SKUs stay in CAMAS Y SETS (not hijacked into BASES DE CAMA)
+  assert.equal(BY_SKU.get('SKFOSBOLINDMM')._cat, 'CAMAS Y SETS');
+  assert.equal(BY_SKU.get('SKCAMFOBOQSGM')._cat, 'CAMAS Y SETS');
+  assert.equal(BY_SKU.get('SKCAMVEBOKSLC')._cat, 'CAMAS Y SETS');
 
   // FOSSANO unifies into FOSSENZO
   assert.equal(BY_SKU.get('8196FOSBCKPAR')._groupTitle, 'CAMA, BASE Y CABECERA FOSSENZO');
 
   // LITERA, CUNA, and PIE DE CAMA preserve exact types and subcategories
   assert.equal(BY_SKU.get('CHALITVENMSMU')._typeKey, 'LITERA');
-  assert.equal(BY_SKU.get('CHALITVENMSMU')._cat, 'CAMAS');
+  assert.equal(BY_SKU.get('CHALITVENMSMU')._cat, 'CAMAS Y SETS');
   assert.equal(BY_SKU.get('8303RAGCUNOLM')._typeKey, 'CUNA');
-  assert.equal(BY_SKU.get('8303RAGCUNOLM')._cat, 'CAMAS');
+  assert.equal(BY_SKU.get('8303RAGCUNOLM')._cat, 'CAMAS Y SETS');
   assert.equal(BY_SKU.get('SKPIEBAU01') ? BY_SKU.get('SKPIEBAU01')._cat : 'PIE DE CAMA', 'PIE DE CAMA');
   const pieItems = api.getAllItems().filter(x => /^SKPIE(BAU|ROM)/.test(x.s));
   assert.ok(pieItems.length >= 8 && pieItems.every(x => x._cat === 'PIE DE CAMA'));
@@ -249,8 +249,8 @@ test('Unified bed model grouping, strict Exterior Title HOLD (Tipo + Modelo ONLY
       `Grouped bed title "${g.displayTitle}" must contain strictly Tipo + Modelo ONLY`);
   }
 
-  // Safeguard #3: Narrowed titles inside BASES and CABECERAS filters
-  win.setInvSubCategory('BASES');
+  // Safeguard #3: Narrowed titles inside BASES DE CAMA and CABECERAS filters
+  win.setInvSubCategory('BASES DE CAMA');
   const atenasBases = api.getFilteredGroups().find(g => g.mo === 'ATENAS');
   assert.ok(atenasBases);
   assert.equal(atenasBases.displayTitle, 'BASE DE CAMA ATENAS');
@@ -285,12 +285,12 @@ test('Strict 1:1 pill-to-card count parity across TODO RECÁMARAS, all 7 subcate
   assert.equal(Number(mTodoRec[1]), todoRecCards, 'TODO RECÁMARAS pill must match card count 1:1');
 
   const expectedSubs = [
-    ['CAMAS', 23],
+    ['CAMAS Y SETS', 23],
     ['CABECERAS', 19],
+    ['BASES DE CAMA', 12],
     ['COLCHONES', 14],
-    ['BASES', 12],
     ['BURÓS', 40],
-    ['COMODAS Y TOCADORES', 43],
+    ['CÓMODAS Y TOCADORES', 43],
     ['PIE DE CAMA', 9]
   ];
   for (const [sub, expectedCount] of expectedSubs) {

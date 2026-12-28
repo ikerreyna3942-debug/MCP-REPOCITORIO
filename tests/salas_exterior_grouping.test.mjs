@@ -225,7 +225,7 @@ test('TODOS keeps SALAS MODULARES, SALAS EN L, SOFÁ CAMAS, and SOFÁ Y LOVE SEA
 
   // 2) Inside SALAS category (TODO SALAS & every subcategory): EVERY card is ungrouped (1 individual SKU per card)
   API.setInvCategory('SALAS');
-  for (const sub of ['ALL', 'SALAS MODULARES', 'SALAS EN L', 'SOFAS & LOVESEATS', 'FUTONES & SOFÁ CAMAS', 'SILLONES']) {
+  for (const sub of ['ALL', 'SALAS MODULARES', 'SALAS EN L', 'SOFÁS & LOVESEATS', 'SOFÁ CAMAS & FUTONES', 'SILLONES']) {
     API.setInvSubCategory(sub);
     const cards = API.getFilteredGroups();
     assert.ok(cards.length > 0, `Expected visible cards in SALAS > ${sub}`);
@@ -241,7 +241,7 @@ test('TODOS keeps SALAS MODULARES, SALAS EN L, SOFÁ CAMAS, and SOFÁ Y LOVE SEA
   assert.ok(aspenSingles.length >= 10, 'SALAS MODULARES must render each ASPEN modular piece as its own card');
 });
 
-test('EXTERIOR stays grouped in TODOS and renders individual ungrouped cards inside COMPLEMENTOS > EXTERIOR', () => {
+test('EXTERIOR stays grouped in TODOS and renders individual ungrouped cards inside EXTERIOR category', () => {
   // 1) In TODOS (ALL): Exterior models stay grouped by Type + Model
   API.setInvCategory('ALL');
   API.setInvSubCategory('ALL');
@@ -282,15 +282,15 @@ test('EXTERIOR stays grouped in TODOS and renders individual ungrouped cards ins
   const lustroCamastro = todosGroups.find(g => g.mo === 'LUSTRO' && g.typeKey === 'EXT_CAMASTRO');
   assert.ok(lustroCamastro && lustroCamastro.items.length >= 2, 'CAMASTRO EXTERIOR LUSTRO should group its variations in TODOS');
 
-  // 2) Inside COMPLEMENTOS > EXTERIOR: every card is ungrouped piece by piece
-  API.setInvCategory('COMPLEMENTOS');
-  API.setInvSubCategory('EXTERIOR');
+  // 2) Inside EXTERIOR (ALL): every card is ungrouped piece by piece
+  API.setInvCategory('EXTERIOR');
+  API.setInvSubCategory('ALL');
   const extCards = API.getFilteredGroups();
   assert.ok(extCards.length >= 50, 'Expected individual EXTERIOR product cards');
   assert.equal(
     extCards.filter(c => c.items.length > 1).length,
     0,
-    'COMPLEMENTOS > EXTERIOR must render individual ungrouped cards'
+    'EXTERIOR must render individual ungrouped cards'
   );
 });
 
@@ -351,7 +351,7 @@ test('Category pill counts match visible card counts 1:1 for ungrouped Salas and
   assert.ok(mTodoSalas, 'Expected pill for TODO SALAS');
   assert.equal(Number(mTodoSalas[1]), todoSalasCount, 'TODO SALAS pill must match ungrouped visible card count 1:1');
 
-  for (const sub of ['SALAS MODULARES', 'SALAS EN L', 'SOFAS & LOVESEATS', 'FUTONES & SOFÁ CAMAS', 'SILLONES']) {
+  for (const sub of ['SALAS MODULARES', 'SALAS EN L', 'SOFÁS & LOVESEATS', 'SOFÁ CAMAS & FUTONES', 'SILLONES']) {
     API.setInvSubCategory(sub);
     const actualCards = API.getFilteredGroups().length;
     const escaped = sub.replace(/&/g, '&amp;').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -360,13 +360,13 @@ test('Category pill counts match visible card counts 1:1 for ungrouped Salas and
     assert.equal(Number(m[1]), actualCards, `Pill counter for ${sub} must match rendered card count`);
   }
 
-  API.setInvCategory('COMPLEMENTOS');
-  API.setInvSubCategory('EXTERIOR');
-  const compSubHtml = API.getDocEl('invSubCategoryBar').innerHTML;
+  API.setInvCategory('EXTERIOR');
+  API.setInvSubCategory('ALL');
+  const extSubHtml = API.getDocEl('invSubCategoryBar').innerHTML;
   const extCards = API.getFilteredGroups().length;
-  const mExt = compSubHtml.match(/EXTERIOR \((\d+)\)/);
-  assert.ok(mExt, 'Expected pill for EXTERIOR');
-  assert.equal(Number(mExt[1]), extCards, 'EXTERIOR pill counter must match rendered card count');
+  const mExt = extSubHtml.match(/TODO EXTERIOR \((\d+)\)/);
+  assert.ok(mExt, 'Expected pill for TODO EXTERIOR');
+  assert.equal(Number(mExt[1]), extCards, 'TODO EXTERIOR pill counter must match rendered card count');
 });
 
 test('inventario-ui.css defines 3-click Color/Fabric cards, selected fabric header bar, swatches, and lightbox styles', () => {

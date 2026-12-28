@@ -1252,8 +1252,8 @@
             if (!x) continue;
             const cat = x._cat || '';
             const tpTok = plainModelToken(stripDimensionsFromProductText(x.tp));
-            if (cat === 'CAMAS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') hasCama = true;
-            else if (cat === 'BASES') hasBase = true;
+            if (cat === 'CAMAS Y SETS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') hasCama = true;
+            else if (cat === 'BASES DE CAMA') hasBase = true;
             else if (cat === 'CABECERAS') hasCabecera = true;
         }
         if (hasCama && hasBase && hasCabecera) return 'CAMA, BASE Y CABECERA';
@@ -1292,7 +1292,7 @@
             if (subCat === 'MESAS LATERALES') {
                 return { domain: 'MESAS_SALA', typeKey: 'MESA_LATERAL', typeLabel: 'MESA LATERAL', typeRank: 55 };
             }
-            if (subCat === 'FUTONES & SOFÁ CAMAS') {
+            if (subCat === 'SOFÁ CAMAS & FUTONES') {
                 if (/\b(FUTTON|FUTON)\b/.test(prodTok)) {
                     return { domain: 'SALAS_TAPIZ', typeKey: 'FUTON', typeLabel: 'FUTÓN', typeRank: 42 };
                 }
@@ -1307,8 +1307,8 @@
             if (subCat === 'SILLONES') {
                 return { domain: 'SALAS_TAPIZ', typeKey: 'SILLON', typeLabel: 'SILLÓN', typeRank: 30 };
             }
-            // SOFAS & LOVESEATS: si el modelo tiene tanto Sofá como Love Seat, agrupar juntos como "SOFÁ Y LOVE SEAT [MODELO]"
-            if (subCat === 'SOFAS & LOVESEATS' && pairMoKey && sofaAndLoveseatModels.has(pairMoKey)) {
+            // SOFÁS & LOVESEATS: si el modelo tiene tanto Sofá como Love Seat, agrupar juntos como "SOFÁ Y LOVE SEAT [MODELO]"
+            if (subCat === 'SOFÁS & LOVESEATS' && pairMoKey && sofaAndLoveseatModels.has(pairMoKey)) {
                 const isLs = /^(LOVE\s*SEAT|LOVESEAT)\b/.test(tpTok) || /\b(LOVE\s*SEATS?|LOVESEATS?)\b/.test(prodTok);
                 return {
                     domain: 'SALAS_TAPIZ',
@@ -1335,7 +1335,7 @@
             if (/\bSILLON(?:ES)?\b/.test(tpTok + ' ' + nomTok) && !/\bSILLAS?\b/.test(nomTok)) {
                 return { domain: 'SALAS_TAPIZ', typeKey: 'SILLON', typeLabel: 'SILLÓN', typeRank: 30 };
             }
-            if (subCat === 'SILLAS' || /^SILLA\b/.test(tpTok)) {
+            if (subCat === 'SILLAS DE COMEDOR' || /^SILLA\b/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'SILLA_COMEDOR', typeLabel: 'SILLA', typeRank: 65 };
             }
             if (subCat === 'BANCOS & BANCAS') {
@@ -1346,7 +1346,7 @@
             if (subCat === 'BUFETERAS' || /^BUFET/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'BUFETERA', typeLabel: 'BUFETERA', typeRank: 76 };
             }
-            if (/^CUBIERTA\b/.test(tpTok)) {
+            if (subCat === 'BASES Y CUBIERTAS' || /^CUBIERTA\b/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'CUBIERTA_MESA', typeLabel: 'CUBIERTA DE MESA', typeRank: 62 };
             }
             const isComedorExplicit = /\bCOMEDOR\b|\b(?:4|6|8|10|12)P\b/.test(tpTok + ' ' + nomTok);
@@ -1365,7 +1365,7 @@
             if (subCat === 'BURÓS') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'BURO', typeLabel: 'BURÓ', typeRank: 88 };
             }
-            if (subCat === 'COMODAS Y TOCADORES') {
+            if (subCat === 'CÓMODAS Y TOCADORES') {
                 const isCajonera = tpTok === 'CAJONERA';
                 return {
                     domain: 'RECAMARAS_MUEBLE',
@@ -1379,9 +1379,9 @@
             }
             if (tpTok === 'LITERA') return { domain: 'RECAMARAS_MUEBLE', typeKey: 'LITERA', typeLabel: 'LITERA', typeRank: 80.5 };
             if (tpTok === 'CUNA') return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CUNA', typeLabel: 'CUNA', typeRank: 81 };
-            if ((subCat === 'CAMAS' || subCat === 'BASES' || subCat === 'CABECERAS') && pairMoKey && bedUnifiedModels.has(pairMoKey)) {
-                const ownPieceTypeKey = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES' ? 'BASE_CAMA' : 'CAMA');
-                const ownPieceTypeLabel = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES' ? 'BASE DE CAMA' : 'CAMA');
+            if ((subCat === 'CAMAS Y SETS' || subCat === 'BASES DE CAMA' || subCat === 'CABECERAS') && pairMoKey && bedUnifiedModels.has(pairMoKey)) {
+                const ownPieceTypeKey = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES DE CAMA' ? 'BASE_CAMA' : 'CAMA');
+                const ownPieceTypeLabel = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES DE CAMA' ? 'BASE DE CAMA' : 'CAMA');
                 return {
                     domain: 'RECAMARAS_MUEBLE',
                     typeKey: 'CAMA_CONJUNTO',
@@ -1394,22 +1394,24 @@
             if (subCat === 'CABECERAS') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CABECERA', typeLabel: 'CABECERA', typeRank: 82 };
             }
-            if (subCat === 'BASES') {
+            if (subCat === 'BASES DE CAMA') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'BASE_CAMA', typeLabel: 'BASE DE CAMA', typeRank: 84 };
             }
             return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CAMA', typeLabel: 'CAMA', typeRank: 80 };
         }
 
-        if (mainCat === 'COMPLEMENTOS') {
+        if (mainCat === 'COMPLEMENTOS Y OFICINA') {
             if (subCat === 'MUEBLES PARA TV') return { domain: 'MUEBLES_TV', typeKey: 'MUEBLE_TV', typeLabel: 'MUEBLE DE TV', typeRank: 100 };
-            if (subCat === 'CREDENZAS') return { domain: 'CREDENZAS', typeKey: 'CREDENZA', typeLabel: 'CREDENZA', typeRank: 102 };
+            if (subCat === 'CREDENZAS Y CONSOLAS') return { domain: 'CREDENZAS', typeKey: 'CREDENZA', typeLabel: 'CREDENZA', typeRank: 102 };
             if (subCat === 'MUEBLES DE BAR') {
                 const isMuebleBar = tpTok === 'BAR';
                 return { domain: 'MUEBLES_BAR', typeKey: 'CAVA', typeLabel: isMuebleBar ? 'MUEBLE DE BAR' : 'CAVA', typeRank: isMuebleBar ? 105 : 104 };
             }
             if (subCat === 'LIBREROS') return { domain: 'OFICINA_ESTUDIO', typeKey: 'LIBRERO', typeLabel: 'LIBRERO', typeRank: 106 };
-            if (subCat === 'ESCRITORIOS') return { domain: 'OFICINA_ESTUDIO', typeKey: 'ESCRITORIO', typeLabel: 'ESCRITORIO', typeRank: 108 };
+            if (subCat === 'ESCRITORIOS Y OFICINA') return { domain: 'OFICINA_ESTUDIO', typeKey: 'ESCRITORIO', typeLabel: 'ESCRITORIO', typeRank: 108 };
+        }
 
+        if (mainCat === 'EXTERIOR') {
             // EXTERIOR: misma lógica que Salas (Tipo de mueble + Modelo + Módulos + Variaciones)
             if (tpTok === 'CAMASTRO' || /\bCAMASTRO\b/.test(prodTok)) {
                 return { domain: 'EXTERIOR', typeKey: 'EXT_CAMASTRO', typeLabel: 'CAMASTRO EXTERIOR', typeRank: 112 };
@@ -1485,7 +1487,7 @@
         if (subCat === 'ESPEJOS') {
             return { domain: 'ACC_ESPEJOS', typeKey: 'ESPEJO', typeLabel: 'ESPEJO', typeRank: 120 };
         }
-        if (subCat === 'CUADROS') {
+        if (subCat === 'CUADROS Y PARED') {
             const provTok = plainModelToken(it && it.p).replace(/\bCUADRO\s+/g, '').trim();
             const artKey = provTok && provTok !== 'AJUSTE DE INVENTARIO' ? ('CUADRO_' + provTok) : 'CUADRO';
             const isDecPared = tpTok === 'DECORATIVO PARED';
@@ -1505,9 +1507,16 @@
             if (tpTok === 'LINTERNA') return { domain: 'ACC_LAMPARAS', typeKey: 'LINTERNA', typeLabel: 'LINTERNA', typeRank: 135 };
             return { domain: 'ACC_LAMPARAS', typeKey: 'LAMPARA', typeLabel: 'LÁMPARA', typeRank: 136 };
         }
-        if (subCat === 'COJINES & TEXTILES') {
-            if (tpTok === 'TAPETE') {
+        if (mainCat === 'TEXTILES Y TAPETES') {
+            if (subCat === 'TAPETES' || tpTok === 'TAPETE') {
                 return { domain: 'TEX_TAPETE', typeKey: 'TAPETE', typeLabel: 'TAPETE', typeRank: 140 };
+            }
+            if (subCat === 'TELAS Y TAPICERÍA' || /^(TELA|TAPICERIA|COMPONENTES TAPICERIA|SINTETICO)$/.test(tpTok)) {
+                return { domain: 'TEX_TELA', typeKey: 'TELA', typeLabel: 'TELA', typeRank: 152 };
+            }
+            if (subCat === 'CORTINAS Y PERSIANAS') {
+                const isPers = /PERSIANA/.test(tpTok + ' ' + nomTok);
+                return { domain: 'TEX_CORTINAS', typeKey: isPers ? 'PERSIANA' : 'CORTINA', typeLabel: isPers ? 'PERSIANA' : 'CORTINA', typeRank: 147 };
             }
             if (/^FUNDA\b/.test(tpTok) || /^FUNDA\b/.test(nomTok)) {
                 return { domain: 'TEX_HOGAR', typeKey: 'FUNDA_DECORATIVA', typeLabel: 'FUNDA DECORATIVA', typeRank: 142 };
@@ -1515,12 +1524,12 @@
             if (tpTok === 'RELLENO' || /^RELLENO\b/.test(nomTok)) {
                 return { domain: 'TEX_HOGAR', typeKey: 'RELLENO_COJIN', typeLabel: 'RELLENO DE COJÍN', typeRank: 145 };
             }
-            if (tpTok === 'COJIN') {
+            if (tpTok === 'COJIN' || subCat === 'COJINES Y FUNDAS') {
                 return { domain: 'TEX_HOGAR', typeKey: 'COJIN', typeLabel: 'COJÍN', typeRank: 144 };
             }
-            if (/^(TELA|TAPICERIA|COMPONENTES TAPICERIA|SINTETICO)$/.test(tpTok)) {
-                return { domain: 'TEX_TELA', typeKey: 'TELA', typeLabel: 'TELA', typeRank: 152 };
-            }
+            return { domain: 'TEX_BLANCOS', typeKey: 'BLANCOS_' + (tpTok || 'BLANCOS'), typeLabel: tpTok || 'BLANCOS', typeRank: 146 };
+        }
+        if (subCat === 'MESA Y COCINA') {
             if (/\b(CAMINO|MANTEL|SERVILLETA|SERVILLETAS|INDIVIDUAL|INDIVIDUALES|PORTAVASO|SERVILLETERO)\b/.test(tpTok + ' ' + nomTok)) {
                 let mLbl = tpTok || 'TEXTIL DE MESA';
                 let mRank = 151;
@@ -1530,7 +1539,7 @@
                 else if (/\bMANTEL/.test(tpTok + ' ' + nomTok)) { mLbl = 'MANTEL'; mRank = 150.5; }
                 return { domain: 'TEX_MESA', typeKey: 'TEX_MESA_' + mLbl, typeLabel: mLbl, typeRank: mRank };
             }
-            return { domain: 'TEX_BLANCOS', typeKey: 'BLANCOS_' + (tpTok || 'BLANCOS'), typeLabel: tpTok || 'BLANCOS', typeRank: 146 };
+            return { domain: 'DEC_MESA_COCINA', typeKey: 'MESA_COCINA_' + (tpTok || 'UTENSILIO'), typeLabel: tpTok || 'MESA Y COCINA', typeRank: 165 };
         }
 
         if (/^MACETA\b/.test(tpTok)) return { domain: 'DEC_VASOS_MACETAS', typeKey: 'MACETA', typeLabel: 'MACETA', typeRank: 160 };

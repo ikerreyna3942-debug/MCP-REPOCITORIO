@@ -2326,8 +2326,8 @@
             if (!x) continue;
             const cat = x._cat || '';
             const tpTok = plainModelToken(stripDimensionsFromProductText(x.tp));
-            if (cat === 'CAMAS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') hasCama = true;
-            else if (cat === 'BASES') hasBase = true;
+            if (cat === 'CAMAS Y SETS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') hasCama = true;
+            else if (cat === 'BASES DE CAMA') hasBase = true;
             else if (cat === 'CABECERAS') hasCabecera = true;
         }
         if (hasCama && hasBase && hasCabecera) return 'CAMA, BASE Y CABECERA';
@@ -2366,7 +2366,7 @@
             if (subCat === 'MESAS LATERALES') {
                 return { domain: 'MESAS_SALA', typeKey: 'MESA_LATERAL', typeLabel: 'MESA LATERAL', typeRank: 55 };
             }
-            if (subCat === 'FUTONES & SOFÁ CAMAS') {
+            if (subCat === 'SOFÁ CAMAS & FUTONES') {
                 if (/\b(FUTTON|FUTON)\b/.test(prodTok)) {
                     return { domain: 'SALAS_TAPIZ', typeKey: 'FUTON', typeLabel: 'FUTÓN', typeRank: 42 };
                 }
@@ -2381,8 +2381,8 @@
             if (subCat === 'SILLONES') {
                 return { domain: 'SALAS_TAPIZ', typeKey: 'SILLON', typeLabel: 'SILLÓN', typeRank: 30 };
             }
-            // SOFAS & LOVESEATS: si el modelo tiene tanto Sofá como Love Seat, agrupar juntos como "SOFÁ Y LOVE SEAT [MODELO]"
-            if (subCat === 'SOFAS & LOVESEATS' && pairMoKey && sofaAndLoveseatModels.has(pairMoKey)) {
+            // SOFÁS & LOVESEATS: si el modelo tiene tanto Sofá como Love Seat, agrupar juntos como "SOFÁ Y LOVE SEAT [MODELO]"
+            if (subCat === 'SOFÁS & LOVESEATS' && pairMoKey && sofaAndLoveseatModels.has(pairMoKey)) {
                 const isLs = /^(LOVE\s*SEAT|LOVESEAT)\b/.test(tpTok) || /\b(LOVE\s*SEATS?|LOVESEATS?)\b/.test(prodTok);
                 return {
                     domain: 'SALAS_TAPIZ',
@@ -2409,7 +2409,7 @@
             if (/\bSILLON(?:ES)?\b/.test(tpTok + ' ' + nomTok) && !/\bSILLAS?\b/.test(nomTok)) {
                 return { domain: 'SALAS_TAPIZ', typeKey: 'SILLON', typeLabel: 'SILLÓN', typeRank: 30 };
             }
-            if (subCat === 'SILLAS' || /^SILLA\b/.test(tpTok)) {
+            if (subCat === 'SILLAS DE COMEDOR' || /^SILLA\b/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'SILLA_COMEDOR', typeLabel: 'SILLA', typeRank: 65 };
             }
             if (subCat === 'BANCOS & BANCAS') {
@@ -2420,7 +2420,7 @@
             if (subCat === 'BUFETERAS' || /^BUFET/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'BUFETERA', typeLabel: 'BUFETERA', typeRank: 76 };
             }
-            if (/^CUBIERTA\b/.test(tpTok)) {
+            if (subCat === 'BASES Y CUBIERTAS' || /^CUBIERTA\b/.test(tpTok)) {
                 return { domain: 'COMEDORES', typeKey: 'CUBIERTA_MESA', typeLabel: 'CUBIERTA DE MESA', typeRank: 62 };
             }
             const isComedorExplicit = /\bCOMEDOR\b|\b(?:4|6|8|10|12)P\b/.test(tpTok + ' ' + nomTok);
@@ -2439,7 +2439,7 @@
             if (subCat === 'BURÓS') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'BURO', typeLabel: 'BURÓ', typeRank: 88 };
             }
-            if (subCat === 'COMODAS Y TOCADORES') {
+            if (subCat === 'CÓMODAS Y TOCADORES') {
                 const isCajonera = tpTok === 'CAJONERA';
                 return {
                     domain: 'RECAMARAS_MUEBLE',
@@ -2453,9 +2453,9 @@
             }
             if (tpTok === 'LITERA') return { domain: 'RECAMARAS_MUEBLE', typeKey: 'LITERA', typeLabel: 'LITERA', typeRank: 80.5 };
             if (tpTok === 'CUNA') return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CUNA', typeLabel: 'CUNA', typeRank: 81 };
-            if ((subCat === 'CAMAS' || subCat === 'BASES' || subCat === 'CABECERAS') && pairMoKey && bedUnifiedModels.has(pairMoKey)) {
-                const ownPieceTypeKey = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES' ? 'BASE_CAMA' : 'CAMA');
-                const ownPieceTypeLabel = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES' ? 'BASE DE CAMA' : 'CAMA');
+            if ((subCat === 'CAMAS Y SETS' || subCat === 'BASES DE CAMA' || subCat === 'CABECERAS') && pairMoKey && bedUnifiedModels.has(pairMoKey)) {
+                const ownPieceTypeKey = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES DE CAMA' ? 'BASE_CAMA' : 'CAMA');
+                const ownPieceTypeLabel = subCat === 'CABECERAS' ? 'CABECERA' : (subCat === 'BASES DE CAMA' ? 'BASE DE CAMA' : 'CAMA');
                 return {
                     domain: 'RECAMARAS_MUEBLE',
                     typeKey: 'CAMA_CONJUNTO',
@@ -2468,22 +2468,24 @@
             if (subCat === 'CABECERAS') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CABECERA', typeLabel: 'CABECERA', typeRank: 82 };
             }
-            if (subCat === 'BASES') {
+            if (subCat === 'BASES DE CAMA') {
                 return { domain: 'RECAMARAS_MUEBLE', typeKey: 'BASE_CAMA', typeLabel: 'BASE DE CAMA', typeRank: 84 };
             }
             return { domain: 'RECAMARAS_MUEBLE', typeKey: 'CAMA', typeLabel: 'CAMA', typeRank: 80 };
         }
 
-        if (mainCat === 'COMPLEMENTOS') {
+        if (mainCat === 'COMPLEMENTOS Y OFICINA') {
             if (subCat === 'MUEBLES PARA TV') return { domain: 'MUEBLES_TV', typeKey: 'MUEBLE_TV', typeLabel: 'MUEBLE DE TV', typeRank: 100 };
-            if (subCat === 'CREDENZAS') return { domain: 'CREDENZAS', typeKey: 'CREDENZA', typeLabel: 'CREDENZA', typeRank: 102 };
+            if (subCat === 'CREDENZAS Y CONSOLAS') return { domain: 'CREDENZAS', typeKey: 'CREDENZA', typeLabel: 'CREDENZA', typeRank: 102 };
             if (subCat === 'MUEBLES DE BAR') {
                 const isMuebleBar = tpTok === 'BAR';
                 return { domain: 'MUEBLES_BAR', typeKey: 'CAVA', typeLabel: isMuebleBar ? 'MUEBLE DE BAR' : 'CAVA', typeRank: isMuebleBar ? 105 : 104 };
             }
             if (subCat === 'LIBREROS') return { domain: 'OFICINA_ESTUDIO', typeKey: 'LIBRERO', typeLabel: 'LIBRERO', typeRank: 106 };
-            if (subCat === 'ESCRITORIOS') return { domain: 'OFICINA_ESTUDIO', typeKey: 'ESCRITORIO', typeLabel: 'ESCRITORIO', typeRank: 108 };
+            if (subCat === 'ESCRITORIOS Y OFICINA') return { domain: 'OFICINA_ESTUDIO', typeKey: 'ESCRITORIO', typeLabel: 'ESCRITORIO', typeRank: 108 };
+        }
 
+        if (mainCat === 'EXTERIOR') {
             // EXTERIOR: misma lógica que Salas (Tipo de mueble + Modelo + Módulos + Variaciones)
             if (tpTok === 'CAMASTRO' || /\bCAMASTRO\b/.test(prodTok)) {
                 return { domain: 'EXTERIOR', typeKey: 'EXT_CAMASTRO', typeLabel: 'CAMASTRO EXTERIOR', typeRank: 112 };
@@ -2559,7 +2561,7 @@
         if (subCat === 'ESPEJOS') {
             return { domain: 'ACC_ESPEJOS', typeKey: 'ESPEJO', typeLabel: 'ESPEJO', typeRank: 120 };
         }
-        if (subCat === 'CUADROS') {
+        if (subCat === 'CUADROS Y PARED') {
             const provTok = plainModelToken(it && it.p).replace(/\bCUADRO\s+/g, '').trim();
             const artKey = provTok && provTok !== 'AJUSTE DE INVENTARIO' ? ('CUADRO_' + provTok) : 'CUADRO';
             const isDecPared = tpTok === 'DECORATIVO PARED';
@@ -2579,9 +2581,16 @@
             if (tpTok === 'LINTERNA') return { domain: 'ACC_LAMPARAS', typeKey: 'LINTERNA', typeLabel: 'LINTERNA', typeRank: 135 };
             return { domain: 'ACC_LAMPARAS', typeKey: 'LAMPARA', typeLabel: 'LÁMPARA', typeRank: 136 };
         }
-        if (subCat === 'COJINES & TEXTILES') {
-            if (tpTok === 'TAPETE') {
+        if (mainCat === 'TEXTILES Y TAPETES') {
+            if (subCat === 'TAPETES' || tpTok === 'TAPETE') {
                 return { domain: 'TEX_TAPETE', typeKey: 'TAPETE', typeLabel: 'TAPETE', typeRank: 140 };
+            }
+            if (subCat === 'TELAS Y TAPICERÍA' || /^(TELA|TAPICERIA|COMPONENTES TAPICERIA|SINTETICO)$/.test(tpTok)) {
+                return { domain: 'TEX_TELA', typeKey: 'TELA', typeLabel: 'TELA', typeRank: 152 };
+            }
+            if (subCat === 'CORTINAS Y PERSIANAS') {
+                const isPers = /PERSIANA/.test(tpTok + ' ' + nomTok);
+                return { domain: 'TEX_CORTINAS', typeKey: isPers ? 'PERSIANA' : 'CORTINA', typeLabel: isPers ? 'PERSIANA' : 'CORTINA', typeRank: 147 };
             }
             if (/^FUNDA\b/.test(tpTok) || /^FUNDA\b/.test(nomTok)) {
                 return { domain: 'TEX_HOGAR', typeKey: 'FUNDA_DECORATIVA', typeLabel: 'FUNDA DECORATIVA', typeRank: 142 };
@@ -2589,12 +2598,12 @@
             if (tpTok === 'RELLENO' || /^RELLENO\b/.test(nomTok)) {
                 return { domain: 'TEX_HOGAR', typeKey: 'RELLENO_COJIN', typeLabel: 'RELLENO DE COJÍN', typeRank: 145 };
             }
-            if (tpTok === 'COJIN') {
+            if (tpTok === 'COJIN' || subCat === 'COJINES Y FUNDAS') {
                 return { domain: 'TEX_HOGAR', typeKey: 'COJIN', typeLabel: 'COJÍN', typeRank: 144 };
             }
-            if (/^(TELA|TAPICERIA|COMPONENTES TAPICERIA|SINTETICO)$/.test(tpTok)) {
-                return { domain: 'TEX_TELA', typeKey: 'TELA', typeLabel: 'TELA', typeRank: 152 };
-            }
+            return { domain: 'TEX_BLANCOS', typeKey: 'BLANCOS_' + (tpTok || 'BLANCOS'), typeLabel: tpTok || 'BLANCOS', typeRank: 146 };
+        }
+        if (subCat === 'MESA Y COCINA') {
             if (/\b(CAMINO|MANTEL|SERVILLETA|SERVILLETAS|INDIVIDUAL|INDIVIDUALES|PORTAVASO|SERVILLETERO)\b/.test(tpTok + ' ' + nomTok)) {
                 let mLbl = tpTok || 'TEXTIL DE MESA';
                 let mRank = 151;
@@ -2604,7 +2613,7 @@
                 else if (/\bMANTEL/.test(tpTok + ' ' + nomTok)) { mLbl = 'MANTEL'; mRank = 150.5; }
                 return { domain: 'TEX_MESA', typeKey: 'TEX_MESA_' + mLbl, typeLabel: mLbl, typeRank: mRank };
             }
-            return { domain: 'TEX_BLANCOS', typeKey: 'BLANCOS_' + (tpTok || 'BLANCOS'), typeLabel: tpTok || 'BLANCOS', typeRank: 146 };
+            return { domain: 'DEC_MESA_COCINA', typeKey: 'MESA_COCINA_' + (tpTok || 'UTENSILIO'), typeLabel: tpTok || 'MESA Y COCINA', typeRank: 165 };
         }
 
         if (/^MACETA\b/.test(tpTok)) return { domain: 'DEC_VASOS_MACETAS', typeKey: 'MACETA', typeLabel: 'MACETA', typeRank: 160 };
@@ -2774,54 +2783,67 @@
         'SALAS',
         'COMEDORES',
         'RECÁMARAS',
-        'COMPLEMENTOS',
+        'COMPLEMENTOS Y OFICINA',
+        'EXTERIOR',
         'TEXTILES Y TAPETES',
-        'ESPEJOS Y ACCESORIOS'
+        'DECORACIÓN Y ACCESORIOS'
     ];
 
     const SUBCATEGORIES_BY_MAIN = {
         'SALAS': [
             'SALAS MODULARES',
             'SALAS EN L',
-            'SOFAS & LOVESEATS',
+            'SOFÁS & LOVESEATS',
             'SILLONES',
-            'FUTONES & SOFÁ CAMAS',
+            'SOFÁ CAMAS & FUTONES',
             'MESAS DE CENTRO',
             'MESAS LATERALES'
         ],
         'COMEDORES': [
-            'MESAS',
-            'SILLAS',
+            'MESAS DE COMEDOR',
+            'SILLAS DE COMEDOR',
             'BANCOS & BANCAS',
-            'BUFETERAS'
+            'BUFETERAS',
+            'BASES Y CUBIERTAS'
         ],
         'RECÁMARAS': [
-            'CAMAS',
+            'CAMAS Y SETS',
             'CABECERAS',
+            'BASES DE CAMA',
             'COLCHONES',
-            'BASES',
             'BURÓS',
-            'COMODAS Y TOCADORES',
+            'CÓMODAS Y TOCADORES',
             'PIE DE CAMA'
         ],
-        'COMPLEMENTOS': [
+        'COMPLEMENTOS Y OFICINA': [
             'MUEBLES PARA TV',
-            'CREDENZAS',
-            'MUEBLES DE BAR',
+            'CREDENZAS Y CONSOLAS',
             'LIBREROS',
-            'ESCRITORIOS',
-            'EXTERIOR'
+            'MUEBLES DE BAR',
+            'ESCRITORIOS Y OFICINA'
+        ],
+        'EXTERIOR': [
+            'SALAS DE EXTERIOR',
+            'COMEDORES DE EXTERIOR',
+            'SILLAS Y SILLONES EXTERIOR',
+            'MESAS DE EXTERIOR',
+            'CAMASTROS Y TERRAZA'
         ],
         'TEXTILES Y TAPETES': [
-            'COJINES & TEXTILES',
-            'TAPETES'
+            'COJINES Y FUNDAS',
+            'TAPETES',
+            'BLANCOS Y ROPA DE CAMA',
+            'CORTINAS Y PERSIANAS',
+            'TELAS Y TAPICERÍA'
         ],
-        'ESPEJOS Y ACCESORIOS': [
+        'DECORACIÓN Y ACCESORIOS': [
             'ESPEJOS',
-            'CUADROS',
+            'CUADROS Y PARED',
             'LÁMPARAS',
             'FLOREROS Y JARRONES',
             'PLANTAS Y MACETAS',
+            'MESA Y COCINA',
+            'REVESTIMIENTOS',
             'ACCESORIOS DECORATIVOS'
         ]
     };
@@ -2837,14 +2859,14 @@
             SUB_CAT_RANK[subCat] = __subRankSeq++;
         });
     });
-    MAIN_OF_SUB['OTROS'] = 'ESPEJOS Y ACCESORIOS';
+    MAIN_OF_SUB['OTROS'] = 'DECORACIÓN Y ACCESORIOS';
     SUB_CAT_RANK['OTROS'] = 999;
 
     // Subcategorías de Recámaras por tamaño (Camas/Bases/Cabeceras) que permanecen agrupadas dentro de su categoría;
     // Salas y Exterior se muestran agrupadas en TODOS y desagrupadas pieza por pieza dentro de su categoría.
     const GROUPED_SUBCATEGORIES = new Set([
-        'CAMAS',
-        'BASES',
+        'CAMAS Y SETS',
+        'BASES DE CAMA',
         'CABECERAS'
     ]);
 
@@ -3006,10 +3028,10 @@
             return { key: 'EXTENSION_CABECERA', label: 'EXTENSIONES DE CABECERA', shortLabel: 'Extensiones', rank: 35 };
         }
         const subCat = it._cat || resolveItemSubcategory(it, resolveItemCategory(it));
-        if (subCat === 'CAMAS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
+        if (subCat === 'CAMAS Y SETS' && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
             return { key: 'CAMA', label: 'CAMA', shortLabel: 'Cama', rank: 10 };
         }
-        if (subCat === 'BASES') {
+        if (subCat === 'BASES DE CAMA') {
             return { key: 'BASE_CAMA', label: 'BASE DE CAMA', shortLabel: 'Base de Cama', rank: 20 };
         }
         if (subCat === 'CABECERAS') {
@@ -3084,7 +3106,7 @@
             if (it.mo) addSkip(it.mo);
             if (it.tp) addSkip(it.tp);
             if (modB && Array.isArray(modB.stripTokens)) modB.stripTokens.forEach(w => skipSet.add(plainModelToken(w)));
-            if (it._cat === 'CAMAS' || it._cat === 'BASES' || it._cat === 'CABECERAS') {
+            if (it._cat === 'CAMAS Y SETS' || it._cat === 'BASES DE CAMA' || it._cat === 'CABECERAS') {
                 ['CAMA', 'CAMAS', 'BASE', 'BASES', 'CABECERA', 'CABECERAS', 'BOX', 'COSTADOS', 'INFERIOR', 'SET', 'EXTENSIONES'].forEach(w => skipSet.add(w));
             }
             const rem = plainModelToken(stripDimensionsFromProductText(it.n))
@@ -4483,75 +4505,103 @@
             if (sub && sub !== 'OTROS') m[normKey(sub)] = sub;
         });
         const aliases = {
-            'SOFA CAMA': 'FUTONES & SOFÁ CAMAS',
-            'SOFA CAMAS': 'FUTONES & SOFÁ CAMAS',
-            'SOFACAMA': 'FUTONES & SOFÁ CAMAS',
-            'SOFACAMAS': 'FUTONES & SOFÁ CAMAS',
-            'FUTON': 'FUTONES & SOFÁ CAMAS',
-            'FUTONES': 'FUTONES & SOFÁ CAMAS',
-            'FUTTON': 'FUTONES & SOFÁ CAMAS',
-            'FUTTONES': 'FUTONES & SOFÁ CAMAS',
-            'FUTONES Y SOFA CAMAS': 'FUTONES & SOFÁ CAMAS',
-            'FUTONES SOFA CAMAS': 'FUTONES & SOFÁ CAMAS',
-            'SOFA CAMA Y FUTTONES': 'FUTONES & SOFÁ CAMAS',
+            'SOFA CAMA': 'SOFÁ CAMAS & FUTONES',
+            'SOFA CAMAS': 'SOFÁ CAMAS & FUTONES',
+            'SOFACAMA': 'SOFÁ CAMAS & FUTONES',
+            'SOFACAMAS': 'SOFÁ CAMAS & FUTONES',
+            'FUTON': 'SOFÁ CAMAS & FUTONES',
+            'FUTONES': 'SOFÁ CAMAS & FUTONES',
+            'FUTTON': 'SOFÁ CAMAS & FUTONES',
+            'FUTTONES': 'SOFÁ CAMAS & FUTONES',
+            'FUTONES Y SOFA CAMAS': 'SOFÁ CAMAS & FUTONES',
+            'FUTONES SOFA CAMAS': 'SOFÁ CAMAS & FUTONES',
+            'SOFA CAMA Y FUTTONES': 'SOFÁ CAMAS & FUTONES',
+            'SOFA CAMAS Y FUTONES': 'SOFÁ CAMAS & FUTONES',
             'SALA MODULAR': 'SALAS MODULARES',
             'SALA EN L': 'SALAS EN L',
             'ESCUADRA': 'SALAS EN L',
-            'SOFA': 'SOFAS & LOVESEATS',
-            'SOFAS': 'SOFAS & LOVESEATS',
-            'LOVESEAT': 'SOFAS & LOVESEATS',
-            'LOVE SEAT': 'SOFAS & LOVESEATS',
-            'SOFAS Y LOVESEATS': 'SOFAS & LOVESEATS',
+            'SOFA': 'SOFÁS & LOVESEATS',
+            'SOFAS': 'SOFÁS & LOVESEATS',
+            'LOVESEAT': 'SOFÁS & LOVESEATS',
+            'LOVE SEAT': 'SOFÁS & LOVESEATS',
+            'SOFAS Y LOVESEATS': 'SOFÁS & LOVESEATS',
+            'SOFAS LOVESEATS': 'SOFÁS & LOVESEATS',
             'SILLON': 'SILLONES',
             'MESA DE CENTRO': 'MESAS DE CENTRO',
             'MESA CENTRO': 'MESAS DE CENTRO',
             'MESA LATERAL': 'MESAS LATERALES',
             'MESA AUXILIAR': 'MESAS LATERALES',
             'MESAS AUXILIARES': 'MESAS LATERALES',
-            'MESA': 'MESAS',
-            'MESAS DE COMEDOR': 'MESAS',
-            'MESA DE COMEDOR': 'MESAS',
-            'SILLA': 'SILLAS',
-            'SILLAS COMEDOR': 'SILLAS',
-            'SILLAS COMEDORES': 'SILLAS',
+            'MESA': 'MESAS DE COMEDOR',
+            'MESAS': 'MESAS DE COMEDOR',
+            'MESA DE COMEDOR': 'MESAS DE COMEDOR',
+            'SILLA': 'SILLAS DE COMEDOR',
+            'SILLAS': 'SILLAS DE COMEDOR',
+            'SILLAS COMEDOR': 'SILLAS DE COMEDOR',
+            'SILLAS COMEDORES': 'SILLAS DE COMEDOR',
             'BANCO': 'BANCOS & BANCAS',
             'BANCOS': 'BANCOS & BANCAS',
             'BANCA': 'BANCOS & BANCAS',
             'BANCAS': 'BANCOS & BANCAS',
             'BANCOS Y BANCAS': 'BANCOS & BANCAS',
             'BUFETERA': 'BUFETERAS',
-            'CAMA': 'CAMAS',
+            'BASE DE COMEDOR': 'BASES Y CUBIERTAS',
+            'CRISTAL DE COMEDOR': 'BASES Y CUBIERTAS',
+            'CUBIERTA': 'BASES Y CUBIERTAS',
+            'CAMA': 'CAMAS Y SETS',
+            'CAMAS': 'CAMAS Y SETS',
             'CABECERA': 'CABECERAS',
             'COLCHON': 'COLCHONES',
-            'BASE': 'BASES',
-            'BASE DE CAMA': 'BASES',
+            'BASE': 'BASES DE CAMA',
+            'BASES': 'BASES DE CAMA',
+            'BASE DE CAMA': 'BASES DE CAMA',
             'BURO': 'BURÓS',
-            'COMODA': 'COMODAS Y TOCADORES',
-            'COMODAS': 'COMODAS Y TOCADORES',
-            'TOCADOR': 'COMODAS Y TOCADORES',
-            'TOCADORES': 'COMODAS Y TOCADORES',
+            'COMODA': 'CÓMODAS Y TOCADORES',
+            'COMODAS': 'CÓMODAS Y TOCADORES',
+            'TOCADOR': 'CÓMODAS Y TOCADORES',
+            'TOCADORES': 'CÓMODAS Y TOCADORES',
+            'COMODAS Y TOCADORES': 'CÓMODAS Y TOCADORES',
             'MUEBLE PARA TV': 'MUEBLES PARA TV',
             'MUEBLE DE TV': 'MUEBLES PARA TV',
             'MESA DE TV': 'MUEBLES PARA TV',
-            'CREDENZA': 'CREDENZAS',
+            'CREDENZA': 'CREDENZAS Y CONSOLAS',
+            'CREDENZAS': 'CREDENZAS Y CONSOLAS',
+            'CONSOLA': 'CREDENZAS Y CONSOLAS',
+            'CONSOLAS': 'CREDENZAS Y CONSOLAS',
             'MUEBLE DE BAR': 'MUEBLES DE BAR',
             'BAR': 'MUEBLES DE BAR',
             'CAVA': 'MUEBLES DE BAR',
             'LIBRERO': 'LIBREROS',
-            'ESCRITORIO': 'ESCRITORIOS',
-            'OFICINA': 'ESCRITORIOS',
-            'EXTERIOR Y TERRAZA': 'EXTERIOR',
-            'EXTERIOR TERRAZA': 'EXTERIOR',
-            'TERRAZA': 'EXTERIOR',
+            'ESCRITORIO': 'ESCRITORIOS Y OFICINA',
+            'ESCRITORIOS': 'ESCRITORIOS Y OFICINA',
+            'OFICINA': 'ESCRITORIOS Y OFICINA',
+            'EXTERIOR': 'SALAS DE EXTERIOR',
+            'EXTERIOR Y TERRAZA': 'SALAS DE EXTERIOR',
+            'EXTERIOR TERRAZA': 'SALAS DE EXTERIOR',
+            'TERRAZA': 'CAMASTROS Y TERRAZA',
+            'CAMASTRO': 'CAMASTROS Y TERRAZA',
+            'CAMASTROS': 'CAMASTROS Y TERRAZA',
             'ESPEJO': 'ESPEJOS',
-            'CUADRO': 'CUADROS',
+            'CUADRO': 'CUADROS Y PARED',
+            'CUADROS': 'CUADROS Y PARED',
             'LAMPARA': 'LÁMPARAS',
             'ILUMINACION': 'LÁMPARAS',
-            'COJIN': 'COJINES & TEXTILES',
-            'COJINES': 'COJINES & TEXTILES',
-            'TEXTILES': 'COJINES & TEXTILES',
-            'COJINES Y TEXTILES': 'COJINES & TEXTILES',
-            'FUNDAS': 'COJINES & TEXTILES',
+            'COJIN': 'COJINES Y FUNDAS',
+            'COJINES': 'COJINES Y FUNDAS',
+            'TEXTILES': 'COJINES Y FUNDAS',
+            'COJINES Y TEXTILES': 'COJINES Y FUNDAS',
+            'COJINES TEXTILES': 'COJINES Y FUNDAS',
+            'FUNDAS': 'COJINES Y FUNDAS',
+            'BLANCOS': 'BLANCOS Y ROPA DE CAMA',
+            'SABANAS': 'BLANCOS Y ROPA DE CAMA',
+            'DUVET': 'BLANCOS Y ROPA DE CAMA',
+            'CORTINA': 'CORTINAS Y PERSIANAS',
+            'CORTINAS': 'CORTINAS Y PERSIANAS',
+            'PERSIANA': 'CORTINAS Y PERSIANAS',
+            'PERSIANAS': 'CORTINAS Y PERSIANAS',
+            'TELA': 'TELAS Y TAPICERÍA',
+            'TELAS': 'TELAS Y TAPICERÍA',
+            'TAPICERIA': 'TELAS Y TAPICERÍA',
             'TAPETE': 'TAPETES',
             'TAPETES': 'TAPETES',
             'ALFOMBRA': 'TAPETES',
@@ -4568,6 +4618,15 @@
             'MACETERO': 'PLANTAS Y MACETAS',
             'MACETEROS': 'PLANTAS Y MACETAS',
             'PLANTAS Y MACETAS': 'PLANTAS Y MACETAS',
+            'UTENSILIOS': 'MESA Y COCINA',
+            'UTENSILIOS COMEDOR': 'MESA Y COCINA',
+            'UTENSILIOS DE COMEDOR': 'MESA Y COCINA',
+            'VAJILLA': 'MESA Y COCINA',
+            'REVESTIMIENTO': 'REVESTIMIENTOS',
+            'REVESTIMIENTOS': 'REVESTIMIENTOS',
+            'LAMBRIN': 'REVESTIMIENTOS',
+            'LAMINA DE PVC': 'REVESTIMIENTOS',
+            'PAPEL TAPIZ': 'REVESTIMIENTOS',
             'ACCESORIO': 'ACCESORIOS DECORATIVOS',
             'ACCESORIOS': 'ACCESORIOS DECORATIVOS'
         };
@@ -4582,6 +4641,116 @@
             .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
             .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
         return MANUAL_SUBCATEGORY_ALIAS_MAP[normKey] || '';
+    }
+
+    function classifyExteriorSubcategoryFallback(prodTxt, tp) {
+        if (/\b(CAMASTRO|COLUMPIO|SOMBRILLA|COJIN(?:ES)?)\b/.test(prodTxt)) {
+            return 'CAMASTROS Y TERRAZA';
+        }
+        if (/\b(COMEDOR|ANTECOMEDOR)\b/.test(prodTxt)) {
+            return 'COMEDORES DE EXTERIOR';
+        }
+        if (/^(?:SILLA|SILLON|BANCO|BANCA)\b/.test(tp) || (/\b(SILLAS?|SILLON(?:ES)?|BANCOS?|BANCAS?)\b/.test(prodTxt) && !/\b(SALA|SOFA|LOVE\s*SEAT|LOVESEAT|MODULAR|ESQUINERO|CHAISE|MESA)\b/.test(prodTxt))) {
+            return 'SILLAS Y SILLONES EXTERIOR';
+        }
+        if (/\bMESAS?\b/.test(prodTxt) && !/^(?:SALA|SOFA|LOVE\s*SEAT|LOVESEAT)\b/.test(tp)) {
+            return 'MESAS DE EXTERIOR';
+        }
+        return 'SALAS DE EXTERIOR';
+    }
+
+    // Prioridad 1: clasificación oficial directa desde Columnas Q (CATEGORIA -> it._dgQ) y R (RAMA -> it._dgR) de DATOS GENERAL
+    function classifyFromDatosGeneralQR(it) {
+        if (!it) return '';
+        const normQR = (s) => String(s || '')
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase().replace(/\s+/g, ' ').trim();
+        const r = normQR(cleanStr(it._dgR || it.rama));
+        const q = normQR(cleanStr(it._dgQ));
+        if (!r && !q) return '';
+
+        // Servicios, garantías, carpintería, refacciones, bolsas y producto especial -> OTROS (fuera de subcategorías comerciales)
+        if (
+            /^(?:SERVICIOS|GARANTIAS|CARPINTERIA|PROTECTOR DE TELA|ACTIVO CIRCULANTE|PRODUCTO ESPECIAL|PRODUCTOS BODEGA)$/.test(r) ||
+            /^INSTALACION\b/.test(q) ||
+            /^(?:RETAPIZADO|SERVICIO DE INSTALACION|GARANTIA|PRODUCTO ESPECIAL|PIEZA DE REPUESTO|REPELENTE PARA TELA|BOLSA)$/.test(q)
+        ) {
+            return 'OTROS';
+        }
+
+        // 1) EXTERIOR
+        if (r === 'EXTERIOR') {
+            if (/SALA|SOFA|LOVE SEAT/.test(q)) return 'SALAS DE EXTERIOR';
+            if (/COMEDOR/.test(q)) return 'COMEDORES DE EXTERIOR';
+            if (/SILLA|SILLON|BANCO/.test(q)) return 'SILLAS Y SILLONES EXTERIOR';
+            if (/MESA/.test(q)) return 'MESAS DE EXTERIOR';
+            return 'CAMASTROS Y TERRAZA';
+        }
+
+        // 2) SALAS y MESAS DE SALA
+        if (r === 'SALAS') {
+            if (/SALA MODULAR|CONECTORES|BRAZO PARA SILLON/.test(q)) return 'SALAS MODULARES';
+            if (q === 'SALA EN L') return 'SALAS EN L';
+            if (/SOFA CAMA|FUTTON|FUTON/.test(q)) return 'SOFÁ CAMAS & FUTONES';
+            if (/SILLON|POUF/.test(q)) return 'SILLONES';
+            return 'SOFÁS & LOVESEATS';
+        }
+        if (r === 'MESAS DE SALA') {
+            if (/CENTRO/.test(q)) return 'MESAS DE CENTRO';
+            return 'MESAS LATERALES';
+        }
+
+        // 3) COMEDORES
+        if (r === 'COMEDORES') {
+            if (/^MESA/.test(q)) return 'MESAS DE COMEDOR';
+            if (/^SILLA/.test(q)) return 'SILLAS DE COMEDOR';
+            if (/BUFETERA/.test(q)) return 'BUFETERAS';
+            return 'BASES Y CUBIERTAS';
+        }
+
+        // 4) RECÁMARAS (+ MUEBLES PARA BEBE)
+        if (r === 'RECAMARAS' || r === 'MUEBLES PARA BEBE') {
+            if (/SET BASE Y CABECERA|CAMA CANGURO|LITERAS|CUNA/.test(q)) return 'CAMAS Y SETS';
+            if (/CABECERA/.test(q)) return 'CABECERAS';
+            if (/BASE DE CAMA/.test(q)) return 'BASES DE CAMA';
+            if (/COLCHON/.test(q)) return 'COLCHONES';
+            if (q === 'BURO') return 'BURÓS';
+            if (/COMODA|CAJONERA|TOCADOR/.test(q)) return 'CÓMODAS Y TOCADORES';
+            return 'PIE DE CAMA';
+        }
+
+        // 5) COMPLEMENTOS Y OFICINA (OFICINA + AUXILIARES)
+        if (r === 'OFICINA') return 'ESCRITORIOS Y OFICINA';
+        if (r === 'AUXILIARES') {
+            if (/BANCA|BANCO|TABURETE/.test(q)) return 'BANCOS & BANCAS';
+            if (/TV|ENTRETENIMIENTO/.test(q)) return 'MUEBLES PARA TV';
+            if (/CREDENZA|CONSOLA/.test(q)) return 'CREDENZAS Y CONSOLAS';
+            if (/LIBRERO|ORGANIZADOR/.test(q)) return 'LIBREROS';
+            if (/CAVA|CARRO DE SERVICIO|BAR/.test(q)) return 'MUEBLES DE BAR';
+            if (/ESCRITORIO/.test(q)) return 'ESCRITORIOS Y OFICINA';
+            return 'ACCESORIOS DECORATIVOS';
+        }
+
+        // 6) TEXTILES Y TAPETES (incl. TELAS y TAPICERIA)
+        if (r === 'COJINES DECORATIVOS') return 'COJINES Y FUNDAS';
+        if (r === 'TAPETES') return 'TAPETES';
+        if (r === 'BLANCOS') return 'BLANCOS Y ROPA DE CAMA';
+        if (r === 'PERSIANAS Y CORTINAS') return 'CORTINAS Y PERSIANAS';
+        if (r === 'TELAS' || q === 'TAPICERIA') return 'TELAS Y TAPICERÍA';
+
+        // 7) DECORACIÓN Y ACCESORIOS (incl. REVESTIMIENTOS y MESA Y COCINA)
+        if (r === 'ESPEJOS') return 'ESPEJOS';
+        if (r === 'CUADROS') return 'CUADROS Y PARED';
+        if (r === 'LAMPARAS') return 'LÁMPARAS';
+        if (r === 'PLANTAS ARTIFICALES' || r === 'PLANTAS ARTIFICIALES' || r === 'MACETAS') return 'PLANTAS Y MACETAS';
+        if (/^UTENSILIOS/.test(r)) return 'MESA Y COCINA';
+        if (/^RE[BV]ESTIMIENTOS/.test(r) || q === 'PISOS MODULARES') return 'REVESTIMIENTOS';
+        if (r === 'ACCESORIOS DECORATIVOS') {
+            if (/^(?:FLORERO|JARRON)$/.test(q)) return 'FLOREROS Y JARRONES';
+            return 'ACCESORIOS DECORATIVOS';
+        }
+
+        return '';
     }
 
     function isExteriorFurnitureItem(it, allTxt, prodTxt, mo, tp, nom, cat) {
@@ -4633,12 +4802,16 @@
 
     function classifyItemSubcategory(it) {
         const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
-        // Prioridad 0: categoría editada manualmente por Kevin en _INV_PRODUCT_OVERRIDES (ej. "Sofa camas" -> "FUTONES & SOFÁ CAMAS")
+        // Prioridad 0: categoría editada manualmente por Kevin en _INV_PRODUCT_OVERRIDES (ej. "Sofa camas" -> "SOFÁ CAMAS & FUTONES")
         const manualOvr = getProductOverrideForSku(it && it.s);
         if (manualOvr && manualOvr.category) {
             const manualSub = resolveManualSubcategoryOverride(manualOvr.category);
             if (manualSub) return manualSub;
         }
+        // Prioridad 1: clasificación directa desde Columnas Q (CATEGORIA) y R (RAMA) de DATOS GENERAL
+        const dgSub = classifyFromDatosGeneralQR(it);
+        if (dgSub) return dgSub;
+
         const cat = norm(cleanStr(it && it.c));
         const tp = norm(cleanStr(it && it.tp));
         const mo = norm(cleanStr(it && it.mo));
@@ -4657,14 +4830,14 @@
 
         // 1) Exclusión temprana de exterior, iluminación, textiles, colchones y decoración (evita falsos positivos como "LAMPARA DE MESA", "CAMINO MESA", "CHAROLA BAR", etc.)
         if (isExteriorFurnitureItem(it, allTxt, prodTxt, mo, tp, nom, cat)) {
-            return 'EXTERIOR';
+            return classifyExteriorSubcategoryFallback(prodTxt, tp);
         }
         if (/\b(LAMPARA|CANDIL|ARBOTANTE|LUMINARIA|PLAFON)\b/.test(prodTxt) || cat === 'ILUMINACION') {
             return 'LÁMPARAS';
         }
         // Textiles de cama (cubrecamas, juegos de sábanas, sets de blancos 11 pzas) NO son muebles de cama
         if (
-            /\b(CUBRE\s*CAMAS?|JUEGO\s+(?:DE\s+)?SABANAS?|JGO\.?\s+SABANAS?|SABANAS?|COLCHAS?|EDREDON(?:ES)?|DUVET)\b/.test(prodTxt) ||
+            /\b(CUBRE\s*CAMAS?|JUEGO\s+(?:DE\s+)?SABANAS?|JGO\.?\s+SABANAS?|SABANAS?|COLCHAS?|EDREDON(?:ES)?|DUVET|FRAZADA|COBIJAS?|TOALLA|ALMOHADA)\b/.test(prodTxt) ||
             (
                 /\bSET\b/.test(nom) &&
                 /\(\s*(?:[4-9]|[1-9]\d)\s*PZAS?\s*\)/.test(nom) &&
@@ -4672,7 +4845,7 @@
                 !/\b(CABECERA|BASE\s+DE\s+CAMA|PATAS?|EXTENSIONES?|BURO|COMODA|CAJONERA)\b/.test(nom)
             )
         ) {
-            return 'COJINES & TEXTILES';
+            return 'BLANCOS Y ROPA DE CAMA';
         }
         const isFurniturePiece = /\b(SALAS?|SOFAS?|LOVE\s*SEATS?|LOVESEATS?|LOVE\s+CON\s+BRAZO|SILLON(?:ES)?|BUTACAS?|CHAISE|ESQUINEROS?|FUTTON(?:ES)?|FUTON(?:ES)?|OTTOMAN|OTOMAN|POUF|PUFF?|MESAS?\s+(?:DE\s+)?(?:COMEDOR|CENTRO|CENTRAL|LATERAL|AUXILIAR|BAR|TV)|ANTECOMEDOR(?:ES)?|COMEDOR(?:ES)?|SILLAS?|BANCOS?|BANCAS?|TABURETES?|BUFETERAS?|CREDENZAS?|CONSOLAS?|CAVAS?|LIBREROS?|ESCRITORIOS?|CAMAS?|CABECERAS?|BASES?\s+(?:DE\s+)?CAMA|BUROS?|COMODAS?|TOCADOR(?:ES)?|CAJONERAS?|LITERAS?|CUNAS?|COLCHON(?:ES)?|PIE\s+DE\s+CAMA|CAMASTROS?|COLUMPIOS?)\b/.test(tp + ' ' + nom) ||
             /^(?:SALA|SOFA|LOVE\s*SEAT|LOVESEAT|SILLON|MESA\s+(?:DE\s+)?(?:COMEDOR|CENTRO|CENTRAL|LATERAL|AUXILIAR)|COMEDOR|SILLA|BANCO|BANCA|BUFETERA|CREDENZA|CAMA|BASE\s+(?:DE\s+)?CAMA|CABECERA|BURO|COMODA|COLCHON)\b/.test(nom);
@@ -4680,28 +4853,47 @@
         if (!isFurniturePiece && /\b(TAPETES?|ALFOMBRAS?)\b/.test(prodTxt)) {
             return 'TAPETES';
         }
+        if (!isFurniturePiece && /\b(CORTINAS?|PERSIANAS?)\b/.test(prodTxt)) {
+            return 'CORTINAS Y PERSIANAS';
+        }
         if (
             !isFurniturePiece && (
-                /\b(COJIN(?:ES)?|FUNDA(?:\s+DECORATIVA|\s+RINONERA)?|DUVET|FRAZADA|COBIJAS?|CORTINAS?|BLANCOS|ALMOHADA|RELLENO|DRACON|COLCHA|EDREDON|SABANA|CUBRECAMA|TOALLA|CAMINO\s+(?:DE\s+)?MESA|MANTEL|PORTAVASO|SERVILLETERO)\b/.test(prodTxt) ||
-                /^INDIVIDUAL(?:ES)?$/.test(tp) ||
-                /^(?:SET\s+(?:DE\s+)?(?:\d+\s+)?)?INDIVIDUAL(?:ES)?\b/.test(nom) ||
                 /^(?:T\.\s+|TELA\s+|TEL-ARTELL\b|TEL-?FOR\b|TELART\b)/.test(nom) ||
                 /^(?:TELA(?:\s+ARTELL)?|TEL-?FOR|TELART|TAPICERIA|COMPONENTES\s+TAPICERIA|SINTETICO)$/.test(tp)
             )
         ) {
-            return 'COJINES & TEXTILES';
+            return 'TELAS Y TAPICERÍA';
+        }
+        if (
+            !isFurniturePiece && (
+                /\b(COJIN(?:ES)?|FUNDA(?:\s+DECORATIVA|\s+RINONERA)?|RELLENO|DRACON|RINONERA)\b/.test(prodTxt)
+            )
+        ) {
+            return 'COJINES Y FUNDAS';
+        }
+        if (
+            !isFurniturePiece && (
+                /\b(MANTEL|PORTAVASO|SERVILLETERO|SERVILLETAS?|PLATO(?:\s+HONDO)?|VAJILLA|ENSALADERA|BOTANERO|COPA|CUBIERTOS|TAZA|TORTILLERO|SALSERO|BOWL|CAMINO\s+(?:DE\s+)?MESA)\b/.test(prodTxt) ||
+                /^INDIVIDUAL(?:ES)?$/.test(tp) ||
+                /^(?:SET\s+(?:DE\s+)?(?:\d+\s+)?)?INDIVIDUAL(?:ES)?\b/.test(nom)
+            )
+        ) {
+            return 'MESA Y COCINA';
         }
         if (/\b(COLCHON|CUBRE\s*COLCHON|PROTECTOR\s+DE\s+COLCHON)\b/.test(nom) || /^COLCHON$/.test(tp)) {
             return 'COLCHONES';
         }
         if (/\bPROTECTOR(?:ES)?\s+SAFETY\b/.test(prodTxt) || (/^PROTECTOR(?:ES)?\b/.test(nom) && !/\bCOLCHON\b/.test(nom))) {
-            return 'ACCESORIOS DECORATIVOS';
+            return 'OTROS';
         }
         if (/\bESPEJOS?\b/.test(tp) || (/^ESPEJO\b/.test(nom) && !/\b(TOCADOR|COMODA)\b/.test(prodTxt))) {
             return 'ESPEJOS';
         }
         if (/\b(CUADRO|ARTE\s+OBJETO|DECORATIVO\s+(?:DE\s+)?PARED|PINTURA|LIENZO|GICLEE)\b/.test(prodTxt)) {
-            return 'CUADROS';
+            return 'CUADROS Y PARED';
+        }
+        if (/^(?:PAPEL\s+TAPIZ|LAMBRIN(?:\s+DECORATIVO)?|LAMINA\s+DE\s+PVC|MOLDURA|PISOS?\s+MODULARES?)$/.test(tp) || /\b(LAMBRIN|LAMINA\s+DE\s+PVC|PAPEL\s+TAPIZ|PISOS?\s+MODULARES?)\b/.test(prodTxt)) {
+            return 'REVESTIMIENTOS';
         }
         // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO)
         const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ))\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
@@ -4721,15 +4913,22 @@
         }
         if (
             !isMislabelledSalaModule && (
-                /^(?:ACCESORIOS?(?:\s+DECORATIVOS?)?|ACCECORIO|ESCULTURA|CHAROLA|BANDEJA|FRUTERO|ENSALADERA|CANDELABRO|PORTAVELAS?|PORTARRETRATO|VELAS?|LIBRO(?:\s+DECORATIVO)?|BOTELLA|BOTELLON|PLATO(?:\s+HONDO)?(?:\s+DECORATIVO)?|PLATON|SET\s+PLATO|TAZON|BATEA|BOLSA|CANAST[OA]|CESTA|LINTERNA|FAROL|CORAL|CONCHA|BOWL|CORDON\s+DECORATIVO|DECORATIVO\s+NAVIDAD|PERCHERO|MAMPARA|BIOMBO|PAPEL\s+TAPIZ|LAMBRIN(?:\s+DECORATIVO)?|LAMINA\s+DE\s+PVC|PISOS?\s+MODULARES?|ARCHIVERO|PEDESTAL|GARANTIA|MAQFOR|PRODUCTO\s+ESPECIAL|BAUL)$/.test(tp) ||
-                /\b(CENTRO\s+DE\s+MESA|RELOJ\s+DE\s+MESA|ADORNO\s+DE\s+MESA|LIBRO\s+DECORATIVO)\b/.test(prodTxt) ||
-                (tp === 'ESCUADRA' && /\b(PATA|CARPINTERIA)\b/.test(allTxt))
+                /^(?:ACCESORIOS?(?:\s+DECORATIVOS?)?|ACCECORIO|ESCULTURA|CHAROLA|BANDEJA|FRUTERO|CANDELABRO|PORTAVELAS?|PORTARRETRATO|VELAS?|LIBRO(?:\s+DECORATIVO)?|BOTELLA|BOTELLON|PLATON|SET\s+PLATO|TAZON|BATEA|CANAST[OA]|CESTA|LINTERNA|FAROL|CORAL|CONCHA|CORDON\s+DECORATIVO|DECORATIVO\s+NAVIDAD|PERCHERO|MAMPARA|BIOMBO|PEDESTAL|BAUL)$/.test(tp) ||
+                /\b(CENTRO\s+DE\s+MESA|RELOJ\s+DE\s+MESA|ADORNO\s+DE\s+MESA|LIBRO\s+DECORATIVO)\b/.test(prodTxt)
             )
         ) {
             return 'ACCESORIOS DECORATIVOS';
         }
+        if (
+            !isMislabelledSalaModule && (
+                /^(?:BOLSA|GARANTIA|MAQFOR|PRODUCTO\s+ESPECIAL)$/.test(tp) ||
+                (tp === 'ESCUADRA' && /\b(PATA|CARPINTERIA)\b/.test(allTxt))
+            )
+        ) {
+            return 'OTROS';
+        }
 
-        // 2) Subcategorías de RECÁMARAS, COMEDORES, SALAS y COMPLEMENTOS
+        // 2) Subcategorías de RECÁMARAS, COMEDORES, SALAS y COMPLEMENTOS Y OFICINA
         if (/\bPIE\s+DE\s+CAMA\b/.test(prodTxt) || (/\bBANCAS?\b/.test(prodTxt) && /\bPIE\s+DE\s+CAMA\b/.test(allTxt))) {
             return 'PIE DE CAMA';
         }
@@ -4746,14 +4945,14 @@
         ) {
             return 'MUEBLES DE BAR';
         }
-        if (/\b(ESCRITORIOS?|SECRETAIRES?)\b/.test(prodTxt)) {
-            return 'ESCRITORIOS';
+        if (/\b(ESCRITORIOS?|SECRETAIRES?|ARCHIVEROS?|MESA\s+DE\s+JUNTAS|OFICINA)\b/.test(prodTxt)) {
+            return 'ESCRITORIOS Y OFICINA';
         }
         if (
             /\b(SOFAS?\s*CAMAS?|SOFA-CAMA|FUTON(?:ES)?|FUTTON(?:ES)?|DAYBED)\b/.test(prodTxt) ||
             ((SOFA_CAMA_MODELS.has(mo) || dynamicSofaCamaModels.has(extractPlainModelKeyForPairing(it))) && /\b(CHAISE|SOFA|LOVE\s*SEAT|SALA|OTTOMAN)\b/.test(prodTxt))
         ) {
-            return 'FUTONES & SOFÁ CAMAS';
+            return 'SOFÁ CAMAS & FUTONES';
         }
         if (/\bCABECERAS?\b/.test(prodTxt) && tp !== 'CAMA') {
             return 'CABECERAS';
@@ -4765,16 +4964,16 @@
                 (/^BASES?\b/.test(tp) && !/\b(COMEDOR|MESA|CUBIERTA|CRISTAL|MARMOL|LAMPARA)\b/.test(allTxt))
             )
         ) {
-            return 'BASES';
+            return 'BASES DE CAMA';
         }
         if (/\b(CAMAS?|LITERAS?|CUNAS?)\b/.test(prodTxt)) {
-            return 'CAMAS';
+            return 'CAMAS Y SETS';
         }
         if (/\bBUROS?\b/.test(prodTxt)) {
             return 'BURÓS';
         }
         if (/\b(COMODAS?|TOCADOR(?:ES)?|CHIFONIERS?|CAJONERAS?)\b/.test(prodTxt)) {
-            return 'COMODAS Y TOCADORES';
+            return 'CÓMODAS Y TOCADORES';
         }
         if (
             /\b(LIBREROS?|ESTANTERIAS?|ESTANTES?|REPISAS?|VITRINAS?|PUERTAS\s+PARA\s+LIBRERO)\b/.test(prodTxt) ||
@@ -4783,7 +4982,7 @@
             return 'LIBREROS';
         }
         if (/\b(CREDENZAS?|CONSOLAS?|RECIBIDOR(?:ES)?)\b/.test(prodTxt)) {
-            return 'CREDENZAS';
+            return 'CREDENZAS Y CONSOLAS';
         }
         if (/\b(BUFETERAS?|BUFERETERAS?|BUFETEROS?|TRINCHADOR(?:ES)?|APARADOR(?:ES)?)\b/.test(prodTxt)) {
             return 'BUFETERAS';
@@ -4803,10 +5002,10 @@
             !/\b(SILLON(?:ES)?|MESAS?|COLGANTES?|COLUMPIOS?)\b/.test(nomHeadSub) &&
             !/^SALA\b/.test(nomHeadSub)
         ) {
-            return 'SILLAS';
+            return 'SILLAS DE COMEDOR';
         }
         if (/^SILLAS?\b/.test(tp) && !/\bSILLON(?:ES)?\b/.test(nomHeadSub)) {
-            return 'SILLAS';
+            return 'SILLAS DE COMEDOR';
         }
         const isExplicitSala = tp === 'SALA' || (/^SALA\b/.test(nom) && !/^SALA\s+COMEDOR\b/.test(nom));
         if (!isExplicitSala) {
@@ -4816,11 +5015,14 @@
             if (/\b(MESAS?\s+LATERAL(?:ES)?|MESAS?\s+AUXILIAR(?:ES)?|MESAS?\s+DE\s+RINCON|MESAS?\s+NIDO|MESAS?\s+OCASIONAL(?:ES)?)\b/.test(prodTxt)) {
                 return 'MESAS LATERALES';
             }
-            if (/\b(MESAS?\s+(?:DE\s+|PARA\s+)?COMEDOR|COMEDOR(?:ES)?|ANTECOMEDOR(?:ES)?|DESAYUNADOR(?:ES)?|CUBIERTAS?\s+(?:DE\s+|PARA\s+)?(?:COMEDOR|MESA|CRISTAL)|BASES?\s+(?:DE\s+|PARA\s+)?(?:COMEDOR|MESA)|EXTENSIONES?\s+DE\s+MESA|SET\s+DE\s+EXTENSIONES)\b/.test(prodTxt)) {
-                return 'MESAS';
+            if (/\b(CUBIERTAS?\s+(?:DE\s+|PARA\s+)?(?:COMEDOR|MESA|CRISTAL)|BASES?\s+(?:DE\s+|PARA\s+)?(?:COMEDOR|MESA)|EXTENSIONES?\s+DE\s+MESA|SET\s+DE\s+EXTENSIONES)\b/.test(prodTxt)) {
+                return 'BASES Y CUBIERTAS';
+            }
+            if (/\b(MESAS?\s+(?:DE\s+|PARA\s+)?COMEDOR|COMEDOR(?:ES)?|ANTECOMEDOR(?:ES)?|DESAYUNADOR(?:ES)?)\b/.test(prodTxt)) {
+                return 'MESAS DE COMEDOR';
             }
             if (/\bCRISTAL\b/.test(tp)) {
-                if (/\bCOMEDOR\b/.test(allTxt)) return 'MESAS';
+                if (/\bCOMEDOR\b/.test(allTxt)) return 'BASES Y CUBIERTAS';
                 if (/\bLATERAL|AUXILIAR\b/.test(allTxt)) return 'MESAS LATERALES';
                 if (/\bCENTRO|SALA|MESA\b/.test(allTxt)) return 'MESAS DE CENTRO';
                 return 'ACCESORIOS DECORATIVOS';
@@ -4828,13 +5030,13 @@
             if (/\bMESAS?\b/.test(prodTxt)) {
                 if (/\b(LATERAL|AUXILIAR|RINCON|NIDO)\b/.test(allTxt)) return 'MESAS LATERALES';
                 if (/\b(CENTRO|CENTRAL|SALA)\b/.test(allTxt)) return 'MESAS DE CENTRO';
-                return 'MESAS';
+                return 'MESAS DE COMEDOR';
             }
             if (!isModularPiece && /\b(SILLON(?:ES)?|BUTACAS?|MECEDORAS?|RECLINABLES?|BERGERE)\b/.test(prodTxt)) {
                 return 'SILLONES';
             }
             if (/\bSILLAS?\b/.test(prodTxt)) {
-                return 'SILLAS';
+                return 'SILLAS DE COMEDOR';
             }
         }
         if (
@@ -4863,7 +5065,7 @@
             ) {
                 return 'SALAS EN L';
             }
-            return 'SOFAS & LOVESEATS';
+            return 'SOFÁS & LOVESEATS';
         }
 
         return 'OTROS';
@@ -5886,7 +6088,7 @@
             const skuKey = String(it.s || '').trim().toUpperCase();
             if (!skuKey) continue;
             it._cat = resolveItemSubcategory(it, resolveItemCategory(it));
-            it._main = MAIN_OF_SUB[it._cat] || 'ESPEJOS Y ACCESORIOS';
+            it._main = MAIN_OF_SUB[it._cat] || 'DECORACIÓN Y ACCESORIOS';
             if (!it._avail || !isQuotableItem(it)) continue;
 
             const pairMoKey = extractPlainModelKeyForPairing(it);
@@ -5895,7 +6097,7 @@
             const nomTok = plainModelToken(stripDimensionsFromProductText(it.n));
             const prodTok = (tpTok + ' ' + nomTok).trim();
 
-            if (it._cat === 'SOFAS & LOVESEATS') {
+            if (it._cat === 'SOFÁS & LOVESEATS') {
                 let f = salaPairFlags.get(pairMoKey);
                 if (!f) { f = { hasSofa: false, hasLoveSeat: false }; salaPairFlags.set(pairMoKey, f); }
                 if (/^(LOVE\s*SEAT|LOVESEAT)\b/.test(tpTok) || /\b(LOVE\s*SEATS?|LOVESEATS?)\b/.test(prodTok)) {
@@ -5903,13 +6105,13 @@
                 } else if (/^SOFA\b/.test(tpTok) || /\bSOFAS?\b/.test(prodTok)) {
                     f.hasSofa = true;
                 }
-            } else if ((it._cat === 'CAMAS' || it._cat === 'BASES' || it._cat === 'CABECERAS') && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
+            } else if ((it._cat === 'CAMAS Y SETS' || it._cat === 'BASES DE CAMA' || it._cat === 'CABECERAS') && tpTok !== 'LITERA' && tpTok !== 'CUNA') {
                 let bf = bedFamilyFlags.get(pairMoKey);
                 if (!bf) { bf = { hasCama: false, hasBase: false, hasCabecera: false }; bedFamilyFlags.set(pairMoKey, bf); }
-                if (it._cat === 'CAMAS') bf.hasCama = true;
-                else if (it._cat === 'BASES') bf.hasBase = true;
+                if (it._cat === 'CAMAS Y SETS') bf.hasCama = true;
+                else if (it._cat === 'BASES DE CAMA') bf.hasBase = true;
                 else if (it._cat === 'CABECERAS') bf.hasCabecera = true;
-            } else if (it._cat === 'EXTERIOR') {
+            } else if (it._main === 'EXTERIOR') {
                 const isNonSeatExt = /\b(MESA|COMEDOR|CAMASTRO|COLUMPIO|SOMBRILLA)\b/.test(prodTok) || /^SILLA\b/.test(tpTok);
                 if (!isNonSeatExt && /\b(SALAS?|SOFAS?|LOVE\s*SEATS?|LOVESEATS?|ESQUINEROS?|CHAISE|OTTOMAN|OTOMAN|MODULAR|MODULO|REMATE|SILLON(?:ES)?)\b/.test(prodTok)) {
                     let f = extSeatFlags.get(pairMoKey);
@@ -7590,21 +7792,40 @@
 
     const CATEGORY_ALIASES = {
         'RECAMARAS': 'RECÁMARAS',
+        'COMPLEMENTOS': 'COMPLEMENTOS Y OFICINA',
+        'OFICINA': 'COMPLEMENTOS Y OFICINA',
+        'AUXILIARES': 'COMPLEMENTOS Y OFICINA',
         'TEXTILES': 'TEXTILES Y TAPETES',
         'TAPETES Y TEXTILES': 'TEXTILES Y TAPETES',
         'COJINES Y TEXTILES': 'TEXTILES Y TAPETES',
-        'DECORACION': 'ESPEJOS Y ACCESORIOS',
-        'ACCESORIOS': 'ESPEJOS Y ACCESORIOS',
-        'ILUMINACION': 'ESPEJOS Y ACCESORIOS',
+        'COJINES DECORATIVOS': 'TEXTILES Y TAPETES',
+        'BLANCOS': 'TEXTILES Y TAPETES',
+        'TELAS': 'TEXTILES Y TAPETES',
+        'ESPEJOS Y ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'DECORACION Y ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'DECORACION': 'DECORACIÓN Y ACCESORIOS',
+        'ACCESORIOS': 'DECORACIÓN Y ACCESORIOS',
+        'ILUMINACION': 'DECORACIÓN Y ACCESORIOS',
         'ALFOMBRAS': 'TAPETES',
         'TAPETE': 'TAPETES',
-        'COJINES': 'COJINES & TEXTILES',
-        'FUNDAS': 'COJINES & TEXTILES',
+        'COJINES': 'COJINES Y FUNDAS',
+        'COJINES & TEXTILES': 'COJINES Y FUNDAS',
+        'FUNDAS': 'COJINES Y FUNDAS',
         'FLOREROS': 'FLOREROS Y JARRONES',
         'JARRONES': 'FLOREROS Y JARRONES',
         'PLANTAS': 'PLANTAS Y MACETAS',
         'MACETAS': 'PLANTAS Y MACETAS',
-        'LAMPARAS': 'LÁMPARAS'
+        'LAMPARAS': 'LÁMPARAS',
+        'CAMAS': 'CAMAS Y SETS',
+        'BASES': 'BASES DE CAMA',
+        'COMODAS Y TOCADORES': 'CÓMODAS Y TOCADORES',
+        'SOFAS & LOVESEATS': 'SOFÁS & LOVESEATS',
+        'FUTONES & SOFA CAMAS': 'SOFÁ CAMAS & FUTONES',
+        'MESAS': 'MESAS DE COMEDOR',
+        'SILLAS': 'SILLAS DE COMEDOR',
+        'CREDENZAS': 'CREDENZAS Y CONSOLAS',
+        'ESCRITORIOS': 'ESCRITORIOS Y OFICINA',
+        'CUADROS': 'CUADROS Y PARED'
     };
 
     function normalizeSavedCategoryFilter(rawMain, rawSub) {
@@ -7792,7 +8013,7 @@
         } else if (isMainCatSeparated) {
             const subList = SUBCATEGORIES_BY_MAIN[activeCategory] || [];
             const isAllRecamarasGrouped = (activeCategory === 'RECÁMARAS' && activeSubCategory === 'ALL');
-            const isRecamarasColorSplitSub = (activeCategory === 'RECÁMARAS' && (activeSubCategory === 'CAMAS' || activeSubCategory === 'CABECERAS'));
+            const isRecamarasColorSplitSub = (activeCategory === 'RECÁMARAS' && (activeSubCategory === 'CAMAS Y SETS' || activeSubCategory === 'CABECERAS'));
             const isExplicitGroupedSub = activeSubCategory !== 'ALL' && GROUPED_SUBCATEGORIES.has(activeSubCategory);
             const hasAnyGroupedSub = activeSubCategory === 'ALL' && subList.some(sub => GROUPED_SUBCATEGORIES.has(sub));
 
@@ -8383,7 +8604,7 @@
                             mainCounts.set(mCat, (mainCounts.get(mCat) || 0) + 1);
                         }
                         if (mCat && SUBCATEGORIES_BY_MAIN[mCat]) {
-                            if (mCat === 'RECÁMARAS' && (catName === 'CAMAS' || catName === 'CABECERAS')) {
+                            if (mCat === 'RECÁMARAS' && (catName === 'CAMAS Y SETS' || catName === 'CABECERAS')) {
                                 const colKeys = new Set();
                                 for (let j2 = 0; j2 < scopedItems.length; j2++) {
                                     const it2 = scopedItems[j2];
@@ -8467,7 +8688,7 @@
 
         if (SUBCATEGORIES_BY_MAIN[activeCategory]) {
             const subs = SUBCATEGORIES_BY_MAIN[activeCategory].slice();
-            if (activeCategory === 'ESPEJOS Y ACCESORIOS' && (subCounts.get('OTROS') || 0) > 0 && subs.indexOf('OTROS') === -1) {
+            if (activeCategory === 'DECORACIÓN Y ACCESORIOS' && (subCounts.get('OTROS') || 0) > 0 && subs.indexOf('OTROS') === -1) {
                 subs.push('OTROS');
             }
             const subPills = [
@@ -14357,7 +14578,7 @@
                         sku: sku,
                         name: cleanStr(it._singleTitle || it.n || it._groupTitle || it.mo || sku),
                         groupTitle: cleanStr(it._groupTitle || it._singleTitle || it.n || sku),
-                        mainCategory: cleanStr(it._main || 'COMPLEMENTOS'),
+                        mainCategory: cleanStr(it._main || 'COMPLEMENTOS Y OFICINA'),
                         subCategory: cleanStr(it._cat || it.tp || 'MUEBLES'),
                         categoryLabel: cleanStr(it._cat || it._main || it.tp || 'MUEBLES'),
                         rawType: cleanStr(it.tp || ''),
@@ -24623,8 +24844,8 @@
     // ── Base de Datos Generales (DATOS GENERAL) — SOLO LECTURA ─────────────────────────────────────────
     // Enriquece únicamente campos descriptivos. S Mueblería (INVENTARIO_EN_VIVO / plantilla!AE:AH) sigue siendo
     // 100% la fuente de las 11 existencias (st), del precio ERP (pr) y de LPPT; las fotos (f) solo vienen del MCP nube.
-    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v2';
-    const DATOS_GENERAL_RO_LEGACY_KEY = 'creata_datos_general_ro_v1';
+    const DATOS_GENERAL_RO_CACHE_KEY = 'creata_datos_general_ro_v3';
+    const DATOS_GENERAL_RO_LEGACY_KEYS = ['creata_datos_general_ro_v1', 'creata_datos_general_ro_v2'];
     const DATOS_GENERAL_RO_MIN_GAP_MS = 5 * 60 * 1000;
     const DATOS_GENERAL_SHEET_ERR_RE = /^#(?:ERROR!?|REF!?|N\/A|VALUE!?|NAME\??|DIV\/0!?|NUM!?|NULL!?)$/i;
     const DATOS_GENERAL_DIR_MO_NOISE_RE = /\b(?:DER|IZQ|DERECH[OA]|IZQUIERD[OA]|BRAZOS?|SIN\s+BRAZOS?|CON\s+BRAZOS?|OCASIONAL|GIRATORIO|KS|QS|MAT|IND|GRD)\b/i;
@@ -24642,7 +24863,9 @@
     function loadDatosGeneralCacheIfAny() {
         if (datosGeneralCacheLoaded) return;
         datosGeneralCacheLoaded = true;
-        try { localStorage.removeItem(DATOS_GENERAL_RO_LEGACY_KEY); } catch (eDgRm) {}
+        try {
+            DATOS_GENERAL_RO_LEGACY_KEYS.forEach(function (lk) { localStorage.removeItem(lk); });
+        } catch (eDgRm) {}
         try {
             const raw = localStorage.getItem(DATOS_GENERAL_RO_CACHE_KEY);
             if (!raw) return;
@@ -24708,6 +24931,17 @@
                     if (it[origKey] !== undefined) it[origKey] = val;
                     changed = true;
                 }
+            }
+            // Guardar columnas Q (CATEGORIA -> dg.c) y R (RAMA -> dg.rama) de DATOS GENERAL para clasificación oficial de botones
+            const dgQ = cleanDatosGeneralVal(dg.c);
+            const dgR = cleanDatosGeneralVal(dg.rama);
+            if (dgQ && it._dgQ !== dgQ) {
+                it._dgQ = dgQ;
+                changed = true;
+            }
+            if (dgR && it._dgR !== dgR) {
+                it._dgR = dgR;
+                changed = true;
             }
             // Proveedor: solo completa si S Mueblería no lo trae (usa PREFIJO PROVEEDOR como respaldo)
             if (!cleanStr(it.p)) {

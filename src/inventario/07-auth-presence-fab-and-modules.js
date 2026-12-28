@@ -1683,7 +1683,7 @@
                         sku: sku,
                         name: cleanStr(it._singleTitle || it.n || it._groupTitle || it.mo || sku),
                         groupTitle: cleanStr(it._groupTitle || it._singleTitle || it.n || sku),
-                        mainCategory: cleanStr(it._main || 'COMPLEMENTOS'),
+                        mainCategory: cleanStr(it._main || 'COMPLEMENTOS Y OFICINA'),
                         subCategory: cleanStr(it._cat || it.tp || 'MUEBLES'),
                         categoryLabel: cleanStr(it._cat || it._main || it.tp || 'MUEBLES'),
                         rawType: cleanStr(it.tp || ''),

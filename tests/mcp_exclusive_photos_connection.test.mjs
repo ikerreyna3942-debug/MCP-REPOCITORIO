@@ -1249,38 +1249,56 @@ test('MCP-10: Task 8 — 6 commercial main categories (TEXTILES Y TAPETES, FLORE
     'SALAS',
     'COMEDORES',
     'RECÁMARAS',
-    'COMPLEMENTOS',
+    'COMPLEMENTOS Y OFICINA',
+    'EXTERIOR',
     'TEXTILES Y TAPETES',
-    'ESPEJOS Y ACCESORIOS'
+    'DECORACIÓN Y ACCESORIOS'
   ]);
-  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['TEXTILES Y TAPETES']), ['COJINES & TEXTILES', 'TAPETES']);
-  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['ESPEJOS Y ACCESORIOS']), [
+  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['TEXTILES Y TAPETES']), [
+    'COJINES Y FUNDAS',
+    'TAPETES',
+    'BLANCOS Y ROPA DE CAMA',
+    'CORTINAS Y PERSIANAS',
+    'TELAS Y TAPICERÍA'
+  ]);
+  assert.deepEqual(Array.from(t.SUBCATEGORIES_BY_MAIN['DECORACIÓN Y ACCESORIOS']), [
     'ESPEJOS',
-    'CUADROS',
+    'CUADROS Y PARED',
     'LÁMPARAS',
     'FLOREROS Y JARRONES',
     'PLANTAS Y MACETAS',
+    'MESA Y COCINA',
+    'REVESTIMIENTOS',
     'ACCESORIOS DECORATIVOS'
   ]);
 
   t.indexItemsAndGroups();
   assert.equal(t.bySkuMap.get('TAP001')._cat, 'TAPETES');
   assert.equal(t.bySkuMap.get('TAP001')._main, 'TEXTILES Y TAPETES');
-  assert.equal(t.bySkuMap.get('FUN001')._cat, 'COJINES & TEXTILES');
+  assert.equal(t.bySkuMap.get('FUN001')._cat, 'COJINES Y FUNDAS');
   assert.equal(t.bySkuMap.get('FUN001')._main, 'TEXTILES Y TAPETES');
   assert.equal(t.bySkuMap.get('FLO001')._cat, 'FLOREROS Y JARRONES');
-  assert.equal(t.bySkuMap.get('FLO001')._main, 'ESPEJOS Y ACCESORIOS');
+  assert.equal(t.bySkuMap.get('FLO001')._main, 'DECORACIÓN Y ACCESORIOS');
   assert.equal(t.bySkuMap.get('JAR001')._cat, 'FLOREROS Y JARRONES');
   assert.equal(t.bySkuMap.get('PLA001')._cat, 'PLANTAS Y MACETAS');
-  assert.equal(t.bySkuMap.get('PLA001')._main, 'ESPEJOS Y ACCESORIOS');
+  assert.equal(t.bySkuMap.get('PLA001')._main, 'DECORACIÓN Y ACCESORIOS');
   assert.equal(t.bySkuMap.get('MAC001')._cat, 'PLANTAS Y MACETAS');
   assert.equal(t.bySkuMap.get('ESC001')._cat, 'ACCESORIOS DECORATIVOS');
-  assert.equal(t.bySkuMap.get('ESC001')._main, 'ESPEJOS Y ACCESORIOS');
+  assert.equal(t.bySkuMap.get('ESC001')._main, 'DECORACIÓN Y ACCESORIOS');
+
+  // DATOS GENERAL Q+R priority classification check
+  const dgCheck = sb.window.__CREATA_INV_AUDIT__.classifyItemSubcategory;
+  assert.equal(dgCheck({ s: 'DG1', _dgR: 'TELAS', _dgQ: 'TELA' }), 'TELAS Y TAPICERÍA');
+  assert.equal(dgCheck({ s: 'DG2', _dgR: 'REBESTIMIENTOS DE PARED', _dgQ: 'LAMINA DE PVC' }), 'REVESTIMIENTOS');
+  assert.equal(dgCheck({ s: 'DG3', _dgR: 'PLANTAS ARTIFICALES', _dgQ: 'FOLLAJE' }), 'PLANTAS Y MACETAS');
+  assert.equal(dgCheck({ s: 'DG4', _dgR: 'EXTERIOR', _dgQ: 'MESA DE COMEDOR EXTERIOR' }), 'COMEDORES DE EXTERIOR');
+  assert.equal(dgCheck({ s: 'DG5', _dgR: 'UTENSILIOS COMEDOR', _dgQ: 'VAJILLA' }), 'MESA Y COCINA');
+  assert.equal(dgCheck({ s: 'DG6', _dgR: 'SERVICIOS', _dgQ: 'RETAPIZADO' }), 'OTROS');
 
   // Legacy saved filters remap cleanly without landing on empty states
   assert.deepEqual(
     Object.assign({}, t.normalizeSavedCategoryFilter('ESPEJOS Y ACCESORIOS', 'COJINES & TEXTILES')),
-    { category: 'TEXTILES Y TAPETES', subCategory: 'COJINES & TEXTILES' }
+    { category: 'TEXTILES Y TAPETES', subCategory: 'COJINES Y FUNDAS' }
   );
   assert.deepEqual(
     Object.assign({}, t.normalizeSavedCategoryFilter('TEXTILES', 'ALFOMBRAS')),
@@ -1288,7 +1306,7 @@ test('MCP-10: Task 8 — 6 commercial main categories (TEXTILES Y TAPETES, FLORE
   );
   assert.deepEqual(
     Object.assign({}, t.normalizeSavedCategoryFilter('ESPEJOS Y ACCESORIOS', 'FLOREROS')),
-    { category: 'ESPEJOS Y ACCESORIOS', subCategory: 'FLOREROS Y JARRONES' }
+    { category: 'DECORACIÓN Y ACCESORIOS', subCategory: 'FLOREROS Y JARRONES' }
   );
 });
 
