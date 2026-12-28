@@ -59,6 +59,10 @@ function onOpen() {
       .addItem('12. Reubicar y Reparar Fotos según Sheets (Drive)', 'reubicarFotosSegunSheets')
       .addSeparator()
       .addItem('13. Configurar Llave MCP de Fotos (Nube)', 'configurarLlaveMcpFotosMenu')
+      .addSeparator()
+      .addItem('14. Vista Previa: Vincular Fotos desde Cotizacipón (Dry Run)', 'vincularFotosCotizaciponDryRun')
+      .addItem('15. Vincular Todas las Fotos desde Cotizacipón (Hoja 1!D)', 'vincularFotosCotizaciponAplicar')
+      .addItem('16. Verificar Permisos Públicos Hoja 1!D (Por Lotes)', 'abrirPermisosFotosHoja1Lote')
       .addToUi();
   } catch (e) {}
 }

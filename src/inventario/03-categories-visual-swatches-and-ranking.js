@@ -1570,8 +1570,12 @@
         const nameNorm = plainModelToken(stripDimensionsFromProductText(it.n));
         const typeNameNorm = plainModelToken(cleanStr(it.tp) + ' ' + cleanStr(it.n));
 
-        // 1) Nunca mostrar madera en textiles/accesorios no maderables (cojines, fundas, hilos, tapetes, colchones)
-        if (NON_WOOD_TEXTILE_CAT_RE.test(catNorm) || /\b(COJIN|COJINES|FUNDA|FUNDAS|ALMOHADON|SABANA|DUVET|MANTEL|HILO|CONO\s+DE\s+HILO|TOALLA|TAPETE|ALFOMBRA|COLCHON|CORTINA)\b/i.test(typeNameNorm)) {
+        // 1) Nunca mostrar madera en textiles, accesorios ni lámparas (incluye taxonomía 7x37 de DATOS GENERAL)
+        if (
+            NON_WOOD_TEXTILE_CAT_RE.test(catNorm) ||
+            /^(DECORACION(?:\s+Y)?\s+ACCESORIOS|ACCESORIOS(?:\s+DECORATIVOS)?|ILUMINACION|LAMPARAS|ESPEJOS?(?:\s+ARTE)?|CUADROS(?:\s+Y\s+PARED)?|MACETAS|PLANTAS(?:\s+ARTIFICIALES)?|UTENSILIOS(?:\s+DE)?\s+COMEDOR|MESA\s+Y\s+COCINA|REVESTIMIENTOS|COJINES\s+Y\s+FUNDAS|TELAS\s+Y\s+TAPICERIA)$/.test(catNorm) ||
+            /\b(COJIN|COJINES|FUNDA|FUNDAS|ALMOHADON|SABANA|DUVET|MANTEL|HILO|CONO\s+DE\s+HILO|TOALLA|TAPETE|ALFOMBRA|COLCHON|CORTINA|LAMPARA|CANDIL|ARBOTANTE|ARBOTANTES|LUMINARIA|PLAFON|ESCULTURA|FLORERO|JARRON|MACETA|PLANTA|FOLLAJE|VELA|VELAS|CANDELABRO|PORTAVELAS?|PORTARRETRATO|CHAROLA|BANDEJA|ADORNOS?|ACCESORIO|ACCESORIOS)\b/i.test(typeNameNorm)
+        ) {
             return null;
         }
 

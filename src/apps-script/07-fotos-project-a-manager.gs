@@ -6367,3 +6367,367 @@ function handleMcpConfigureConnection_(body) {
     };
   }
 }
+
+// ============================================================================
+// VINCULACIÓN MASIVA SEGURA DESDE Cotizacipón / "2. Productos generales" -> Hoja "1"!D
+// (Sin mover/renombrar/borrar archivos, sin sobrescribir links/fórmulas ni tocar Proyecto B)
+// ============================================================================
+function zVincCotizCfg_() {
+  return {
+    COTIZACION_ROOT_FOLDER_ID: (typeof COTIZACION_ROOT_FOLDER_ID_ !== 'undefined' && COTIZACION_ROOT_FOLDER_ID_)
+      ? COTIZACION_ROOT_FOLDER_ID_
+      : '1OZIssxbDxu001aO_iLeyvWHaHnWlqDmg',
+    SUBFOLDER_NAME: '2. Productos generales',
+    SHEET_NAME_1: '1',
+    CURSOR_PROP_KEY: 'CREATA_VINC_COTIZ_PERMS_CURSOR_V1',
+    SKIP_FOLDER_PATTERNS: /(archiv|respaldo|backup|papelera|trash|duplicad)/i,
+    IMAGE_EXT_RE: /\.(jpg|jpeg|png|webp|avif|gif)$/i
+  };
+}
+
+function zVincCotizIsForbiddenId_(id) {
+  var fid = String(id || '').trim();
+  if (!fid) return true;
+  if (typeof isForbiddenProjectBFolderId_ === 'function') {
+    return !!isForbiddenProjectBFolderId_(fid);
+  }
+  return false;
+}
+
+function zVincCotizCompact_(s) {
+  return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function zVincCotizFirstToken_(fileName) {
+  var stem = String(fileName || '').trim().replace(/\.[^.]+$/, '').trim();
+  if (!stem) return '';
+  return stem.split(/\s+/)[0].toUpperCase();
+}
+
+function zVincCotizExtractFileId_(raw) {
+  if (typeof extractDriveFileIdFromCell_ === 'function') {
+    return extractDriveFileIdFromCell_(raw);
+  }
+  var u = String(raw || '').trim();
+  if (!u) return '';
+  var m = u.match(/\/d\/([A-Za-z0-9_-]{15,})/) || u.match(/[?&]id=([A-Za-z0-9_-]{15,})/);
+  return m ? m[1] : '';
+}
+
+function zVincCotizIsImageFile_(file, cfg) {
+  var name = String((file && file.getName && file.getName()) || '').trim();
+  if (cfg.IMAGE_EXT_RE.test(name)) return true;
+  var mime = String((file && file.getMimeType && file.getMimeType()) || '').toLowerCase();
+  return mime.indexOf('image/') === 0 && mime !== 'image/svg+xml';
+}
+
+function zVincCotizPickBetter_(prev, cand) {
+  if (!prev) return cand;
+  if (cand.size !== prev.size) return cand.size > prev.size ? cand : prev;
+  return cand.updatedMs > prev.updatedMs ? cand : prev;
+}
+
+function zVincCotizFindTargetFolder_(cfg) {
+  var root = DriveApp.getFolderById(cfg.COTIZACION_ROOT_FOLDER_ID);
+  var it = root.getFolders();
+  while (it.hasNext()) {
+    var f = it.next();
+    var nm = String((f && f.getName && f.getName()) || '').trim();
+    if (nm.toLowerCase() === cfg.SUBFOLDER_NAME.toLowerCase()) {
+      return f;
+    }
+  }
+  throw new Error('No se encontró "' + cfg.SUBFOLDER_NAME + '" dentro de Cotizacipón (' + cfg.COTIZACION_ROOT_FOLDER_ID + ').');
+}
+
+function zVincCotizEnsurePublic_(item, summary, isFolder) {
+  if (!item) return false;
+  try {
+    if (typeof ensurePublicSharingWithStatus_ === 'function') {
+      var res = ensurePublicSharingWithStatus_(item);
+      if (res && res.changed && isFolder) summary.foldersOpenedPublic++;
+      return !!(res && res.ok);
+    }
+    if (typeof item.getSharingAccess === 'function') {
+      var acc = item.getSharingAccess();
+      if (acc === DriveApp.Access.ANYONE_WITH_LINK || acc === DriveApp.Access.ANYONE) {
+        return true;
+      }
+    }
+    if (typeof item.setSharing === 'function') {
+      item.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      if (isFolder) summary.foldersOpenedPublic++;
+      return true;
+    }
+  } catch (eSh) {
+    if (summary.errors.length < 25) {
+      summary.errors.push((isFolder ? 'folder:' : 'file:') + String((item.getName && item.getName()) || item.getId()) + ' -> ' + (eSh && eSh.message ? eSh.message : String(eSh)));
+    }
+  }
+  return false;
+}
+
+function vincularFotosDesdeCotizacipon_(opts) {
+  var o = opts || {};
+  var dryRun = o.dryRun !== false;
+  var cfg = zVincCotizCfg_();
+  var startedMs = Date.now();
+  var summary = {
+    ok: true,
+    dryRun: dryRun,
+    foldersScanned: 0,
+    foldersOpenedPublic: 0,
+    imagesIndexed: 0,
+    duplicateSkuTokens: 0,
+    duplicateSample: [],
+    sheetRowsChecked: 0,
+    alreadyFilledKept: 0,
+    formulasProtected: 0,
+    filledFromDriveExact: 0,
+    filledFromDriveCompact: 0,
+    filledFromColEFallback: 0,
+    stillEmpty: 0,
+    cellsWritten: 0,
+    sampleChanges: [],
+    errors: [],
+    elapsedSec: 0
+  };
+
+  var targetFolder = zVincCotizFindTargetFolder_(cfg);
+  var exactMap = {};
+  var compactMap = {};
+  var dupTokens = {};
+  var seenFolders = {};
+  var queue = [targetFolder];
+
+  while (queue.length > 0) {
+    var cur = queue.shift();
+    var fid = String((cur && cur.getId && cur.getId()) || '').trim();
+    if (!fid || seenFolders[fid] || zVincCotizIsForbiddenId_(fid)) continue;
+    seenFolders[fid] = true;
+    summary.foldersScanned++;
+
+    if (!dryRun) {
+      zVincCotizEnsurePublic_(cur, summary, true);
+    }
+
+    var fileIt = cur.getFiles();
+    while (fileIt.hasNext()) {
+      var file = fileIt.next();
+      if (file.isTrashed && file.isTrashed()) continue;
+      var fileId = String((file.getId && file.getId()) || '').trim();
+      if (!fileId || zVincCotizIsForbiddenId_(fileId)) continue;
+      if (!zVincCotizIsImageFile_(file, cfg)) continue;
+
+      var name = String((file.getName && file.getName()) || '').trim();
+      var tok1 = zVincCotizFirstToken_(name);
+      if (!tok1) continue;
+      var comp = zVincCotizCompact_(tok1);
+      var size = 0;
+      var upd = 0;
+      try { size = Number(file.getSize() || 0) || 0; } catch (eSz) {}
+      try {
+        var dt = file.getLastUpdated && file.getLastUpdated();
+        upd = dt ? dt.getTime() : 0;
+      } catch (eDt) {}
+
+      var entry = { id: fileId, name: name, size: size, updatedMs: upd };
+      summary.imagesIndexed++;
+      if (exactMap[tok1]) dupTokens[tok1] = true;
+      exactMap[tok1] = zVincCotizPickBetter_(exactMap[tok1], entry);
+      if (comp) compactMap[comp] = zVincCotizPickBetter_(compactMap[comp], entry);
+    }
+
+    var subIt = cur.getFolders();
+    while (subIt.hasNext()) {
+      var sub = subIt.next();
+      var subId = String((sub && sub.getId && sub.getId()) || '').trim();
+      var subName = String((sub && sub.getName && sub.getName()) || '').trim();
+      if (!subId || seenFolders[subId] || zVincCotizIsForbiddenId_(subId)) continue;
+      if (cfg.SKIP_FOLDER_PATTERNS.test(subName)) continue;
+      queue.push(sub);
+    }
+  }
+
+  summary.duplicateSkuTokens = Object.keys(dupTokens).length;
+  summary.duplicateSample = Object.keys(dupTokens).slice(0, 10);
+
+  var ss = (typeof getSpreadsheet_ === 'function')
+    ? getSpreadsheet_()
+    : SpreadsheetApp.openById((typeof CONFIG !== 'undefined' && CONFIG && CONFIG.SHEET_ID) ? CONFIG.SHEET_ID : '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8');
+  var sh1 = ss.getSheetByName(cfg.SHEET_NAME_1);
+  if (!sh1) throw new Error('No se encontró la hoja "' + cfg.SHEET_NAME_1 + '".');
+  var lastRow = sh1.getLastRow();
+  if (lastRow < 2) {
+    summary.elapsedSec = Math.round((Date.now() - startedMs) / 100) / 10;
+    return summary;
+  }
+
+  var numRows = lastRow - 1;
+  var valsAE = sh1.getRange(2, 1, numRows, 5).getDisplayValues();
+  var colDFormulas = sh1.getRange(2, 4, numRows, 1).getFormulas();
+  var writeBlocks = [];
+  var curBlock = null;
+
+  for (var i = 0; i < numRows; i++) {
+    var rowNum = i + 2;
+    var sku = String((valsAE[i] && valsAE[i][0]) || '').trim().toUpperCase();
+    var curD = String((valsAE[i] && valsAE[i][3]) || '').trim();
+    var curDFormula = String((colDFormulas[i] && colDFormulas[i][0]) || '').trim();
+    var curE = String((valsAE[i] && valsAE[i][4]) || '').trim();
+    if (!sku || sku === 'SKU') {
+      curBlock = null;
+      continue;
+    }
+    summary.sheetRowsChecked++;
+
+    if (curDFormula) {
+      summary.formulasProtected++;
+      curBlock = null;
+      continue;
+    }
+    if (curD) {
+      summary.alreadyFilledKept++;
+      curBlock = null;
+      continue;
+    }
+
+    var newUrl = '';
+    var sourceTag = '';
+    var hitExact = exactMap[sku];
+    if (hitExact) {
+      newUrl = 'https://drive.google.com/file/d/' + hitExact.id + '/view?usp=sharing';
+      sourceTag = 'DRIVE_EXACT';
+      summary.filledFromDriveExact++;
+    } else {
+      var compSku = zVincCotizCompact_(sku);
+      var hitComp = compSku ? compactMap[compSku] : null;
+      if (hitComp) {
+        newUrl = 'https://drive.google.com/file/d/' + hitComp.id + '/view?usp=sharing';
+        sourceTag = 'DRIVE_COMPACT';
+        summary.filledFromDriveCompact++;
+      } else if (/^https?:\/\//i.test(curE) && zVincCotizExtractFileId_(curE)) {
+        newUrl = curE;
+        sourceTag = 'COL_E';
+        summary.filledFromColEFallback++;
+      } else {
+        summary.stillEmpty++;
+        curBlock = null;
+        continue;
+      }
+    }
+
+    if (summary.sampleChanges.length < 12) {
+      summary.sampleChanges.push({ row: rowNum, sku: sku, source: sourceTag, url: newUrl });
+    }
+    if (!curBlock || curBlock.endRow + 1 !== rowNum) {
+      curBlock = { startRow: rowNum, endRow: rowNum, values: [[newUrl]] };
+      writeBlocks.push(curBlock);
+    } else {
+      curBlock.endRow = rowNum;
+      curBlock.values.push([newUrl]);
+    }
+    summary.cellsWritten++;
+  }
+
+  if (!dryRun && writeBlocks.length > 0) {
+    for (var b = 0; b < writeBlocks.length; b++) {
+      var blk = writeBlocks[b];
+      sh1.getRange(blk.startRow, 4, blk.values.length, 1).setValues(blk.values);
+    }
+    SpreadsheetApp.flush();
+    if (typeof invalidateLoadedFileNamesCache_ === 'function') {
+      try { invalidateLoadedFileNamesCache_(); } catch (eInv) {}
+    }
+  }
+
+  summary.elapsedSec = Math.round((Date.now() - startedMs) / 100) / 10;
+  return summary;
+}
+
+function vincularFotosCotizaciponDryRun() {
+  var res = vincularFotosDesdeCotizacipon_({ dryRun: true });
+  Logger.log(JSON.stringify(res, null, 2));
+  return res;
+}
+
+function vincularFotosCotizaciponAplicar() {
+  var res = vincularFotosDesdeCotizacipon_({ dryRun: false });
+  Logger.log(JSON.stringify(res, null, 2));
+  return res;
+}
+
+function abrirPermisosFotosHoja1Lote() {
+  var cfg = zVincCotizCfg_();
+  var startedMs = Date.now();
+  var timeBudgetMs = 240000;
+  var maxFiles = 450;
+  var props = PropertiesService.getScriptProperties();
+  var startIdx = Math.max(0, parseInt(props.getProperty(cfg.CURSOR_PROP_KEY) || '0', 10) || 0);
+
+  var ss = (typeof getSpreadsheet_ === 'function')
+    ? getSpreadsheet_()
+    : SpreadsheetApp.openById((typeof CONFIG !== 'undefined' && CONFIG && CONFIG.SHEET_ID) ? CONFIG.SHEET_ID : '1xewqWPOlR5LMEFQXq1KsqvObg9PPlTkRGqfZ_4Iiv-8');
+  var sh1 = ss.getSheetByName(cfg.SHEET_NAME_1);
+  if (!sh1 || sh1.getLastRow() < 2) return { ok: true, checked: 0, remaining: 0 };
+
+  var colD = sh1.getRange(2, 4, sh1.getLastRow() - 1, 1).getDisplayValues();
+  var seen = {};
+  var ids = [];
+  for (var i = 0; i < colD.length; i++) {
+    var fid = zVincCotizExtractFileId_(colD[i][0]);
+    if (fid && !seen[fid] && !zVincCotizIsForbiddenId_(fid)) {
+      seen[fid] = true;
+      ids.push(fid);
+    }
+  }
+
+  if (startIdx >= ids.length) startIdx = 0;
+  var endIdx = Math.min(ids.length, startIdx + maxFiles);
+  var checked = 0;
+  var fixed = 0;
+  var alreadyPublic = 0;
+  var errors = [];
+  var idx = startIdx;
+
+  for (; idx < endIdx; idx++) {
+    if ((Date.now() - startedMs) >= timeBudgetMs) break;
+    var id = ids[idx];
+    checked++;
+    try {
+      var file = DriveApp.getFileById(id);
+      if (typeof isFileInForbiddenProjectBFolder_ === 'function' && isFileInForbiddenProjectBFolder_(file)) continue;
+      var acc = file.getSharingAccess && file.getSharingAccess();
+      if (acc === DriveApp.Access.ANYONE_WITH_LINK || acc === DriveApp.Access.ANYONE) {
+        alreadyPublic++;
+      } else {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        fixed++;
+      }
+    } catch (eFile) {
+      if (errors.length < 25) errors.push(id + ': ' + (eFile && eFile.message ? eFile.message : String(eFile)));
+    }
+  }
+
+  var remaining = Math.max(0, ids.length - idx);
+  props.setProperty(cfg.CURSOR_PROP_KEY, remaining > 0 ? String(idx) : '0');
+
+  var out = {
+    ok: true,
+    totalUniqueIds: ids.length,
+    startIdx: startIdx,
+    checked: checked,
+    alreadyPublic: alreadyPublic,
+    fixed: fixed,
+    remaining: remaining,
+    errors: errors,
+    elapsedSec: Math.round((Date.now() - startedMs) / 100) / 10
+  };
+  Logger.log(JSON.stringify(out, null, 2));
+  return out;
+}
+
+function reiniciarCursorPermisosFotosCotizacipon() {
+  PropertiesService.getScriptProperties().setProperty(zVincCotizCfg_().CURSOR_PROP_KEY, '0');
+  Logger.log('Cursor reiniciado a 0.');
+}
