@@ -1710,7 +1710,7 @@
     const MODULAR_SALA_MODELS = new Set([
         'CARRARA', 'DYLAN', 'LUGANO', 'MONACO', 'SHELBY', 'ARIA', 'LUNNO', 'NILO',
         'ASPEN', 'AVALANCHE', 'AVENZANO', 'GALARDI', 'KASSIA', 'PONZETTA', 'TRENTO', 'SANTHOMAS',
-        'ALTEA', 'BAIKAL', 'CALGARY', 'HARRIS', 'MILAN', 'TESSA', 'TORINO', 'VERSELLI', 'WEMBLEY', 'WILLIAMS'
+        'ALTEA', 'BAIKAL', 'CALGARY', 'HARRIS', 'MILAN', 'TESSA', 'TORINO', 'VERSELLI', 'VERUTTI', 'VERUTI', 'WEMBLEY', 'WILLIAMS'
     ]);
 
     const SALA_EN_L_MODELS = new Set([
@@ -2121,8 +2121,8 @@
         if (/^(?:PAPEL\s+TAPIZ|LAMBRIN(?:\s+DECORATIVO)?|LAMINA\s+DE\s+PVC|MOLDURA|PISOS?\s+MODULARES?)$/.test(tp) || /\b(LAMBRIN|LAMINA\s+DE\s+PVC|PAPEL\s+TAPIZ|PISOS?\s+MODULARES?)\b/.test(prodTxt)) {
             return 'REVESTIMIENTOS';
         }
-        // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO)
-        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ))\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
+        // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO, VERSELLI BRAZO, VERUTTI BRAZO)
+        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ)|BRAZO)\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
         if (!isFurniturePiece && !isMislabelledSalaModule) {
             if (/^(?:MACETAS?|MACETEROS?|PLANTAS?(?:\s+DECORATIVAS?)?|FOLLAJES?|ARBOL(?:ES)?|PALMAS?|PLUMAS?|FLOR)$/.test(tp)) {
                 return 'PLANTAS Y MACETAS';

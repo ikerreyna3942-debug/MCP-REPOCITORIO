@@ -521,4 +521,40 @@ test('Selecting a color with only 1 piece (e.g. SALA ARIA OSI FLAX) opens produc
   }
 });
 
+test('Mislabelled modular BRAZO SKUs (VERSBRA, VERUBRA, SKVERUBRA) classify as SALAS MODULARES and VCOVP: passes CSV override filter', () => {
+  const prevItems = API.getAllItems().slice();
+  try {
+    API.setAllItems([
+      {
+        s: 'VERSBRA', tp: 'ACCESORIO DECORATIVO', mo: 'VERSELLI', n: 'VERSELLI BRAZO',
+        vr: 'BRAZO', c: 'ACCESORIOS DECORATIVOS', _dgQ: '', _dgR: '',
+        pr: 1596.3, w: { 'COLOSIO (BODEGA)': 2 }, t: 2, p: 0, lp: 0,
+      },
+      {
+        s: 'VERUBRA', tp: 'ACCESORIO DECORATIVO', mo: 'VERUTTI', n: 'VERUTTI BRAZO',
+        vr: 'BRAZO', c: 'ACCESORIOS DECORATIVOS', _dgQ: '', _dgR: '',
+        pr: 1596.3, w: {}, t: 0, p: 0, lp: 0,
+      },
+      {
+        s: 'SKVERUBRA', tp: 'ACCESORIO DECORATIVO', mo: 'VERUTTI', n: 'VERUTTI BRAZO',
+        vr: 'BRAZO', c: 'ACCESORIOS DECORATIVOS', _dgQ: '', _dgR: '',
+        pr: 1596.3, w: {}, t: 0, p: 0, lp: 0,
+      },
+    ]);
+    API.indexItemsAndGroups();
+    for (const sku of ['VERSBRA', 'VERUBRA', 'SKVERUBRA']) {
+      const it = API.getAllItems().find(x => x.s === sku);
+      assert.ok(it, `Expected ${sku}`);
+      assert.equal(it._cat, 'SALAS MODULARES', `${sku} must classify as SALAS MODULARES when DATOS GENERAL Q/R are empty`);
+    }
+  } finally {
+    API.setAllItems(prevItems);
+    API.indexItemsAndGroups();
+  }
+
+  const ovSrc = fs.readFileSync('src/inventario/11-settings-visual-picker-demand-and-suggestions.js', 'utf8');
+  assert.ok(ovSrc.includes("firstSkuCell.indexOf('VCOVP:') !== 0"), 'fetchProductOverridesLiveGviz must accept VCOVP: rows');
+});
+
+
 
