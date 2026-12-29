@@ -1310,7 +1310,8 @@
         return out;
     }
 
-    function matchMaterialTextAgainstUploadedSwatches(rawCandidateText) {
+    function matchMaterialTextAgainstUploadedSwatches(rawCandidateText, opts) {
+        const allowSingleExact = Boolean(opts && opts.allowSingleExact);
         const candTokens = cleanTaxonomyMatchTokens(rawCandidateText, false);
         if (!candTokens.length) return null;
         const norm = candTokens.join(' ');
@@ -1318,6 +1319,14 @@
         const entries = getUploadedMaterialSwatchEntries();
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
+            if (!e || !Array.isArray(e.tokens) || !e.tokens.length) continue;
+            // Un solo token de color/adjetivo genérico (ej. BLANCO, NEGRO, GRIS, BEIGE, PERLA)
+            // nunca es una muestra de material real y no debe pegarse a muebles por el color.
+            if (e.tokens.length === 1) {
+                if (isGenericSingleFabricToken(e.tokens[0])) continue;
+                if (!allowSingleExact || e.normName !== norm) continue;
+                return { overrideKey: e.overrideKey, label: e.label, url: e.url };
+            }
             if (e.normName === norm || e.tokens.every(t => candSet.has(t))) {
                 return { overrideKey: e.overrideKey, label: e.label, url: e.url };
             }
@@ -1335,9 +1344,16 @@
                 return { overrideKey: it._materialSwatchKey, label: cleanStr((ov && ov.name) || it._materialSwatchKey.slice(5)).toUpperCase(), url: exUrl };
             }
         }
-        const candidates = [it.mt, it.vr, it.md, it.cm, it.n].map(cleanStr).filter(Boolean);
+        // Prioridad 1: campo real de Materiales (permite coincidencia exacta de 1 palabra no genérica, ej. TRAVERTINO)
+        const mtClean = cleanStr(it.mt);
+        if (mtClean) {
+            const mtMatch = matchMaterialTextAgainstUploadedSwatches(mtClean, { allowSingleExact: true });
+            if (mtMatch) return mtMatch;
+        }
+        // Prioridad 2: resto de campos únicamente para materiales compuestos reales (2+ palabras, ej. MARMOL TRAVERTINO)
+        const candidates = [it.vr, it.md, it.cm, it.n].map(cleanStr).filter(Boolean);
         for (let i = 0; i < candidates.length; i++) {
-            const m = matchMaterialTextAgainstUploadedSwatches(candidates[i]);
+            const m = matchMaterialTextAgainstUploadedSwatches(candidates[i], { allowSingleExact: false });
             if (m) return m;
         }
         return null;

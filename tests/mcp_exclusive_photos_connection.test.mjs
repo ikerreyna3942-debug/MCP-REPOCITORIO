@@ -1576,3 +1576,65 @@ test('12. Single-stock SKU explicitly assigned via VCOVP: still displays its mat
   assert.ok(thumb && thumb.f.includes('1ZABBc_7RXRfv1Fa5sM4AltdBwPaz3hFr'), 'Thumb must use portada instead of individual SKU photo');
 });
 
+test('13. VMAT generic color swatch (BLANCO) never attaches to BLANCO PERLA, while compound material (MARMOL TRAVERTINO) still matches; generic MATERIALES fillers are hidden', () => {
+  const catSrc = fs.readFileSync('src/inventario/03-categories-visual-swatches-and-ranking.js', 'utf8');
+  const modSrc = fs.readFileSync('src/inventario/05-scanner-variants-and-detail-modal.js', 'utf8');
+  assert.ok(catSrc.includes('isGenericSingleFabricToken(e.tokens[0])'), 'VMAT matcher must skip generic single color tokens');
+  assert.ok(catSrc.includes('allowSingleExact: false'), 'VMAT fallback on vr/md/cm/n must require 2+ word compound materials');
+  assert.ok(modSrc.includes('GENERIC_MATERIAL_FILLERS'), 'buildCleanProductSpecRows must omit mass-template MATERIALES fillers');
+  assert.ok(modSrc.includes('if (normTl && nSeg === normTl) return false;'), 'buildCleanProductSpecRows must not duplicate VARIANTE identical to TELA');
+
+  // Behavioral check against real compiled inventario-app.js helper via isolated vm
+  const sb = {
+    invProductOverridesMap: {
+      'VMAT:BLANCO': {
+        sku: 'VMAT:BLANCO', status: 'VISIBLE', name: 'BLANCO', category: 'MATERIAL_SWATCH',
+        note: 'https://drive.google.com/file/d/1FakeBlancoMat00001/view?usp=sharing'
+      },
+      'VMAT:MARMOL TRAVERTINO': {
+        sku: 'VMAT:MARMOL TRAVERTINO', status: 'VISIBLE', name: 'MARMOL TRAVERTINO', category: 'MATERIAL_SWATCH',
+        note: 'https://drive.google.com/file/d/1MatTravertino00001/view?usp=sharing'
+      }
+    },
+    mcpTaxonomyRevision: 1,
+    mcpTaxonomyAssetsByCategory: { materiales: [] },
+    _vmatIndexMapRef: null,
+    _vmatIndexTaxRev: -1,
+    _vmatIndexEntries: [],
+    cleanStr: (s) => String(s || '').trim(),
+    sanitizeVisualOverrideUrl: (u) => String(u || '').trim(),
+    compactVisualOverrideKey: (p, k) => p + String(k || '').toUpperCase().trim(),
+    cleanTaxonomyMatchTokens: (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9\s]/g, ' ').split(/\s+/).filter(Boolean),
+    VFAB_GENERIC_SINGLE_TOKENS: new Set(['TELA', 'COLOR', 'NATURAL', 'LINO', 'PIEL']),
+    VFAB_GENERIC_SINGLE_COLOR_TOKENS: new Set(['BLANCO', 'NEGRO', 'GRIS', 'BEIGE', 'PERLA', 'ARENA']),
+    isGenericSingleFabricToken: (t) => sb.VFAB_GENERIC_SINGLE_TOKENS.has(t) || sb.VFAB_GENERIC_SINGLE_COLOR_TOKENS.has(t),
+    getVisualOverridePhotoUrl: () => '',
+  };
+  vm.createContext(sb);
+  const fnStart = catSrc.indexOf('function getUploadedMaterialSwatchEntries()');
+  const fnEnd = catSrc.indexOf('function getUploadedComboSwatchEntries()');
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+  vm.runInContext(catSrc.slice(fnStart, fnEnd), sb);
+
+  const gmm = {
+    s: 'GMMBANGIOPER',
+    n: 'GIORGIO BANCA BLANCO PERLA',
+    vr: 'BLANCO PERLA',
+    tl: 'BLANCO PERLA',
+    mt: 'ESTRUCTURA DE MADERA, ESPUMA DE ALTA DENSIDAD Y TAPIZ TEXTIL',
+    md: '', cm: ''
+  };
+  assert.equal(sb.findMatchingMaterialSwatchForItem(gmm), null, 'VMAT:BLANCO must NEVER attach to GMMBANGIOPER');
+
+  const trav = {
+    s: 'MESATRAV01',
+    n: 'MESA DE CENTRO MARMOL TRAVERTINO',
+    vr: 'MARMOL TRAVERTINO',
+    mt: 'CUBIERTA EN MARMOL TRAVERTINO',
+    md: '', cm: ''
+  };
+  const m = sb.findMatchingMaterialSwatchForItem(trav);
+  assert.ok(m && m.label === 'MARMOL TRAVERTINO', 'Compound real material MARMOL TRAVERTINO must still match');
+});
+
+

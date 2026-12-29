@@ -1949,9 +1949,19 @@
             }
         }
 
-        // 4) Limpiar Materiales quitando prefijos "TELA:", "MADERA:" y valores ya mostrados en Tela / Madera / Color
+        // 4) Limpiar Materiales quitando prefijos "TELA:", "MADERA:", rellenos genéricos de plantilla no verificados y valores ya mostrados
+        const GENERIC_MATERIAL_FILLERS = new Set([
+            'TEJIDO TEXTIL DECORATIVO',
+            'RESINA CERAMICA DECORATIVA',
+            'CERAMICA VIDRIO DECORATIVO',
+            'ESTRUCTURA DE MADERA ESPUMA DE ALTA DENSIDAD Y TAPIZ TEXTIL',
+            'MADERA TABLERO ENCHAPADO',
+            'FIBRA TEXTIL TEJIDA',
+            'FOLLAJE DECORATIVO SINTETICO',
+            'ARTE ENMARCADO LIENZO'
+        ]);
         let mtClean = '';
-        if (mtRaw) {
+        if (mtRaw && !GENERIC_MATERIAL_FILLERS.has(normSpec(mtRaw))) {
             const coveredTokens = new Set(
                 [normTl, normCt, normMd, normCm]
                     .filter(Boolean)
@@ -1981,24 +1991,22 @@
             mtClean = keptParts.join(', ');
         }
 
-        // 5) Conservar Variante siempre que aporte información de la variante (acabado, pieza, tamaño, tela, madera o tono),
-        //    omitiendo únicamente "ESTÁNDAR" o repeticiones literales del nombre completo, modelo, tipo o SKU.
+        // 5) Conservar Variante siempre que aporte información adicional,
+        //    omitiendo "ESTÁNDAR", repeticiones del nombre/modelo/tipo/SKU o copia literal de Tela/Madera.
         if (vr) {
             const vrSegments = vr.split(/\s*·\s*/).map(cleanStr).filter(Boolean).filter(seg => {
                 const nSeg = normSpec(seg);
                 if (!nSeg || nSeg === 'ESTANDAR' || nSeg === normNom || nSeg === normMo || nSeg === normTp || nSeg === normSku) {
                     return false;
                 }
+                if (normTl && nSeg === normTl) return false;
+                if (normMd && nSeg === normMd) return false;
                 return true;
             });
             vr = vrSegments.join(' · ');
         }
-        if (!vr) {
-            const fallbackVrParts = [];
-            if (tl) fallbackVrParts.push(tl);
-            if (md) fallbackVrParts.push(md + (cm && normMd.indexOf(normCm) === -1 ? ' ' + cm : ''));
-            else if (cm) fallbackVrParts.push(cm);
-            if (fallbackVrParts.length > 0) vr = fallbackVrParts.join(' · ');
+        if (!vr && !normTl && !normMd) {
+            if (cm) vr = cm;
         }
 
         const candidateRows = [

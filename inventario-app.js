@@ -4088,7 +4088,8 @@
         return out;
     }
 
-    function matchMaterialTextAgainstUploadedSwatches(rawCandidateText) {
+    function matchMaterialTextAgainstUploadedSwatches(rawCandidateText, opts) {
+        const allowSingleExact = Boolean(opts && opts.allowSingleExact);
         const candTokens = cleanTaxonomyMatchTokens(rawCandidateText, false);
         if (!candTokens.length) return null;
         const norm = candTokens.join(' ');
@@ -4096,6 +4097,14 @@
         const entries = getUploadedMaterialSwatchEntries();
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
+            if (!e || !Array.isArray(e.tokens) || !e.tokens.length) continue;
+            // Un solo token de color/adjetivo genérico (ej. BLANCO, NEGRO, GRIS, BEIGE, PERLA)
+            // nunca es una muestra de material real y no debe pegarse a muebles por el color.
+            if (e.tokens.length === 1) {
+                if (isGenericSingleFabricToken(e.tokens[0])) continue;
+                if (!allowSingleExact || e.normName !== norm) continue;
+                return { overrideKey: e.overrideKey, label: e.label, url: e.url };
+            }
             if (e.normName === norm || e.tokens.every(t => candSet.has(t))) {
                 return { overrideKey: e.overrideKey, label: e.label, url: e.url };
             }
@@ -4113,9 +4122,16 @@
                 return { overrideKey: it._materialSwatchKey, label: cleanStr((ov && ov.name) || it._materialSwatchKey.slice(5)).toUpperCase(), url: exUrl };
             }
         }
-        const candidates = [it.mt, it.vr, it.md, it.cm, it.n].map(cleanStr).filter(Boolean);
+        // Prioridad 1: campo real de Materiales (permite coincidencia exacta de 1 palabra no genérica, ej. TRAVERTINO)
+        const mtClean = cleanStr(it.mt);
+        if (mtClean) {
+            const mtMatch = matchMaterialTextAgainstUploadedSwatches(mtClean, { allowSingleExact: true });
+            if (mtMatch) return mtMatch;
+        }
+        // Prioridad 2: resto de campos únicamente para materiales compuestos reales (2+ palabras, ej. MARMOL TRAVERTINO)
+        const candidates = [it.vr, it.md, it.cm, it.n].map(cleanStr).filter(Boolean);
         for (let i = 0; i < candidates.length; i++) {
-            const m = matchMaterialTextAgainstUploadedSwatches(candidates[i]);
+            const m = matchMaterialTextAgainstUploadedSwatches(candidates[i], { allowSingleExact: false });
             if (m) return m;
         }
         return null;
@@ -10921,9 +10937,19 @@
             }
         }
 
-        // 4) Limpiar Materiales quitando prefijos "TELA:", "MADERA:" y valores ya mostrados en Tela / Madera / Color
+        // 4) Limpiar Materiales quitando prefijos "TELA:", "MADERA:", rellenos genéricos de plantilla no verificados y valores ya mostrados
+        const GENERIC_MATERIAL_FILLERS = new Set([
+            'TEJIDO TEXTIL DECORATIVO',
+            'RESINA CERAMICA DECORATIVA',
+            'CERAMICA VIDRIO DECORATIVO',
+            'ESTRUCTURA DE MADERA ESPUMA DE ALTA DENSIDAD Y TAPIZ TEXTIL',
+            'MADERA TABLERO ENCHAPADO',
+            'FIBRA TEXTIL TEJIDA',
+            'FOLLAJE DECORATIVO SINTETICO',
+            'ARTE ENMARCADO LIENZO'
+        ]);
         let mtClean = '';
-        if (mtRaw) {
+        if (mtRaw && !GENERIC_MATERIAL_FILLERS.has(normSpec(mtRaw))) {
             const coveredTokens = new Set(
                 [normTl, normCt, normMd, normCm]
                     .filter(Boolean)
@@ -10953,24 +10979,22 @@
             mtClean = keptParts.join(', ');
         }
 
-        // 5) Conservar Variante siempre que aporte información de la variante (acabado, pieza, tamaño, tela, madera o tono),
-        //    omitiendo únicamente "ESTÁNDAR" o repeticiones literales del nombre completo, modelo, tipo o SKU.
+        // 5) Conservar Variante siempre que aporte información adicional,
+        //    omitiendo "ESTÁNDAR", repeticiones del nombre/modelo/tipo/SKU o copia literal de Tela/Madera.
         if (vr) {
             const vrSegments = vr.split(/\s*·\s*/).map(cleanStr).filter(Boolean).filter(seg => {
                 const nSeg = normSpec(seg);
                 if (!nSeg || nSeg === 'ESTANDAR' || nSeg === normNom || nSeg === normMo || nSeg === normTp || nSeg === normSku) {
                     return false;
                 }
+                if (normTl && nSeg === normTl) return false;
+                if (normMd && nSeg === normMd) return false;
                 return true;
             });
             vr = vrSegments.join(' · ');
         }
-        if (!vr) {
-            const fallbackVrParts = [];
-            if (tl) fallbackVrParts.push(tl);
-            if (md) fallbackVrParts.push(md + (cm && normMd.indexOf(normCm) === -1 ? ' ' + cm : ''));
-            else if (cm) fallbackVrParts.push(cm);
-            if (fallbackVrParts.length > 0) vr = fallbackVrParts.join(' · ');
+        if (!vr && !normTl && !normMd) {
+            if (cm) vr = cm;
         }
 
         const candidateRows = [
