@@ -63,6 +63,7 @@ function onOpen() {
       .addItem('14. Vista Previa: Vincular Fotos desde Cotizacipón (Dry Run)', 'vincularFotosCotizaciponDryRun')
       .addItem('15. Vincular Todas las Fotos desde Cotizacipón (Hoja 1!D)', 'vincularFotosCotizaciponAplicar')
       .addItem('16. Verificar Permisos Públicos Hoja 1!D (Por Lotes)', 'abrirPermisosFotosHoja1Lote')
+      .addItem('17. Activar Auto-Detección Fotos Drive (Cada 1 hora)', 'instalarTriggerAutoVincularCotizacipon')
       .addToUi();
   } catch (e) {}
 }
@@ -19224,6 +19225,7 @@ function vincularFotosDesdeCotizacipon_(opts) {
   var valsAE = sh1.getRange(2, 1, numRows, 5).getDisplayValues();
   var colDFormulas = sh1.getRange(2, 4, numRows, 1).getFormulas();
   var writeBlocks = [];
+  var newlyLinkedIds = {};
   var curBlock = null;
 
   for (var i = 0; i < numRows; i++) {
@@ -19250,9 +19252,11 @@ function vincularFotosDesdeCotizacipon_(opts) {
     }
 
     var newUrl = '';
+    var newFileId = '';
     var sourceTag = '';
     var hitExact = exactMap[sku];
     if (hitExact) {
+      newFileId = hitExact.id;
       newUrl = 'https://drive.google.com/file/d/' + hitExact.id + '/view?usp=sharing';
       sourceTag = 'DRIVE_EXACT';
       summary.filledFromDriveExact++;
@@ -19260,10 +19264,12 @@ function vincularFotosDesdeCotizacipon_(opts) {
       var compSku = zVincCotizCompact_(sku);
       var hitComp = compSku ? compactMap[compSku] : null;
       if (hitComp) {
+        newFileId = hitComp.id;
         newUrl = 'https://drive.google.com/file/d/' + hitComp.id + '/view?usp=sharing';
         sourceTag = 'DRIVE_COMPACT';
         summary.filledFromDriveCompact++;
       } else if (/^https?:\/\//i.test(curE) && zVincCotizExtractFileId_(curE)) {
+        newFileId = zVincCotizExtractFileId_(curE);
         newUrl = curE;
         sourceTag = 'COL_E';
         summary.filledFromColEFallback++;
@@ -19272,6 +19278,9 @@ function vincularFotosDesdeCotizacipon_(opts) {
         curBlock = null;
         continue;
       }
+    }
+    if (newFileId && !zVincCotizIsForbiddenId_(newFileId)) {
+      newlyLinkedIds[newFileId] = true;
     }
 
     if (summary.sampleChanges.length < 12) {
@@ -19293,8 +19302,31 @@ function vincularFotosDesdeCotizacipon_(opts) {
       sh1.getRange(blk.startRow, 4, blk.values.length, 1).setValues(blk.values);
     }
     SpreadsheetApp.flush();
+    // Abrir permisos públicos solo en los archivos recién vinculados (tope 120 por corrida para rapidez; Proyecto B bloqueado)
+    var newIdsList = Object.keys(newlyLinkedIds);
+    var aclOpened = 0;
+    var aclCap = Math.min(newIdsList.length, 120);
+    for (var ni = 0; ni < aclCap; ni++) {
+      var nfid = newIdsList[ni];
+      try {
+        var nf = DriveApp.getFileById(nfid);
+        if (typeof isFileInForbiddenProjectBFolder_ === 'function' && isFileInForbiddenProjectBFolder_(nf)) continue;
+        var nacc = nf.getSharingAccess && nf.getSharingAccess();
+        if (nacc !== DriveApp.Access.ANYONE_WITH_LINK && nacc !== DriveApp.Access.ANYONE) {
+          nf.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+          aclOpened++;
+        }
+      } catch (eAcl) {}
+    }
+    summary.newPublicAclOpened = aclOpened;
     if (typeof invalidateLoadedFileNamesCache_ === 'function') {
       try { invalidateLoadedFileNamesCache_(); } catch (eInv) {}
+    }
+    if (typeof bumpFotosInboxRev_ === 'function') {
+      try { bumpFotosInboxRev_({ skipRemoteMcpRefresh: true }); } catch (eRev) {}
+    }
+    if (typeof notifyMcpCatalogRefresh_ === 'function') {
+      try { summary.mcpRefresh = notifyMcpCatalogRefresh_({ force: true }); } catch (eMcp) {}
     }
   }
 
@@ -19312,6 +19344,40 @@ function vincularFotosCotizaciponAplicar() {
   var res = vincularFotosDesdeCotizacipon_({ dryRun: false });
   Logger.log(JSON.stringify(res, null, 2));
   return res;
+}
+
+function autoSincronizarFotosNuevasCotizacipon() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return { ok: false, skipped: 'locked' };
+  }
+  try {
+    var res = vincularFotosDesdeCotizacipon_({ dryRun: false });
+    Logger.log('AUTO_VINC_COTIZ: ' + JSON.stringify(res));
+    return res;
+  } finally {
+    try { lock.releaseLock(); } catch (eRel) {}
+  }
+}
+
+function instalarTriggerAutoVincularCotizacipon() {
+  var handler = 'autoSincronizarFotosNuevasCotizacipon';
+  var existing = ScriptApp.getProjectTriggers();
+  var removed = 0;
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].getHandlerFunction() === handler) {
+      ScriptApp.deleteTrigger(existing[i]);
+      removed++;
+    }
+  }
+  ScriptApp.newTrigger(handler)
+    .timeBased()
+    .everyHours(1)
+    .create();
+  var initial = autoSincronizarFotosNuevasCotizacipon();
+  var out = { ok: true, trigger: handler, schedule: 'everyHours(1)', removedOld: removed, initialRun: initial };
+  Logger.log('AUTO_VINC_TRIGGER_INSTALLED: ' + JSON.stringify(out));
+  return out;
 }
 
 function abrirPermisosFotosHoja1Lote() {

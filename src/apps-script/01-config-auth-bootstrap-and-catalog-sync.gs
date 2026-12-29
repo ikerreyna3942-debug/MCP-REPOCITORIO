@@ -63,6 +63,7 @@ function onOpen() {
       .addItem('14. Vista Previa: Vincular Fotos desde Cotizacipón (Dry Run)', 'vincularFotosCotizaciponDryRun')
       .addItem('15. Vincular Todas las Fotos desde Cotizacipón (Hoja 1!D)', 'vincularFotosCotizaciponAplicar')
       .addItem('16. Verificar Permisos Públicos Hoja 1!D (Por Lotes)', 'abrirPermisosFotosHoja1Lote')
+      .addItem('17. Activar Auto-Detección Fotos Drive (Cada 1 hora)', 'instalarTriggerAutoVincularCotizacipon')
       .addToUi();
   } catch (e) {}
 }
