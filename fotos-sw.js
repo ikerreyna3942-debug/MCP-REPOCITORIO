@@ -5,8 +5,8 @@
  * - Estrategia "red primero" (Network-First) para HTML, Cache-First para JS/CSS con ?v= y miniaturas de Google Drive.
  */
 const CACHE_PREFIX = 'creata-fotos-app-';
-const CACHE_NAME = CACHE_PREFIX + 'v46';
-const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v46';
+const CACHE_NAME = CACHE_PREFIX + 'v47';
+const IMG_CACHE_NAME = CACHE_PREFIX + 'img-v47';
 const MAX_CACHED_IMAGES = 1200;
 const IMG_CACHE_TRIM_EVERY = 25;
 let _imgCacheWritesSinceTrim = 0;

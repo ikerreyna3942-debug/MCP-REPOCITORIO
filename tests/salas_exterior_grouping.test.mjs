@@ -50,6 +50,7 @@ function createInventarioAppHarness(items) {
     ' getAllGroups: () => allGroups,' +
     ' getFilteredGroups: () => filteredGroups,' +
     ' resolveItemModuleBucket,' +
+    ' buildCleanProductSpecRows,' +
     ' renderGroupVariantsStep,' +
     ' formatGroupBadgeLabel,' +
     ' buildVisualCoverOverrideKey,' +
@@ -527,7 +528,7 @@ test('Mislabelled modular BRAZO SKUs (VERSBRA, VERUBRA, SKVERUBRA) classify as S
     API.setAllItems([
       {
         s: 'VERSBRA', tp: 'ACCESORIO DECORATIVO', mo: 'VERSELLI', n: 'VERSELLI BRAZO',
-        vr: 'BRAZO', c: 'ACCESORIOS DECORATIVOS', _dgQ: '', _dgR: '',
+        vr: 'BRAZO', c: 'ACCESORIOS DECORATIVOS', mt: 'RESINA / CERÁMICA DECORATIVA', _dgQ: '', _dgR: '',
         pr: 1596.3, w: { 'COLOSIO (BODEGA)': 2 }, t: 2, p: 0, lp: 0,
       },
       {
@@ -546,7 +547,12 @@ test('Mislabelled modular BRAZO SKUs (VERSBRA, VERUBRA, SKVERUBRA) classify as S
       const it = API.getAllItems().find(x => x.s === sku);
       assert.ok(it, `Expected ${sku}`);
       assert.equal(it._cat, 'SALAS MODULARES', `${sku} must classify as SALAS MODULARES when DATOS GENERAL Q/R are empty`);
+      assert.equal(API.resolveItemModuleBucket(it)?.key, 'BRAZO', `${sku} must resolve to BRAZO module bucket`);
     }
+    const vers = API.getAllItems().find(x => x.s === 'VERSBRA');
+    const versSpecs = API.buildCleanProductSpecRows(vers);
+    assert.ok(!versSpecs.some(([k, v]) => k === 'Tipo de producto' && /ACCESORIO/i.test(v)), 'VERSBRA must hide wrong ERP Tipo de producto ACCESORIO DECORATIVO');
+    assert.ok(!versSpecs.some(([, v]) => /RESINA\s*\/\s*CER/i.test(v)), 'VERSBRA must hide generic mass-template MATERIALES filler');
   } finally {
     API.setAllItems(prevItems);
     API.indexItemsAndGroups();

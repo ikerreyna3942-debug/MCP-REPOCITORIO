@@ -1927,7 +1927,13 @@
         const normCm = normSpec(cm);
 
         // 1) Evitar repetir Tipo de producto si equivale a Categoría (ej. SILLONES vs SILLON)
+        //    u ocultar "ACCESORIO DECORATIVO" heredado del ERP en brazos/módulos de sala modular.
         if (normCat && normTp && (normCat === normTp || singularizeEs(normCat) === singularizeEs(normTp))) {
+            tp = '';
+        } else if (
+            /^ACCESORIO(?:S)?(?:\s+DECORATIVO(?:S)?)?$/.test(normTp) &&
+            (normCat === 'SALAS MODULARES' || normCat === 'SALAS EN L')
+        ) {
             tp = '';
         }
 

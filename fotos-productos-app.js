@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const FOTOS_APP_VERSION = 'fotos-2026-12-29.1';
+    const FOTOS_APP_VERSION = 'fotos-2026-12-29.2';
     try { window.__CREATA_FOTOS_VERSION__ = FOTOS_APP_VERSION; } catch (eFotosVer) {}
     const OWNER_EMAIL = 'kevin.reyna@grupoanipa.com';
     const OWNER_DISPLAY_NAME = 'Kevin Reyna';
@@ -11701,7 +11701,7 @@
             const fullTok = (catTok + ' ' + tpTok + ' ' + nomTok).trim();
 
             const isExt = /\bEXTERIOR\b/.test(fullTok);
-            const isSalaArm = /\bBRAZO\b/.test(fullTok) && /\b(VERSELLI|VERUTTI|VERUTI|HARRIS|MONACO|LUGANO|DYLAN|ASPEN|AVALANCHE|CARRARA|GALARDI|KASSIA|TRENTO|TORINO|MILAN|TESSA|WEMBLEY|WILLIAMS|ALTEA|BAIKAL|CALGARY|AVENZANO|PONZETTA|SANTHOMAS)\b/.test(mo);
+            const isSalaArm = /\bBRAZOS?\b/.test(fullTok) && /\b(VERSELLI|VERUTTI|VERUTI|HARRIS|MONACO|LUGANO|DYLAN|ASPEN|AVALANCHE|CARRARA|GALARDI|KASSIA|TRENTO|TORINO|MILAN|TESSA|WEMBLEY|WILLIAMS|ALTEA|BAIKAL|CALGARY|AVENZANO|PONZETTA|SANTHOMAS)\b/.test(mo || nomTok);
             const isSala = isSalaArm || /\b(SALA|SOFA|LOVE\s*SEAT|LOVESEAT|ESQUINERO|CHAISE|MODULAR|FUTON|FUTTON|SILLON)\b/.test(fullTok);
 
             // Registrar maderas de todos los productos con MADERA o COLOR DE MADERA
@@ -11748,7 +11748,7 @@
                 typeKey = 'SOFA_CAMA'; typeLabel = 'SOFÁ CAMA';
             } else if (/\b(FUTON|FUTTON)\b/.test(fullTok)) {
                 typeKey = 'FUTON'; typeLabel = 'FUTÓN';
-            } else if (!isSalaArm && !/\b(MODULAR|MODULO|ESQUINERO|CHAISE|SIN\s+BRAZOS?|BRAZO\s+(?:DER|IZQ)|DERECHO|IZQUIERDO|REMATE)\b/.test(fullTok)) {
+            } else if (!isSalaArm && !/\b(MODULAR|MODULO|ESQUINERO|CHAISE|BRAZOS?|DERECHO|IZQUIERDO|REMATE)\b/.test(fullTok)) {
                 if (/^LOVE\s*SEAT\b|^LOVESEAT\b/.test(tpTok)) { typeKey = 'LOVE_SEAT'; typeLabel = 'LOVE SEAT'; }
                 else if (/^SOFA\b/.test(tpTok)) { typeKey = 'SOFA'; typeLabel = 'SOFÁ'; }
                 else continue;

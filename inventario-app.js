@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-29.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-29.2'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -4921,7 +4921,7 @@
             return 'REVESTIMIENTOS';
         }
         // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO, VERSELLI BRAZO, VERUTTI BRAZO)
-        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ)|BRAZO)\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
+        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZOS?)\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
         if (!isFurniturePiece && !isMislabelledSalaModule) {
             if (/^(?:MACETAS?|MACETEROS?|PLANTAS?(?:\s+DECORATIVAS?)?|FOLLAJES?|ARBOL(?:ES)?|PALMAS?|PLUMAS?|FLOR)$/.test(tp)) {
                 return 'PLANTAS Y MACETAS';
@@ -10920,7 +10920,13 @@
         const normCm = normSpec(cm);
 
         // 1) Evitar repetir Tipo de producto si equivale a Categoría (ej. SILLONES vs SILLON)
+        //    u ocultar "ACCESORIO DECORATIVO" heredado del ERP en brazos/módulos de sala modular.
         if (normCat && normTp && (normCat === normTp || singularizeEs(normCat) === singularizeEs(normTp))) {
+            tp = '';
+        } else if (
+            /^ACCESORIO(?:S)?(?:\s+DECORATIVO(?:S)?)?$/.test(normTp) &&
+            (normCat === 'SALAS MODULARES' || normCat === 'SALAS EN L')
+        ) {
             tp = '';
         }
 

@@ -2143,7 +2143,7 @@
             return 'REVESTIMIENTOS';
         }
         // Pieza de sala mal etiquetada como ACCESORIO DECORATIVO en ERP (ej. HARRIS LOVE CON BRAZO DERECHO, VERSELLI BRAZO, VERUTTI BRAZO)
-        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZO\s+(?:DER|IZQ)|BRAZO)\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
+        const isMislabelledSalaModule = /\b(LOVE\s+CON\s+BRAZO|BRAZOS?)\b/.test(nom) && (MODULAR_SALA_MODELS.has(mo) || SALA_EN_L_MODELS.has(mo));
         if (!isFurniturePiece && !isMislabelledSalaModule) {
             if (/^(?:MACETAS?|MACETEROS?|PLANTAS?(?:\s+DECORATIVAS?)?|FOLLAJES?|ARBOL(?:ES)?|PALMAS?|PLUMAS?|FLOR)$/.test(tp)) {
                 return 'PLANTAS Y MACETAS';
