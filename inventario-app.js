@@ -31,7 +31,7 @@
     const LPPT_GID = META.lpptGid || 1025729459;
 
     // Plataforma desde la que corre esta app (la hoja de usuarios controla qué plataformas puede usar cada persona)
-    const CREATA_APP_VERSION = 'inv-2026-12-28.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
+    const CREATA_APP_VERSION = 'inv-2026-12-29.1'; // ← subir en cada publicación: el aviso rojo de Configuración compara contra esta línea
     try { window.__CREATA_INV_VERSION__ = CREATA_APP_VERSION; } catch (eInvVer) {}
     const CREATA_MIN_APK_VERSION_CODE = 164; // ← subir cuando cambie el APK nativo Android para activar actualización automática en 1 botón
     function creataDetectPlatform() {
@@ -2974,6 +2974,11 @@
             if (hasRight && !hasLeft) return { key: 'SALA_DER', label: 'SALA DERECHA', rank: 7, stripTokens: ['SALA', 'SALAS', 'DERECHA', 'DERECHO', 'DER'] };
             if (hasLeft && !hasRight) return { key: 'SALA_IZQ', label: 'SALA IZQUIERDA', rank: 8, stripTokens: ['SALA', 'SALAS', 'IZQUIERDA', 'IZQUIERDO', 'IZQ'] };
             return { key: 'SALA_COMPLETA', label: 'SALA COMPLETA', rank: 4, stripTokens: ['SALA', 'SALAS', 'MODULAR'] };
+        }
+        if (/\bBRAZOS?\b/.test(prodTok)) {
+            if (hasRight && !hasLeft) return { key: 'BRAZO_DER', label: 'BRAZO DERECHO', rank: 75, stripTokens: ['BRAZO', 'BRAZOS', 'DERECHO', 'DEREHO', 'DER'] };
+            if (hasLeft && !hasRight) return { key: 'BRAZO_IZQ', label: 'BRAZO IZQUIERDO', rank: 76, stripTokens: ['BRAZO', 'BRAZOS', 'IZQUIERDO', 'IZQ'] };
+            return { key: 'BRAZO', label: 'BRAZO', rank: 74, stripTokens: ['BRAZO', 'BRAZOS'] };
         }
         return null;
     }

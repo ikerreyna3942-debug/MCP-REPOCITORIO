@@ -554,6 +554,12 @@ test('Mislabelled modular BRAZO SKUs (VERSBRA, VERUBRA, SKVERUBRA) classify as S
 
   const ovSrc = fs.readFileSync('src/inventario/11-settings-visual-picker-demand-and-suggestions.js', 'utf8');
   assert.ok(ovSrc.includes("firstSkuCell.indexOf('VCOVP:') !== 0"), 'fetchProductOverridesLiveGviz must accept VCOVP: rows');
+
+  const catSrc = fs.readFileSync('src/inventario/03-categories-visual-swatches-and-ranking.js', 'utf8');
+  assert.ok(catSrc.includes("key: 'BRAZO'"), 'resolveItemModuleBucket must define BRAZO bucket for modular arms');
+  const fotosCovSrc = fs.readFileSync('src/fotos/07-visual-covers-fabrics-woods-and-bootstrap.js', 'utf8');
+  assert.ok(fotosCovSrc.includes('const isSalaArm ='), 'Fotos cover builder must include modular sala BRAZO SKUs');
+  assert.ok(fotosCovSrc.includes('VERSELLI'), 'Fotos isSalaArm must include VERSELLI');
 });
 
 

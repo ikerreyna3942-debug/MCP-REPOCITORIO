@@ -1,7 +1,7 @@
 {
-  "invVersion": "inv-2026-12-28.1",
-  "shellVersion": "shell-2026-12-28.1",
-  "fotosVersion": "fotos-2026-12-28.1",
+  "invVersion": "inv-2026-12-29.1",
+  "shellVersion": "shell-2026-12-29.1",
+  "fotosVersion": "fotos-2026-12-29.1",
   "backNavBuild": "2026-12-10.8",
   "minDesktopVersion": "1.0.5",
   "minApkCode": 164,
@@ -15,7 +15,7 @@
     "./app-creata-styles.css?v=2f4f5b73",
     "./creata-logo.js?v=68b29474",
     "./creata-back-nav.js?v=be9cedd3",
-    "./app-creata.js?v=d706ffdd",
+    "./app-creata.js?v=ca187c8c",
     "./creata-guard.js?v=c4d13aeb",
     "./inventario-tailwind.css?v=bc3f2dca",
     "./creata-modules.css?v=1ab98fa9",
@@ -27,8 +27,8 @@
     "./seguimiento-app.js?v=b05ad85b",
     "./historial-app.js?v=5c52ad9b",
     "./crear-catalogo-app.js?v=1fac16d8",
-    "./inventario-app.js?v=2c32c2ce",
+    "./inventario-app.js?v=e7379e29",
     "./fotos-productos-styles.css?v=82712bdd",
-    "./fotos-productos-app.js?v=9f861f24"
+    "./fotos-productos-app.js?v=f6c40048"
   ]
 }

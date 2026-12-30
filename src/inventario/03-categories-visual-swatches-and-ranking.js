@@ -197,6 +197,11 @@
             if (hasLeft && !hasRight) return { key: 'SALA_IZQ', label: 'SALA IZQUIERDA', rank: 8, stripTokens: ['SALA', 'SALAS', 'IZQUIERDA', 'IZQUIERDO', 'IZQ'] };
             return { key: 'SALA_COMPLETA', label: 'SALA COMPLETA', rank: 4, stripTokens: ['SALA', 'SALAS', 'MODULAR'] };
         }
+        if (/\bBRAZOS?\b/.test(prodTok)) {
+            if (hasRight && !hasLeft) return { key: 'BRAZO_DER', label: 'BRAZO DERECHO', rank: 75, stripTokens: ['BRAZO', 'BRAZOS', 'DERECHO', 'DEREHO', 'DER'] };
+            if (hasLeft && !hasRight) return { key: 'BRAZO_IZQ', label: 'BRAZO IZQUIERDO', rank: 76, stripTokens: ['BRAZO', 'BRAZOS', 'IZQUIERDO', 'IZQ'] };
+            return { key: 'BRAZO', label: 'BRAZO', rank: 74, stripTokens: ['BRAZO', 'BRAZOS'] };
+        }
         return null;
     }
 
