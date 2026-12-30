@@ -63,7 +63,7 @@ function onOpen() {
       .addItem('14. Vista Previa: Vincular Fotos desde Cotizacipón (Dry Run)', 'vincularFotosCotizaciponDryRun')
       .addItem('15. Vincular Todas las Fotos desde Cotizacipón (Hoja 1!D)', 'vincularFotosCotizaciponAplicar')
       .addItem('16. Verificar Permisos Públicos Hoja 1!D (Por Lotes)', 'abrirPermisosFotosHoja1Lote')
-      .addItem('17. Activar Auto-Detección Fotos Drive (Cada 1 hora)', 'instalarTriggerAutoVincularCotizacipon')
+      .addItem('17. Activar Auto-Detección Fotos Drive (Cada 15 min)', 'instalarTriggerAutoVincularCotizacipon')
       .addToUi();
   } catch (e) {}
 }
@@ -19028,7 +19028,7 @@ function handleMcpConfigureConnection_(body) {
 
 // ============================================================================
 // VINCULACIÓN MASIVA SEGURA DESDE Cotizacipón / "2. Productos generales" -> Hoja "1"!D
-// (Sin mover/renombrar/borrar archivos, sin sobrescribir links/fórmulas ni tocar Proyecto B)
+// (Sin mover/renombrar/borrar archivos ni tocar Proyecto B; protege fórmulas y actualiza fotos nuevas o links rotos)
 // ============================================================================
 function zVincCotizCfg_() {
   return {
@@ -19038,6 +19038,8 @@ function zVincCotizCfg_() {
     SUBFOLDER_NAME: '2. Productos generales',
     SHEET_NAME_1: '1',
     CURSOR_PROP_KEY: 'CREATA_VINC_COTIZ_PERMS_CURSOR_V1',
+    DEAD_CHECK_CURSOR_KEY: 'CREATA_VINC_COTIZ_DEAD_CURSOR_V1',
+    DEAD_CHECK_CAP_PER_RUN: 60,
     SKIP_FOLDER_PATTERNS: /(archiv|respaldo|backup|papelera|trash|duplicad)/i,
     IMAGE_EXT_RE: /\.(jpg|jpeg|png|webp|avif|gif)$/i
   };
@@ -19081,8 +19083,8 @@ function zVincCotizIsImageFile_(file, cfg) {
 
 function zVincCotizPickBetter_(prev, cand) {
   if (!prev) return cand;
-  if (cand.size !== prev.size) return cand.size > prev.size ? cand : prev;
-  return cand.updatedMs > prev.updatedMs ? cand : prev;
+  if (cand.updatedMs !== prev.updatedMs) return cand.updatedMs > prev.updatedMs ? cand : prev;
+  return cand.size >= prev.size ? cand : prev;
 }
 
 function zVincCotizFindTargetFolder_(cfg) {
@@ -19144,6 +19146,9 @@ function vincularFotosDesdeCotizacipon_(opts) {
     filledFromDriveExact: 0,
     filledFromDriveCompact: 0,
     filledFromColEFallback: 0,
+    updatedFromNewer: 0,
+    replacedDead: 0,
+    deadLinksChecked: 0,
     stillEmpty: 0,
     cellsWritten: 0,
     sampleChanges: [],
@@ -19154,6 +19159,7 @@ function vincularFotosDesdeCotizacipon_(opts) {
   var targetFolder = zVincCotizFindTargetFolder_(cfg);
   var exactMap = {};
   var compactMap = {};
+  var byId = {};
   var dupTokens = {};
   var seenFolders = {};
   var queue = [targetFolder];
@@ -19191,6 +19197,7 @@ function vincularFotosDesdeCotizacipon_(opts) {
 
       var entry = { id: fileId, name: name, size: size, updatedMs: upd };
       summary.imagesIndexed++;
+      byId[fileId] = entry;
       if (exactMap[tok1]) dupTokens[tok1] = true;
       exactMap[tok1] = zVincCotizPickBetter_(exactMap[tok1], entry);
       if (comp) compactMap[comp] = zVincCotizPickBetter_(compactMap[comp], entry);
@@ -19228,6 +19235,32 @@ function vincularFotosDesdeCotizacipon_(opts) {
   var newlyLinkedIds = {};
   var curBlock = null;
 
+  var propsDead = PropertiesService.getScriptProperties();
+  var deadCursor = Math.max(0, parseInt(propsDead.getProperty(cfg.DEAD_CHECK_CURSOR_KEY) || '0', 10) || 0);
+  var deadCandidates = [];
+  for (var di = 0; di < numRows; di++) {
+    var dSku = String((valsAE[di] && valsAE[di][0]) || '').trim().toUpperCase();
+    var dUrl = String((valsAE[di] && valsAE[di][3]) || '').trim();
+    var dForm = String((colDFormulas[di] && colDFormulas[di][0]) || '').trim();
+    if (!dSku || dSku === 'SKU' || dForm || !dUrl) continue;
+    var dFid = zVincCotizExtractFileId_(dUrl);
+    if (!dFid || byId[dFid] || zVincCotizIsForbiddenId_(dFid)) continue;
+    var dHit = exactMap[dSku] || (zVincCotizCompact_(dSku) ? compactMap[zVincCotizCompact_(dSku)] : null);
+    if (dHit && dHit.id !== dFid) {
+      deadCandidates.push(di);
+    }
+  }
+  if (deadCursor >= deadCandidates.length) deadCursor = 0;
+  var deadCheckSet = {};
+  var deadCap = Math.min(cfg.DEAD_CHECK_CAP_PER_RUN || 60, deadCandidates.length);
+  for (var dj = 0; dj < deadCap; dj++) {
+    deadCheckSet[deadCandidates[(deadCursor + dj) % deadCandidates.length]] = true;
+  }
+  if (!dryRun && deadCandidates.length > 0) {
+    var nextDeadCursor = (deadCursor + deadCap) % deadCandidates.length;
+    try { propsDead.setProperty(cfg.DEAD_CHECK_CURSOR_KEY, String(nextDeadCursor)); } catch (eCur) {}
+  }
+
   for (var i = 0; i < numRows; i++) {
     var rowNum = i + 2;
     var sku = String((valsAE[i] && valsAE[i][0]) || '').trim().toUpperCase();
@@ -19245,40 +19278,68 @@ function vincularFotosDesdeCotizacipon_(opts) {
       curBlock = null;
       continue;
     }
-    if (curD) {
-      summary.alreadyFilledKept++;
-      curBlock = null;
-      continue;
-    }
+
+    var compSku = zVincCotizCompact_(sku);
+    var hitExact = exactMap[sku];
+    var hitComp = (!hitExact && compSku) ? compactMap[compSku] : null;
+    var bestDriveHit = hitExact || hitComp || null;
 
     var newUrl = '';
     var newFileId = '';
     var sourceTag = '';
-    var hitExact = exactMap[sku];
-    if (hitExact) {
+
+    if (curD) {
+      var curFid = zVincCotizExtractFileId_(curD);
+      var replaceReason = '';
+      if (bestDriveHit && curFid && bestDriveHit.id !== curFid && !zVincCotizIsForbiddenId_(curFid)) {
+        var curIndexed = byId[curFid];
+        if (curIndexed && bestDriveHit.updatedMs > curIndexed.updatedMs) {
+          replaceReason = 'DRIVE_NEWER';
+        } else if (!curIndexed && deadCheckSet[i]) {
+          summary.deadLinksChecked++;
+          var isDead = false;
+          try {
+            var oldFile = DriveApp.getFileById(curFid);
+            if (oldFile.isTrashed && oldFile.isTrashed()) isDead = true;
+          } catch (eOld) {
+            isDead = true;
+          }
+          if (isDead) {
+            replaceReason = 'REPLACED_DEAD';
+          }
+        }
+      }
+      if (!replaceReason || !bestDriveHit) {
+        summary.alreadyFilledKept++;
+        curBlock = null;
+        continue;
+      }
+      newFileId = bestDriveHit.id;
+      newUrl = 'https://drive.google.com/file/d/' + bestDriveHit.id + '/view?usp=sharing';
+      sourceTag = replaceReason;
+      if (replaceReason === 'DRIVE_NEWER') summary.updatedFromNewer++;
+      else summary.replacedDead++;
+    } else if (hitExact) {
       newFileId = hitExact.id;
       newUrl = 'https://drive.google.com/file/d/' + hitExact.id + '/view?usp=sharing';
       sourceTag = 'DRIVE_EXACT';
       summary.filledFromDriveExact++;
+    } else if (hitComp) {
+      newFileId = hitComp.id;
+      newUrl = 'https://drive.google.com/file/d/' + hitComp.id + '/view?usp=sharing';
+      sourceTag = 'DRIVE_COMPACT';
+      summary.filledFromDriveCompact++;
+    } else if (/^https?:\/\//i.test(curE) && zVincCotizExtractFileId_(curE)) {
+      newFileId = zVincCotizExtractFileId_(curE);
+      newUrl = curE;
+      sourceTag = 'COL_E';
+      summary.filledFromColEFallback++;
     } else {
-      var compSku = zVincCotizCompact_(sku);
-      var hitComp = compSku ? compactMap[compSku] : null;
-      if (hitComp) {
-        newFileId = hitComp.id;
-        newUrl = 'https://drive.google.com/file/d/' + hitComp.id + '/view?usp=sharing';
-        sourceTag = 'DRIVE_COMPACT';
-        summary.filledFromDriveCompact++;
-      } else if (/^https?:\/\//i.test(curE) && zVincCotizExtractFileId_(curE)) {
-        newFileId = zVincCotizExtractFileId_(curE);
-        newUrl = curE;
-        sourceTag = 'COL_E';
-        summary.filledFromColEFallback++;
-      } else {
-        summary.stillEmpty++;
-        curBlock = null;
-        continue;
-      }
+      summary.stillEmpty++;
+      curBlock = null;
+      continue;
     }
+
     if (newFileId && !zVincCotizIsForbiddenId_(newFileId)) {
       newlyLinkedIds[newFileId] = true;
     }
@@ -19372,10 +19433,10 @@ function instalarTriggerAutoVincularCotizacipon() {
   }
   ScriptApp.newTrigger(handler)
     .timeBased()
-    .everyHours(1)
+    .everyMinutes(15)
     .create();
   var initial = autoSincronizarFotosNuevasCotizacipon();
-  var out = { ok: true, trigger: handler, schedule: 'everyHours(1)', removedOld: removed, initialRun: initial };
+  var out = { ok: true, trigger: handler, schedule: 'everyMinutes(15)', removedOld: removed, initialRun: initial };
   Logger.log('AUTO_VINC_TRIGGER_INSTALLED: ' + JSON.stringify(out));
   return out;
 }
