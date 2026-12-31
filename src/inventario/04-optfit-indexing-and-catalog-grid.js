@@ -1128,8 +1128,7 @@
                 it._explicitCover = false;
                 const exclSet = excludedSkusByCoverOvKey.get(autoCovOvKey);
                 if (exclSet && exclSet.has(skuKey)) {
-                    gKey = 'sku_' + skuKey.toLowerCase();
-                    title = grpId.singleTitle || title;
+                    gKey = autoGKey + '__unlinked';
                 }
             }
             it._groupKey = gKey;

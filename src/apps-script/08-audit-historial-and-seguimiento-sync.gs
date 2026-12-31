@@ -162,6 +162,7 @@ function recordKeyMovementEvent_(entry) {
     const pageCount = 11;
     const norm = normalizeKeyMovementEntry_(entry);
     if (!norm.tipo && !norm.sku) return null;
+    if (/MODIFICACI[OÓ]N\s+DE\s+CLAVE|CLAVE\s+MODIFICADA|OVERRIDE/i.test(norm.tipo)) return null;
     const props = PropertiesService.getScriptProperties();
     let meta = {};
     try { meta = JSON.parse(props.getProperty(feedKey) || '{}') || {}; } catch (eMeta) { meta = {}; }
@@ -245,12 +246,31 @@ function parseHistorialCancunDateMs_(raw) {
   return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), (Number(m[4]) || 0) + 5, Number(m[5]) || 0, Number(m[6]) || 0);
 }
 
+function getNotifResetEpochMs_() {
+  const defaultResetMs = Date.UTC(2026, 11, 31, 16, 10, 0);
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('CREATA_NOTIF_RESET_TS');
+    const parsed = Number(raw);
+    if (isFinite(parsed) && parsed > defaultResetMs) return parsed;
+  } catch (eRstProp) {}
+  return defaultResetMs;
+}
+
+function isSuppressedKeyMoveEvent_(eventoRaw) {
+  const ev = String(eventoRaw || '').trim();
+  return /MODIFICACI[OÓ]N\s+DE\s+CLAVE|CLAVE\s+MODIFICADA|OVERRIDE/i.test(ev);
+}
+
 function handleInvKeyMovementsList_(body) {
   const b = body || {};
   const limit = Math.max(1, Math.min(120, Number(b.limit) || 60));
   const sinceTs = Number(b.sinceTs) || 0;
+  const resetTs = getNotifResetEpochMs_();
+  const minTs = Math.max(sinceTs, resetTs);
   const skuFilter = String(b.sku || '').trim().toUpperCase();
-  const items = readKeyMovementsFeed_();
+  const items = readKeyMovementsFeed_().filter(function (it) {
+    return it && !isSuppressedKeyMoveEvent_(it.tipo) && (Number(it.ts) || 0) >= resetTs;
+  });
   try {
     const ss = getSpreadsheet_();
     const sh = ss.getSheetByName(TAB_HISTORIAL_);
@@ -263,17 +283,16 @@ function handleInvKeyMovementsList_(body) {
         const r = rows[i];
         const clasif = String(r[1] || '').toUpperCase();
         if (clasif && clasif !== 'MOVIMIENTO') continue;
-        const modulo = String(r[2] || '');
         const evento = String(r[3] || '').trim();
+        if (isSuppressedKeyMoveEvent_(evento)) continue;
         const refRaw = String(r[7] || '').trim();
         const refParts = refRaw.split(' · ');
         const skuCand = String(refParts[0] || '').trim().toUpperCase();
-        const isOverrideProduct = /Productos Cotizador/i.test(modulo) && !/^V[A-Z]{2,4}:/i.test(skuCand);
         const isKeyEvent = /CLAVE/i.test(evento) ||
-          isOverrideProduct ||
           (/^(?:FOTO (?:TOMADA|ACTUALIZADA|QUITADA|BORRADA|REGRESADA|ARCHIVADA)|NUEVO SKU|SUBIDA DIRECTA|ARCHIVO DE FOTO GUARDADO)/i.test(evento) && !/^FOTO BORRADA DE SUBIR PREN$/i.test(evento));
         if (!isKeyEvent) continue;
         const ts = parseHistorialCancunDateMs_(r[0]);
+        if (ts < resetTs) continue;
         const sku = skuLike.test(skuCand) ? skuCand : '';
         let dup = false;
         for (let k = 0; k < items.length; k++) {
@@ -301,11 +320,11 @@ function handleInvKeyMovementsList_(body) {
   } catch (eHistRead) {}
   items.sort(function (a, c) { return (Number(c.ts) || 0) - (Number(a.ts) || 0); });
   const filtered = items.filter(function (it) {
-    if (sinceTs && (Number(it.ts) || 0) <= sinceTs) return false;
+    if (minTs && (Number(it.ts) || 0) <= minTs) return false;
     if (skuFilter && String(it.sku || '') !== skuFilter) return false;
     return true;
   }).slice(0, limit);
-  return { ok: true, items: filtered, count: filtered.length, serverTs: Date.now() };
+  return { ok: true, items: filtered, count: filtered.length, serverTs: Date.now(), resetTs: resetTs };
 }
 
 function handleInvLogEvent_(body, tokenInfo, viaPin) {

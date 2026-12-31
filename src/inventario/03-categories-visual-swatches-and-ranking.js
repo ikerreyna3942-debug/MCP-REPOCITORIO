@@ -745,6 +745,7 @@
     }
 
     function matchPortadaAssetForGroupKey(groupKey) {
+        if (/__unlinked$/i.test(cleanStr(groupKey))) return '';
         if (typeof mcpTaxonomyAssetsByCategory === 'undefined' || !mcpTaxonomyAssetsByCategory) return '';
         const list = Array.isArray(mcpTaxonomyAssetsByCategory.portadas) ? mcpTaxonomyAssetsByCategory.portadas : [];
         if (!list.length) return '';

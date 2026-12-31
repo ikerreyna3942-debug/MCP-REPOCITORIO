@@ -3829,12 +3829,34 @@
     const INV_CATALOG_SEEN_REPLIES_KEY = 'creata_catalogos_seen_replies_v1';
     const INV_CATALOG_SHARED_SEEN_REPLIES_KEY = 'creata_cat_replies_seen_v1';
     const INV_NOTIF_MAX_VISIBLE = 10;
+    const INV_NOTIF_RESET_META_KEY = 'creata_inv_notif_reset_v1';
+    const INV_NOTIF_RESET_VERSION = '2026-12-31.2';
+    const INV_NOTIF_RESET_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 10, 0);
 
-    let _invNotifActiveTab = 'all';
+    (function resetNotificationsFromZeroOnce() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            if (localStorage.getItem(INV_NOTIF_RESET_META_KEY) === INV_NOTIF_RESET_VERSION) return;
+            [
+                'creata_inv_notif_phys_skus_v1',
+                'creata_inv_notif_new_skus_log_v1',
+                'creata_inv_my_uploaded_photos_v1',
+                'creata_inv_notif_key_snap_v1',
+                'creata_inv_notif_key_moves_v1',
+                'creata_inv_notif_key_remote_seen_v1',
+                'creata_notif_seen_v2',
+                'creata_live_alerts_seen_v2'
+            ].forEach(function (k) { try { localStorage.removeItem(k); } catch (eRm) {} });
+            try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('creata_live_alerts_seen_v2'); } catch (eSr) {}
+            localStorage.setItem(INV_NOTIF_RESET_META_KEY, INV_NOTIF_RESET_VERSION);
+        } catch (eRst) {}
+    })();
+
     let _invNotifVisibleLimit = INV_NOTIF_MAX_VISIBLE;
     let _invNotifCatalogRecords = [];
     let _invNotifRemotePhotos = [];
     let _invNotifLoading = false;
+    let _invNotifLastError = false;
     let _invNotifQuietTimer = null;
     let _invNotifPollInterval = null;
     let _invNotifPollInFlight = false;
@@ -4000,30 +4022,23 @@
         const phys = info.total;
         const priceNum = Number(String((it && it.pr) || '').replace(/[^0-9.]/g, '')) || 0;
         const photoHash = cleanStr(it && it.f) ? notifHashStr(extractDriveFileId(it.f) || it.f) : '';
-        let ovrHash = '';
-        let ovrTs = 0;
-        try {
-            const ovr = (typeof getProductOverrideForSku === 'function') ? getProductOverrideForSku(it && it.s) : null;
-            if (ovr && typeof ovr === 'object') {
-                ovrHash = notifHashStr(JSON.stringify(ovr));
-                ovrTs = parseFlexibleNotifTimestampMs(ovr.updatedAt);
-            }
-        } catch (eOvr) {}
-        return { phys: phys, lppt: lppt, pr: priceNum, f: photoHash, o: ovrHash, ots: ovrTs, avail: (phys + lppt) > 0 };
+        return { phys: phys, lppt: lppt, pr: priceNum, f: photoHash, avail: (phys + lppt) > 0 };
     }
 
     function readKeyMovesLog() {
-        return readNotifJsonList(INV_NOTIF_KEY_MOVES_KEY).filter(Boolean);
+        return readNotifJsonList(INV_NOTIF_KEY_MOVES_KEY).filter(function (x) {
+            return x && x.kind !== 'mod' && (Number(x.ts) || 0) >= INV_NOTIF_RESET_EPOCH_MS;
+        });
     }
 
     function normalizeKeyMoveKind(rawKind) {
         const k = cleanStr(rawKind).toUpperCase();
+        if (/OVERRIDE|MODIF|CLAVE\s+MODIFICADA|PRODUCTO\s+MODIFICADO/.test(k)) return null;
         if (/ALTA|NUEVA|NUEVO/.test(k)) return { kind: 'alta', label: 'Alta de clave' };
         if (/BAJA|AGOTAD|ELIMIN|ARCHIV/.test(k)) return { kind: 'baja', label: 'Baja de clave' };
         if (/PRECIO/.test(k)) return { kind: 'precio', label: 'Cambio de precio' };
         if (/FOTO|IMAGEN/.test(k)) return { kind: 'foto', label: 'Foto de clave' };
         if (/STOCK|EXISTENCIA|INVENTARIO/.test(k)) return { kind: 'stock', label: 'Movimiento de stock' };
-        if (/OVERRIDE|MODIF|PRODUCTO|EDIT/.test(k)) return { kind: 'mod', label: 'Modificación de clave' };
         return { kind: 'mov', label: 'Movimiento de clave' };
     }
 
@@ -4041,7 +4056,6 @@
         const nextMap = {};
         const moves = [];
         const inGrace = !prevMap || (nowTs - (Number(snap && snap.ts) || 0)) < INV_NOTIF_KEY_GRACE_MS;
-        const lastTs = Number(snap && snap.lastTs) || 0;
 
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
@@ -4049,7 +4063,7 @@
             if (!sku) continue;
             const cur = buildKeySnapEntry(it);
             const prevArr = prevMap ? prevMap[sku] : null;
-            const prev = Array.isArray(prevArr) ? { pr: prevArr[0], phys: prevArr[1], lppt: prevArr[2], f: prevArr[3], o: prevArr[4], ots: prevArr[5] } : null;
+            const prev = Array.isArray(prevArr) ? { pr: prevArr[0], phys: prevArr[1], lppt: prevArr[2], f: prevArr[3] } : null;
             const name = cleanStr(it && (it.n || it.mo)) || sku;
             const addMove = function (kind, label, detail) {
                 moves.push({
@@ -4081,16 +4095,11 @@
                 if (cleanStr(prev.f) && cur.f && cleanStr(prev.f) !== cur.f) {
                     addMove('foto', 'Foto de clave', 'Foto actualizada');
                 }
-                // Override / modificación de clave (solo cambios recientes; evita avisos por carga tardía de overrides)
-                if (cur.o && cleanStr(prev.o) !== cur.o && (cleanStr(prev.o) || (cur.ots && cur.ots > lastTs))) {
-                    addMove('mod', 'Modificación de clave', 'Ficha de producto modificada');
-                }
-                // Conservar foto/override previos si aún no han cargado (valor vacío ahora)
+                // Conservar foto/precio previos si aún no han cargado (valor vacío ahora)
                 if (!cur.f && cleanStr(prev.f)) cur.f = prev.f;
                 if (!cur.pr && Number(prev.pr)) cur.pr = Number(prev.pr);
-                if (!cur.o && cleanStr(prev.o)) { cur.o = prev.o; cur.ots = prev.ots; }
             }
-            nextMap[sku] = [cur.pr, cur.phys, cur.lppt, cur.f, cur.o, cur.ots];
+            nextMap[sku] = [cur.pr, cur.phys, cur.lppt, cur.f];
         }
 
         try {
@@ -4160,7 +4169,10 @@
             const rawKind = cleanStr(r.tipo || r.evento || r.accion || r.kind || r.type);
             const fecha = cleanStr(r.fecha || r.timestamp || r.createdAt || r.ts);
             const detail = cleanStr(r.detalle || r.detail || r.descripcion || r.note);
+            const ts = parseFlexibleNotifTimestampMs(r.ts || fecha);
+            if (ts && ts < INV_NOTIF_RESET_EPOCH_MS) continue;
             const nk = normalizeKeyMoveKind(rawKind + ' ' + detail.slice(0, 40));
+            if (!nk) continue;
             const id = 'x_' + (cleanStr(r.id) || notifHashStr([sku, rawKind, fecha, detail].join('|')));
             out.push({
                 id: id,
@@ -4170,7 +4182,7 @@
                 label: nk.label,
                 detail: [detail, cleanStr(r.usuario || r.user || r.por)].filter(Boolean).join(' · '),
                 fecha: fecha,
-                ts: parseFlexibleNotifTimestampMs(r.ts || fecha),
+                ts: ts,
                 src: 'remote'
             });
         }
@@ -4185,9 +4197,11 @@
 
     function getKeyMovesForNotif() {
         const remoteSeen = readKeyRemoteSeenSet() || new Set();
-        const remote = _invNotifRemoteKeyMoves.map(function (m) {
-            return Object.assign({}, m, { seen: remoteSeen.has(m.id) });
-        });
+        const remote = _invNotifRemoteKeyMoves
+            .filter(function (m) { return m && m.kind !== 'mod' && (Number(m.ts) || 0) >= INV_NOTIF_RESET_EPOCH_MS; })
+            .map(function (m) {
+                return Object.assign({}, m, { seen: remoteSeen.has(m.id) });
+            });
         const local = readKeyMovesLog().filter(function (lm) {
             // Si el backend ya registró el mismo movimiento (misma clave y tipo, ±10 min), usar solo el remoto
             return !remote.some(function (rm) {
@@ -4873,7 +4887,17 @@
             });
         }
 
-        items.sort(function (a, b) {
+        // Excluir novedades previas al reinicio desde 0 y cualquier notificación "Modificación de clave"
+        const filteredItems = items.filter(function (it) {
+            if (!it) return false;
+            if (it.kind === 'update') return true;
+            if (it.kind === 'mod') return false;
+            const t = Number(it.ts) || 0;
+            if (t > 0 && t < INV_NOTIF_RESET_EPOCH_MS) return false;
+            return true;
+        });
+
+        filteredItems.sort(function (a, b) {
             if (a.kind === 'update' && b.kind !== 'update') return -1;
             if (b.kind === 'update' && a.kind !== 'update') return 1;
             if (a.unread !== b.unread) return a.unread ? -1 : 1;
@@ -4881,7 +4905,7 @@
             return (b.ts || 0) - (a.ts || 0);
         });
 
-        return items;
+        return filteredItems;
     }
 
     function computeInvNotificationsCounts() {
@@ -4970,18 +4994,6 @@
             fabPdfBadge.textContent = String(counts.unseenReplies);
             fabPdfBadge.classList.toggle('hidden', counts.unseenReplies <= 0);
         }
-
-        const setTabCnt = function (id, n) {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.textContent = n > 0 ? ('(' + n + ')') : '';
-        };
-        setTabCnt('notifTabCntReplies', counts.groupsWithReplies.length);
-        setTabCnt('notifTabCntQuotes', counts.quotesList.length);
-        setTabCnt('notifTabCntPhotos', counts.photosList.length);
-        setTabCnt('notifTabCntSkus', counts.skusLog.length);
-        setTabCnt('notifTabCntKeys', counts.keyMovesAll.filter(function (m) { return !m.seen; }).length);
-        setTabCnt('notifTabCntUpdates', counts.hasUpdate ? 1 : 0);
     }
 
     window.__creataRefreshCatalogBadge = function (unseenCount) {
@@ -5206,12 +5218,6 @@
         const bodyEl = document.getElementById('invNotificationsBody');
         if (!bodyEl) return;
 
-        const tabs = document.querySelectorAll('#invNotificationsModal [data-notif-tab]');
-        for (let t = 0; t < tabs.length; t++) {
-            const btn = tabs[t];
-            btn.classList.toggle('is-active', btn.getAttribute('data-notif-tab') === _invNotifActiveTab);
-        }
-
         const counts = computeInvNotificationsCounts();
         refreshInvNotificationsBadgeUI();
         // Muestra 10 inicialmente y agrega botón "Ver más" abajo si existen más notificaciones
@@ -5221,9 +5227,12 @@
                 '<button type="button" class="inv-notif-show-more-btn" data-inv-act="notif-show-more">Ver más (' + counts.hiddenCount + ')</button>' +
                '</div>')
             : '';
+        const errBanner = _invNotifLastError
+            ? '<div style="color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:7px 10px;text-align:center;">No se pudieron actualizar las notificaciones</div>'
+            : '';
         const feed = visible.length
-            ? ('<div style="display:flex;flex-direction:column;gap:6px;">' + visible.map(function (it) { return it.html; }).join('') + '</div>' + moreBtnHtml)
-            : '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>';
+            ? (errBanner + '<div style="display:flex;flex-direction:column;gap:6px;">' + visible.map(function (it) { return it.html; }).join('') + '</div>' + moreBtnHtml)
+            : (errBanner || '<div style="color:#8C857B;text-align:center;padding:18px 6px;">Sin novedades</div>');
         bodyEl.innerHTML = feed;
     }
 
@@ -5247,11 +5256,6 @@
         }
     };
 
-    window.setInvNotificationsTab = function (tabName) {
-        _invNotifActiveTab = cleanStr(tabName) || 'all';
-        renderInvNotificationsModalBody();
-    };
-
     window.refreshInvNotificationsAll = async function (forceManual) {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         _invNotifLoading = Boolean(forceManual);
@@ -5268,7 +5272,7 @@
                     authToken: activeAdvisorSession.authToken || '',
                     limit: 60
                 }, 12000, true).catch(function () { return null; }),
-                fetchRemoteUploadedPhotosFromHistorialGviz().catch(function () { return []; })
+                fetchRemoteUploadedPhotosFromHistorialGviz().catch(function () { return null; })
             ];
             if (typeof refreshMyLiveQuotesInfo === 'function') {
                 tasks.push(refreshMyLiveQuotesInfo(Boolean(forceManual)).catch(function () { return null; }));
@@ -5290,8 +5294,12 @@
                 limit: 80
             }, 15000, true).then(function (r) { return { __keyMoves: true, res: r }; }).catch(function () { return { __keyMoves: true, res: null }; }));
             const results = await Promise.all(tasks);
-            refreshedOk = true;
             const catRes = results[0];
+            const remotePh = results[1];
+            const keyMovesRes = results[results.length - 1];
+            const keyOk = Boolean(keyMovesRes && keyMovesRes.__keyMoves && keyMovesRes.res && keyMovesRes.res.ok);
+            refreshedOk = Boolean((catRes && catRes.ok) || Array.isArray(remotePh) || keyOk);
+            _invNotifLastError = !refreshedOk;
             const catList = catRes && catRes.ok
                 ? (Array.isArray(catRes.items) ? catRes.items : (Array.isArray(catRes.catalogs) ? catRes.catalogs : null))
                 : null;
@@ -5299,9 +5307,7 @@
                 _invNotifCatalogRecords = catList;
                 _invNotifCatalogUnseenOverride = null;
             }
-            const remotePh = results[1];
             try {
-                const keyMovesRes = results[results.length - 1];
                 if (keyMovesRes && keyMovesRes.__keyMoves) ingestRemoteKeyMovements(keyMovesRes.res);
             } catch (eKeyMv) {}
             if (Array.isArray(remotePh) && remotePh.length > 0) {
@@ -5324,11 +5330,10 @@
         }
     };
 
-    window.openInvNotificationsModal = function (tabOpt) {
+    window.openInvNotificationsModal = function () {
         if (!activeAdvisorSession || activeAdvisorSession.mustChangeKey || isGuestSession()) return;
         window.closeFabMenu();
         _invNotifVisibleLimit = INV_NOTIF_MAX_VISIBLE;
-        if (tabOpt) _invNotifActiveTab = cleanStr(tabOpt) || 'all';
         if (Array.isArray(allItems) && allItems.length > 0) {
             window.seedBaselinePhysicalSkusForNotifications(allItems);
         }

@@ -26,6 +26,8 @@
   const KEVIN_ROLE_PREVIEW_KEY = 'creata_inv_kevin_role_preview_v1';
   const KEVIN_LEGACY_ADVISOR_PREVIEW_KEY = 'creata_kevin_advisor_preview_v1';
   const LIVE_ALERTS_SEEN_KEY = 'creata_live_alerts_seen_v2';
+  const LIVE_ALERTS_RESET_KEY = 'creata_live_alerts_reset_v1';
+  const LIVE_ALERTS_RESET_VERSION = '2026-12-31.2';
   const LIVE_POLL_INTERVAL_MS = 45000;
 
   let seenMap = {};
@@ -36,6 +38,11 @@
   let pollTimer = null;
 
   try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(LIVE_ALERTS_RESET_KEY) !== LIVE_ALERTS_RESET_VERSION) {
+      try { localStorage.removeItem(LIVE_ALERTS_SEEN_KEY); } catch (eRm1) {}
+      try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LIVE_ALERTS_SEEN_KEY); } catch (eRm2) {}
+      localStorage.setItem(LIVE_ALERTS_RESET_KEY, LIVE_ALERTS_RESET_VERSION);
+    }
     const raw = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(LIVE_ALERTS_SEEN_KEY)) ||
       (typeof localStorage !== 'undefined' && localStorage.getItem(LIVE_ALERTS_SEEN_KEY));
     if (raw) seenMap = JSON.parse(raw) || {};
