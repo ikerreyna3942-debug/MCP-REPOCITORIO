@@ -265,7 +265,6 @@ function createGasContext(driveEnv, opts = {}) {
     });
     ctx.ensureProjectAPublicFolders_ = () => ({ ok: true });
     ctx.registrarEventoHistorial_ = () => {};
-    ctx.mirrorFileToProjectBOdoo_ = () => ({ ok: true, mirrored: false });
 
     return { ctx, sheet1Rows, overrideRows, cacheMap };
 }

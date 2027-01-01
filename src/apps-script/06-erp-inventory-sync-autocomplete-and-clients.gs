@@ -3612,32 +3612,10 @@ function handleInvUploadProductPhoto_(body) {
       } catch (eCatCopy) {}
     }
 
-    // Espejo aditivo no destructivo (makeCopy) hacia Proyecto B (FOTOS MUEBLES / ACESSORIOS / TELAS / MADERAS)
-    let projectBMirror = null;
-    try {
-      if (typeof mirrorFileToProjectBOdoo_ === 'function') {
-        const mirrorKind = /^VFAB:/i.test(skuUpper)
-          ? 'fabric'
-          : (/^VWOD:/i.test(skuUpper) ? 'wood' : (/^VCOV:/i.test(skuUpper) ? 'cover' : 'auto'));
-        const mirrorSourceFile = (catCopyFile && typeof catCopyFile.makeCopy === 'function') ? catCopyFile : uploaded;
-        projectBMirror = mirrorFileToProjectBOdoo_(mirrorSourceFile, {
-          mirrorType: mirrorKind,
-          sku: skuUpper,
-          categoryKey: (resolvedDestMeta && resolvedDestMeta.key) || '',
-          categoria: catRaw,
-          tipo: tipoRaw,
-          nombre: nomLookup || productName,
-          fileName: fileName
-        });
-      }
-    } catch (eMirrorInv) {
-      projectBMirror = { ok: false, mirrored: false, reason: 'mirror_error' };
-    }
-
     // NO se inserta ni coloca la fotografía en el documento de Google Sheets ("FOTOS NUEVAS CARGADO");
     // únicamente queda alojada como archivo descargable en la carpeta de Google Drive correspondiente
     // ("RENDER" para fotos de asesores o "FOTOS NUEVAS CARGADO" para telas/maderas/portadas),
-    // organizada en su carpeta de categoría de Proyecto A y replicada por copia aditiva a Proyecto B.
+    // organizada en su carpeta de categoría de Proyecto A.
     registrarEventoHistorial_(ss, {
       clasificacion: 'MOVIMIENTO',
       modulo: 'AppsScript · Drive ' + usedFolderLabel,
@@ -3650,7 +3628,6 @@ function handleInvUploadProductPhoto_(body) {
         (advisorTarget && advisorTarget.providerFolderName ? (' · Proveedor: "' + advisorTarget.providerFolderName + '"') : '') +
         (advisorTarget && advisorTarget.productFolderName ? (' · Carpeta de producto: "' + advisorTarget.productFolderName + '"' + (advisorTarget.copiedOriginal ? ' (foto original conservada)' : '')) : '') +
         (categoryFolderName ? (' y clasificado en "' + categoryFolderName + '"') : '') +
-        (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
         ' (' + fileName + ') · Descarga: ' + downloadUrl,
       analisis: 'Sin colocar en el documento Google Sheets ni reemplazar Columna F de INVENTARIO_EN_VIVO. Carpeta: ' + folderUrl
     });
@@ -3671,7 +3648,6 @@ function handleInvUploadProductPhoto_(body) {
       productFolderName: (advisorTarget && advisorTarget.productFolderName) || '',
       categoryFolderId: categoryFolderId,
       categoryFolderName: categoryFolderName,
-      projectBMirror: projectBMirror,
       uploadedBy: uploaderName,
       timestamp: ahoraStr
     };

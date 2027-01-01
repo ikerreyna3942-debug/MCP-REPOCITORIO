@@ -472,7 +472,6 @@ function buildUnifiedGasRuntime({ withParche = false, extraScriptProps = {}, dat
   const props = {
     INV_AUTH_SECRET: 'seven-points-e2e-secret-2026-abcdef0123456789',
     SEG_SHEET_ID: IDS.SHEET_SEG,
-    ENABLE_PROJECT_B_MIRROR_V1: 'false',
     ...extraScriptProps
   };
 
