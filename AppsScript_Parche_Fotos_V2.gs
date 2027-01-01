@@ -2797,9 +2797,8 @@ function handleFotosSubirAssign_(body) {
       proveedor: sheetInvMeta.proveedor || providedProveedor
     };
 
-    // Lectura preliminar puntual fuera de ScriptLock para detectar si el archivo ya está usado por otro SKU y foto previa
+    // Lectura preliminar puntual fuera de ScriptLock para detectar si el archivo ya está usado por otro SKU
     let preSheetProductName = '';
-    let preExistingPhotoId = '';
     let isUsedByOtherSku = false;
     try {
       const preLastRow = sh1.getLastRow();
@@ -2813,11 +2812,7 @@ function handleFotosSubirAssign_(body) {
             if (rNum < 3) continue;
             const rVals = sh1.getRange(rNum, 1, 1, 4).getDisplayValues()[0];
             if (!preSheetProductName && rVals[1]) preSheetProductName = String(rVals[1]).trim();
-            if (!preExistingPhotoId && rVals[3]) {
-              const exId = extractDriveFileIdFromCell_(String(rVals[3]).trim());
-              if (exId) preExistingPhotoId = exId;
-            }
-            if (preSheetProductName && preExistingPhotoId) break;
+            if (preSheetProductName) break;
           }
           const idHits = preColDRng.createTextFinder(driveFileId).matchEntireCell(false).matchCase(true).findAll();
           for (let d = 0; d < idHits.length; d++) {
@@ -2837,10 +2832,6 @@ function handleFotosSubirAssign_(body) {
             if (!cellSku) continue;
             if (cellSku === skuUpper) {
               if (!preSheetProductName && preVals[i][1]) preSheetProductName = String(preVals[i][1]).trim();
-              if (!preExistingPhotoId && cellUrl) {
-                const exId = extractDriveFileIdFromCell_(cellUrl);
-                if (exId) preExistingPhotoId = exId;
-              }
             } else if (cellUrl && cellUrl.indexOf(driveFileId) !== -1) {
               isUsedByOtherSku = true;
             }
@@ -2850,8 +2841,6 @@ function handleFotosSubirAssign_(body) {
     } catch (ePreScan) {}
 
     const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, Boolean(body && body.forceTargetFolderId), {
-      checkExistingPhoto: true,
-      existingPhotoId: preExistingPhotoId,
       forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
       newFileId: driveFileId,
       productName: providedName
@@ -3008,6 +2997,11 @@ function handleFotosSubirAssign_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
 
+    const prevReplacedId = extractDriveFileIdFromCell_(previousUrl);
+    const replacedCleanup = prevReplacedId
+      ? trashReplacedProjectAPhotoSafe_(ss, prevReplacedId, finalFileId, skuUpper)
+      : { trashed: false, reason: 'none' };
+
     // Espejo aditivo no destructivo (makeCopy) fuera de ScriptLock hacia Proyecto B (FOTOS MUEBLES / ACESSORIOS / TELAS / MADERAS)
     const projectBMirror = mirrorFileToProjectBOdoo_(file, {
       mirrorType: 'auto',
@@ -3051,7 +3045,9 @@ function handleFotosSubirAssign_(body) {
         detalle: (reuseFromLoaded ? 'Tomada de fotos cargadas hacia "' : 'Movida de SUBIR PREN a "') + destMeta.name + '" conservando nombre "' + finalFileName + '"' +
           (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
           ' · Guardada en Hoja "1"!D' + primaryRowNumber + ': ' + driveViewUrl,
-        analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto en Columna D.'
+        analisis: previousUrl
+          ? ('Reemplazó link anterior: ' + previousUrl + (replacedCleanup.trashed ? ' · Foto anterior enviada a papelera.' : ''))
+          : 'Producto previamente sin foto en Columna D.'
       });
     } catch (eHist) {}
     try {
@@ -3141,7 +3137,6 @@ function handleFotosDirectUploadAssign_(body) {
       proveedor: sheetInvMeta.proveedor || providedDirectProveedor
     };
     const resolvedDest = resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, null, false, {
-      checkExistingPhoto: true,
       forceProductFolder: Boolean(body && (body.isMultiPhoto || Number(body.totalBatchCount) > 1 || body.hasVideo)),
       productName: providedDirectName
     });
@@ -3257,6 +3252,12 @@ function handleFotosDirectUploadAssign_(body) {
       try { lock.releaseLock(); } catch (eRel) {}
     }
 
+    const prevReplacedId = extractDriveFileIdFromCell_(previousUrl);
+    const replacedCleanup = prevReplacedId
+      ? trashReplacedProjectAPhotoSafe_(ss, prevReplacedId, finalFileId, skuUpper)
+      : { trashed: false, reason: 'none' };
+    if (replacedCleanup.recentUploads) recentUploads = replacedCleanup.recentUploads;
+
     // Espejo aditivo no destructivo (makeCopy) fuera de ScriptLock hacia Proyecto B (FOTOS MUEBLES / ACESSORIOS / TELAS / MADERAS)
     const projectBMirror = mirrorFileToProjectBOdoo_(createdFile, {
       mirrorType: 'auto',
@@ -3280,7 +3281,9 @@ function handleFotosDirectUploadAssign_(body) {
         detalle: 'Subida directa a "' + destMeta.name + '" conservando nombre "' + finalFileName + '"' +
           (projectBMirror && projectBMirror.mirrored && projectBMirror.targetFolderName ? (' · Espejo Odoo: "' + projectBMirror.targetFolderName + '"') : '') +
           ' · Hoja "1"!D' + primaryRowNumber + ': ' + driveViewUrl,
-        analisis: previousUrl ? ('Reemplazó link anterior: ' + previousUrl) : 'Producto previamente sin foto.'
+        analisis: previousUrl
+          ? ('Reemplazó link anterior: ' + previousUrl + (replacedCleanup.trashed ? ' · Foto anterior enviada a papelera.' : ''))
+          : 'Producto previamente sin foto.'
       });
     } catch (eHist) {}
     try {
@@ -3455,7 +3458,15 @@ function handleFotosUploadVisualOverride_(body) {
         }
       }
 
+      let prevVisualFileId = '';
       if (!earlyReturn) {
+        try {
+          const curOvMap = readProductOverridesMap_(ss);
+          const curOvRec = curOvMap && curOvMap[ovKey];
+          if (curOvRec && curOvRec.status !== 'ELIMINADO' && curOvRec.status !== 'ARCHIVADO' && curOvRec.note) {
+            prevVisualFileId = extractDriveFileIdFromCell_(String(curOvRec.note));
+          }
+        } catch (ePrevVis) {}
         driveViewUrl = 'https://drive.google.com/file/d/' + finalFileId + '/view?usp=sharing';
         saveRes = handleInvProductOverrideSave_({
           authToken: b.authToken || '',
@@ -3502,6 +3513,11 @@ function handleFotosUploadVisualOverride_(body) {
     }
 
     if (earlyReturn) return earlyReturn;
+
+    const replacedCleanup = prevVisualFileId
+      ? trashReplacedProjectAPhotoSafe_(ss, prevVisualFileId, finalFileId, ovKey)
+      : { trashed: false, reason: 'none' };
+    if (replacedCleanup.recentUploads) recentUploads = replacedCleanup.recentUploads;
 
     // Espejo aditivo no destructivo (makeCopy) fuera de ScriptLock:
     // fabric (VFAB:) -> TELAS, wood (VWOD:) -> MADERAS, cover (VCOV:) -> omitido limpiamente
@@ -4301,6 +4317,78 @@ function clearVisualOverridePhotoIfNeeded_(ss, skuUpper, actorEmailOpt) {
     }
   }
   return clearedVisual;
+}
+
+function trashReplacedProjectAPhotoSafe_(ss, prevFileId, newFileId, excludeKeyUpper) {
+  try {
+    const oldId = String(prevFileId || '').trim();
+    const curId = String(newFileId || '').trim();
+    if (!oldId || oldId === curId) return { trashed: false, reason: 'same_or_empty' };
+    if (isForbiddenProjectBFolderId_(oldId)) return { trashed: false, reason: 'forbidden_project_b' };
+
+    const sh1 = ss ? ss.getSheetByName('1') : null;
+    if (sh1 && sh1.getLastRow() >= 3) {
+      const colDRng = sh1.getRange(3, 4, sh1.getLastRow() - 2, 1);
+      if (typeof colDRng.createTextFinder === 'function') {
+        const hit = colDRng.createTextFinder(oldId).matchEntireCell(false).matchCase(true).findNext();
+        if (hit) return { trashed: false, reason: 'used_by_other_sku' };
+      } else {
+        const valsD = colDRng.getDisplayValues();
+        for (let i = 0; i < valsD.length; i++) {
+          if (String(valsD[i][0] || '').indexOf(oldId) !== -1) {
+            return { trashed: false, reason: 'used_by_other_sku' };
+          }
+        }
+      }
+    }
+
+    const exKey = String(excludeKeyUpper || '').trim().toUpperCase();
+    try {
+      const ovMap = readProductOverridesMap_(ss);
+      const ovKeys = Object.keys(ovMap || {});
+      for (let i = 0; i < ovKeys.length; i++) {
+        const k = String(ovKeys[i] || '').trim().toUpperCase();
+        if (exKey && k === exKey) continue;
+        const ov = ovMap[ovKeys[i]];
+        if (!ov || ov.status === 'ELIMINADO' || ov.status === 'ARCHIVADO') continue;
+        if (String(ov.note || '').indexOf(oldId) !== -1) {
+          return { trashed: false, reason: 'used_by_override' };
+        }
+      }
+    } catch (eOv) {}
+
+    let oldFile = null;
+    try { oldFile = DriveApp.getFileById(oldId); } catch (eGet) { return { trashed: false, reason: 'not_found' }; }
+    if (!oldFile || (oldFile.isTrashed && oldFile.isTrashed())) return { trashed: false, reason: 'already_trashed' };
+
+    const check = validateProjectASourceFile_(oldFile, 'fotos_replace_cleanup');
+    if (!check.ok || check.readOnlySource) {
+      return { trashed: false, reason: check.readOnlySource ? 'read_only_source' : 'forbidden_project_b' };
+    }
+
+    const oldName = String(oldFile.getName() || '');
+    let trashed = false;
+    try {
+      oldFile.setTrashed(true);
+      trashed = true;
+    } catch (eTrash) {
+      const pIt = oldFile.getParents();
+      while (pIt.hasNext()) {
+        try {
+          const pf = pIt.next();
+          if (!isForbiddenProjectBFolderId_(pf.getId()) && !isFolderOrAncestorForbiddenProjectB_(pf, 8)) {
+            pf.removeFile(oldFile);
+            trashed = true;
+          }
+        } catch (eRem) {}
+      }
+    }
+
+    const updatedRecent = trashed ? removeFotosRecentUploadByFileId_(oldId) : null;
+    return { trashed: trashed, fileId: oldId, fileName: oldName, recentUploads: updatedRecent };
+  } catch (err) {
+    return { trashed: false, error: String((err && err.message) || err) };
+  }
 }
 
 function handleFotosDelete_(body) {
@@ -5861,24 +5949,21 @@ function resolveProjectAUploadDestFolder_(ss, invMeta, skuUpper, reqDestMeta, fo
             targetKey = 'MCP_PROVIDER_DEST';
           }
         }
-        // Estructura nube: <PROVEEDOR>/<SKU - NOMBRE>/ cuando hay >1 foto, video o vistas del producto;
-        // se conserva la foto original (Hoja "1" col D) copiándola dentro de la carpeta del producto.
+        // Estructura nube: <PROVEEDOR>/<SKU - NOMBRE>/ solo cuando hay >1 foto, video o vistas extra explícitas (forceProductFolder).
         let productFolderName = '';
         const pOpts = productOpts || null;
-        if (pOpts && skuUpper && (pOpts.forceProductFolder || pOpts.checkExistingPhoto)) {
+        if (pOpts && skuUpper && pOpts.forceProductFolder) {
           try {
             const origId = (pOpts.existingPhotoId !== undefined)
               ? String(pOpts.existingPhotoId || '').trim()
               : readHoja1OriginalPhotoIdForSku_(ss, skuUpper);
             const hasOtherOriginal = !!origId && origId !== String(pOpts.newFileId || '').trim();
-            if (pOpts.forceProductFolder || hasOtherOriginal) {
-              const prodFld = resolveOrCreateProductSubfolder_(targetFld, skuUpper, (invMeta && invMeta.nombre) || pOpts.productName || '');
-              if (prodFld) {
-                if (hasOtherOriginal) copyOriginalPhotoIntoProductFolder_(prodFld, origId, pOpts.newFileId);
-                targetFld = prodFld;
-                targetKey = 'MCP_PRODUCT_DEST';
-                productFolderName = String(prodFld.getName() || '');
-              }
+            const prodFld = resolveOrCreateProductSubfolder_(targetFld, skuUpper, (invMeta && invMeta.nombre) || pOpts.productName || '');
+            if (prodFld) {
+              if (hasOtherOriginal) copyOriginalPhotoIntoProductFolder_(prodFld, origId, pOpts.newFileId);
+              targetFld = prodFld;
+              targetKey = 'MCP_PRODUCT_DEST';
+              productFolderName = String(prodFld.getName() || '');
             }
           } catch (eProdFld) {}
         }
